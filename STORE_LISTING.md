@@ -3,7 +3,7 @@
 - **扩展 ID**：待分配（首次上传）
 - **扩展版本**：0.10.0（与 `manifest.json` 一致）
 - **包文件**：`artifacts/lookon-store/lookon-0.10.0.zip`
-- **隐私政策**：https://www.onetone.app/lookon-privacy.html （备用：https://my.onetone.app/privacy）
+- **隐私政策**：https://my.onetone.app/privacy （已部署并验证：HTTP 200、零跳转 · 备用：https://www.onetone.app/lookon-privacy.html）
 - **支持页 / 主页**：https://www.onetone.app/support.html · https://my.onetone.app/
 - **商店截图**：`artifacts/lookon-store/lookon-sidepanel-1280x800.png`、`lookon-popup-1280x800.png`
 - **分类**：Productivity（工作流程）/ 关键词 Productivity
@@ -64,7 +64,7 @@
 
 • 关闭侧栏即停止读取页面；在侧栏里断开某个通道后，正文不会再发往该通道；卸载扩展会删除全部本机数据。
 
-• 完整隐私政策：https://www.onetone.app/lookon-privacy.html
+• 完整隐私政策：https://my.onetone.app/privacy
 
 【权限说明】
 
@@ -212,21 +212,33 @@ No, I am not using remote code.
 2. **隐私政策先上线**：商店表单里必须填一个能公开打开的 URL。部署方式见下方「隐私政策部署」。
 3. **截图**：已生成，见 `artifacts/lookon-store/`。
 
-### 3.2 隐私政策部署（两个域名，任选其一即可）
+### 3.2 隐私政策部署（✅ 主用已上线并验证）
 
 ```bash
-# 方案 A：一声官网（website/ 目录，GitHub Actions 自动发布）
+# ✅ 方案 B（主用）：过目站 = Cloudflare Pages 项目 efqljinkeatzpobvuouj
+#    已部署完成：https://my.onetone.app/privacy → HTTP 200、零跳转
+#    部署快照：https://b77212d3.efqljinkeatzpobvuouj.pages.dev/privacy
+#    部署命令（以后要重推时用这条，别用 npx --yes wrangler@latest）：
+#      cd E:\voice-pilot\daily-image-site-open
+#      node tools\refresh-token.mjs          # OAuth token 只活 1 小时，必须先续
+#      node node_modules\wrangler\bin\wrangler.js pages deploy published \
+#           --project-name efqljinkeatzpobvuouj --branch main --commit-dirty=true
+#    验证：curl -sI https://my.onetone.app/privacy   → 200，且 num_redirects=0
+#
+# 方案 A（备用）：一声官网（website/ 目录，GitHub Actions 自动发布）
 #   1. 新增 website/lookon-privacy.html 已就位
 #   2. 提交并推送到 master，等 GitHub Actions 的 Deploy website 跑完
 #   3. 验证：curl -I https://www.onetone.app/lookon-privacy.html
-#
-# 方案 B：过目站（图片站项目，Cloudflare Pages）
-#   1. site/privacy.html + published/site/privacy.html + published/_redirects 已就位
-#   2. 跑图片站自己的发布流程（一键发布.cmd）
-#   3. 验证：curl -I https://my.onetone.app/privacy
 ```
 
 > 两个 URL 指向同一份政策文本（`docs/lookon-privacy.md` 是权威版本）。
+>
+> ⚠️ `published/` 不在 git 里（被 `.gitignore` 忽略）→ `published/site/privacy.html` 和
+> `published/_redirects` **只存在于本机磁盘**。清空/重建 `published/` 会把隐私页弄丢，
+> 重推前先确认这两个文件还在。
+>
+> ⚠️ Pages 的 HTML handling 会把 `.html` 去掉并 308 —— `_redirects` 的目标要写**不带扩展名**
+> 的形式（`/privacy /site/privacy 200`），写成 `/site/privacy.html` 会多一跳 308。
 > **提交前必须自己 curl 一次确认 200**，审核时打不开会被直接打回。
 
 ### 3.3 打包
@@ -264,6 +276,6 @@ node scripts/package-lookon-store.mjs
 - [x] manifest 无 `http://*/*`、无 `https://*.pages.dev/*` 通配
 - [x] 扩展包内无硬编码密钥（讯飞通道已移除）
 - [x] 隐私政策文本与实际代码行为一致（4 秒轮询、自动解读触发条件都在文案里写明）
-- [ ] 隐私政策页面已部署并 curl 验证 200
-- [ ] zip 已打包并人工确认内容
+- [x] 隐私政策页面已部署并验证：https://my.onetone.app/privacy → HTTP 200、零跳转、内容含全部关键段
+- [x] zip 已打包（131 KB / 29 条目）并自检通过
 - [ ] 后台表单逐项填完
