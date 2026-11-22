@@ -1,0 +1,269 @@
+# Chrome 应用商店上架清单 · 过目 Lookon
+
+- **扩展 ID**：待分配（首次上传）
+- **扩展版本**：0.10.0（与 `manifest.json` 一致）
+- **包文件**：`artifacts/lookon-store/lookon-0.10.0.zip`
+- **隐私政策**：https://www.onetone.app/lookon-privacy.html （备用：https://my.onetone.app/privacy）
+- **支持页 / 主页**：https://www.onetone.app/support.html · https://my.onetone.app/
+- **商店截图**：`artifacts/lookon-store/lookon-sidepanel-1280x800.png`、`lookon-popup-1280x800.png`
+- **分类**：Productivity（工作流程）/ 关键词 Productivity
+- **语言**：中文（简体）
+
+> 下面每一段都是**逐字粘贴**用的。表格里的字段名 = Chrome 开发者后台
+> 「Privacy practices」标签页里的表单字段名。
+
+---
+
+## 1. 商店信息（Store listing）
+
+### Name（≤45 字符）
+
+```
+过目 Lookon
+```
+
+### Short description（≤132 字符，浏览器扩展商店「简短说明」）
+
+```
+过目侧栏总结当前网页：打开侧栏即可页面解读、要点提炼、通俗讲解、译成中文。免填 API Key，Token 只存本机。
+```
+
+### Detailed description（≤16000 字符）
+
+```
+过目（Lookon）把 AI 阅读放进 Chrome 右侧栏。打开任意网页，点一下工具栏图标，右侧栏就在当前页面上做总结、提炼要点、通俗讲解、译成中文，或者直接追问。
+
+【核心特点】
+
+• 免填 API Key：Kilo / Pollinations 两个公共通道点一下就能用（第三方免费公共服务，不是 Kimi 会员）；也可以用微信扫码（商汤小浣熊）、CodeBuddy 网页登录（WorkBuddy）、设备登录（OpenCode Zen）或 Kimi 网页会员登录开通。
+
+• 打开侧栏即可自动页面解读：侧栏停在某一页上时，会自动生成一次页面解读（正文够长、通道已开通、同一个页面同一份内容只跑一次）。不会在打开任意网页时自动弹出侧栏。
+
+• 可切换通道与模型：每个通道有各自的模型列表，切换后立即生效。
+
+• Token 与登录态只存在本机扩展存储里，不上传、也不同步到 Chrome 账号。
+
+• 支持 Chrome 本机 AI：较新版本 Chrome 上可用 Gemini Nano，完全离线运行，不发起任何网络请求。
+
+• 与过目阅读器联动：在过目站阅读器里选中文章，站内「AI 阅读」会自动做原文解读。右键菜单还可以把当前页「加入过目」，先存在本机，等你在已登录的过目站打开时再同步过去。
+
+【使用步骤】
+
+1. 安装后点工具栏图标，打开右侧「过目」侧栏
+2. 先选公共通道点「一键启用」；或按提示扫码 / 登录
+3. 打开要读的网页 —— 侧栏停在这页时会自动解读；也可以点「总结 / 要点 / 通俗讲 / 译成中文」
+4. 需要时在下拉框切换模型
+
+【隐私说明（请务必阅读）】
+
+• 扩展没有自己的服务器，不向开发者发送任何数据，没有统计、没有埋点、没有遥测。
+
+• 页面正文只会发往你启用的那一个模型通道。**在你启用任何通道之前，扩展只在本机读取正文用于判断，不会把任何内容发送到网络。**
+
+• 侧栏打开期间，扩展每 4 秒刷新一次当前活动标签页的标题与正文，用来感知你切换了页面或内容有更新。这些内容只留在本机。
+
+• 关闭侧栏即停止读取页面；在侧栏里断开某个通道后，正文不会再发往该通道；卸载扩展会删除全部本机数据。
+
+• 完整隐私政策：https://www.onetone.app/lookon-privacy.html
+
+【权限说明】
+
+• 「读取和更改您在所有网站上的数据」：这是"总结你当前正在看的网页"这一核心功能所必需的 —— 扩展必须读到当前页面的正文才能做总结。请注意，**在侧栏没有打开的情况下，扩展不会读取任何页面**。
+
+• 其余权限（tabs、scripting、storage、sidePanel、activeTab、contextMenus、declarativeNetRequestWithHostAccess）都只服务于上述单一用途，逐项理由见开发者后台的权限说明。
+
+【关于公共通道】
+
+Kilo 与 Pollinations 是第三方提供的免费公共通道，**不是过目提供的服务，也不是 Kimi 会员**。它们用于免 Key 的快速试用，长期稳定使用建议登录自己的 Kimi / CodeBuddy / OpenCode 账号。
+```
+
+---
+
+## 2. Privacy practices（隐私实践标签页）
+
+### Single purpose description（单一用途说明，≤1000 字符）
+
+```
+过目是一个侧栏 AI 阅读扩展：在 Chrome 右侧栏对用户当前正在浏览的那一个网页做总结、要点提炼、通俗讲解和翻译，并把结果显示在侧栏里，供用户继续追问；用户还可以把当前页面加入过目自己的阅读器收藏。除阅读辅助之外不提供其他功能，不修改用户浏览器设置，不做任何广告或内容注入。
+```
+
+### Permissions justification（每个权限一条，≤1000 字符）
+
+**tabs**
+```
+读取当前活动标签页的 URL 与标题。侧栏需要知道「用户正在读哪一页」才能定位要总结的内容。扩展不会遍历或保存浏览历史，只读取当前活动标签这一个标签的 URL。
+```
+
+**scripting**
+```
+把读取当前页可见正文的脚本注入到用户当前正在浏览的标签页，用于取得待总结的页面文本，以及在过目站阅读器页面中注入内容桥以完成站内联动。这是"总结当前页面"这一核心功能唯一的数据获取方式。
+```
+
+**storage**
+```
+在本机扩展存储（chrome.storage.local）里保存：用户选择的通道与模型、提示词模板、剪藏内容、以及各通道登录后得到的 access token / refresh token。仅少量非敏感的界面偏好会同步到 chrome.storage.sync。数据不出本机，卸载扩展即全部删除。
+```
+
+**sidePanel**
+```
+在 Chrome 右侧栏显示扩展界面。这是扩展唯一的主要交互界面，也是"单一用途"（侧栏阅读助手）的实现方式。
+```
+
+**activeTab**
+```
+用户点击工具栏图标打开侧栏时，授予对当前标签页的临时访问权限，用于读取当前页正文。不需要常驻的站点访问权。
+```
+
+**contextMenus**
+```
+提供「用过目总结此页」右键菜单项，让用户可以在任意网页上直接发起总结。这是读取当前页正文的用户主动触发入口之一。
+```
+
+**declarativeNetRequestWithHostAccess**
+```
+仅在使用 WorkBuddy 通道时使用：扩展只针对 copilot.tencent.com 这一个域名，把请求的 User-Agent 头改写为标识 CodeBuddy CLI 的字符串，以便复用该服务面向其官方客户端开放的接口。该规则不影响其他任何域名，也不涉及其他请求头。
+```
+
+**host_permissions: https://*/**
+```
+读取用户当前正在浏览的网页正文用于总结 —— 这是扩展的核心功能，也是"在 Chrome 侧栏总结当前网页"这一单一用途的必要条件。扩展不会在侧栏未打开时读取任何页面；正文只会发送至用户自己启用的那一个模型通道，或在启用 Chrome 本机 AI 时完全不出本机。扩展没有统计、埋点或遥测，也不会将内容发送到开发者服务器。
+```
+
+**host_permissions: https://www.kimi.com/*、https://*.kimi.com/*、https://kimi.moonshot.cn/**
+```
+用于 Kimi 网页会员通道：读取用户已在 kimi.com 登录后保存在该站本地的登录态以完成会员对话同步，并向 kimi.com 发起对话请求。仅在用户主动选择该通道时使用。
+```
+
+**host_permissions: https://my.onetone.app/*、https://onetone.pages.dev/**
+```
+过目阅读器（本站）的域名。扩展在阅读器页面内注入内容桥，使站内「AI 阅读」能把原文交给侧栏通道处理并把结果显示回页面。扩展只与这两个域名通信，不上传任何内容到这两个站点。
+```
+
+**host_permissions: https://ai-gateway.kilo.ai/**
+```
+Kilo 公共通道的 AI 接口地址。仅在用户点击「一键启用」该通道后，向其发起模型请求。
+```
+
+**host_permissions: https://text.pollinations.ai/**
+```
+Pollinations 公共通道的 AI 接口地址。仅在用户点击「一键启用」该通道后，向其发起模型请求。
+```
+
+**host_permissions: https://xiaohuanxiong.com/**
+```
+小浣熊（商汤）通道的接口地址。仅在用户用微信扫码完成该通道登录后，向其发起模型请求。
+```
+
+**host_permissions: https://copilot.tencent.com/**
+```
+WorkBuddy（腾讯 CodeBuddy）通道的接口地址。仅在用户完成 CodeBuddy 网页登录后，向其发起模型请求；配套的 declarativeNetRequest 规则也只作用于这一个域名。
+```
+
+**host_permissions: https://opencode.ai/*、https://console.opencode.ai/**
+```
+OpenCode Zen 通道的设备登录授权与模型接口地址。仅在用户主动发起该通道的设备登录后使用。
+```
+
+**host_permissions: http://localhost/*、http://127.0.0.1/**
+```
+仅用于本地开发调试过目站时使用。这两个地址只指向用户自己的机器，不指向任何外部站点，正式发布的商店包中也仅保留此项以便本地联调。
+
+（若审核认为多余，可从 manifest 中删除这两条后重新打包 —— 代码在无本地调试需求时不会访问它们。）
+```
+
+### Remote code（远程代码）
+
+```
+No, I am not using remote code.
+```
+补充说明（如果审核追问）：
+```
+扩展不执行任何远程代码：包内没有 eval / new Function / 远程 importScripts，也没有动态注入远程脚本。所有 JavaScript 都随包发布，运行时不从网络拉取任何脚本或代码。
+```
+
+### Data usage（数据使用）
+
+**第一组：勾选你收集/使用的数据类型**
+
+| 勾选 | 用途说明（填在对应的 justification 框里） |
+|---|---|
+| ☑ Website content / 网页内容 | 读取用户当前活动标签页的可见正文，仅用于生成用户请求的总结、要点、通俗讲解或翻译，并发送至用户自己启用的模型通道。未启用通道时不发送到任何地方。 |
+| ☑ User activity / 用户活动 | 读取当前活动标签页的 URL 与标题，用于定位待总结的页面。不收集浏览历史。 |
+| ☑ User inputs / 用户输入 | 用户在侧栏输入框里提出的问题（追问内容），随同页面正文一起发送至用户选定的模型通道。 |
+| ☑ Authentication information / 认证信息 | 各通道登录后得到的 access token / refresh token，保存于本机扩展存储用于保持登录态，不发送到开发者服务器。 |
+| ☐ Personally identifiable information | 不收集 |
+| ☐ Financial information / Health and medical / Personal communications / Location / Web history / Web page activity / User identifiers / Advertising / Other | 不收集 |
+
+**第二组：限制使用认证（certifications）—— 全部勾选**
+
+```
+☑ I do not sell or transfer user data to third parties except as described in the limited use disclosure
+☑ I do not use or transfer user data for purposes unrelated to my item's single purpose
+☑ I do not use or transfer user data for determining creditworthiness or lending
+```
+
+---
+
+## 3. 上传步骤
+
+### 3.1 先决条件
+
+1. **Chrome 开发者账号**：注册 Chrome 应用商店开发者账号（一次性 5 美元）。入口 https://chrome.google.com/webstore/devconsole
+2. **隐私政策先上线**：商店表单里必须填一个能公开打开的 URL。部署方式见下方「隐私政策部署」。
+3. **截图**：已生成，见 `artifacts/lookon-store/`。
+
+### 3.2 隐私政策部署（两个域名，任选其一即可）
+
+```bash
+# 方案 A：一声官网（website/ 目录，GitHub Actions 自动发布）
+#   1. 新增 website/lookon-privacy.html 已就位
+#   2. 提交并推送到 master，等 GitHub Actions 的 Deploy website 跑完
+#   3. 验证：curl -I https://www.onetone.app/lookon-privacy.html
+#
+# 方案 B：过目站（图片站项目，Cloudflare Pages）
+#   1. site/privacy.html + published/site/privacy.html + published/_redirects 已就位
+#   2. 跑图片站自己的发布流程（一键发布.cmd）
+#   3. 验证：curl -I https://my.onetone.app/privacy
+```
+
+> 两个 URL 指向同一份政策文本（`docs/lookon-privacy.md` 是权威版本）。
+> **提交前必须自己 curl 一次确认 200**，审核时打不开会被直接打回。
+
+### 3.3 打包
+
+```bash
+node scripts/package-lookon-store.mjs
+# 产物：artifacts/lookon-store/lookon-0.10.0.zip
+```
+
+打包脚本会自动排除 `test-*.mjs`、`README.md`、`STORE_LISTING.md` 等非运行时文件，
+并在打包前做一次自检（manifest 校验 + 密钥扫描）。
+
+### 3.4 后台填表
+
+1. 打开 https://chrome.google.com/webstore/devconsole → 「添加新商品」
+2. 上传 zip
+3. **Store listing** 标签：粘贴第 1 节的 Name / Short description / Detailed description
+4. **Privacy practices** 标签：粘贴第 2 节的内容 + 填隐私政策 URL
+5. **Screenshots**：上传 `lookon-sidepanel-1280x800.png`（1280×800）
+6. **Distribution**：勾选销售地区
+7. 提交审核
+
+### 3.5 审核周期预期
+
+- 首次提交被拒率行业基线约 20%
+- 常规 1–3 个工作日；涉及敏感权限（本次的全站 host 权限）可能拖到 10 天以上
+- 被拒后按驳回邮件里指的具体条款改，重新打包上传
+
+---
+
+## 4. 上架前自检清单
+
+- [x] `node scripts/test-lookon.mjs` 全绿
+- [x] `node scripts/shoot-lookon-store.mjs` 扩展能加载、侧栏无 console 报错、截图已生成
+- [x] manifest 无 `http://*/*`、无 `https://*.pages.dev/*` 通配
+- [x] 扩展包内无硬编码密钥（讯飞通道已移除）
+- [x] 隐私政策文本与实际代码行为一致（4 秒轮询、自动解读触发条件都在文案里写明）
+- [ ] 隐私政策页面已部署并 curl 验证 200
+- [ ] zip 已打包并人工确认内容
+- [ ] 后台表单逐项填完

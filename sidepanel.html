@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lookon</title>
+    <style>
+      :root {
+        --ink: #141414;
+        --muted: #737373;
+        --line: #e8e8e4;
+        --bg: #f6f6f4;
+        --card: #fff;
+        --primary: #0a5c36;
+        --fill: #16a34a;
+        --soft: #f0fdf4;
+        --danger: #b91c1c;
+        --radius: 10px;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font: 13px/1.45 system-ui, 'Segoe UI', sans-serif;
+        color: var(--ink);
+        background: var(--bg);
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+      }
+      .page-bar {
+        flex: none;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--line);
+        background: var(--card);
+        font-size: 12px;
+        color: #444;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #log {
+        flex: 1; min-height: 0; overflow: auto;
+        padding: 10px 12px; display: flex; flex-direction: column; gap: 12px;
+      }
+      .msg-wrap { display: flex; flex-direction: column; gap: 6px; max-width: 100%; }
+      .msg-wrap.is-user { align-items: flex-end; }
+      .msg {
+        padding: 10px 12px; border-radius: var(--radius);
+        background: var(--card); border: 1px solid var(--line);
+        white-space: pre-wrap; word-break: break-word;
+      }
+      .msg-wrap.is-user .msg { background: var(--soft); border-color: #bbf7d0; }
+      .msg.is-sys, .msg.is-err { align-self: stretch; font-size: 12px; }
+      .msg.is-sys { color: var(--muted); background: transparent; border-style: dashed; }
+      .msg.is-err { color: var(--danger); background: #fef2f2; border-color: #fecaca; }
+      .msg.is-thinking { color: var(--muted); font-style: italic; border-style: dashed; }
+      .msg.is-streaming::after {
+        content: '▋'; display: inline-block; margin-left: 2px; color: var(--primary);
+        animation: lookon-blink .8s step-end infinite;
+      }
+      .msg.is-md { white-space: normal; }
+      .msg.is-md p { margin: 0 0 .5em; }
+      .msg.is-md p:last-child { margin-bottom: 0; }
+      .msg.is-md h1, .msg.is-md h2, .msg.is-md h3 {
+        margin: .65em 0 .3em; font-weight: 650; line-height: 1.35;
+      }
+      .msg.is-md h1 { font-size: 1.12em; }
+      .msg.is-md h2 { font-size: 1.06em; }
+      .msg.is-md h3 { font-size: 1.02em; }
+      .msg.is-md ul, .msg.is-md ol { margin: .3em 0 .5em; padding-left: 1.2em; }
+      .msg.is-md li { margin: .15em 0; }
+      .msg.is-md code {
+        font-family: ui-monospace, Consolas, monospace; font-size: .92em;
+        background: #f3f4f6; border-radius: 4px; padding: .1em .35em;
+      }
+      .msg.is-md pre {
+        margin: .4em 0; padding: 8px 10px; border-radius: 8px;
+        background: #f3f4f6; overflow: auto; font-size: 12px;
+      }
+      .msg.is-md pre code { background: transparent; padding: 0; }
+      .msg.is-md a { color: var(--primary); }
+      .msg.is-md hr { border: 0; border-top: 1px solid var(--line); margin: .6em 0; }
+      .msg-acts { display: flex; flex-wrap: wrap; gap: 2px; }
+      .msg-acts button {
+        appearance: none; border: 0; background: transparent;
+        color: var(--muted); width: 28px; height: 28px; padding: 0;
+        border-radius: 8px; cursor: pointer;
+        display: grid; place-items: center;
+      }
+      .msg-acts button svg { width: 15px; height: 15px; display: block; }
+      .msg-acts button:hover { background: #eee; color: var(--primary); }
+      .composer {
+        flex: none; border-top: 1px solid var(--line); background: var(--card);
+        padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
+      }
+      .prompts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      .chip {
+        appearance: none; border: 1px solid var(--line); border-radius: 999px;
+        background: var(--card); padding: 5px 10px; font: inherit; font-size: 12px;
+        font-weight: 560; color: var(--muted); cursor: pointer;
+      }
+      .chip:hover:not(:disabled), .chip.is-on {
+        border-color: #8fd6b0; color: var(--primary); background: var(--soft);
+      }
+      .chip:disabled { opacity: .5; cursor: not-allowed; }
+      .chip.is-auto { box-shadow: inset 0 0 0 1px #8fd6b0; }
+      .chip-icon {
+        width: 30px; height: 30px; padding: 0; border-radius: 999px;
+        display: grid; place-items: center; border-style: dashed; color: var(--primary);
+      }
+      .chip-icon svg { width: 15px; height: 15px; }
+      .ask-box {
+        border: 1px solid var(--line); border-radius: 12px; background: #fafafa;
+        padding: 8px 10px; position: relative;
+      }
+      .ask-box.is-busy {
+        border-color: #86efac; background: #f7fdf9;
+      }
+      .ask-box.is-busy textarea { cursor: wait; color: var(--muted); }
+      .ask-box textarea {
+        width: 100%; border: 0; resize: none; outline: none; background: transparent;
+        font: inherit; min-height: 44px; max-height: 120px; color: var(--ink);
+      }
+      .ask-tools { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+      .ask-tools .grow { flex: 1; min-width: 4px; }
+      button.icon-btn {
+        appearance: none; border: 0; background: transparent;
+        width: 32px; height: 32px; border-radius: 8px; padding: 0;
+        color: var(--muted); cursor: pointer; display: grid; place-items: center;
+      }
+      button.icon-btn svg { width: 17px; height: 17px; display: block; }
+      button.icon-btn:hover { background: #eee; color: var(--primary); }
+      button.icon-btn:disabled { opacity: .45; cursor: not-allowed; }
+      button.ghost, button.primary {
+        appearance: none; border: 1px solid var(--line); border-radius: 8px;
+        background: var(--card); padding: 7px 10px; font: inherit; font-weight: 560;
+        cursor: pointer; color: var(--ink); white-space: nowrap;
+      }
+      button.ghost { background: transparent; color: var(--muted); }
+      button.primary { background: var(--fill); border-color: var(--fill); color: #fff; }
+      button:disabled { opacity: .55; cursor: not-allowed; }
+      .model-pick {
+        display: inline-flex; align-items: center; gap: 4px;
+        max-width: min(128px, 40vw); min-width: 0; height: 30px;
+        padding: 0 8px 0 10px;
+        border: 1px solid var(--line); border-radius: 8px;
+        background: transparent; color: var(--muted);
+        font: inherit; cursor: pointer; text-align: left;
+      }
+      .model-pick:hover {
+        border-color: #cfcfc9; color: var(--ink); background: #fafafa;
+      }
+      .model-pick .mp-name {
+        flex: 1; min-width: 0; font-size: 12px; font-weight: 500;
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .model-pick .mp-chev {
+        width: 12px; height: 12px; flex: none; color: #a3a3a3;
+        display: grid; place-items: center;
+      }
+      .model-pick .mp-chev svg { width: 12px; height: 12px; display: block; }
+      .model-pop {
+        position: absolute; left: 12px; right: 12px; bottom: 72px; z-index: 30;
+        background: var(--card); border: 1px solid var(--line);
+        border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.12);
+        padding: 10px; max-height: min(420px, 62vh); overflow: auto;
+      }
+      .model-pop[hidden] { display: none !important; }
+      .model-pop-hd {
+        display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
+      }
+      .model-pop-hd h2 { margin: 0; font-size: 13px; flex: 1; }
+      .model-pop .sec { font-size: 11px; color: var(--muted); font-weight: 600; margin: 6px 0 4px; }
+      .model-pop .sec:first-of-type { margin-top: 0; }
+      .p-ico {
+        width: 22px; height: 22px; border-radius: 6px; flex: none;
+        display: grid; place-items: center; overflow: hidden;
+        background: #f4f4f5;
+      }
+      .p-ico svg { width: 18px; height: 18px; display: block; }
+      .p-ico-img { background: transparent; padding: 0; }
+      .p-ico-img img { width: 22px; height: 22px; display: block; object-fit: cover; }
+      .send-btn {
+        width: 30px; height: 30px; border-radius: 8px; border: 0;
+        background: var(--fill); color: #fff; cursor: pointer;
+        display: grid; place-items: center; padding: 0; flex: none;
+      }
+      .send-btn svg { width: 15px; height: 15px; display: block; }
+      .send-btn:hover:not(:disabled) { background: #15803d; }
+      .send-btn.is-empty {
+        background: #ecece8; color: #a3a3a3; cursor: not-allowed;
+      }
+      .send-btn.is-busy,
+      .send-btn.is-sending {
+        background: #86efac; color: var(--primary); cursor: wait;
+      }
+      .send-btn.is-busy svg,
+      .send-btn.is-sending svg { animation: lookon-blink .7s ease infinite; }
+      @keyframes lookon-blink {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: .12; transform: scale(.82); }
+      }
+      .check-list { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; }
+      .check-item {
+        display: flex; align-items: center; gap: 8px;
+        padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+        background: var(--card); cursor: pointer; font: inherit; text-align: left; width: 100%;
+      }
+      .check-item.is-on { border-color: #8fd6b0; background: var(--soft); }
+      .check-item .dot {
+        width: 14px; height: 14px; border-radius: 999px; border: 2px solid #c4c4c4; flex: none;
+      }
+      .check-item.is-on .dot { border-color: var(--fill); box-shadow: inset 0 0 0 3px var(--fill); }
+      .check-item .meta { flex: 1; min-width: 0; }
+      .check-item .name {
+        font-weight: 560; font-size: 12px;
+        display: flex; align-items: center; gap: 8px;
+      }
+      .check-item .hint { font-size: 11px; color: var(--muted); }
+      .check-item.is-model {
+        margin-left: 18px; width: calc(100% - 18px); padding: 6px 10px;
+        border-style: dashed;
+      }
+      .check-item.is-model .name { font-weight: 500; font-size: 11.5px; }
+      .lane-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+      .auth-overlay {
+        position: absolute; inset: 0; z-index: 40;
+        background: var(--card);
+        display: flex; flex-direction: column;
+        padding: 16px 14px 18px;
+      }
+      .auth-overlay[hidden] { display: none !important; }
+      .auth-overlay .auth-top {
+        display: flex; align-items: center; gap: 8px; margin-bottom: 12px;
+      }
+      .auth-overlay .auth-top h2 { margin: 0; font-size: 16px; flex: 1; }
+      .auth-body { flex: 1; overflow: auto; }
+      .auth-panel { display: none; }
+      .auth-panel.is-on { display: block; }
+      .auth-hint { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
+      .auth-center { text-align: center; }
+      #qrFrame, #zenQr { display: inline-block; margin: 10px 0; }
+      #qrFrame svg, #zenQr svg { display: block; }
+      #zenCode {
+        font: 600 18px/1.2 ui-monospace, Consolas, monospace;
+        letter-spacing: .06em; margin: 8px 0;
+      }
+      .auth-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+      .sheet {
+        position: absolute; inset: 0; background: rgba(0,0,0,.28);
+        display: flex; align-items: flex-end; justify-content: center; z-index: 50;
+      }
+      .sheet.is-center { align-items: center; padding: 16px; }
+      .sheet[hidden], .toast[hidden], .model-pop[hidden], #guide { display: none !important; }
+      .sheet-card {
+        width: 100%; max-height: 78vh; overflow: auto;
+        background: var(--card); border-radius: 14px 14px 0 0;
+        padding: 14px 14px 16px; box-shadow: 0 -8px 24px rgba(0,0,0,.08);
+      }
+      .sheet.is-center .sheet-card {
+        max-width: 320px; border-radius: 14px; max-height: none;
+        box-shadow: 0 12px 32px rgba(0,0,0,.14);
+        text-align: center; padding: 20px 18px 16px;
+      }
+      .sheet-hd { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+      .sheet-hd h2 { margin: 0; font-size: 14px; flex: 1; }
+      .sheet.is-center .sheet-hd { justify-content: center; margin-bottom: 6px; }
+      .sheet.is-center .sheet-hd h2 { flex: none; font-size: 16px; }
+      .sheet-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+      .sheet-note { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+      .sheet.is-center .sheet-note { line-height: 1.55; }
+      .sheet.is-center .lane-acts { justify-content: center; }
+      .toast {
+        position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%);
+        background: #111; color: #fff; padding: 8px 12px; border-radius: 999px;
+        font-size: 12px; z-index: 60; max-width: 90%;
+      }
+      .share-qr { display: flex; justify-content: center; margin: 8px 0; }
+      input[type=text], input[type=tel], textarea.field {
+        border: 1px solid #d4d4d4; border-radius: 8px; padding: 7px 8px; font: inherit; width: 100%;
+      }
+      .tpl-row { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; }
+      .tpl-row .meta { flex: 1; min-width: 0; }
+      .tpl-row .acts { display: flex; gap: 4px; flex: none; }
+      .tpl-row .acts .ghost { padding: 4px 8px; font-size: 11px; }
+      .tpl-editor label {
+        display: flex; flex-direction: column; gap: 4px;
+        font-size: 11px; color: var(--muted); margin-bottom: 10px;
+      }
+      .tpl-editor textarea.field {
+        min-height: 160px; resize: vertical; line-height: 1.45; font-size: 13px;
+      }
+      .auth-ok {
+        text-align: center; padding: 24px 12px 8px;
+      }
+      .auth-ok .ok-mark {
+        width: 48px; height: 48px; border-radius: 999px; margin: 0 auto 12px;
+        background: var(--soft); color: var(--fill);
+        display: grid; place-items: center; font-size: 22px; font-weight: 700;
+      }
+      .auth-ok p { margin: 0 0 8px; font-size: 14px; }
+      .auth-ok .auth-hint { margin-bottom: 16px; }
+      .pref-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+      .pref-row label {
+        display: flex; align-items: center; gap: 6px;
+        border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: pointer;
+      }
+      .pref-row label.is-on { border-color: #8fd6b0; background: var(--soft); }
+    </style>
+  </head>
+  <body>
+    <div id="pageCtx" class="page-bar" title="">当前页：检测中…</div>
+    <div id="log" aria-live="polite"></div>
+
+    <div class="composer">
+      <div class="prompts" id="quickChips"></div>
+      <div class="ask-box">
+        <textarea id="q" rows="2" placeholder="针对本文提问…" title="就当前页提问"></textarea>
+        <div class="ask-tools">
+          <button type="button" class="icon-btn" id="btnClip" title="收藏到过目" aria-label="收藏">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="btnClear" title="清空对话" aria-label="清空">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="btnSettings" title="设置" aria-label="设置">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+          <span class="grow"></span>
+          <button type="button" class="model-pick" id="btnModelPick" title="选择通道与模型">
+            <span class="mp-name" id="mpName">通道</span>
+            <span class="mp-chev" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </span>
+          </button>
+          <button type="button" class="send-btn is-empty" id="btnSend" title="发送" disabled aria-label="发送">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="model-pop" id="modelPop" hidden>
+      <div class="model-pop-hd">
+        <h2>通道与模型</h2>
+        <button type="button" class="ghost" id="btnModelPopClose">关闭</button>
+      </div>
+      <div class="sec">通道与模型</div>
+      <div class="check-list" id="providerList"></div>
+      <div class="check-list" id="modelList" hidden></div>
+      <div class="lane-acts">
+        <button type="button" class="primary" id="btnConnect">开通</button>
+        <button type="button" class="ghost" id="btnLaneManage">退出通道…</button>
+      </div>
+    </div>
+
+    <div class="auth-overlay" id="authOverlay" hidden>
+      <div class="auth-top">
+        <h2 id="authTitle">登录开通</h2>
+        <button type="button" class="ghost" id="btnAuthClose">关闭</button>
+      </div>
+      <div class="auth-body">
+        <div class="auth-panel auth-center" id="qrHost">
+          <p class="auth-hint" id="qrHint">请用微信扫一扫</p>
+          <div id="qrFrame"></div>
+        </div>
+        <div class="auth-panel auth-center" id="zenHost">
+          <p class="auth-hint" id="zenHint">请在浏览器完成 Authorize</p>
+          <div id="zenCode"></div>
+          <div id="zenQr"></div>
+          <div class="auth-acts" style="justify-content:center;margin-top:12px">
+            <button type="button" class="primary" id="btnZenOpen">打开授权页</button>
+          </div>
+        </div>
+        <div class="auth-panel auth-center" id="wbHost">
+          <p class="auth-hint" id="wbHint">请在浏览器完成登录</p>
+          <div class="auth-acts" style="justify-content:center;margin-top:12px">
+            <button type="button" class="primary" id="btnWbOpen">打开登录页</button>
+          </div>
+        </div>
+        <div class="auth-panel" id="apiHost">
+          <p class="auth-hint">本机 API Key（可选）。多数场景用公共通道即可。</p>
+          <label class="auth-hint">说明：过目站内可在设置填写；侧栏优先公共通道。</label>
+          <div class="auth-acts" style="margin-top:12px">
+            <button type="button" class="primary" id="btnApiDone">我知道了</button>
+          </div>
+        </div>
+        <div class="auth-panel auth-ok" id="authOkHost">
+          <div class="ok-mark" aria-hidden="true">✓</div>
+          <p id="authOkTitle">登录成功</p>
+          <p class="auth-hint" id="authOkHint">可以关闭此页，继续使用侧栏对话。</p>
+          <div class="auth-acts" style="justify-content:center">
+            <button type="button" class="primary" id="btnAuthOk">关闭</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <select id="provider" hidden></select>
+    <select id="model" hidden></select>
+    <select id="clipColumn" hidden><option value="">默认（第一栏）</option></select>
+    <div id="guide" hidden></div>
+
+    <div class="sheet" id="sheetClip" hidden>
+      <div class="sheet-card">
+        <div class="sheet-hd"><h2>收藏到过目</h2><button type="button" class="ghost" id="btnClipSheetClose">关闭</button></div>
+        <p class="sheet-note">选择栏目与保存方式。仅链接会保留标题与网址。</p>
+        <div class="sheet-list" id="clipColumnList"></div>
+        <div class="sheet-list">
+          <button type="button" class="check-item is-on" data-clip-mode="summary"><span class="dot"></span><span class="meta"><span class="name">本页摘要</span><span class="hint">标题 + 短摘要 + 链接</span></span></button>
+          <button type="button" class="check-item" data-clip-mode="link"><span class="dot"></span><span class="meta"><span class="name">仅链接（含标题）</span><span class="hint">不抽取正文</span></span></button>
+        </div>
+        <p class="sheet-note" id="clipLoginHint">未登录过目时先存本地队列；打开 my.onetone.app 登录后自动入库。</p>
+        <div class="lane-acts">
+          <button type="button" class="primary" id="btnClipConfirm">确认收藏</button>
+          <button type="button" class="ghost" id="btnClipRegister">去过目登录</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sheet" id="sheetManage" hidden>
+      <div class="sheet-card">
+        <div class="sheet-hd"><h2>通道管理</h2><button type="button" class="ghost" id="btnManageClose">关闭</button></div>
+        <p class="sheet-note">退出后需重新开通才能继续对话。</p>
+        <div class="lane-acts">
+          <button type="button" class="primary" id="btnLogoutConfirm">退出当前通道</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sheet" id="sheetPrefs" hidden>
+      <div class="sheet-card">
+        <div class="sheet-hd"><h2>设置</h2><button type="button" class="ghost" id="btnPrefsClose">关闭</button></div>
+        <p class="sheet-note">发送快捷键（另一组合键换行）</p>
+        <div class="pref-row" id="sendKeyPrefs">
+          <label data-key="enter"><input type="radio" name="sendKey" value="enter" /> Enter 发送</label>
+          <label data-key="ctrlEnter"><input type="radio" name="sendKey" value="ctrlEnter" /> Ctrl+Enter 发送</label>
+          <label data-key="shiftEnter"><input type="radio" name="sendKey" value="shiftEnter" /> Shift+Enter 发送</label>
+        </div>
+        <p class="sheet-note">自动解读默认模板</p>
+        <div class="pref-row" id="autoTplPrefs"></div>
+        <p class="sheet-note">提示模板（芯片点击即发送；内置可改可删）</p>
+        <div class="sheet-list" id="tplList"></div>
+        <div class="lane-acts">
+          <button type="button" class="primary" id="btnTplAdd">新增模板</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sheet" id="sheetTplEdit" hidden>
+      <div class="sheet-card">
+        <div class="sheet-hd">
+          <h2 id="tplEditTitle">编辑模板</h2>
+          <button type="button" class="ghost" id="btnTplEditClose">关闭</button>
+        </div>
+        <div class="tpl-editor">
+          <label>名称
+            <input id="tplLabel" type="text" maxlength="24" placeholder="如 风险点" />
+          </label>
+          <label>发送提示词（可预览）
+            <textarea id="tplPrompt" class="field" maxlength="2000" placeholder="发送给模型的内容 / 指令"></textarea>
+          </label>
+        </div>
+        <div class="lane-acts">
+          <button type="button" class="primary" id="btnTplSave">保存</button>
+          <button type="button" class="ghost" id="btnTplEditCancel">取消</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sheet is-center" id="sheetClear" hidden>
+      <div class="sheet-card">
+        <div class="sheet-hd"><h2>清空对话？</h2></div>
+        <p class="sheet-note">清空后不可恢复。<br/>可先导出文档，或注册「过目」收藏保存。</p>
+        <div class="lane-acts" style="margin-bottom:8px">
+          <button type="button" class="ghost" id="btnClearExport">导出文档</button>
+          <button type="button" class="ghost" id="btnClearPortal">去过目</button>
+        </div>
+        <div class="lane-acts">
+          <button type="button" class="primary" id="btnClearConfirm" style="background:var(--danger);border-color:var(--danger)">清空</button>
+          <button type="button" class="ghost" id="btnClearCancel">取消</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sheet" id="sheetShare" hidden>
+      <div class="sheet-card">
+        <div class="sheet-hd"><h2>分享</h2><button type="button" class="ghost" id="btnShareClose">关闭</button></div>
+        <div class="lane-acts" style="margin-bottom:10px">
+          <button type="button" class="ghost" id="btnShareLink">复制链接</button>
+          <button type="button" class="ghost" id="btnShareText">复制正文</button>
+        </div>
+        <div class="share-qr" id="shareQr"></div>
+        <p class="sheet-note" id="shareHint">可用微信扫码打开当前页</p>
+      </div>
+    </div>
+
+    <div class="sheet" id="sheetExport" hidden>
+      <div class="sheet-card">
+        <div class="sheet-hd"><h2>导出</h2><button type="button" class="ghost" id="btnExportClose">关闭</button></div>
+        <div class="lane-acts">
+          <button type="button" class="ghost" id="btnExportTxt">导出 TXT</button>
+          <button type="button" class="ghost" id="btnExportMd">导出 Markdown</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" hidden></div>
+    <script src="sidepanel-boot.js?v=0.10.0"></script>
+    <script src="raccoon-qr.js?v=0.10.0"></script>
+    <script type="module" src="sidepanel.js?v=0.10.0"></script>
+  </body>
+</html>

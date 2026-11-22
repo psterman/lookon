@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Lookon</title>
+    <style>
+      body {
+        font: 13px/1.45 system-ui, sans-serif;
+        margin: 12px;
+        width: 260px;
+        color: #111;
+      }
+      .st {
+        font-weight: 600;
+        margin-bottom: 8px;
+      }
+      .st.ok {
+        color: #15803d;
+      }
+      .st.bad {
+        color: #b91c1c;
+      }
+      button {
+        display: block;
+        width: 100%;
+        margin: 6px 0 0;
+        padding: 8px 10px;
+        border: 1px solid #d4d4d4;
+        border-radius: 8px;
+        background: #fff;
+        cursor: pointer;
+      }
+      button.primary {
+        background: #16a34a;
+        border-color: #16a34a;
+        color: #fff;
+      }
+      p {
+        margin: 0 0 8px;
+        color: #525252;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="status" class="st">检测中…</div>
+    <p id="hint">在 Chrome 打开 kimi.com 并登录后，点「同步登录态」。</p>
+    <button type="button" class="primary" id="btnLogin">打开 Kimi 登录</button>
+    <button type="button" id="btnSync">同步登录态</button>
+    <button type="button" id="btnLogout">退出本地登录</button>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
