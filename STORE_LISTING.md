@@ -171,6 +171,53 @@ OpenCode Zen 通道的设备登录授权与模型接口地址。仅在用户主�
 （若审核认为多余，可从 manifest 中删除这两条后重新打包 —— 代码在无本地调试需求时不会访问它们。）
 ```
 
+### Host permissions（合并栏：所有匹配模式一次说明 · 逐字粘贴）
+
+商店后台「Privacy practices → Host permissions」是**一栏合并填写**（表单说明：该栏包含清单
+`permissions` 与 `content_scripts` 字段里的全部匹配模式）。下面这段 851 字符（上限 1000）：
+
+```
+过目是侧栏 AI 阅读扩展，唯一用途是对用户当前正在浏览的那一个网页做总结、要点提炼、通俗讲解和翻译，因此需要读取网页的可见正文。
+
+为什么是全站 https：侧栏是常驻面板，不是弹出窗口。用户打开侧栏后会继续切标签、切网站，页面本身也会刷新；扩展每 4 秒读取一次当前活动标签页的标题与正文，并在标签切换、页面加载完成时重读，才能让侧栏始终对应用户正在看的那一页。activeTab 只覆盖"用户点击扩展图标那一刻"的标签页、且页面跳转后即失效，撑不住跨标签的持续读取；optional_host_permissions 需要用户逐站点授权，也不符合"随手打开任意网页就解读"的用法。
+
+读取范围严格受限：只读当前活动标签页，不遍历标签页、不记录浏览历史；侧栏未打开时不读任何页面；自动解读会跳过登录、注册、支付、结算、后台与 Chrome 应用商店页面。读到的正文只用于生成用户请求的结果，且只发往用户自己开启的那一个模型通道；使用 Chrome 本机 AI 时完全不出本机。扩展没有统计、埋点、遥测，不向开发者服务器发送任何内容。
+
+其余匹配模式各自对应具体通道或站点：kimi.com 与 kimi.moonshot.cn 是 Kimi 网页会员通道的登录态；my.onetone.app 与 onetone.pages.dev 是过目阅读器站内联动（content script 只注入这两个域名和本机调试地址）；ai-gateway.kilo.ai 与 text.pollinations.ai 是两个公共通道的模型接口；xiaohuanxiong.com 是小浣熊通道；copilot.tencent.com 是 CodeBuddy 通道，配套的 DNR 规则也仅作用于此域名且只改写 User-Agent；opencode.ai 与 console.opencode.ai 是 OpenCode Zen 的设备登录与模型接口；localhost 与 127.0.0.1 仅用于本机调试。
+```
+
+**若审核追问「https://*/* 是否过宽」**（回复邮件 / 补充说明，729 字符）：
+
+```
+关于 https://*/* 是否过宽：
+
+扩展的核心能力是"侧栏始终对应你正在看的那一页"。侧栏是常驻面板：用户点开侧栏后继续在浏览器里切标签、切网站，页面也会自己刷新。扩展每 4 秒读取当前活动标签页的标题与正文，并在标签切换（tabs.onActivated）和页面加载完成（tabs.onUpdated）时重读。Chrome 的 activeTab 权限只授予"用户点击扩展图标那一刻"的标签页，且该授权在页面跳转后即失效，无法覆盖跨标签、跨跳转的持续读取；若改用 optional_host_permissions，则用户每换一个网站都要手动授权一次，与"打开任意网页随手就解读"的产品形态不符。
+
+除此之外，全站权限只被用于一处后台标签读取：用户在过目阅读器里点"AI 阅读"、而服务端全文抽取失败时，扩展会在后台标签打开该文章的原文链接并抽取正文（由用户点击触发，非自动）。
+
+我们已做的收敛：content script 只注入 my.onetone.app 与 onetone.pages.dev 两个域名（加本机调试地址），不做全站注入；除 https://*/* 外，所有通道与站点都单独列出精确域名，没有使用任何通配子域；已移除 http://*/* 与 *.pages.dev 通配；DNR 规则只有一条、只针对 copilot.tencent.com、只改写 User-Agent 头。
+
+数据流向：读到的正文只发往用户自己开启的那一个模型通道，或在使用 Chrome 本机 AI 时完全不出本机。扩展没有统计、埋点、遥测，也不向开发者服务器发送任何内容。完整隐私政策：https://my.onetone.app/privacy
+```
+
+### 逐条模式对照（自己核对用，后台不必填）
+
+| 匹配模式 | 用途 | 何时发生 |
+|---|---|---|
+| `https://*/*` | ① 读当前活动标签页正文（侧栏总结）；② 过目阅读器「AI 阅读」在服务端全文抽取失败时，后台标签打开原文链接抽正文 | ① 侧栏打开时每 4 秒 + 标签切换 + 页面加载完成；② 用户在阅读器里点「AI 阅读」后 |
+| `https://www.kimi.com/*`、`https://*.kimi.com/*`、`https://kimi.moonshot.cn/*` | Kimi 网页会员通道：读该站本地的登录态完成会员会话 | 用户选择该通道时 |
+| `https://my.onetone.app/*`、`https://onetone.pages.dev/*` | 过目阅读器站内联动：注入内容桥，把原文交给侧栏通道并把结果回填页面 | 打开这两个域名时（`document_start`） |
+| `https://ai-gateway.kilo.ai/*` | Kilo 公共通道的模型接口 | 用户点「一键启用」后 |
+| `https://text.pollinations.ai/*` | Pollinations 公共通道的模型接口 | 同上 |
+| `https://xiaohuanxiong.com/*` | 小浣熊（商汤）通道的接口 | 微信扫码登录后 |
+| `https://copilot.tencent.com/*` | WorkBuddy（腾讯 CodeBuddy）通道接口；DNR 规则也仅作用此域名，且只改写 User-Agent | CodeBuddy 网页登录后 |
+| `https://opencode.ai/*`、`https://console.opencode.ai/*` | OpenCode Zen 的设备登录授权与模型接口 | 用户发起设备登录后 |
+| `http://localhost/*`、`http://127.0.0.1/*` | 本机调试过目站，不指向任何外部站点 | 仅开发时 |
+
+content_scripts 只有一条规则，注入 `content-bridge.js` 到
+`https://my.onetone.app/*`、`https://onetone.pages.dev/*`、`http://localhost/*`、`http://127.0.0.1/*`
+—— **不做全站注入**，作用仅是把过目阅读器页面与侧栏通道连起来（页面内 `postMessage` 转发，不外传内容）。
+
 ### Remote code（远程代码）
 
 ```
