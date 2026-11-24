@@ -35,7 +35,7 @@
 
   function call(type, payload, timeoutMs) {
     var id = 'k' + ++seq;
-    var ms = timeoutMs || (type === 'chat' ? 120000 : 15000);
+    var ms = timeoutMs || (type === 'chat' ? 210000 : 15000);
     return new Promise(function (resolve, reject) {
       var timer = setTimeout(function () {
         delete pending[id];

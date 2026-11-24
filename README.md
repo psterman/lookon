@@ -11,7 +11,7 @@
 |---|---|---|
 | Kilo（公共通道） | 一键启用 | `kilo-auto/free` |
 | Pollinations（公共通道） | 一键启用 | `gpt-oss-20b` 等 |
-| Chrome 本机 AI | 检测并启用 | 本机 Gemini Nano（需较新 Chrome） |
+| Gemini（本机） | 检测并启用 | Chrome 内置 Gemini Nano（老版本/设备可能不可用） |
 
 > 公共通道为第三方免 Key 服务，**不是** Kimi 会员。
 
@@ -26,8 +26,8 @@
 
 ## 自动解读（v0.9）
 
-- **过目阅读器**（`my.onetone.app` / `onetone.pages.dev` / 本地 portal）：选中文章 → 等待原文正文 → 站内「AI 阅读」栏自动「原文解读」；换篇用 `requestGen + selectedUrl` 防串答。桥接协议 `guomu-kimi-v1`（`messages[]` 透传）。未装扩展时站内提示侧载；已装可一键启用 **免 Key 公共通道**（Kilo / Pollinations，**不是** Kimi 会员）。
-- **普通网页**：打开过目侧栏后，当前普通网页会自动生成页面解读（正文够长、通道已开通、同 tab+URL+内容指纹只跑一次）。**不会**在打开任意网页时自动弹出侧栏。
+- **过目阅读器**（`my.onetone.app` / `*.pages.dev` / 本地 portal）：选中文章 → 等待原文正文 → 站内「AI 阅读」栏自动「原文解读」；换篇用 `requestGen + selectedUrl` 防串答。桥接协议 `guomu-kimi-v1`（`messages[]` 透传）。未装扩展时站内提示侧载；已装可一键启用 **免 Key 公共通道**（Kilo / Pollinations，**不是** Kimi 会员）。
+- **普通网页**：「跟随解读」**默认关闭**。须在设置里显式开启并确认披露后，才会在切页时自动解读（正文够长、通道已开通、同 tab+URL+内容指纹只跑一次）。**不会**在打开任意网页时自动弹出侧栏。
 - 过目域名上侧栏**不抢跑**；受限页 / 登录页 / 支付页跳过；用户手动提问会取消挂起的自动任务。
 
 ## v0.9.10
@@ -49,21 +49,13 @@
 - 内容桥可重装；`sendMessage` 全路径吞错
 - 本机 AI 补齐官方 output 语言；侧栏失效时提示关闭重开
 
-## v0.10.0（商店版）
-
-- **移除讯飞星火（Loomy）通道**：上架版不再包含该通道，也不含其应用级密钥
-- **权限收窄**：删掉 `http://*/*`；把 `https://*.pages.dev/*`（整个 Cloudflare Pages 域名空间）换成精确的 `https://onetone.pages.dev/*`
-- 名称改为「过目 Lookon」，版本 0.10.0
-- 隐私政策：`docs/lookon-privacy.md` → https://www.onetone.app/lookon-privacy.html
-- 商店文案与逐条权限理由：`STORE_LISTING.md`
-
 ## 1 分钟装上（开发者侧载）
 
 1. Chrome 打开 `chrome://extensions`
 2. 打开「开发者模式」
 3. 「加载已解压的扩展程序」→ 选本目录 `extensions/lookon`
 4. **点工具栏扩展图标** → 打开右侧 **Lookon**
-5. 优先选 **Kilo / Pollinations** 一键启用 → 打开任意网页 → 自动解读或手动总结
+5. 优先选 **Kilo / Pollinations** 一键启用 → 打开任意网页 → 手动总结；若需切页自动解读，在设置中开启「跟随解读」
 
 > 改完代码后请在 `chrome://extensions` 点本扩展的「重新加载」。若以前加载过 `onetone-kimi-bridge`，请移除旧目录后按新路径重载。
 
@@ -76,7 +68,7 @@
 
 ## 页面怎么调
 
-扩展会在 `my.onetone.app` / `onetone.pages.dev` / `localhost` 注入 bridge（`guomu-kimi-v1`）。过目站通过 `kimiBridge` 发 `messages[]`；也可引入 `page-client.js`：
+扩展会在 `my.onetone.app` / `*.pages.dev` / `localhost` 注入 bridge（`guomu-kimi-v1`）。过目站通过 `kimiBridge` 发 `messages[]`；也可引入 `page-client.js`：
 
 ```js
 const st = await LookonBridge.status();
@@ -84,10 +76,8 @@ if (!st.loggedIn) await LookonBridge.login();
 const { answer } = await LookonBridge.summarize(title, articleText);
 ```
 
-## 自检与打包
+## 自检
 
 ```bash
-node scripts/test-lookon.mjs          # 核心逻辑单测
-node scripts/shoot-lookon-store.mjs    # 真 Chrome 加载扩展 + 出商店截图
-node scripts/package-lookon-store.mjs  # 打包商店 zip（带 4 道闸：manifest / 权限 / 密钥 / zip 自检）
+node scripts/test-lookon.mjs
 ```

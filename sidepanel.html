@@ -27,17 +27,34 @@
         flex-direction: column;
         position: relative;
       }
-      .page-bar {
+      .page-head {
         flex: none;
-        padding: 10px 12px;
+        padding: 12px 14px 11px;
         border-bottom: 1px solid var(--line);
-        background: var(--card);
-        font-size: 12px;
-        color: #444;
+        background: linear-gradient(180deg, #fff 0%, #f7f7f5 100%);
+      }
+      .page-head-title {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 650;
+        letter-spacing: -0.01em;
+        color: var(--ink);
+        line-height: 1.35;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        word-break: break-word;
+      }
+      .page-head-sub {
+        margin: 4px 0 0;
+        font-size: 11px;
+        color: var(--muted);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
       }
+      .page-head-sub[hidden] { display: none !important; }
       #log {
         flex: 1; min-height: 0; overflow: auto;
         padding: 10px 12px; display: flex; flex-direction: column; gap: 12px;
@@ -245,7 +262,11 @@
         font: 600 18px/1.2 ui-monospace, Consolas, monospace;
         letter-spacing: .06em; margin: 8px 0;
       }
-      .auth-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+      #smsHost label {
+        display: flex; flex-direction: column; gap: 4px;
+        font-size: 11px; color: var(--muted); margin-bottom: 8px;
+      }
+      .sms-acts, .auth-acts { display: flex; gap: 8px; flex-wrap: wrap; }
       .sheet {
         position: absolute; inset: 0; background: rgba(0,0,0,.28);
         display: flex; align-items: flex-end; justify-content: center; z-index: 50;
@@ -300,6 +321,25 @@
       }
       .auth-ok p { margin: 0 0 8px; font-size: 14px; }
       .auth-ok .auth-hint { margin-bottom: 16px; }
+      .pref-adv {
+        margin: 0 0 12px;
+        border: 1px solid var(--line, #e5e5e5);
+        border-radius: 10px;
+        padding: 0 10px 4px;
+        background: transparent;
+      }
+      .pref-adv > summary {
+        cursor: pointer;
+        list-style: none;
+        padding: 10px 2px;
+        font-size: 12px;
+        color: var(--muted);
+        user-select: none;
+      }
+      .pref-adv > summary::-webkit-details-marker { display: none; }
+      .pref-adv > summary::before { content: '▸ '; }
+      .pref-adv[open] > summary::before { content: '▾ '; }
+      .pref-adv .sheet-note { margin-top: 4px; }
       .pref-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
       .pref-row label {
         display: flex; align-items: center; gap: 6px;
@@ -309,7 +349,10 @@
     </style>
   </head>
   <body>
-    <div id="pageCtx" class="page-bar" title="">当前页：检测中…</div>
+    <header class="page-head" id="pageHead">
+      <h1 id="pageCtx" class="page-head-title" title="">检测当前页…</h1>
+      <p id="pageHost" class="page-head-sub" hidden></p>
+    </header>
     <div id="log" aria-live="polite"></div>
 
     <div class="composer">
@@ -317,7 +360,7 @@
       <div class="ask-box">
         <textarea id="q" rows="2" placeholder="针对本文提问…" title="就当前页提问"></textarea>
         <div class="ask-tools">
-          <button type="button" class="icon-btn" id="btnClip" title="收藏到过目" aria-label="收藏">
+          <button type="button" class="icon-btn" id="btnClip" title="收藏到过目" aria-label="收藏" hidden>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
           </button>
           <button type="button" class="icon-btn" id="btnClear" title="清空对话" aria-label="清空">
@@ -437,7 +480,44 @@
           <label data-key="ctrlEnter"><input type="radio" name="sendKey" value="ctrlEnter" /> Ctrl+Enter 发送</label>
           <label data-key="shiftEnter"><input type="radio" name="sendKey" value="shiftEnter" /> Shift+Enter 发送</label>
         </div>
-        <p class="sheet-note">自动解读默认模板</p>
+        <p class="sheet-note">静默读取（过目抽全文时按文章网站授权，不必打开原文；仅 HTTPS）</p>
+        <div class="pref-row" id="silentReadPrefs">
+          <button type="button" class="primary" id="btnSilentRead">允许读取当前待授权站点</button>
+          <button type="button" class="ghost" id="btnSilentReadAll">允许所有 HTTPS 网站（高级）</button>
+        </div>
+        <p class="sheet-note" id="silentReadHint">默认只申请正在抽取的那一个网站；「所有 HTTPS 网站」会显著扩大可读范围，仅高级用户使用。</p>
+        <p class="sheet-note">过目站联动（剪藏、官网桥接；默认关闭）</p>
+        <div class="pref-row" id="portalIntegrationPrefs">
+          <label><input type="checkbox" id="chkPortalIntegration" /> 开启过目站联动</label>
+        </div>
+        <p class="sheet-note" id="portalIntegrationHint">默认关闭。启用后可与 my.onetone.app 通信，并在你主动剪藏时交接标题、链接和可选摘要；浏览器会申请过目站主机权限。</p>
+        <p class="sheet-note">阅读增强（一次开启跟随解读、Jina、后台开页、公共备用）</p>
+        <div class="pref-row" id="readingBoostPrefs">
+          <label><input type="checkbox" id="chkReadingBoost" /> 开启阅读增强</label>
+        </div>
+        <p class="sheet-note" id="readingBoostHint">默认关闭。开启后：切页可自动解读；允许 Jina；抽全文失败时可后台打开原文；Kilo 失败可改用 Pollinations。可随时关闭。</p>
+        <details class="pref-adv" id="prefAdvReading">
+          <summary>细分设置（高级）</summary>
+          <p class="sheet-note">跟随解读（侧栏打开 / 切页时自动解读当前页）</p>
+          <div class="pref-row" id="autoFollowPrefs">
+            <label><input type="checkbox" id="chkAutoFollow" /> 开启跟随解读</label>
+          </div>
+          <p class="sheet-note" id="autoFollowHint">开启后会读取正文、标题与 URL，并发送给当前选择的模型服务商。</p>
+          <p class="sheet-note">允许把文章网址发给 Jina（r.jina.ai）做公开页正文提取</p>
+          <div class="pref-row">
+            <label><input type="checkbox" id="chkJinaConsent" /> 允许使用 Jina 提取</label>
+          </div>
+          <p class="sheet-note">后台打开原文抽取（静默抓取失败时短暂开标签渲染 SPA）</p>
+          <div class="pref-row">
+            <label><input type="checkbox" id="chkBgTabExtract" /> 允许后台打开原文抽取</label>
+          </div>
+          <p class="sheet-note" id="bgTabExtractHint">开启后标签栏可能闪一下后台页，读完即关。</p>
+          <p class="sheet-note">公共通道备用：Kilo 失败时是否改用 Pollinations</p>
+          <div class="pref-row">
+            <label><input type="checkbox" id="chkPublicFailover" /> 允许公共通道自动备用</label>
+          </div>
+        </details>
+        <p class="sheet-note">跟随解读默认模板</p>
         <div class="pref-row" id="autoTplPrefs"></div>
         <p class="sheet-note">提示模板（芯片点击即发送；内置可改可删）</p>
         <div class="sheet-list" id="tplList"></div>
@@ -468,13 +548,23 @@
       </div>
     </div>
 
+    <div class="sheet is-center" id="sheetSilent" hidden>
+      <div class="sheet-card">
+        <div class="sheet-hd"><h2>允许读取该站？</h2></div>
+        <p class="sheet-note" id="silentSheetNote">过目正在抽取一篇文章的全文，需要读取该文章所在网站。<br/>点击下方按钮后，Chrome 会弹出权限确认；仅授权这一站点。</p>
+        <div class="lane-acts">
+          <button type="button" class="primary" id="btnSilentAllow">允许读取该站</button>
+          <button type="button" class="ghost" id="btnSilentLater">稍后</button>
+        </div>
+      </div>
+    </div>
+
     <div class="sheet is-center" id="sheetClear" hidden>
       <div class="sheet-card">
         <div class="sheet-hd"><h2>清空对话？</h2></div>
-        <p class="sheet-note">清空后不可恢复。<br/>可先导出文档，或注册「过目」收藏保存。</p>
+        <p class="sheet-note">清空后不可恢复。<br/>可先导出文档。</p>
         <div class="lane-acts" style="margin-bottom:8px">
           <button type="button" class="ghost" id="btnClearExport">导出文档</button>
-          <button type="button" class="ghost" id="btnClearPortal">去过目</button>
         </div>
         <div class="lane-acts">
           <button type="button" class="primary" id="btnClearConfirm" style="background:var(--danger);border-color:var(--danger)">清空</button>
@@ -506,8 +596,8 @@
     </div>
 
     <div class="toast" id="toast" hidden></div>
-    <script src="sidepanel-boot.js?v=0.10.0"></script>
-    <script src="raccoon-qr.js?v=0.10.0"></script>
-    <script type="module" src="sidepanel.js?v=0.10.0"></script>
+    <script src="sidepanel-boot.js?v=0.10.14"></script>
+    <script src="raccoon-qr.js?v=0.10.14"></script>
+    <script type="module" src="sidepanel.js?v=0.10.14"></script>
   </body>
 </html>

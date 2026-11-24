@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "过目 Lookon",
-  "short_name": "过目",
-  "description": "在 Chrome 右侧栏总结当前网页：页面解读、要点提炼、通俗讲解、译成中文。免填 API Key，Token 只存本机。",
-  "version": "0.10.0",
+  "name": "Lookon",
+  "short_name": "Lookon",
+  "description": "Lookon (过目) side panel: summarize the current page, clip to the reader, switch model channels. Tokens stay on device.",
+  "version": "0.10.30",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -11,7 +11,7 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "打开过目",
+    "default_title": "Open Lookon",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
@@ -36,31 +36,21 @@
     "declarativeNetRequestWithHostAccess"
   ],
   "host_permissions": [
-    "https://*/*",
-    "https://www.kimi.com/*",
     "https://*.kimi.com/*",
     "https://kimi.moonshot.cn/*",
-    "https://my.onetone.app/*",
-    "https://onetone.pages.dev/*",
     "https://ai-gateway.kilo.ai/*",
     "https://text.pollinations.ai/*",
+    "https://*.pollinations.ai/*",
     "https://xiaohuanxiong.com/*",
+    "https://*.xiaohuanxiong.com/*",
     "https://copilot.tencent.com/*",
     "https://opencode.ai/*",
     "https://console.opencode.ai/*",
-    "http://localhost/*",
-    "http://127.0.0.1/*"
+    "https://r.jina.ai/*"
   ],
-  "content_scripts": [
-    {
-      "matches": [
-        "https://my.onetone.app/*",
-        "https://onetone.pages.dev/*",
-        "http://localhost/*",
-        "http://127.0.0.1/*"
-      ],
-      "js": ["content-bridge.js"],
-      "run_at": "document_start"
-    }
+  "optional_host_permissions": [
+    "https://*/*",
+    "https://my.onetone.app/*",
+    "https://onetone.pages.dev/*"
   ]
 }

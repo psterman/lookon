@@ -27,34 +27,19 @@ export const PROVIDERS = [
     hint: '第三方公共通道，免填 Key（非 Kimi 会员）',
     baseUrl: 'https://text.pollinations.ai/openai',
     apiKey: 'none',
-    models: [
-      { id: 'gpt-oss-20b', label: 'GPT-OSS 20B' },
-      { id: 'openai', label: 'OpenAI 路由' },
-    ],
+    // openai 路由常回 402（需额度），不再挂出；保留 gpt-oss 免费可用
+    models: [{ id: 'gpt-oss-20b', label: 'GPT-OSS 20B' }],
     defaultModel: 'gpt-oss-20b',
   },
-  {
-    id: 'chrome_ai',
-    label: 'Chrome 本机 AI',
-    shortLabel: '本机 AI',
-    group: 'instant',
-    connectKind: 'chrome_ai',
-    connectLabel: '检测并启用',
-    hint: '本机 Gemini Nano，不上传；需 Chrome 较新版本',
-    models: [
-      { id: 'nano-auto', label: '本机自动' },
-      { id: 'nano-summarize', label: '本机摘要优先' },
-    ],
-    defaultModel: 'nano-auto',
-  },
+  // chrome_ai / Gemini 本机：开通链路不稳（超时/需扩展页手势），暂不下发
   {
     id: 'raccoon',
-    label: '小浣熊（微信扫码）',
-    shortLabel: '小浣熊',
+    label: '商汤（微信扫码）',
+    shortLabel: '商汤',
     group: 'login',
     connectKind: 'wechat_qr',
-    connectLabel: '微信扫码登录',
-    hint: '侧栏出码 → 微信扫一扫 → 开通后可切模型',
+    connectLabel: '微信扫码开通',
+    hint: '点选后在过目内出示二维码，微信扫一扫即可绑定',
     baseUrl: 'https://xiaohuanxiong.com/api/web/llm/v2',
     models: [
       { id: 'sn-sensenova-6-8-flash-lite', label: '日日新 Flash Lite' },

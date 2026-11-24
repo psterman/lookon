@@ -4,6 +4,11 @@
   // 代数：扩展重载后 executeScript 可再注入；旧 handler 见到代数变化即停手
   var myGen = (globalThis.__lookonBridgeGen = (globalThis.__lookonBridgeGen || 0) + 1);
   globalThis.__lookonBridgeInstalled = true;
+  try {
+    globalThis.__lookonBridgeVer = chrome.runtime.getManifest().version;
+  } catch (_) {
+    globalThis.__lookonBridgeVer = '';
+  }
 
   var SOURCE_IN = 'lookon';
   var SOURCE_OUT = 'lookon-bridge';
@@ -37,6 +42,7 @@
       if (result && result.content != null) out.content = result.content;
       else if (result && result.answer != null) out.content = result.answer;
       if (result && result.text != null) out.text = result.text;
+      if (result && result.html != null) out.html = result.html;
       if (result && result.title != null) out.title = result.title;
       if (result && result.url != null) out.url = result.url;
       if (result && result.chars != null) out.chars = result.chars;
@@ -51,6 +57,16 @@
       if (result && result.model != null) out.model = result.model;
       if (result && result.version != null) out.version = result.version;
       if (result && result.loggedIn != null) out.loggedIn = !!result.loggedIn;
+      // 开通/扫码：门户靠这些字段原地弹窗，漏传会变成「通道处理中」
+      if (result && result.action != null) out.action = result.action;
+      if (result && result.authUrl != null) out.authUrl = result.authUrl;
+      if (result && result.pendingId != null) out.pendingId = result.pendingId;
+      if (result && result.expiresAt != null) out.expiresAt = result.expiresAt;
+      if (result && result.ready != null) out.ready = !!result.ready;
+      if (result && result.status != null) out.status = result.status;
+      if (result && result.userCode != null) out.userCode = result.userCode;
+      if (result && result.openSidepanel != null) out.openSidepanel = !!result.openSidepanel;
+      if (result && result.openSetup != null) out.openSetup = !!result.openSetup;
       if (!out.ok && !out.error) out.error = 'bridge_error';
       window.postMessage(out, location.origin);
     } catch (_) {
@@ -62,12 +78,18 @@
     if (action === 'status') return 'status';
     if (action === 'login') return 'connect';
     if (action === 'chat') return 'chat';
+    if (action === 'warm_kimi' || action === 'warm') return 'warm_kimi';
     if (action === 'page_text') return 'page_text';
+    if (action === 'bg_tab_extract') return 'bg_tab_extract';
+    if (action === 'reading_boost') return 'reading_boost';
     if (action === 'pref' || action === 'sync_pref') return 'pref';
     if (action === 'clips_pending') return 'clips_pending';
     if (action === 'clips_ack') return 'clips_ack';
     if (action === 'clip_prefs') return 'clip_prefs';
     if (action === 'set_provider') return 'set_provider';
+    if (action === 'raccoon_poll') return 'raccoon_poll';
+    if (action === 'zen_poll') return 'zen_poll';
+    if (action === 'workbuddy_poll' || action === 'wb_poll') return 'workbuddy_poll';
     return '';
   }
 
@@ -85,8 +107,22 @@
       safeCb(cb, { ok: false, error: 'extension_reloaded' });
       return;
     }
+    // SW 挂死时 chrome 回调永不来；chat 必须有本地超时（别干等过目 210s）
+    var done = false;
+    var waitMs = msg && msg.type === 'chat' ? 60000 : msg && msg.type === 'page_text' ? 95000 : 20000;
+    var timer = setTimeout(function () {
+      if (done) return;
+      done = true;
+      safeCb(cb, {
+        ok: false,
+        error: msg && msg.type === 'chat' ? 'openai_chat_timeout' : 'bridge_timeout',
+      });
+    }, waitMs);
     try {
       bridge.fn.call(bridge.rt, msg, function (resp) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
         try {
           var alive = getSendMessage();
           if (!alive) {
@@ -115,6 +151,9 @@
         }
       });
     } catch (e) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
       safeCb(cb, {
         ok: false,
         error: String((e && e.message) || e || 'send_failed'),
@@ -158,11 +197,33 @@
           if (data.text) payload.text = String(data.text);
           if (data.question) payload.question = String(data.question);
           if (data.streamToken) payload.streamToken = String(data.streamToken);
+          // 不等 SW：先推一包，过目页立刻离开「等待首包」（SW/delta 丢了也能动）
+          if (payload.streamToken) {
+            try {
+              window.postMessage(
+                {
+                  channel: GUOMU_CH,
+                  direction: 'delta',
+                  streamToken: payload.streamToken,
+                  text: '（正在生成…）',
+                },
+                location.origin
+              );
+            } catch (_) {
+              /* ignore */
+            }
+          }
         } else if (type === 'page_text') {
-          payload = { url: data.url ? String(data.url) : '' };
+          payload = {
+            url: data.url ? String(data.url) : '',
+            progressId: data.progressId ? String(data.progressId) : String(data.id || ''),
+          };
+        } else if (type === 'bg_tab_extract' || type === 'reading_boost') {
+          payload = { enable: !!data.enable };
         } else if (type === 'connect') {
           payload = {
             providerId: String(data.providerId || 'kilo').trim() || 'kilo',
+            preferEmbed: !!data.preferEmbed,
           };
         } else if (type === 'pref') {
           payload = {
@@ -187,6 +248,10 @@
             providerId: data.providerId ? String(data.providerId) : undefined,
             model: data.model ? String(data.model) : undefined,
           };
+        } else if (type === 'raccoon_poll' || type === 'zen_poll' || type === 'workbuddy_poll') {
+          payload = { pendingId: data.pendingId ? String(data.pendingId) : '' };
+        } else if (type === 'warm_kimi') {
+          payload = { forceSync: !!data.forceSync };
         }
         runtimeSend({ id: data.id, type: type, payload: payload }, function (resp) {
           var r = resp || { ok: false, error: 'no_response' };
@@ -213,17 +278,25 @@
               model: r.model || '',
               syncPref: r.syncPref || null,
               version: r.version || '',
+              // 门户 Gemini 开通进度条依赖此字段；漏传则卡片一直「点此开通」无进度
+              chromeAiProgress: r.chromeAiProgress || null,
+              chromeAi: r.chromeAi || null,
+              extensionId: r.extensionId || '',
+              readingBoost: !!r.readingBoost,
             });
             return;
           }
           if (r && !r.ok && (r.error === 'not_logged_in' || r.code === 'not_logged_in')) {
             r.error = '通道未开通：请在 Lookon 侧栏一键启用公共通道后再试';
           }
-          if (r && !r.ok && /openai_chat_empty/i.test(String(r.error || ''))) {
-            r.error = '模型没有返回内容，请换 Pollinations 或稍后重试';
+          if (r && !r.ok && /openai_chat_402|\b402\b/i.test(String(r.error || ''))) {
+            r.error = '波利 OpenAI 路由需额度（402），请改用 GPT-OSS 20B 或 Kilo';
           }
-          if (r && !r.ok && /openai_chat_timeout/i.test(String(r.error || ''))) {
-            r.error = '模型响应超时，请换 Pollinations 或稍后重试';
+          if (r && !r.ok && /openai_chat_empty/i.test(String(r.error || ''))) {
+            r.error = '模型没有返回内容，请换波利 GPT-OSS 或稍后重试';
+          }
+          if (r && !r.ok && /openai_chat_timeout|chat_stream_timeout/i.test(String(r.error || ''))) {
+            r.error = '模型响应超时，请换波利 GPT-OSS / Kilo 或稍后重试';
           }
           replyGuomu(data.id, r);
         });
@@ -283,16 +356,32 @@
       chrome.runtime.onMessage.addListener(function (msg) {
         try {
           if (!isCurrent() || !getSendMessage()) return;
-          if (!msg || msg.type !== 'chat_delta' || !msg.streamToken) return;
-          window.postMessage(
-            {
-              channel: GUOMU_CH,
-              direction: 'delta',
-              streamToken: String(msg.streamToken),
-              text: String(msg.text || ''),
-            },
-            location.origin
-          );
+          if (!msg || !msg.type) return;
+          if (msg.type === 'chat_delta' && msg.streamToken) {
+            window.postMessage(
+              {
+                channel: GUOMU_CH,
+                direction: 'delta',
+                streamToken: String(msg.streamToken),
+                text: String(msg.text || ''),
+              },
+              location.origin
+            );
+            return;
+          }
+          if (msg.type === 'page_text_progress' && msg.progressId) {
+            window.postMessage(
+              {
+                channel: GUOMU_CH,
+                direction: 'progress',
+                progressId: String(msg.progressId),
+                stage: String(msg.stage || ''),
+                label: String(msg.label || ''),
+                pct: Number(msg.pct) || 0,
+              },
+              location.origin
+            );
+          }
         } catch (_) {
           /* ignore */
         }
@@ -311,4 +400,5 @@
   } catch (_) {
     /* ignore */
   }
+
 })();

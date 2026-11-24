@@ -3,11 +3,49 @@ import {
   chromeAiChatOnce,
   chromeAiWarmup,
 } from './chrome-ai-core.js';
+import {
+  setChromeAiProgress,
+  clearChromeAiProgress,
+  pctFromProgressMessage,
+} from './chrome-ai-progress.js';
 import { renderMarkdownLite } from './md-lite.js';
 import { contentHash, autoCacheKey } from './auto-cache.js';
+import {
+  AUTO_FOLLOW_KEY,
+  AUTO_FOLLOW_CONSENT_V2_KEY,
+  resolveAutoFollowPref,
+} from './auto-follow-pref.js';
 
 const pageCtxEl = document.getElementById('pageCtx');
+const pageHostEl = document.getElementById('pageHost');
 const guideEl = document.getElementById('guide');
+
+function hostFromUrl(url) {
+  try {
+    return new URL(String(url || '')).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+function paintPageHead(title, url, fallback) {
+  const t = String(title || '').trim();
+  const u = String(url || '').trim();
+  pageSnap = { title: t, url: u };
+  pageCtxEl.textContent = t || u || fallback || '（无标题）';
+  pageCtxEl.title = u || t || '';
+  const host = hostFromUrl(u);
+  if (pageHostEl) {
+    if (host) {
+      pageHostEl.hidden = false;
+      pageHostEl.textContent = host;
+      pageHostEl.title = u;
+    } else {
+      pageHostEl.hidden = true;
+      pageHostEl.textContent = '';
+    }
+  }
+}
 const logEl = document.getElementById('log');
 const qEl = document.getElementById('q');
 const providerEl = document.getElementById('provider');
@@ -40,6 +78,7 @@ const toastEl = document.getElementById('toast');
 const sheetClip = document.getElementById('sheetClip');
 const sheetManage = document.getElementById('sheetManage');
 const sheetPrefs = document.getElementById('sheetPrefs');
+const sheetSilent = document.getElementById('sheetSilent');
 const sheetShare = document.getElementById('sheetShare');
 const sheetExport = document.getElementById('sheetExport');
 const sheetClear = document.getElementById('sheetClear');
@@ -47,6 +86,8 @@ const clipColumnList = document.getElementById('clipColumnList');
 
 let busy = false;
 let lastStatus = null;
+let portalIntegration = false;
+const PENDING_PAGE_INTERPRET_KEY = 'lookon_pending_page_interpret';
 let raccoonPollTimer = 0;
 let raccoonPendingId = '';
 let zenPollTimer = 0;
@@ -98,13 +139,24 @@ const ACT_ICONS = {
   export: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
 };
 
-const MIN_AUTO_CHARS = 280;
-const AUTO_DELAY_MS = 800;
+const MIN_AUTO_CHARS = 120;
+const AUTO_DELAY_MS = 600;
+const AUTO_SHORT_RETRY_MS = 1800;
+const AUTO_SHORT_RETRY_MAX = 4;
 const PORTAL_URL = 'https://my.onetone.app/';
 const TPL_KEY = 'lookon_templates';
 const SEND_KEY = 'lookon_send_shortcut';
 const AUTO_TPL_KEY = 'lookon_auto_template';
 const HIDDEN_TPL_KEY = 'lookon_hidden_templates';
+const JINA_CONSENT_KEY = 'lookon_jina_consent';
+const PUBLIC_FAILOVER_KEY = 'lookon_public_failover';
+const BG_TAB_EXTRACT_KEY = 'lookon_bg_tab_extract';
+
+let autoFollowEnabled = false; // 默认关：须设置里显式开启并确认披露
+let jinaConsent = false;
+let publicFailover = false;
+let bgTabExtract = false;
+let autoShortRetries = Object.create(null);
 
 function normalizeSendShortcut(v) {
   if (v === 'ctrlEnter' || v === 'shiftEnter') return v;
@@ -124,7 +176,7 @@ function isGuomuReaderUrl(url) {
   try {
     const u = new URL(String(url || ''));
     const h = u.hostname.toLowerCase();
-    if (h === 'my.onetone.app' || h === 'onetone.pages.dev') return true;
+    if (h === 'my.onetone.app' || h.endsWith('.pages.dev')) return true;
     if (h === 'localhost' || h === '127.0.0.1') {
       return /portal|digest|reader|guomu|过目/i.test(u.pathname + u.hash);
     }
@@ -160,10 +212,17 @@ function send(type, payload) {
     if (typeof fn !== 'function') {
       return Promise.resolve({ ok: false, error: 'extension_reloaded' });
     }
-    return Promise.resolve(fn.call(chrome.runtime, { type, payload })).catch((e) => ({
-      ok: false,
-      error: String((e && e.message) || e || 'send_failed'),
-    }));
+    return Promise.resolve(fn.call(chrome.runtime, { type, payload }))
+      .then((res) => {
+        if (res == null) {
+          return { ok: false, error: 'no_response' };
+        }
+        return res;
+      })
+      .catch((e) => ({
+        ok: false,
+        error: String((e && e.message) || e || 'send_failed'),
+      }));
   } catch (e) {
     return Promise.resolve({
       ok: false,
@@ -184,10 +243,10 @@ function providerIconSvg(id) {
           : id === 'workbuddy'
             ? 'workbuddy.png'
             : id === 'opencode_zen'
-              ? 'opencode.png'
-              : id === 'kimi_web'
-                ? 'kimi.png'
-                : '';
+                ? 'opencode.png'
+                : id === 'kimi_web'
+                  ? 'kimi.png'
+                  : '';
   if (file) {
     return `<span class="p-ico p-ico-img" title=""><img src="icons/providers/${file}" alt="" /></span>`;
   }
@@ -284,11 +343,7 @@ function hideQr() {
   if (!anyAuthPanelOn()) hideAuth();
 }
 function hideZen() {
-  zenPendingId = '';
-  if (zenPollTimer) {
-    clearTimeout(zenPollTimer);
-    zenPollTimer = 0;
-  }
+  // 只关 UI；pending / 后台轮询继续（同 WorkBuddy），否则授权回来永远验不成
   zenQr.innerHTML = '';
   zenCode.textContent = '';
   zenHost.classList.remove('is-on');
@@ -300,12 +355,10 @@ function hideWb() {
   if (!anyAuthPanelOn()) hideAuth();
 }
 function hideAllAuthUi() {
-  raccoonPendingId = '';
-  zenPendingId = '';
+  // 关面板：清 UI；OpenCode/WorkBuddy 的 pending 留给后台 poll（showZen 也会调这里）
   if (raccoonPollTimer) clearTimeout(raccoonPollTimer);
-  if (zenPollTimer) clearTimeout(zenPollTimer);
-  raccoonPollTimer = zenPollTimer = 0;
-  // WorkBuddy：关面板不停 poll，后台 status/chat 也会继续捞 token
+  raccoonPollTimer = 0;
+  raccoonPendingId = '';
   qrFrame.innerHTML = '';
   zenQr.innerHTML = '';
   zenCode.textContent = '';
@@ -534,6 +587,117 @@ function rebuildTemplates(custom) {
   templates = builtins.concat(extras);
 }
 
+function readingBoostAllOn() {
+  return !!(autoFollowEnabled && jinaConsent && bgTabExtract && publicFailover);
+}
+
+function readingBoostAnyOn() {
+  return !!(autoFollowEnabled || jinaConsent || bgTabExtract || publicFailover);
+}
+
+function paintBoostMaster() {
+  const boost = document.getElementById('chkReadingBoost');
+  if (!boost) return;
+  const all = readingBoostAllOn();
+  const any = readingBoostAnyOn();
+  boost.checked = all;
+  boost.indeterminate = !all && any;
+  const hint = document.getElementById('readingBoostHint');
+  if (hint) {
+    hint.textContent = all
+      ? '已全部开启。关闭总开关可一次关掉跟随解读、Jina、后台开页与公共备用。'
+      : any
+        ? '部分开启（见下方细分）。勾选总开关可一次全部开启并确认披露。'
+        : '默认关闭。开启后：切页可自动解读；允许 Jina；抽全文失败时可后台打开原文；Kilo 失败可改用 Pollinations。可随时关闭。';
+  }
+}
+
+function paintPortalIntegration() {
+  const chk = document.getElementById('chkPortalIntegration');
+  if (chk) chk.checked = !!portalIntegration;
+  const hint = document.getElementById('portalIntegrationHint');
+  if (hint) {
+    hint.textContent = portalIntegration
+      ? '已开启：可与 my.onetone.app 通信；主动剪藏时交接标题、链接和可选摘要。关闭后停止桥接与剪藏菜单。'
+      : '默认关闭。启用后可与 my.onetone.app 通信，并在你主动剪藏时交接标题、链接和可选摘要；浏览器会申请过目站主机权限。';
+  }
+  if (btnClip) btnClip.hidden = !portalIntegration;
+}
+
+async function applyPortalIntegration(on) {
+  const r = await send('portal_integration', { enable: !!on });
+  if (!r || !r.ok) {
+    portalIntegration = false;
+    paintPortalIntegration();
+    toast((r && (r.error || r.code)) || '未能开启过目站联动');
+    return false;
+  }
+  portalIntegration = !!r.enabled;
+  paintPortalIntegration();
+  toast(portalIntegration ? '已开启过目站联动' : '已关闭过目站联动');
+  if (portalIntegration) send('ensure_bridge').catch(() => {});
+  return portalIntegration;
+}
+
+async function maybeRunPendingPageInterpret() {
+  try {
+    const data = await chrome.storage.local.get(PENDING_PAGE_INTERPRET_KEY);
+    const pending = data[PENDING_PAGE_INTERPRET_KEY];
+    if (!pending || !pending.at) return;
+    await chrome.storage.local.remove(PENDING_PAGE_INTERPRET_KEY);
+    if (Date.now() - Number(pending.at) > 60_000) return;
+    const tpl = templates.find((t) => t.id === '__page_interpret__') || templates[0];
+    const prompt = (tpl && tpl.prompt) || '__page_interpret__';
+    await ask(prompt, { auto: false, silentUser: false });
+  } catch {
+    /* ignore */
+  }
+}
+
+function paintFollowPrefs() {
+  const chk = document.getElementById('chkAutoFollow');
+  if (chk) chk.checked = !!autoFollowEnabled;
+  const jina = document.getElementById('chkJinaConsent');
+  if (jina) jina.checked = !!jinaConsent;
+  const bg = document.getElementById('chkBgTabExtract');
+  if (bg) bg.checked = !!bgTabExtract;
+  const fo = document.getElementById('chkPublicFailover');
+  if (fo) fo.checked = !!publicFailover;
+  paintBoostMaster();
+}
+
+async function applyReadingBoost(on) {
+  if (on) {
+    autoFollowEnabled = true;
+    jinaConsent = true;
+    bgTabExtract = true;
+    publicFailover = true;
+    await chrome.storage.local.set({
+      [AUTO_FOLLOW_KEY]: true,
+      [AUTO_FOLLOW_CONSENT_V2_KEY]: true,
+      [JINA_CONSENT_KEY]: true,
+      [BG_TAB_EXTRACT_KEY]: true,
+      [PUBLIC_FAILOVER_KEY]: true,
+    });
+    toast('已开启阅读增强');
+    maybeAutoPageInterpret().catch(() => {});
+  } else {
+    autoFollowEnabled = false;
+    jinaConsent = false;
+    bgTabExtract = false;
+    publicFailover = false;
+    await chrome.storage.local.set({
+      [AUTO_FOLLOW_KEY]: false,
+      [JINA_CONSENT_KEY]: false,
+      [BG_TAB_EXTRACT_KEY]: false,
+      [PUBLIC_FAILOVER_KEY]: false,
+    });
+    toast('已关闭阅读增强');
+    cancelAutoInterpret();
+  }
+  paintFollowPrefs();
+}
+
 async function loadPrefs() {
   try {
     const data = await chrome.storage.local.get([
@@ -542,6 +706,11 @@ async function loadPrefs() {
       AUTO_TPL_KEY,
       HIDDEN_TPL_KEY,
       TPL_OVERRIDES_KEY,
+      AUTO_FOLLOW_KEY,
+      AUTO_FOLLOW_CONSENT_V2_KEY,
+      JINA_CONSENT_KEY,
+      PUBLIC_FAILOVER_KEY,
+      BG_TAB_EXTRACT_KEY,
     ]);
     sendShortcut = normalizeSendShortcut(data[SEND_KEY]);
     hiddenTplIds = Array.isArray(data[HIDDEN_TPL_KEY])
@@ -556,14 +725,28 @@ async function loadPrefs() {
     autoTemplateId = templates.some((t) => t.id === want)
       ? want
       : (templates[0] && templates[0].id) || '__page_interpret__';
+    // 无 consent_v2 时强制关（清掉旧版自动写入的 true）；有同意后才尊重开关
+    const follow = resolveAutoFollowPref(data);
+    autoFollowEnabled = follow.enabled;
+    if (follow.migrateOff) {
+      chrome.storage.local.set({ [AUTO_FOLLOW_KEY]: false }).catch(() => {});
+    }
+    jinaConsent = data[JINA_CONSENT_KEY] === true;
+    publicFailover = data[PUBLIC_FAILOVER_KEY] === true;
+    bgTabExtract = data[BG_TAB_EXTRACT_KEY] === true;
   } catch {
     sendShortcut = 'enter';
     hiddenTplIds = [];
     tplOverrides = {};
     autoTemplateId = '__page_interpret__';
     templates = BUILTIN_TEMPLATES.slice();
+    autoFollowEnabled = false;
+    jinaConsent = false;
+    publicFailover = false;
+    bgTabExtract = false;
   }
   paintChips();
+  paintFollowPrefs();
 }
 
 async function saveCustomTemplates() {
@@ -659,6 +842,267 @@ function paintChips() {
   });
 }
 
+function paintSilentSheetCopy(st) {
+  const noteEl = document.getElementById('silentSheetNote');
+  const allowBtn = document.getElementById('btnSilentAllow');
+  const host = (st && (st.pendingHost || st.host)) || '';
+  if (noteEl) {
+    noteEl.innerHTML = host
+      ? `过目正在抽取全文，需要读取 <strong>${host}</strong>。<br/>点击下方按钮后 Chrome 会确认；仅授权这一站点，允许后将自动继续抽取。`
+      : '过目抽取全文需要读取文章所在网站。<br/>点击下方按钮后 Chrome 会确认；仅授权当前待抽取的站点。';
+  }
+  if (allowBtn) {
+    allowBtn.textContent = host ? `允许读取 ${host}` : '允许读取该站';
+  }
+}
+
+async function requestSilentRead(opts) {
+  opts = opts || {};
+  try {
+    const payload = opts.all ? { all: true } : { url: opts.url || '' };
+    const r = await send('silent_read_enable', payload);
+    if (r && r.granted) {
+      const who = r.host || (opts.all ? '所有 HTTPS 网站' : '该站');
+      note(`已允许读取${who}，过目将自动继续抽取`, 'sys');
+      if (sheetSilent) closeSheet(sheetSilent);
+      return true;
+    }
+    if (r && r.error === 'https_only') {
+      note('静默读取仅支持 HTTPS 站点', 'err');
+      return false;
+    }
+    note('未授予权限：可稍后在侧栏再点允许', 'err');
+    return false;
+  } catch (e) {
+    note(String((e && e.message) || e), 'err');
+    return false;
+  }
+}
+
+async function paintSilentReadPref() {
+  const btn = document.getElementById('btnSilentRead');
+  const btnAll = document.getElementById('btnSilentReadAll');
+  const hint = document.getElementById('silentReadHint');
+  let st = null;
+  try {
+    st = await send('silent_read_status');
+  } catch {
+    st = null;
+  }
+  const pendingHost = (st && st.pendingHost) || '';
+  const granted = !!(st && st.granted);
+  if (btn) {
+    btn.textContent = pendingHost
+      ? `允许读取 ${pendingHost}`
+      : granted
+        ? '已有站点授权'
+        : '允许读取当前待授权站点';
+    btn.classList.toggle('primary', !granted || !!pendingHost);
+    btn.classList.toggle('ghost', granted && !pendingHost);
+    btn.disabled = !pendingHost && granted;
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try {
+        if (!pendingHost && granted) return;
+        await requestSilentRead({ url: (st && st.pendingUrl) || '' });
+      } finally {
+        paintSilentReadPref();
+      }
+    };
+  }
+  if (btnAll) {
+    btnAll.onclick = async () => {
+      const ok = window.confirm(
+        '将申请读取所有 HTTPS 网站的权限，用于过目阅读器在未打开原文时静默抽取正文。正常流程只需授权当前文章所在网站。确定继续？'
+      );
+      if (!ok) return;
+      btnAll.disabled = true;
+      try {
+        await requestSilentRead({ all: true });
+      } finally {
+        btnAll.disabled = false;
+        paintSilentReadPref();
+      }
+    };
+  }
+  const clearBtnId = 'btnSilentReadClear';
+  let clearBtn = document.getElementById(clearBtnId);
+  const row = document.getElementById('silentReadPrefs');
+  if (row && !clearBtn) {
+    clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'ghost';
+    clearBtn.id = clearBtnId;
+    clearBtn.textContent = '清除已授权站点';
+    row.appendChild(clearBtn);
+  }
+  if (clearBtn) {
+    clearBtn.onclick = async () => {
+      clearBtn.disabled = true;
+      try {
+        await send('silent_read_disable');
+        note('已清除可选站点授权', 'sys');
+      } finally {
+        clearBtn.disabled = false;
+        paintSilentReadPref();
+      }
+    };
+  }
+  if (hint) {
+    hint.textContent = pendingHost
+      ? `待授权：${pendingHost}。点允许后 Chrome 会确认，过目抽取会自动继续。`
+      : granted
+        ? '已按站点授权过至少一处；新站点首次抽取时会再弹确认。'
+        : '过目抽取时按文章网站申请 HTTPS 权限，不会默认要「所有网站」。';
+  }
+  return granted;
+}
+
+async function enableChromeAiWithProgress() {
+  await setChromeAiProgress({
+    phase: 'checking',
+    pct: 0,
+    message: '正在检测 Gemini（本机）…',
+  });
+  note('正在检测 Gemini（本机）…', 'sys');
+  const avail = await chromeAiAvailability();
+  if (!avail.ready) {
+    await chrome.storage.local.set({
+      lookon_chrome_ai_device: {
+        ok: false,
+        at: Date.now(),
+        prompt: avail.prompt,
+        summarizer: avail.summarizer,
+      },
+    });
+    await send('set_ready', { providerId: 'chrome_ai', ready: false });
+    await setChromeAiProgress({
+      phase: 'error',
+      pct: 0,
+      message: `当前 Chrome/设备不支持 Gemini（Prompt:${avail.prompt} / Summarizer:${avail.summarizer}）`,
+    });
+    note(
+      `当前 Chrome/设备不支持 Gemini 本机（Prompt:${avail.prompt} / Summarizer:${avail.summarizer}）。请升级桌面版 Chrome，或改用 Kilo / 波利公共。`,
+      'err'
+    );
+    return { ok: false };
+  }
+  if (avail.needsDownload) {
+    await setChromeAiProgress({
+      phase: 'downloading',
+      pct: 1,
+      message: '正在下载 Gemini 本机模型…',
+    });
+    try {
+      await chromeAiWarmup((m) => {
+        const msg = String(m || '下载中…');
+        const pct = pctFromProgressMessage(msg);
+        setChromeAiProgress({
+          phase: 'downloading',
+          pct: pct == null ? undefined : pct,
+          message: msg,
+        }).catch(() => {});
+        toast(msg);
+      });
+    } catch (e) {
+      const em = String((e && e.message) || e);
+      if (em === 'chrome_ai_need_gesture') {
+        await setChromeAiProgress({
+          phase: 'need_gesture',
+          pct: 0,
+          message: '请在 Lookon 侧栏再点一次「检测并启用」以开始下载',
+        });
+        note('请再点一次「检测并启用」以开始下载 Gemini', 'err');
+        return { ok: false, needGesture: true };
+      }
+      await setChromeAiProgress({ phase: 'error', pct: 0, message: em });
+      throw e;
+    }
+  }
+  await chrome.storage.local.set({
+    lookon_chrome_ai_device: {
+      ok: true,
+      at: Date.now(),
+      prompt: avail.prompt,
+      summarizer: avail.summarizer,
+    },
+  });
+  await send('set_ready', { providerId: 'chrome_ai', ready: true });
+  await setChromeAiProgress({
+    phase: 'ready',
+    pct: 100,
+    message: 'Gemini 已就绪，可直接使用',
+  });
+  hideAllAuthUi();
+  if (modelPop) modelPop.hidden = true;
+  toast(avail.needsDownload ? 'Gemini 已启用（模型已就绪）' : 'Gemini 已启用');
+  // 短暂展示完成后清进度，避免门户一直挂着
+  setTimeout(() => clearChromeAiProgress().catch(() => {}), 4000);
+  return { ok: true };
+}
+
+let chromeAiEnableInflight = null;
+
+async function maybeFulfillChromeAiPending() {
+  if (chromeAiEnableInflight) return chromeAiEnableInflight;
+  chromeAiEnableInflight = (async () => {
+    try {
+      const data = await chrome.storage.local.get('lookon_pending_chrome_ai');
+      const pending = data.lookon_pending_chrome_ai;
+      if (!pending || typeof pending !== 'object') return;
+      await chrome.storage.local.remove('lookon_pending_chrome_ai');
+      const model = String(pending.model || 'nano-auto');
+      await send('set_provider', { providerId: 'chrome_ai', model });
+      await paintStatus();
+      const out = await enableChromeAiWithProgress();
+      if (out && out.needGesture && modelPop) modelPop.hidden = false;
+      await paintStatus();
+    } catch {
+      /* ignore */
+    }
+  })().finally(() => {
+    chromeAiEnableInflight = null;
+  });
+  return chromeAiEnableInflight;
+}
+
+try {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes.lookon_pending_chrome_ai) return;
+    if (changes.lookon_pending_chrome_ai.newValue) {
+      maybeFulfillChromeAiPending().catch(() => {});
+    }
+  });
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg && msg.type === 'chrome_ai_enable_now') {
+      maybeFulfillChromeAiPending().catch(() => {});
+    }
+  });
+} catch {
+  /* ignore */
+}
+
+async function maybePromptSilentSheet() {
+  let st = null;
+  try {
+    st = await send('silent_read_status');
+  } catch {
+    st = null;
+  }
+  const pendingUrl = (st && st.pendingUrl) || '';
+  if (!pendingUrl) return;
+  if (st && st.granted) {
+    try {
+      await chrome.storage.local.remove('lookon_prompt_silent');
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  paintSilentSheetCopy(st);
+  if (sheetSilent) openSheet(sheetSilent);
+}
+
 function openPrefsSheet() {
   const row = document.getElementById('sendKeyPrefs');
   row.querySelectorAll('label').forEach((lab) => {
@@ -668,6 +1112,8 @@ function openPrefsSheet() {
     const input = lab.querySelector('input');
     if (input) input.checked = on;
   });
+  paintSilentReadPref();
+  paintFollowPrefs();
   paintAutoTplPrefs();
   paintTplList();
   openSheet(sheetPrefs);
@@ -767,20 +1213,34 @@ function paintModelPick(s) {
 }
 
 function paintLanePop(s) {
-  const list = s.providers || [];
+  s = s || {};
+  const list = Array.isArray(s.providers) ? s.providers : [];
   const active = list.find((p) => p.id === s.providerId) || list[0];
   const cur = s.model || (active && active.defaultModel);
+  if (!providerListEl) return;
   providerListEl.innerHTML = '';
   if (modelListEl) {
     modelListEl.innerHTML = '';
     modelListEl.hidden = true;
+  }
+  if (!list.length) {
+    const tip = document.createElement('p');
+    tip.className = 'sheet-note';
+    tip.textContent = s.ok === false || s.error
+      ? `通道列表加载失败：${s.error || 'unknown'}（关闭侧栏再开，或到 chrome://extensions 重新加载 Lookon）`
+      : '正在加载通道…若一直空白，请到 chrome://extensions 重新加载 Lookon';
+    providerListEl.appendChild(tip);
   }
   list.forEach((p) => {
     const on = p.id === (active && active.id);
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'check-item' + (on ? ' is-on' : '');
-    const status = p.ready ? ' · 已开通' : ' · 未开通';
+    const status = p.ready
+      ? ' · 已开通'
+      : p.unsupported || p.deviceUnsupported
+        ? ' · 此机不支持'
+        : ' · 未开通';
     b.innerHTML = `<span class="dot"></span><span class="meta"><span class="name">${providerIconSvg(
       p.id
     )}<span>${shortLabel(p)}${status}</span></span></span>`;
@@ -814,7 +1274,12 @@ function paintLanePop(s) {
         const tip = document.createElement('p');
         tip.className = 'sheet-note';
         tip.style.marginLeft = '18px';
-        tip.textContent = '通道未开通，开通后再选模型';
+        tip.textContent =
+          p.id === 'chrome_ai'
+            ? p.unsupported || p.deviceUnsupported
+              ? '此 Chrome/设备不支持 Gemini 本机。请升级桌面版 Chrome，或改用 Kilo / 波利公共；也可再点「检测并启用」重试。'
+              : '点下方「检测并启用」，或从过目选 Gemini 打开专用开通页。老版本/设备不支持会标明。'
+            : '通道未开通，开通后再选模型';
         providerListEl.appendChild(tip);
       } else {
         models.forEach((m) => {
@@ -840,7 +1305,7 @@ function paintLanePop(s) {
       active.ready && active.id === 'workbuddy'
         ? '同步模型'
         : active.ready
-          ? '重新开通'
+      ? '重新开通'
           : s.wbPending && active.id === 'workbuddy'
             ? '等待登录…'
             : active.connectLabel || '开通';
@@ -854,29 +1319,60 @@ function paintCheckLists(s) {
   paintLanePop(s);
 }
 
+async function refreshPageCtxMeta() {
+  try {
+    const page = await send('active_page_meta');
+    if (page && page.ok) {
+      paintPageHead(page.title, page.url);
+      return page;
+    }
+    paintPageHead('', '', '无法读取当前页');
+  } catch {
+    paintPageHead('', '', '当前页检测失败');
+  }
+  return null;
+}
+
 async function refreshPageCtx() {
   try {
     const page = await send('active_page');
     if (page && page.ok) {
-      pageSnap = { title: page.title || '', url: page.url || '' };
-      pageCtxEl.textContent = pageSnap.title || pageSnap.url || '（无标题）';
-      pageCtxEl.title = pageSnap.url || pageSnap.title || '';
+      paintPageHead(page.title, page.url);
       return page;
     }
-    pageCtxEl.textContent = '无法读取当前页';
+    paintPageHead('', '', '无法读取当前页');
   } catch {
-    pageCtxEl.textContent = '当前页检测失败';
+    paintPageHead('', '', '当前页检测失败');
   }
   return null;
 }
 
 async function paintStatus() {
-  const s = await send('status');
+  let s;
+  try {
+    s = await Promise.race([
+      send('status'),
+      new Promise((resolve) =>
+        setTimeout(() => resolve({ ok: false, error: 'status_timeout', providers: [] }), 10000)
+      ),
+    ]);
+  } catch (e) {
+    s = { ok: false, error: String((e && e.message) || e || 'status_failed'), providers: [] };
+  }
+  if (!s || typeof s !== 'object') {
+    s = { ok: false, error: 'no_response', providers: [] };
+  }
+  if (!Array.isArray(s.providers)) s.providers = [];
   lastStatus = s;
-  fillHiddenSelects(s);
-  paintCheckLists(s);
+  portalIntegration = !!s.portalIntegration;
+  paintPortalIntegration();
+  try {
+    fillHiddenSelects(s);
+    paintCheckLists(s);
+  } catch (e) {
+    note('通道列表绘制失败：' + String((e && e.message) || e), 'err');
+  }
   if (guideEl) guideEl.hidden = true;
-
   // 恢复 / 续跑 WorkBuddy 轮询（关面板后仍继续）
   if (s.wbPending && s.wbPending.pendingId) {
     if (wbPendingId !== s.wbPending.pendingId || !wbPollTimer) {
@@ -1064,9 +1560,7 @@ async function ask(question, opts) {
     const page = await send('active_page');
     if (!page || !page.ok) throw new Error((page && page.error) || 'read_page_failed');
     if (opts.auto && myGen !== autoGen) return;
-    pageSnap = { title: page.title || '', url: page.url || '' };
-    pageCtxEl.textContent = pageSnap.title || '（无标题）';
-    pageCtxEl.title = pageSnap.url || '';
+    paintPageHead(page.title, page.url);
 
     let answer = '';
     if (providerEl.value === 'chrome_ai') {
@@ -1079,16 +1573,16 @@ async function ask(question, opts) {
       });
       answer = local && local.answer;
     } else {
-      const res = await send('chat', {
-        title: page.title,
-        text: page.text,
-        question: question || '__summarize__',
-        providerId: providerEl.value,
-        model: modelEl.value,
+    const res = await send('chat', {
+      title: page.title,
+      text: page.text,
+      question: question || '__summarize__',
+      providerId: providerEl.value,
+      model: modelEl.value,
         streamToken,
-      });
-      if (opts.auto && myGen !== autoGen) return;
-      if (!res.ok) throw new Error(res.error || 'chat_failed');
+    });
+    if (opts.auto && myGen !== autoGen) return;
+    if (!res.ok) throw new Error(res.error || 'chat_failed');
       answer = res.answer;
     }
     if (opts.auto && myGen !== autoGen) return;
@@ -1105,13 +1599,13 @@ async function ask(question, opts) {
         note('通道刚开通成功，请再点一次发送', 'sys');
       } else {
         note(
-          opts.auto
+        opts.auto
             ? '通道未开通，已跳过自动解读'
             : active && active.id === 'workbuddy' && s.wbPending
               ? 'WorkBuddy 仍在等待网页登录完成：浏览器显示登录成功后，回到侧栏等「已开通」再发'
               : '当前通道未开通，请先开通',
-          'err'
-        );
+        'err'
+      );
       }
       if (lastStatus) paintLanePop(lastStatus);
       modelPop.hidden = false;
@@ -1123,13 +1617,13 @@ async function ask(question, opts) {
         }
       }
     } else if (msg === 'chrome_ai_unavailable' || msg === 'chrome_ai_use_panel') {
-      note('本机 AI 不可用（需支持 Gemini Nano 的 Chrome）。可改用 Kilo / Pollinations', 'err');
+      note('Gemini 本机不可用（需较新桌面版 Chrome）。可改用 Kilo / 波利公共', 'err');
       await send('set_ready', { providerId: 'chrome_ai', ready: false });
     } else if (msg === 'chrome_ai_need_gesture') {
       note(
         opts.auto
-          ? '本机模型需先点侧栏「开通」完成下载，已跳过自动解读'
-          : '本机模型需在点击操作下开始下载：请打开通道列表点「开通」',
+          ? 'Gemini 模型需先点侧栏「检测并启用」完成下载，已跳过自动解读'
+          : 'Gemini 模型需在点击操作下开始下载：请打开通道列表点「检测并启用」',
         'err'
       );
       if (!opts.auto) {
@@ -1138,6 +1632,11 @@ async function ask(question, opts) {
       }
     } else if (msg === 'restricted_page' || msg === 'no_active_tab') {
       note('当前标签页无法读取正文', 'err');
+    } else if (/openai_chat_401|openai_chat_403/i.test(msg)) {
+      note(
+        'Kilo 公共通道拒绝请求（未授权/额度）。请改选波利公共，或在设置开启「公共通道自动备用」',
+        'err'
+      );
     } else if (!opts.auto) {
       note('失败：' + msg, 'err');
     }
@@ -1150,41 +1649,87 @@ async function ask(question, opts) {
   }
 }
 
+function setAutoSkipHint(msg) {
+  if (!pageHostEl || !msg) return;
+  pageHostEl.hidden = false;
+  pageHostEl.textContent = msg;
+}
+
 async function maybeAutoPageInterpret() {
-  // 产品约束：仅侧栏已打开时自动解读当前页（不会强弹侧栏）
+  // 仅侧栏已打开时跑（不会强弹侧栏）
+  if (!autoFollowEnabled) return;
+  if (busy || autoTimer) return;
   const s = lastStatus || (await paintStatus());
-  const active = (s.providers || []).find((p) => p.id === s.providerId);
+  let active = (s.providers || []).find((p) => p.id === s.providerId);
+  // 当前通道未开通时，改用任意已开通通道（避免卡在未开通的 Kimi/OpenCode）
+  if (!(active && active.ready)) {
+    const ready = (s.providers || []).find((p) => p && p.ready && !p.unsupported);
+    if (ready) {
+      active = ready;
+      try {
+        providerEl.value = ready.id;
+        const mid =
+          (ready.models && ready.models[0] && ready.models[0].id) || ready.defaultModel || '';
+        if (mid) modelEl.value = mid;
+        await send('set_provider', { providerId: ready.id, model: mid || undefined });
+        paintModelPick(s);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  const meta = await send('active_page_meta').catch(() => null);
+  if (!meta || !meta.ok) {
+    if (meta && meta.error === 'restricted_page') paintPageHead('', '', '受限页面');
+    return;
+  }
+  const url = meta.url || '';
+  paintPageHead(meta.title, url);
+  if (isGuomuReaderUrl(url)) {
+    setAutoSkipHint('过目页请用站内 AI');
+    return;
+  }
+  if (isSkipAutoUrl(url)) {
+    setAutoSkipHint('当前页不支持自动解读');
+    return;
+  }
+  if (!(active && active.ready)) {
+    setAutoSkipHint('请先开通 Kilo / 波利等通道');
+    if (btnModelPick) btnModelPick.title = '自动解读需要已开通的模型通道';
+    return;
+  }
   const page = await send('active_page').catch(() => null);
   if (!page || !page.ok) {
-    if (page && page.error === 'restricted_page') pageCtxEl.textContent = '受限页面';
+    setAutoSkipHint('无法读取正文');
     return;
   }
-  const url = page.url || '';
-  pageSnap = { title: page.title || '', url };
-  pageCtxEl.textContent = pageSnap.title || '（无标题）';
-  pageCtxEl.title = url;
-  if (isGuomuReaderUrl(url)) {
-    pageCtxEl.textContent = (pageSnap.title || '过目阅读器') + ' · 请用站内 AI 阅读';
-    return;
-  }
-  if (isSkipAutoUrl(url)) return;
+  if ((page.url || '') !== url) return;
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
   const tabId = tabs[0] && tabs[0].id != null ? tabs[0].id : 0;
   const text = String(page.text || '');
   const doneKey = autoCacheKey(tabId, url, text);
   if (autoDoneKeys[doneKey]) return;
-  if (!(active && active.ready)) {
-    if (!autoHintKeys[doneKey]) {
-      autoHintKeys[doneKey] = 1;
-      if (btnModelPick) btnModelPick.title = '可自动解读 · 请先开通免 Key 公共通道';
+  const shortKey = tabId + '|' + url;
+  if (text.trim().length < MIN_AUTO_CHARS) {
+    const n = autoShortRetries[shortKey] || 0;
+    if (n >= AUTO_SHORT_RETRY_MAX) {
+      setAutoSkipHint('正文过短，请手动点「页面解读」');
+      return;
     }
+    autoShortRetries[shortKey] = n + 1;
+    setAutoSkipHint('等待正文加载…');
+    autoTimer = setTimeout(() => {
+      autoTimer = 0;
+      maybeAutoPageInterpret();
+    }, AUTO_SHORT_RETRY_MS);
     return;
   }
-  if (text.trim().length < MIN_AUTO_CHARS) return;
+  autoShortRetries[shortKey] = 0;
   cancelAutoInterpret();
   const gen = autoGen;
   const tpl = templates.find((t) => t.id === autoTemplateId) || BUILTIN_TEMPLATES[0];
   const prompt = (tpl && tpl.prompt) || '__page_interpret__';
+  setAutoSkipHint(hostFromUrl(url) || '即将自动解读…');
   autoTimer = setTimeout(() => {
     autoTimer = 0;
     if (gen !== autoGen) return;
@@ -1193,15 +1738,21 @@ async function maybeAutoPageInterpret() {
 }
 
 async function refreshPageCtxAndMaybeAuto() {
-  await refreshPageCtx();
+  await refreshPageCtxMeta();
+  if (!autoFollowEnabled) return;
   try {
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
     const tab = tabs[0];
     const key = (tab && tab.id) + '|' + ((tab && tab.url) || '');
     if (key !== lastTabKey) {
+      // 真切页：取消旧任务再解读
       lastTabKey = key;
+      cancelAutoInterpret();
       maybeAutoPageInterpret();
+      return;
     }
+    // 同 URL 的 complete：勿 cancel（会掐掉刚排队的自动解读）；正文晚到时补跑
+    if (!busy && !autoTimer) maybeAutoPageInterpret();
   } catch {
     /* ignore */
   }
@@ -1276,8 +1827,16 @@ async function doClip(mode, columnKey) {
 
 btnModelPick.onclick = (e) => {
   e.stopPropagation();
-  if (lastStatus) paintLanePop(lastStatus);
-  modelPop.hidden = !modelPop.hidden;
+  const opening = modelPop.hidden;
+  modelPop.hidden = !opening ? true : false;
+  if (!opening) return;
+  const providers = lastStatus && Array.isArray(lastStatus.providers) ? lastStatus.providers : [];
+  if (providers.length) paintLanePop(lastStatus);
+  else paintLanePop({ providers: [], error: lastStatus && lastStatus.error });
+  // 列表空或从未拉到 status：打开时再拉一次
+  if (!providers.length) {
+    paintStatus().catch(() => {});
+  }
 };
 const btnModelPopClose = document.getElementById('btnModelPopClose');
 if (btnModelPopClose) {
@@ -1319,32 +1878,7 @@ btnConnect.onclick = async () => {
       modelPop.hidden = true;
       toast('公共通道已启用');
     } else if (res.action === 'chrome_ai_probe' || res.action === 'chrome_ai') {
-      const avail = await chromeAiAvailability();
-      if (avail.ready) {
-        if (avail.needsDownload) {
-          toast('正在下载本机模型…');
-          try {
-            await chromeAiWarmup((m) => toast(m));
-          } catch (e) {
-            const em = String((e && e.message) || e);
-            if (em === 'chrome_ai_need_gesture') {
-              note('请再点一次「开通」以开始下载本机模型', 'err');
-              return;
-            }
-            throw e;
-          }
-        }
-        await send('set_ready', { providerId: 'chrome_ai', ready: true });
-        hideAllAuthUi();
-        modelPop.hidden = true;
-        toast(avail.needsDownload ? '本机 AI 已启用（模型已就绪）' : '本机 AI 已启用');
-      } else {
-        await send('set_ready', { providerId: 'chrome_ai', ready: false });
-        note(
-          `本机 AI 不可用（Prompt:${avail.prompt} / Summarizer:${avail.summarizer}）。请用较新 Chrome 并确保已启用内置 AI，或改用公共通道。`,
-          'err'
-        );
-      }
+      await enableChromeAiWithProgress();
     } else if (res.action === 'synced') {
       hideAllAuthUi();
       toast('已同步 Kimi 登录态');
@@ -1369,7 +1903,7 @@ btnConnect.onclick = async () => {
     await paintStatus();
   } catch (e) {
     const msg = String(e.message || e);
-    if (msg === 'chrome_ai_unavailable') note('本机 AI 不可用，请换公共通道', 'err');
+    if (msg === 'chrome_ai_unavailable') note('Gemini 本机不可用，请换 Kilo / 波利公共', 'err');
     else note('开通失败：' + msg, 'err');
   } finally {
     setBusy(false);
@@ -1396,7 +1930,17 @@ document.getElementById('btnLogoutConfirm').onclick = async () => {
   toast('已退出当前通道');
 };
 
-btnClip.onclick = () => openClipSheet();
+btnClip.onclick = async () => {
+  if (!portalIntegration) {
+    const ok = window.confirm(
+      '「过目站联动」当前关闭。开启后可与 my.onetone.app 通信，并在你主动剪藏时交接标题、链接和可选摘要。确定开启？'
+    );
+    if (!ok) return;
+    const enabled = await applyPortalIntegration(true);
+    if (!enabled) return;
+  }
+  openClipSheet();
+};
 document.getElementById('btnClipSheetClose').onclick = () => closeSheet(sheetClip);
 document.getElementById('btnClipRegister').onclick = () => {
   chrome.tabs.create({ url: PORTAL_URL, active: true });
@@ -1428,6 +1972,155 @@ document.getElementById('btnExportMd').onclick = () => {
 };
 
 document.getElementById('btnPrefsClose').onclick = () => closeSheet(sheetPrefs);
+const chkPortalIntegration = document.getElementById('chkPortalIntegration');
+if (chkPortalIntegration) {
+  chkPortalIntegration.addEventListener('change', async () => {
+    if (chkPortalIntegration.checked) {
+      const ok = window.confirm(
+        '开启「过目站联动」后：\n' +
+          '1. 浏览器会申请 my.onetone.app / onetone.pages.dev 主机权限\n' +
+          '2. 可在过目站注入桥接，并显示剪藏菜单与按钮\n' +
+          '3. 仅在你主动剪藏时交接标题、链接和可选摘要\n\n' +
+          '可随时关闭。确定开启？'
+      );
+      if (!ok) {
+        paintPortalIntegration();
+        return;
+      }
+      await applyPortalIntegration(true);
+      return;
+    }
+    await applyPortalIntegration(false);
+  });
+}
+const chkReadingBoost = document.getElementById('chkReadingBoost');
+if (chkReadingBoost) {
+  chkReadingBoost.addEventListener('change', async () => {
+    if (chkReadingBoost.checked) {
+      const ok = window.confirm(
+        '开启「阅读增强」将同时打开：\n' +
+          '1. 跟随解读：读取当前及后续页面的正文、标题和 URL，并发送给当前模型通道\n' +
+          '2. Jina：必要时把文章网址发给 r.jina.ai 提取正文\n' +
+          '3. 后台打开原文：静默抽取失败时短暂后台开标签渲染\n' +
+          '4. 公共通道备用：Kilo 失败时可改用 Pollinations\n\n' +
+          '可随时关闭总开关或在「细分设置」里单独调整。确定开启？'
+      );
+      if (!ok) {
+        paintBoostMaster();
+        return;
+      }
+      await applyReadingBoost(true);
+      return;
+    }
+    await applyReadingBoost(false);
+  });
+}
+const chkAutoFollow = document.getElementById('chkAutoFollow');
+if (chkAutoFollow) {
+  chkAutoFollow.addEventListener('change', async () => {
+    if (chkAutoFollow.checked) {
+      const ok = window.confirm(
+        '开启「跟随解读」后，扩展会读取当前及你之后切换到的页面的正文、标题和 URL，并将正文发送给你当前选择的第三方模型通道。你可以随时在设置中关闭。确定开启？'
+      );
+      if (!ok) {
+        chkAutoFollow.checked = false;
+        autoFollowEnabled = false;
+        await chrome.storage.local.set({ [AUTO_FOLLOW_KEY]: false });
+        paintBoostMaster();
+        return;
+      }
+      autoFollowEnabled = true;
+      await chrome.storage.local.set({
+        [AUTO_FOLLOW_KEY]: true,
+        [AUTO_FOLLOW_CONSENT_V2_KEY]: true,
+      });
+      toast('已开启跟随解读');
+      paintBoostMaster();
+      maybeAutoPageInterpret().catch(() => {});
+      return;
+    }
+    autoFollowEnabled = false;
+    await chrome.storage.local.set({ [AUTO_FOLLOW_KEY]: false });
+    toast('已关闭跟随解读');
+    cancelAutoInterpret();
+    paintBoostMaster();
+  });
+}
+const chkJinaConsent = document.getElementById('chkJinaConsent');
+if (chkJinaConsent) {
+  chkJinaConsent.addEventListener('change', async () => {
+    if (chkJinaConsent.checked) {
+      const ok = window.confirm(
+        '允许后，抽不到本机正文时会把文章网址（已去掉常见敏感参数）发给 r.jina.ai 提取公开页正文。确定允许？'
+      );
+      if (!ok) {
+        chkJinaConsent.checked = false;
+        paintBoostMaster();
+        return;
+      }
+    }
+    jinaConsent = !!chkJinaConsent.checked;
+    await chrome.storage.local.set({ [JINA_CONSENT_KEY]: jinaConsent });
+    toast(jinaConsent ? '已允许 Jina 提取' : '已关闭 Jina 提取');
+    paintBoostMaster();
+  });
+}
+const chkBgTabExtract = document.getElementById('chkBgTabExtract');
+if (chkBgTabExtract) {
+  chkBgTabExtract.addEventListener('change', async () => {
+    if (chkBgTabExtract.checked) {
+      const ok = window.confirm(
+        '开启后，静默抓取失败时 Lookon 会短暂在后台打开原文标签页以渲染正文，读完即关；标签栏可能闪一下。确定开启？'
+      );
+      if (!ok) {
+        chkBgTabExtract.checked = false;
+        paintBoostMaster();
+        return;
+      }
+    }
+    bgTabExtract = !!chkBgTabExtract.checked;
+    await chrome.storage.local.set({ [BG_TAB_EXTRACT_KEY]: bgTabExtract });
+    toast(bgTabExtract ? '已允许后台打开原文抽取' : '已关闭后台打开原文抽取');
+    paintBoostMaster();
+  });
+}
+const chkPublicFailover = document.getElementById('chkPublicFailover');
+if (chkPublicFailover) {
+  chkPublicFailover.addEventListener('change', async () => {
+    publicFailover = !!chkPublicFailover.checked;
+    await chrome.storage.local.set({ [PUBLIC_FAILOVER_KEY]: publicFailover });
+    toast(publicFailover ? '已允许公共通道自动备用' : '已关闭公共通道自动备用');
+    paintBoostMaster();
+  });
+}
+const btnSilentAllow = document.getElementById('btnSilentAllow');
+if (btnSilentAllow) {
+  btnSilentAllow.onclick = async () => {
+    btnSilentAllow.disabled = true;
+    try {
+      const st = await send('silent_read_status');
+      await requestSilentRead({ url: (st && st.pendingUrl) || '' });
+      paintSilentReadPref();
+    } finally {
+      btnSilentAllow.disabled = false;
+    }
+  };
+}
+const btnSilentLater = document.getElementById('btnSilentLater');
+if (btnSilentLater) {
+  btnSilentLater.onclick = () => {
+    if (sheetSilent) closeSheet(sheetSilent);
+    chrome.storage.local.remove('lookon_prompt_silent').catch(() => {});
+  };
+}
+try {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes.lookon_prompt_silent) return;
+    maybePromptSilentSheet();
+  });
+} catch {
+  /* ignore */
+}
 document.getElementById('sendKeyPrefs').addEventListener('click', async (e) => {
   const lab = e.target.closest('label[data-key]');
   if (!lab) return;
@@ -1503,11 +2196,8 @@ document.getElementById('btnClearExport').onclick = () => {
   closeSheet(sheetClear);
   openSheet(sheetExport);
 };
-document.getElementById('btnClearPortal').onclick = () => {
-  chrome.tabs.create({ url: PORTAL_URL, active: true });
-};
 
-[sheetClip, sheetManage, sheetPrefs, sheetShare, sheetExport, sheetClear, sheetTplEdit].forEach(
+[sheetClip, sheetManage, sheetPrefs, sheetSilent, sheetShare, sheetExport, sheetClear, sheetTplEdit].forEach(
   (sheet) => {
     if (!sheet) return;
     sheet.addEventListener('click', (e) => {
@@ -1523,12 +2213,38 @@ try {
 } catch {
   note('扩展已更新，请关闭侧栏后重新打开', 'err');
 }
-send('ensure_bridge').catch(() => {});
-loadPrefs().then(() => paintStatus().then(() => maybeAutoPageInterpret()));
+// 工具栏点击打开侧栏时带有 activeTab：兑现过目站「打开原文读正文」pending
+loadPrefs().then(() =>
+  paintStatus().then(async () => {
+    if (portalIntegration) {
+      send('ensure_bridge').catch(() => {});
+      send('fulfill_pending_page_text')
+        .then((r) => {
+          if (r && r.ok) {
+            note('已读取原文正文，过目站可继续解读', 'sys');
+          } else if (r && r.needsActionClick) {
+            note(r.error || '请在原文标签再点一次 Lookon 图标以授权读正文', 'sys');
+          }
+        })
+        .catch(() => {});
+    }
+    maybePromptSilentSheet();
+    maybeFulfillChromeAiPending();
+    try {
+      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      const tab = tabs[0];
+      lastTabKey = (tab && tab.id) + '|' + ((tab && tab.url) || '');
+    } catch {
+      /* ignore */
+    }
+    await maybeRunPendingPageInterpret();
+    if (autoFollowEnabled) maybeAutoPageInterpret().catch(() => {});
+  })
+);
 loadClipPrefs();
-refreshPageCtx();
+refreshPageCtxMeta();
 syncSendBtn();
-setInterval(refreshPageCtx, 4000);
+setInterval(refreshPageCtxMeta, 4000);
 try {
   chrome.tabs.onActivated.addListener(() => refreshPageCtxAndMaybeAuto());
   chrome.tabs.onUpdated.addListener((tabId, info) => {
