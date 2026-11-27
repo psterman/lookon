@@ -22,6 +22,9 @@
     'li[data-message-role="assistant"]',
     'article[data-turn="assistant"]',
     'section[data-turn="assistant"]',
+    '[data-testid="conversation-turn-assistant"]',
+    '[data-test-id="conversation-turn-assistant"]',
+    '[data-role="assistant"]',
   ];
   // Align with Voyager userTurn.
   const USER_SELS = [
@@ -43,6 +46,11 @@
     '[class*="markdown"]',
     '[class*="prose"]',
     '.whitespace-pre-wrap',
+    '[data-message-content]',
+    '[data-message-text]',
+    '[data-testid*="message-content"]',
+    '[data-testid*="markdown"]',
+    '[dir="auto"]',
   ];
 
   function queryAll(doc, selectors) {
@@ -82,7 +90,7 @@
     if (roleOf(node) === 'user') return false;
     if (node.matches?.(ASSISTANT_SHELL)) {
       if (node.querySelector?.('[data-user-message-bubble]') && !node.querySelector?.(
-        '[data-markdown-text-style="assistant-message"],[data-markdown-copy="contents"]',
+        CONTENT_SELS.join(','),
       )) {
         return false;
       }
@@ -90,7 +98,7 @@
     }
     if (roleOf(node) === 'assistant') return true;
     return !!node.querySelector?.(
-      '[data-markdown-text-style="assistant-message"],[data-chatgpt-search-unit-key$=":assistant"],[data-message-author-role="assistant"],[data-markdown-copy="contents"]',
+      [...CONTENT_SELS, '[data-chatgpt-search-unit-key$=":assistant"]', '[data-message-author-role="assistant"]'].join(','),
     );
   }
 
@@ -141,6 +149,7 @@
       node.getAttribute?.('data-message-role') ||
       node.getAttribute?.('data-turn') ||
       node.getAttribute?.('data-conversation-role') ||
+      node.getAttribute?.('data-role') ||
       '';
     if (/assistant|system/i.test(role)) return 'assistant';
     if (/user/i.test(role)) return 'user';
@@ -164,6 +173,36 @@
       }
     }
     return { el: best, text: bestText };
+  }
+
+  function followingAssistant(user, assistants, users) {
+    const direct = assistants.find(
+      (node) =>
+        (user.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+        !users.some(
+          (u2) =>
+            u2 !== user &&
+            (user.compareDocumentPosition(u2) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+            (u2.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING),
+        ),
+    );
+    if (direct) return direct;
+
+    // New ChatGPT layouts sometimes expose only a conversation-turn shell.
+    // Walk nearby siblings and accept an assistant-marked descendant.
+    let cur = user;
+    for (let i = 0; i < 24 && cur; i++) {
+      cur = cur.nextElementSibling;
+      if (!cur) break;
+      const hit = [cur, ...queryAll(cur, ASSISTANT_SELS)].find((node) => {
+        if (!isAssistantNode(node)) return false;
+        const text = contentOf(node).text;
+        return text.length >= 2;
+      });
+      if (hit) return hit;
+      if (users.some((u) => u !== user && (cur === u || cur.contains(u)))) break;
+    }
+    return null;
   }
 
   function messageIdOf(node) {
@@ -370,7 +409,7 @@
               !usedAssistants.has(node) &&
               (u.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) &&
               !betweenUsers(u, node),
-          ) || null;
+          ) || followingAssistant(u, assistants.filter((node) => !usedAssistants.has(node)), users);
         if (a) {
           usedAssistants.add(a);
           emit(u, a, u, false);

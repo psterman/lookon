@@ -14,7 +14,12 @@ let openFolderId = null;
 let exportRecord = null;
 let renderVersion = 0;
 
-const tr = (key) => (LookonSavedStrings[getUiLang()] || LookonSavedStrings.en)[key] || key;
+const tr = (key) => {
+  const raw = String(getUiLang() || 'en');
+  const base = raw.split(/[-_]/)[0];
+  const pack = LookonSavedStrings[raw] || LookonSavedStrings[base] || LookonSavedStrings.en;
+  return (pack && pack[key]) || key;
+};
 
 const SVG = {
   all: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
@@ -94,6 +99,37 @@ function paintLabels() {
 function setText(id, text) {
   const el = document.getElementById(id);
   if (el) el.textContent = text;
+}
+
+function formatStorageBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function paintStorageUsage() {
+  const card = document.querySelector('#sheetSaved .saved-storage');
+  const meta = document.getElementById('savedStorageMeta');
+  const fill = document.getElementById('savedStorageFill');
+  const track = document.querySelector('#sheetSaved .saved-storage-track');
+  if (!card || !meta || !fill || !track) return;
+  try {
+    const bytes = await chrome.storage.local.getBytesInUse(null);
+    const estimate = await navigator.storage?.estimate?.();
+    const quota = Number(estimate?.quota) > bytes ? Number(estimate.quota) : 0;
+    const percent = quota ? Math.min(100, Math.round((bytes / quota) * 100)) : 0;
+    fill.style.width = quota ? `${Math.max(percent, bytes ? 1 : 0)}%` : '0%';
+    track.setAttribute('aria-valuenow', String(percent));
+    track.setAttribute('aria-valuetext', quota ? `${formatStorageBytes(bytes)} / ${formatStorageBytes(quota)}` : `${formatStorageBytes(bytes)}，无固定上限`);
+    meta.textContent = quota
+      ? `${formatStorageBytes(bytes)} / ${formatStorageBytes(quota)} · ${records.length} 条收藏`
+      : `${formatStorageBytes(bytes)} · 无固定上限 · ${records.length} 条收藏`;
+    card.classList.toggle('is-warn', quota > 0 && percent >= 70 && percent < 90);
+    card.classList.toggle('is-full', quota > 0 && percent >= 90);
+  } catch {
+    meta.textContent = `空间统计暂不可用 · ${records.length} 条收藏`;
+  }
 }
 
 function fillTpl(template, vars) {
@@ -615,6 +651,7 @@ async function refresh() {
   paintLabels();
   paintTabs();
   paintResults();
+  await paintStorageUsage();
 }
 
 async function open(id) {
@@ -683,6 +720,12 @@ function bind() {
     query = e.target.value;
     focusId = null;
     paintResults();
+  });
+  document.getElementById('btnSavedStorageManage')?.addEventListener('click', () => {
+    const list = document.getElementById('savedResults');
+    list?.scrollTo({ top: 0, behavior: 'smooth' });
+    status('可先导出收藏，再逐条删除不需要的记录；清理本地记录不会删除过目网页版数据。');
+    document.getElementById('savedSearch')?.focus();
   });
   document.getElementById('btnSavedExportCancel')?.addEventListener('click', closeExportPop);
   document.getElementById('btnSavedExportSave')?.addEventListener('click', () => runExportSave());

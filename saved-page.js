@@ -32,7 +32,12 @@
     }
   }
 
-  const labels = () => (LookonSavedStrings && (LookonSavedStrings[lang] || LookonSavedStrings.en)) || {};
+  const labels = () => {
+    if (!LookonSavedStrings) return {};
+    const exact = LookonSavedStrings[lang];
+    const base = String(lang || '').split(/[-_]/)[0];
+    return exact || LookonSavedStrings[base] || LookonSavedStrings.en || {};
+  };
 
   /** Drop host chrome like「你说」/「Gemini 说」so tip UI can re-label from LookOn lang pack. */
   function stripSpeakerChrome(text) {
@@ -1897,6 +1902,27 @@
     );
   }
 
+  function chatgptAnswerForNode(nodeId, mapping) {
+    const start = mapping?.[nodeId]?.children;
+    if (!Array.isArray(start)) return '';
+    const queue = [...start];
+    const seen = new Set();
+    let best = '';
+    while (queue.length && seen.size < 80) {
+      const id = queue.shift();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const msg = mapping[id]?.message;
+      if (msg?.author?.role === 'assistant') {
+        const text = chatgptMessageText(msg).trim();
+        if (text.length > best.length) best = text;
+      }
+      const children = mapping[id]?.children;
+      if (Array.isArray(children)) queue.push(...children);
+    }
+    return best;
+  }
+
   async function chatgptAccessToken() {
     try {
       const res = await fetch('/api/auth/session', { credentials: 'include' });
@@ -1976,6 +2002,7 @@
           const label = question.length >= 2 ? question : '[attachment]';
           stack.push({
             question: label,
+            answer: chatgptAnswerForNode(nodeId, mapping),
             messageId: String(msg.id || nodeId),
             outlineIndex: -1,
             attachmentOnly: question.length < 2 || undefined,
@@ -2031,6 +2058,8 @@
         return {
           ...hit,
           question: hit.question || p.question,
+          text: (!hit.text || hit.pending) && p.answer ? p.answer : hit.text,
+          pending: p.answer ? undefined : hit.pending,
           outlineIndex: p.outlineIndex,
           messageId,
           key: candidateKey({
@@ -2044,10 +2073,10 @@
       // Unmounted / not yet scanned — still show so the timeline is not short one.
       return {
         question: p.question,
-        text: p.attachmentOnly ? p.question : '',
+        text: p.answer || (p.attachmentOnly ? p.question : ''),
         messageId: p.messageId,
         outlineIndex: p.outlineIndex,
-        pending: true,
+        pending: p.answer ? undefined : true,
         node: null,
         order: p.outlineIndex,
         key: candidateKey({

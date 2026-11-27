@@ -3068,6 +3068,19 @@
           </button>
         </div>
         <div class="saved-body">
+          <section class="saved-storage" aria-labelledby="savedStorageTitle">
+            <div class="saved-storage-head">
+              <div>
+                <h3 id="savedStorageTitle">本地空间</h3>
+                <p id="savedStorageMeta">正在统计…</p>
+              </div>
+              <button type="button" class="saved-storage-action" id="btnSavedStorageManage">管理空间</button>
+            </div>
+            <div class="saved-storage-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-labelledby="savedStorageTitle">
+              <span id="savedStorageFill"></span>
+            </div>
+            <p class="saved-storage-note" id="savedStorageNote">本地缓存不会影响过目网页版数据。</p>
+          </section>
           <div class="saved-search-row">
             <input type="search" class="hist-search" id="savedSearch" autocomplete="off" />
             <button type="button" class="saved-cal-btn" id="btnSavedSince" aria-label="起始日期" title="起始日期">

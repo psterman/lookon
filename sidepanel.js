@@ -805,10 +805,11 @@ function send(type, payload) {
         ok: false,
         error: String((e && e.message) || e || 'send_failed'),
       }));
+    const waitMs = type === 'chat' ? 90000 : 5000;
     return Promise.race([
       call,
       new Promise((resolve) =>
-        setTimeout(() => resolve({ ok: false, error: 'send_timeout' }), 5000)
+        setTimeout(() => resolve({ ok: false, error: 'send_timeout' }), waitMs)
       ),
     ]);
   } catch (e) {
@@ -4881,7 +4882,7 @@ function openPrefsSheet() {
 async function refreshUiLang(lang) {
   await saveUiLang(lang);
   applyUiLang();
-  paintUpdateDot();
+  if (typeof paintUpdateDot === 'function') paintUpdateDot();
   // 内置模板标签随语言刷新（保留用户覆盖）
   try {
     const data = await chrome.storage.local.get([
@@ -5430,7 +5431,8 @@ async function paintStatus() {
   lastStatus = s;
   portalIntegration = !!s.portalIntegration;
   paintPortalIntegration();
-  applyUpdatePending(s.updatePending);
+  // 更新提示属于附加能力；缺失或旧缓存脚本不能阻断通道列表加载。
+  if (typeof applyUpdatePending === 'function') applyUpdatePending(s.updatePending);
   try {
     fillHiddenSelects(s);
     paintCheckLists(s);
@@ -6517,7 +6519,7 @@ function paintUpdateDot() {
 
 function applyUpdatePending(raw) {
   updatePending = normalizePending(raw);
-  paintUpdateDot();
+  if (typeof paintUpdateDot === 'function') paintUpdateDot();
 }
 
 async function syncUpdatePending() {
@@ -6562,7 +6564,9 @@ if (btnSettings) {
 try {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local' || !changes[UPDATE_PENDING_KEY]) return;
-    applyUpdatePending(changes[UPDATE_PENDING_KEY].newValue);
+    if (typeof applyUpdatePending === 'function') {
+      applyUpdatePending(changes[UPDATE_PENDING_KEY].newValue);
+    }
   });
 } catch {
   /* ignore */
