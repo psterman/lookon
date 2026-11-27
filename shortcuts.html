@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>过目 · 快捷键</title>
+    <style>
+      :root {
+        --bg: #f4f4f5;
+        --card: #fff;
+        --ink: #18181b;
+        --muted: #71717a;
+        --line: #e4e4e7;
+        --fill: #16a34a;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font: 14px/1.45 system-ui, -apple-system, sans-serif;
+        color: var(--ink);
+        background: var(--bg);
+        padding: 28px 20px 48px;
+      }
+      .wrap { max-width: 560px; margin: 0 auto; }
+      h1 { font-size: 22px; margin: 0 0 6px; font-weight: 700; }
+      .sub { margin: 0 0 18px; color: var(--muted); font-size: 13px; }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        overflow: hidden;
+      }
+      .cmd-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      .cmd-row:last-child { border-bottom: 0; }
+      .cmd-name { font-weight: 650; }
+      .cmd-kbd {
+        border: 1px solid var(--line);
+        background: #fafafa;
+        color: var(--ink);
+        border-radius: 10px;
+        padding: 8px 12px;
+        min-width: 110px;
+        text-align: center;
+        font: 600 12px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      .cmd-kbd.is-empty { color: var(--muted); font-weight: 500; }
+      .hint {
+        margin: 14px 0 0;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .err {
+        display: none;
+        margin-top: 12px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: #fef2f2;
+        color: #b91c1c;
+        font-size: 12px;
+      }
+      .err.is-on { display: block; }
+      .acts { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+      button.primary, button.ghost {
+        appearance: none;
+        border-radius: 10px;
+        padding: 10px 14px;
+        font: 650 13px/1 system-ui, sans-serif;
+        cursor: pointer;
+      }
+      button.primary {
+        border: 0;
+        background: var(--fill);
+        color: #fff;
+      }
+      button.ghost {
+        border: 1px solid var(--line);
+        background: #fff;
+        color: var(--ink);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>快捷键</h1>
+      <p class="sub">
+        过目的全局动作。改键请跳到 Chrome 扩展快捷键页（浏览器限制，扩展内无法直接写入
+        <code>chrome.commands</code>）。
+      </p>
+      <div class="card" id="list"></div>
+      <div class="acts">
+        <button type="button" class="primary" id="btnChrome">在 Chrome 里改快捷键</button>
+        <button type="button" class="ghost" id="btnRefresh">刷新当前绑定</button>
+      </div>
+      <p class="hint">侧栏内「发送」快捷键（Enter / Ctrl+Enter）在侧栏设置里改，不在这里。</p>
+      <div class="err" id="err"></div>
+    </div>
+    <script type="module" src="shortcuts.js"></script>
+  </body>
+</html>

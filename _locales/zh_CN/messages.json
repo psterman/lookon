@@ -1,0 +1,30 @@
+{
+  "extName": {
+    "message": "过目",
+    "description": "Extension display name"
+  },
+  "extShortName": {
+    "message": "过目",
+    "description": "Short name for toolbar"
+  },
+  "extDescription": {
+    "message": "AI助手，帮用户快速读懂互联网。",
+    "description": "Store / manifest short description"
+  },
+  "actionTitle": {
+    "message": "帮你过目",
+    "description": "Browser action tooltip"
+  },
+  "cmdOpenSide": {
+    "message": "打开过目侧栏",
+    "description": "Keyboard command: open side panel"
+  },
+  "cmdSummarize": {
+    "message": "用过目解读当前页",
+    "description": "Keyboard command: summarize page"
+  },
+  "cmdTranslate": {
+    "message": "翻译当前页（按界面语言）",
+    "description": "Keyboard command: translate page"
+  }
+}

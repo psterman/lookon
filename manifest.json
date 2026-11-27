@@ -1,9 +1,37 @@
 {
   "manifest_version": 3,
-  "name": "Lookon",
-  "short_name": "Lookon",
-  "description": "Lookon (过目) side panel: summarize the current page, clip to the reader, switch model channels. Tokens stay on device.",
-  "version": "0.10.30",
+  "default_locale": "zh_CN",
+  "name": "__MSG_extName__",
+  "short_name": "__MSG_extShortName__",
+  "description": "__MSG_extDescription__",
+  "version": "0.10.95",
+  "options_ui": {
+    "page": "shortcuts.html",
+    "open_in_tab": true
+  },
+  "commands": {
+    "open_side_panel": {
+      "suggested_key": {
+        "default": "Alt+K",
+        "mac": "Alt+K"
+      },
+      "description": "__MSG_cmdOpenSide__"
+    },
+    "summarize_page": {
+      "suggested_key": {
+        "default": "Alt+S",
+        "mac": "Alt+S"
+      },
+      "description": "__MSG_cmdSummarize__"
+    },
+    "translate_page": {
+      "suggested_key": {
+        "default": "Alt+T",
+        "mac": "Alt+T"
+      },
+      "description": "__MSG_cmdTranslate__"
+    }
+  },
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -11,7 +39,7 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "Open Lookon",
+    "default_title": "__MSG_actionTitle__",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
@@ -36,8 +64,18 @@
     "declarativeNetRequestWithHostAccess"
   ],
   "host_permissions": [
+    "https://kimi.com/*",
     "https://*.kimi.com/*",
     "https://kimi.moonshot.cn/*",
+    "https://chatgpt.com/*",
+    "https://*.chatgpt.com/*",
+    "https://chat.openai.com/*",
+    "https://*.chat.openai.com/*",
+    "https://gemini.google.com/*",
+    "https://chat.deepseek.com/*",
+    "https://doubao.com/*",
+    "https://*.doubao.com/*",
+    "https://yuanbao.tencent.com/*",
     "https://ai-gateway.kilo.ai/*",
     "https://text.pollinations.ai/*",
     "https://*.pollinations.ai/*",
@@ -50,7 +88,24 @@
   ],
   "optional_host_permissions": [
     "https://*/*",
+    "http://*/*",
+    "<all_urls>",
     "https://my.onetone.app/*",
     "https://onetone.pages.dev/*"
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icons/logo.svg",
+        "icons/icon16.png",
+        "icons/icon32.png",
+        "icons/icon48.png",
+        "icons/icon128.png"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ]
+    }
   ]
 }

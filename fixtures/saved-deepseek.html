@@ -1,0 +1,26 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Local DeepSeek structure sample</title>
+<style>body{font:16px system-ui;max-width:720px;margin:30px auto;padding:16px}.ds-message{padding:12px;border-bottom:1px solid #ddd}pre{white-space:pre-wrap}</style>
+<main id="chat-list">
+  <!-- Live-like: virtual list rows, no data-role -->
+  <div data-virtual-list-item-key="0">
+    <div class="ds-message" id="ds-user-1">How do DeepSeek keywords 123 work?</div>
+  </div>
+  <div data-virtual-list-item-key="1">
+    <div class="ds-message" id="ds-answer-1">
+      <div class="ds-assistant-message-main-content">
+        <div class="ds-markdown"><p>DeepSeek keeps Hello WORLD 123 local.</p><pre><code>const n = 123;</code></pre></div>
+      </div>
+    </div>
+  </div>
+  <div data-virtual-list-item-key="2">
+    <div class="ds-message" id="ds-user-2">Second turn: jump back?</div>
+  </div>
+  <div data-virtual-list-item-key="3">
+    <div class="ds-message" id="ds-answer-2">
+      <div class="ds-assistant-message-main-content">
+        <div class="ds-markdown"><p>Match message id then confirm the answer.</p></div>
+      </div>
+    </div>
+  </div>
+</main>
+</html>

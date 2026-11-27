@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Local Gemini structure sample</title>
+<style>body{font:16px system-ui;max-width:720px;margin:30px auto;padding:16px}.conversation-container{padding:16px;border-bottom:1px solid #ddd}pre{white-space:pre-wrap}table{border-collapse:collapse}td,th{padding:8px;border:1px solid #ccc}</style>
+<main>
+<div class="conversation-container" id="gemini-turn-1">
+  <user-query><div class="query-text"><p class="query-text-line">How do I save Chinese keywords, 123, and Rust code?</p></div></user-query>
+  <model-response data-test-id="model-response"><div class="markdown markdown-main-panel"><p>Chinese keywords Hello WORLD 123, keep them local.</p><pre><code>const answer = 42;
+console.log(answer);</code></pre><table><tr><th>field</th><th>value</th></tr><tr><td>Rust</td><td>123</td></tr></table><img alt="sample" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="></div></model-response>
+</div>
+<div class="conversation-container" id="gemini-turn-2">
+  <user-query><div class="query-text"><p class="query-text-line">Second question: how do I jump back?</p></div></user-query>
+  <model-response data-test-id="model-response"><div class="markdown markdown-main-panel"><p>Match a stable turn id first, then confirm the original answer.</p></div></model-response>
+</div>
+</main></html>

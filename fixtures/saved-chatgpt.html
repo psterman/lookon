@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Local ChatGPT structure sample</title>
+<style>body{font:16px system-ui;max-width:720px;margin:30px auto;padding:16px}article,.unit,.shell{padding:16px;border-bottom:1px solid #ddd}pre{white-space:pre-wrap}table{border-collapse:collapse}td,th{padding:8px;border:1px solid #ccc}</style>
+<main>
+<!-- Legacy role/turn markup -->
+<article data-turn="user" data-testid="conversation-turn-0"><div data-message-author-role="user">How do I save Chinese keywords, 123, and Rust code?</div></article>
+<article data-turn="assistant" data-testid="conversation-turn-1"><div data-message-author-role="assistant" data-message-id="chatgpt-answer-1"><div class="markdown"><p>Chinese keywords Hello WORLD 123, keep them local.</p><pre><code>const answer = 42;
+console.log(answer);</code></pre><table><tr><th>field</th><th>value</th></tr><tr><td>Rust</td><td>123</td></tr></table><img alt="sample" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="></div></div></article>
+<article data-turn="user" data-testid="conversation-turn-2"><div data-message-author-role="user">Second question: how do I jump back?</div></article>
+<article data-turn="assistant" data-testid="conversation-turn-3"><div data-message-author-role="assistant" data-message-id="chatgpt-answer-2"><div class="markdown"><p>Match a stable message id first, then confirm the original turn.</p></div></div></article>
+</main>
+<section id="modern">
+<!-- 2026 search-unit redesign -->
+<div class="unit" data-chatgpt-search-unit-key="turn-10:user">How do I save Chinese keywords, 123, and Rust code? (modern)</div>
+<div class="unit" data-chatgpt-search-unit-key="turn-10:assistant" data-chatgpt-search-message-ids="modern-answer-1"><div data-markdown-copy="contents"><p>Chinese keywords Hello WORLD 123, keep them local.</p><pre><code>const answer = 42;</code></pre></div></div>
+<div class="unit" data-chatgpt-search-unit-key="turn-11:user">Second question modern</div>
+<div class="unit" data-chatgpt-search-unit-key="turn-11:assistant" data-chatgpt-search-message-ids="modern-answer-2"><div data-markdown-copy="contents"><p>Match a stable message id first, then confirm the original turn.</p></div></div>
+</section>
+<section id="appshell" data-chatgpt-conversation-selection-target="offline-test">
+<!-- App-shell: no data-message-author-role / search-unit keys -->
+<div class="shell" data-user-message-bubble="true">Shell user: Chinese keywords, 123, and Rust?</div>
+<div class="shell" data-chatgpt-selection-message-id="shell-answer-1"><div data-markdown-text-style="assistant-message"><p>Shell answer Hello WORLD 123 stays local.</p><pre><code>const shell = 1;</code></pre></div></div>
+<div class="shell" data-user-message-bubble="true">Shell second question</div>
+<div class="shell" data-chatgpt-selection-message-id="shell-answer-2"><div data-markdown-text-style="assistant-message"><p>Shell match by selection message id.</p></div></div>
+</section>
+</html>

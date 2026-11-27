@@ -11,24 +11,179 @@ export function truncateBody(text, max = MAX_BODY_CHARS) {
   return s.slice(0, max) + '\n\n…(正文已截断)';
 }
 
-export function buildPrompt({ title, text, question }) {
+export function isMagicQuestion(q) {
+  return /^__[a-z0-9_]+__$/i.test(String(q || '').trim());
+}
+
+/** Model instruction language: keep native packs; fallback en. */
+export function promptLang(lang) {
+  if (
+    lang === 'zh' ||
+    lang === 'zh-TW' ||
+    lang === 'ja' ||
+    lang === 'ko' ||
+    lang === 'es' ||
+    lang === 'ru'
+  ) {
+    return lang;
+  }
+  return 'en';
+}
+
+// Token stays __translate_zh__ for storage/compat; instruction targets the UI language.
+const BUILTIN_INSTR = {
+  zh: {
+    __summarize__: '请总结以下文章，给出要点与结构清晰的摘要。',
+    __keypoints__: '请用不超过 5 条要点列出以下文章的核心信息，每条一行。',
+    __eli5__: '请用通俗易懂的话解释以下文章在讲什么，适合完全不懂的人。',
+    __translate_zh__: '请把以下文章翻译成通顺中文；若原文已是中文，则润色为更清晰的表述。',
+    __page_interpret__:
+      '请对以下网页做「页面解读」，用简洁中文给出：1) 页面在讲什么（总括）；2) 三到五点要点；3) 对读者的价值或可行动建议；4) 不确定处单独标出。不要编造页面没有的事实。',
+    __mindmap__:
+      '请把以下文章整理成脑图大纲。只用 Markdown 缩进列表（- ）表示层级：先写中心主题，再写一级分支，再写二级要点。每条尽量短（十来字内），不要写成长段落或开场白。',
+  },
+  'zh-TW': {
+    __summarize__: '請總結以下文章，給出要點與結構清晰的摘要。',
+    __keypoints__: '請用不超過 5 條要點列出以下文章的核心資訊，每條一行。',
+    __eli5__: '請用通俗易懂的話解釋以下文章在講什麼，適合完全不懂的人。',
+    __translate_zh__: '請把以下文章翻譯成通順繁體中文；若原文已是中文，則潤色為更清晰的表述。',
+    __page_interpret__:
+      '請對以下網頁做「頁面解讀」，用簡潔繁體中文給出：1) 頁面在講什麼（總括）；2) 三到五點要點；3) 對讀者的價值或可行動建議；4) 不確定處單獨標出。不要編造頁面沒有的事實。',
+    __mindmap__:
+      '請把以下文章整理成腦圖大綱。只用 Markdown 縮排列表（- ）表示層級：先寫中心主題，再寫一級分支，再寫二級要點。每條盡量短（十來字內），不要寫成長段落或開場白。',
+  },
+  en: {
+    __summarize__: 'Summarize the article below with clear structure and key points.',
+    __keypoints__: 'List at most 5 key points from the article, one per line.',
+    __eli5__: 'Explain the article in plain English for someone new to the topic.',
+    __translate_zh__:
+      'Translate the article into clear English. If it is already English, polish it for clarity.',
+    __page_interpret__:
+      'Interpret this page in concise English: 1) what it is about; 2) 3–5 key points; 3) value or next actions for the reader; 4) uncertainties separately. Do not invent facts.',
+    __mindmap__:
+      'Turn the article into a mind-map outline. Use Markdown indented lists (- ) only: center topic, then branches, then sub-points. Keep each line short; no long paragraphs or preamble.',
+  },
+  ja: {
+    __summarize__: '次の記事を要約し、要点が分かる構成でまとめてください。',
+    __keypoints__: '次の記事の核心を最大5つの箇条書きで、1行ずつ書いてください。',
+    __eli5__: '初心者にも分かる平易な日本語で、この記事が何について書いているか説明してください。',
+    __translate_zh__:
+      '次の記事を分かりやすい日本語に翻訳してください。すでに日本語なら、より明確に整えてください。',
+    __page_interpret__:
+      'このページを簡潔な日本語で解説してください：1) 何についてのページか 2) 3〜5の要点 3) 読者への価値や次の行動 4) 不確かな点は分けて。事実がないことは書かないでください。',
+    __mindmap__:
+      '次の記事をマインドマップのアウトラインにしてください。Markdownのインデントリスト（- ）のみ：中心→枝→要点。各行は短く、前置きや長文は不要です。',
+  },
+  ko: {
+    __summarize__: '다음 글을 요약하고, 핵심이 드러나는 구조로 정리해 주세요.',
+    __keypoints__: '다음 글의 핵심을 최대 5개의 요점으로, 한 줄에 하나씩 적어 주세요.',
+    __eli5__: '초보자도 이해할 수 있는 쉬운 한국어로, 이 글이 무엇을 말하는지 설명해 주세요.',
+    __translate_zh__:
+      '다음 글을 자연스러운 한국어로 번역해 주세요. 이미 한국어라면 더 명확하게 다듬어 주세요.',
+    __page_interpret__:
+      '이 페이지를 간결한 한국어로 해설해 주세요: 1) 무엇에 관한 페이지인지 2) 3~5개 요점 3) 독자에게 주는 가치나 다음 행동 4) 불확실한 점은 따로. 없는 사실은 만들지 마세요.',
+    __mindmap__:
+      '다음 글을 마인드맵 개요로 정리해 주세요. Markdown 들여쓰기 목록(- )만 사용: 중심→가지→요점. 각 줄은 짧게, 서론이나 긴 문단은 쓰지 마세요.',
+  },
+  es: {
+    __summarize__: 'Resume el artículo con estructura clara y puntos clave.',
+    __keypoints__: 'Lista como máximo 5 puntos clave del artículo, uno por línea.',
+    __eli5__: 'Explica el artículo en español sencillo para alguien nuevo en el tema.',
+    __translate_zh__:
+      'Traduce el artículo a español claro. Si ya está en español, mejóralo.',
+    __page_interpret__:
+      'Interpreta esta página en español conciso: 1) de qué trata; 2) 3–5 puntos clave; 3) valor o siguientes pasos para el lector; 4) incertidumbres aparte. No inventes hechos.',
+    __mindmap__:
+      'Convierte el artículo en un mapa mental. Solo listas Markdown con sangría (- ): tema central, ramas y subpuntos. Frases cortas; sin preámbulos ni párrafos largos.',
+  },
+  ru: {
+    __summarize__: 'Кратко изложите статью с ясной структурой и ключевыми пунктами.',
+    __keypoints__: 'Перечислите не более 5 ключевых пунктов статьи, по одному в строке.',
+    __eli5__: 'Объясните статью простым русским языком для новичка в теме.',
+    __translate_zh__:
+      'Переведите статью на понятный русский. Если она уже на русском — сделайте яснее.',
+    __page_interpret__:
+      'Разберите страницу кратко по-русски: 1) о чём она; 2) 3–5 пунктов; 3) ценность или следующие шаги; 4) неясности отдельно. Не выдумывайте факты.',
+    __mindmap__:
+      'Сделайте ментальную карту статьи. Только Markdown-списки с отступами (- ): центр → ветви → пункты. Короткие строки, без длинных абзацев и предисловий.',
+  },
+};
+
+/** Human-readable builtin instruction (no article body). Empty if not a magic token. */
+export function builtinInstruction(question, lang) {
+  const q = String(question || '').trim() || '__summarize__';
+  if (!isMagicQuestion(q) && q !== '__summarize__') {
+    // allow bare summarize alias
+    if (q) return '';
+  }
+  const key = !q || q === '__summarize__' ? '__summarize__' : q;
+  if (!isMagicQuestion(key)) return '';
+  const L = promptLang(lang);
+  const pack = BUILTIN_INSTR[L] || BUILTIN_INSTR.en;
+  return pack[key] || BUILTIN_INSTR.en[key] || '';
+}
+
+export function allBuiltinInstructionTexts(question) {
+  const key = String(question || '').trim();
+  if (!isMagicQuestion(key)) return [];
+  return ['zh', 'zh-TW', 'en', 'ja', 'ko', 'es', 'ru']
+    .map((L) => (BUILTIN_INSTR[L] && BUILTIN_INSTR[L][key]) || '')
+    .filter(Boolean);
+}
+
+export function buildPrompt({ title, text, question, lang }) {
+  const L = promptLang(lang);
   const body = truncateBody(text);
-  const head = `标题：${String(title || '').trim() || '（无标题）'}\n\n正文：\n${body}`;
+  const untitled =
+    L === 'en' || L === 'es' || L === 'ru'
+      ? L === 'ru'
+        ? '(без названия)'
+        : '(untitled)'
+      : L === 'ja'
+        ? '（無題）'
+        : L === 'ko'
+          ? '(제목 없음)'
+          : L === 'zh-TW'
+            ? '（無標題）'
+            : '（无标题）';
+  let head;
+  if (L === 'en') {
+    head = `Title: ${String(title || '').trim() || untitled}\n\nArticle:\n${body}`;
+  } else if (L === 'es') {
+    head = `Título: ${String(title || '').trim() || untitled}\n\nArtículo:\n${body}`;
+  } else if (L === 'ru') {
+    head = `Заголовок: ${String(title || '').trim() || untitled}\n\nСтатья:\n${body}`;
+  } else if (L === 'ja') {
+    head = `タイトル：${String(title || '').trim() || untitled}\n\n本文：\n${body}`;
+  } else if (L === 'ko') {
+    head = `제목: ${String(title || '').trim() || untitled}\n\n본문:\n${body}`;
+  } else if (L === 'zh-TW') {
+    head = `標題：${String(title || '').trim() || untitled}\n\n正文：\n${body}`;
+  } else {
+    head = `标题：${String(title || '').trim() || untitled}\n\n正文：\n${body}`;
+  }
   const q = String(question || '').trim();
-  if (!q || q === '__summarize__') {
-    return `请总结以下文章，给出要点与结构清晰的摘要。\n\n${head}`;
+  const instr = builtinInstruction(q || '__summarize__', lang);
+  if (instr && (!q || isMagicQuestion(q) || q === '__summarize__')) {
+    return `${instr}\n\n${head}`;
   }
-  if (q === '__keypoints__') {
-    return `请用不超过 5 条要点列出以下文章的核心信息，每条一行。\n\n${head}`;
+  if (L === 'en') {
+    return `Answer based on the article. If the article lacks evidence, say so.\n\n${head}\n\nQuestion: ${q}`;
   }
-  if (q === '__eli5__') {
-    return `请用通俗易懂的话解释以下文章在讲什么，适合完全不懂的人。\n\n${head}`;
+  if (L === 'es') {
+    return `Responde basándote en el artículo. Si no hay evidencia, dilo.\n\n${head}\n\nPregunta: ${q}`;
   }
-  if (q === '__translate_zh__') {
-    return `请把以下文章翻译成通顺中文；若原文已是中文，则润色为更清晰的表述。\n\n${head}`;
+  if (L === 'ru') {
+    return `Ответьте по статье. Если в тексте нет оснований — так и скажите.\n\n${head}\n\nВопрос: ${q}`;
   }
-  if (q === '__page_interpret__') {
-    return `请对以下网页做「页面解读」，用简洁中文给出：1) 页面在讲什么（总括）；2) 三到五点要点；3) 对读者的价值或可行动建议；4) 不确定处单独标出。不要编造页面没有的事实。\n\n${head}`;
+  if (L === 'ja') {
+    return `次の記事に基づいて質問に答えてください。根拠がなければその旨を書いてください。\n\n${head}\n\n質問：${q}`;
+  }
+  if (L === 'ko') {
+    return `다음 글을 근거로 질문에 답하세요. 근거가 없으면 그렇다고 적으세요.\n\n${head}\n\n질문: ${q}`;
+  }
+  if (L === 'zh-TW') {
+    return `請基於以下文章回答問題。若文中無依據請說明。\n\n${head}\n\n問題：${q}`;
   }
   return `请基于以下文章回答问题。若文中无依据请说明。\n\n${head}\n\n问题：${q}`;
 }
@@ -146,6 +301,66 @@ export async function createChat(accessToken, name, fetchImpl = fetch) {
   return data.id;
 }
 
+export async function listChats(accessToken, { offset = 0, size = 50 } = {}, fetchImpl = fetch) {
+  const res = await fetchImpl(`${KIMI_ORIGIN}/api/chat/list`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Referer: `${KIMI_ORIGIN}/`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ offset, size }),
+  });
+  if (!res.ok) {
+    const err = new Error(`chat_list_${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  const data = await res.json();
+  return Array.isArray(data?.items) ? data.items : Array.isArray(data?.chats) ? data.chats : [];
+}
+
+export async function deleteChat(accessToken, chatId, fetchImpl = fetch) {
+  const id = String(chatId || '').trim();
+  if (!id) return false;
+  const res = await fetchImpl(`${KIMI_ORIGIN}/api/chat/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Referer: `${KIMI_ORIGIN}/`,
+    },
+  });
+  if (!res.ok && res.status !== 404) {
+    const err = new Error(`chat_delete_${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return true;
+}
+
+/** Remove Lookon-minted sidebar clutter (exact title match). Restarts list after each page of deletes. */
+export async function purgeChatsNamed(accessToken, names, fetchImpl = fetch) {
+  const want = new Set((names || []).map((n) => String(n || '').trim()).filter(Boolean));
+  if (!want.size) return { deleted: 0 };
+  let deleted = 0;
+  for (let guard = 0; guard < 40; guard++) {
+    const items = await listChats(accessToken, { offset: 0, size: 50 }, fetchImpl);
+    const targets = items.filter((c) => want.has(String(c?.name || c?.title || '').trim()));
+    if (!targets.length) break;
+    for (const c of targets) {
+      const id = String(c?.id || '').trim();
+      if (!id) continue;
+      try {
+        await deleteChat(accessToken, id, fetchImpl);
+        deleted += 1;
+      } catch {
+        /* keep going — one 404 shouldn't stop the scrub */
+      }
+    }
+  }
+  return { deleted };
+}
+
 function abortError() {
   const err = new Error('chat_stream_timeout');
   err.code = 'chat_stream_timeout';
@@ -256,6 +471,7 @@ export async function chatOnce({
   question,
   messages,
   content,
+  lang,
   onDelta,
   timeoutMs,
   fetchImpl = fetch,
@@ -265,14 +481,19 @@ export async function chatOnce({
     ? { accessToken, refreshToken: refreshToken || '' }
     : await refreshAccessToken(refreshToken, fetchImpl);
   const id =
-    chatId || (await createChat(tokens.accessToken, title || '过目阅读', fetchImpl));
+    chatId ||
+    (await createChat(
+      tokens.accessToken,
+      title || (lang === 'en' ? 'Lookon' : '过目阅读'),
+      fetchImpl
+    ));
   let prompt = '';
   if (content) {
     prompt = truncateBody(String(content));
   } else if (Array.isArray(messages) && messages.length) {
     prompt = promptFromMessages(messages);
   } else {
-    prompt = buildPrompt({ title, text, question });
+    prompt = buildPrompt({ title, text, question, lang });
   }
   const answer = await streamCompletion(tokens.accessToken, id, prompt, fetchImpl, {
     onDelta,

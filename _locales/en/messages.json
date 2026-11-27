@@ -1,0 +1,30 @@
+{
+  "extName": {
+    "message": "Lookon",
+    "description": "Extension display name"
+  },
+  "extShortName": {
+    "message": "Lookon",
+    "description": "Short name for toolbar"
+  },
+  "extDescription": {
+    "message": "AI assistant that helps you quickly understand the web.",
+    "description": "Store / manifest short description"
+  },
+  "actionTitle": {
+    "message": "Lookon",
+    "description": "Browser action tooltip"
+  },
+  "cmdOpenSide": {
+    "message": "Open Lookon side panel",
+    "description": "Keyboard command: open side panel"
+  },
+  "cmdSummarize": {
+    "message": "Interpret current page with Lookon",
+    "description": "Keyboard command: summarize page"
+  },
+  "cmdTranslate": {
+    "message": "Translate current page (UI language)",
+    "description": "Keyboard command: translate page"
+  }
+}

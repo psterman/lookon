@@ -1,0 +1,48 @@
+/* Repair ChatGPT prose contrast without guessing theme via html.dark alone.
+ * App-shell dark mode sometimes omits .dark (or uses data-oled / color-scheme),
+ * so html:not(.dark){color:#0d0d0d} painted black ink on a dark canvas.
+ * light-dark() follows the used color-scheme of the page. */
+
+:is(
+  .text-token-text-primary,
+  [data-markdown-text-style='assistant-message'],
+  [data-markdown-text-style='assistant-message'] :where(p, li, td, th, h1, h2, h3, h4, h5, h6, strong, em, blockquote),
+  [data-message-author-role='assistant'] :where(.markdown, [class*='markdown']) :where(p, li, td, th, h1, h2, h3, h4, h5, h6),
+  [data-user-message-bubble],
+  [data-user-message-bubble] :where(p, span, div),
+  [data-message-author-role='user'] .whitespace-pre-wrap
+) {
+  color: light-dark(#0d0d0d, #ececec) !important;
+  -webkit-text-fill-color: light-dark(#0d0d0d, #ececec) !important;
+  opacity: 1 !important;
+}
+
+/* Explicit ChatGPT dark markers (when color-scheme lags behind class). */
+:is(html.dark, html[data-theme='dark'], html[data-oled]) :is(
+  .text-token-text-primary,
+  [data-markdown-text-style='assistant-message'],
+  [data-markdown-text-style='assistant-message'] :where(p, li, td, th, h1, h2, h3, h4, h5, h6, strong, em, blockquote),
+  [data-message-author-role='assistant'] :where(.markdown, [class*='markdown']) :where(p, li, td, th, h1, h2, h3, h4, h5, h6),
+  [data-user-message-bubble],
+  [data-user-message-bubble] :where(p, span, div),
+  [data-message-author-role='user'] .whitespace-pre-wrap
+) {
+  color: #ececec !important;
+  -webkit-text-fill-color: #ececec !important;
+  opacity: 1 !important;
+}
+
+/* Explicit light markers. */
+:is(html.light, html[data-theme='light']):not(.dark):not([data-oled]) :is(
+  .text-token-text-primary,
+  [data-markdown-text-style='assistant-message'],
+  [data-markdown-text-style='assistant-message'] :where(p, li, td, th, h1, h2, h3, h4, h5, h6, strong, em, blockquote),
+  [data-message-author-role='assistant'] :where(.markdown, [class*='markdown']) :where(p, li, td, th, h1, h2, h3, h4, h5, h6),
+  [data-user-message-bubble],
+  [data-user-message-bubble] :where(p, span, div),
+  [data-message-author-role='user'] .whitespace-pre-wrap
+) {
+  color: #0d0d0d !important;
+  -webkit-text-fill-color: #0d0d0d !important;
+  opacity: 1 !important;
+}

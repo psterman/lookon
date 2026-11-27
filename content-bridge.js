@@ -13,9 +13,40 @@
   var SOURCE_IN = 'lookon';
   var SOURCE_OUT = 'lookon-bridge';
   var GUOMU_CH = 'guomu-kimi-v1';
+  var GEN_BY_LANG = {
+    zh: '（正在生成…）',
+    'zh-TW': '（正在生成…）',
+    en: '(Generating…)',
+    ja: '（生成中…）',
+    ko: '(생성 중…)',
+    es: '(Generando…)',
+    ru: '(Генерация…)',
+  };
 
   function isCurrent() {
     return myGen === globalThis.__lookonBridgeGen;
+  }
+
+  function generatingLabel(lang) {
+    var id = String(lang || '');
+    if (GEN_BY_LANG[id]) return GEN_BY_LANG[id];
+    var raw = '';
+    try {
+      raw = String((typeof navigator !== 'undefined' && navigator.language) || '').toLowerCase();
+    } catch (_) {
+      /* ignore */
+    }
+    if (raw.startsWith('zh')) {
+      if (raw.indexOf('tw') >= 0 || raw.indexOf('hk') >= 0 || raw.indexOf('mo') >= 0 || raw.indexOf('hant') >= 0) {
+        return GEN_BY_LANG['zh-TW'];
+      }
+      return GEN_BY_LANG.zh;
+    }
+    if (raw.startsWith('ja')) return GEN_BY_LANG.ja;
+    if (raw.startsWith('ko')) return GEN_BY_LANG.ko;
+    if (raw.startsWith('es')) return GEN_BY_LANG.es;
+    if (raw.startsWith('ru')) return GEN_BY_LANG.ru;
+    return GEN_BY_LANG.en;
   }
 
   /** 取可用的 sendMessage；上下文失效时返回 null，绝不抛. */
@@ -197,6 +228,7 @@
           if (data.text) payload.text = String(data.text);
           if (data.question) payload.question = String(data.question);
           if (data.streamToken) payload.streamToken = String(data.streamToken);
+          if (data.uiLang) payload.uiLang = String(data.uiLang);
           // 不等 SW：先推一包，过目页立刻离开「等待首包」（SW/delta 丢了也能动）
           if (payload.streamToken) {
             try {
@@ -205,7 +237,7 @@
                   channel: GUOMU_CH,
                   direction: 'delta',
                   streamToken: payload.streamToken,
-                  text: '（正在生成…）',
+                  text: generatingLabel(payload.uiLang),
                 },
                 location.origin
               );

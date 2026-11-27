@@ -106,6 +106,18 @@ export function accumulateOpenaiSse(raw) {
   return (content.trim() || reasoning).trim();
 }
 
+/** Heuristic: answer looks cut mid-thought (for 「继续写完」chip). */
+export function looksTruncatedAnswer(text) {
+  const s = String(text || '').trim();
+  if (s.length < 80) return false;
+  if ((s.match(/```/g) || []).length % 2 === 1) return true;
+  if (/[.!?。！？…」』）)\]>"'”’]$/.test(s)) return false;
+  if (/[,:：、；;—–\-]$/.test(s)) return true;
+  // Ends on CJK / latin / digit → likely mid-sentence (screenshot case)
+  if (/[\u4e00-\u9fffA-Za-z0-9]$/.test(s)) return true;
+  return false;
+}
+
 function openaiTimeoutError() {
   const err = new Error('openai_chat_timeout');
   err.code = 'openai_chat_timeout';
@@ -124,6 +136,7 @@ function isAbortLike(e) {
 /**
  * Live-parse SSE body; onDelta gets cumulative text.
  * opts.firstContentTimeoutMs: 只有 keep-alive / 空 delta 时也要打断（Kilo `: KILO PROCESSING`）
+ * opts.idleTimeoutMs: 已有正文后多久无新字节 → cancel 并返回已写出部分（半截卡住）
  */
 export async function readOpenaiSseStream(body, onDelta, opts = {}) {
   const reader = body.getReader();
@@ -134,7 +147,28 @@ export async function readOpenaiSseStream(body, onDelta, opts = {}) {
   let gotContent = false;
   let announcedQueue = false;
   const firstMs = Number(opts.firstContentTimeoutMs) > 0 ? Number(opts.firstContentTimeoutMs) : 0;
+  const idleMs = Number(opts.idleTimeoutMs) > 0 ? Number(opts.idleTimeoutMs) : 0;
   let firstTimer = 0;
+  let idleTimer = 0;
+  const clearIdle = () => {
+    if (idleTimer) {
+      clearTimeout(idleTimer);
+      idleTimer = 0;
+    }
+  };
+  // ponytail: idle cancel returns partial; ceiling ~12–15s silent gaps on slow free lanes
+  const armIdle = () => {
+    if (!(idleMs > 0) || !gotContent) return;
+    clearIdle();
+    idleTimer = setTimeout(() => {
+      idleTimer = 0;
+      try {
+        reader.cancel();
+      } catch {
+        /* ignore */
+      }
+    }, idleMs);
+  };
   const firstDeadline =
     firstMs > 0
       ? new Promise((_, reject) => {
@@ -155,6 +189,7 @@ export async function readOpenaiSseStream(body, onDelta, opts = {}) {
       clearTimeout(firstTimer);
       firstTimer = 0;
     }
+    armIdle();
   };
   const pushPiece = (piece) => {
     if (!piece) return;
@@ -167,6 +202,7 @@ export async function readOpenaiSseStream(body, onDelta, opts = {}) {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
+        if (gotContent) armIdle();
         buf += decoder.decode(value, { stream: true });
         const parts = buf.split(/\n/);
         buf = parts.pop() || '';
@@ -229,6 +265,7 @@ export async function readOpenaiSseStream(body, onDelta, opts = {}) {
       return out;
     } finally {
       if (firstTimer) clearTimeout(firstTimer);
+      clearIdle();
       try {
         reader.releaseLock();
       } catch {
@@ -249,20 +286,23 @@ export async function openaiChatOnce({
   text,
   question,
   messages,
+  lang,
   extraHeaders,
   stream = false,
   onDelta,
   maxTokens = 1024,
   timeoutMs = 55000,
   firstContentTimeoutMs = 0,
+  idleTimeoutMs = 0,
   fetchImpl = fetch,
+  signal,
 }) {
   const endpoint = `${String(baseUrl || '').replace(/\/+$/, '')}/chat/completions`;
   const direct = normalizeChatMessages(messages);
   const chatMessages =
     direct.length > 0
       ? direct
-      : [{ role: 'user', content: buildPrompt({ title, text, question }) }];
+      : [{ role: 'user', content: buildPrompt({ title, text, question, lang }) }];
   const wantLive = stream && typeof onDelta === 'function';
   const headers = Object.assign(
     {
@@ -275,9 +315,30 @@ export async function openaiChatOnce({
   if (key) headers.Authorization = `Bearer ${key}`;
 
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let userAbort = false;
+  if (ctrl && signal) {
+    const onExtAbort = () => {
+      userAbort = true;
+      try {
+        ctrl.abort();
+      } catch {
+        /* ignore */
+      }
+    };
+    if (signal.aborted) onExtAbort();
+    else signal.addEventListener('abort', onExtAbort, { once: true });
+  }
   // abort 有时拖死不 reject；外层 Promise.race 保证 timeoutMs 必回
   let abortTimer = 0;
   let raceTimer = 0;
+  let lastStreamed = '';
+  const trackDelta =
+    typeof onDelta === 'function'
+      ? (t) => {
+          lastStreamed = String(t || '');
+          onDelta(t);
+        }
+      : undefined;
   if (ctrl && timeoutMs > 0) {
     abortTimer = setTimeout(() => {
       try {
@@ -310,8 +371,9 @@ export async function openaiChatOnce({
         err.body = raw.slice(0, 400);
         throw err;
       }
-      const answer = await readOpenaiSseStream(res.body, onDelta, {
+      const answer = await readOpenaiSseStream(res.body, trackDelta, {
         firstContentTimeoutMs,
+        idleTimeoutMs,
       });
       if (!answer) throw new Error('openai_chat_empty');
       return { answer };
@@ -326,7 +388,7 @@ export async function openaiChatOnce({
         throw err;
       }
       const answer = accumulateOpenaiSse(raw);
-      if (answer && typeof onDelta === 'function') onDelta(answer);
+      if (answer && typeof trackDelta === 'function') trackDelta(answer);
       if (!answer) throw new Error('openai_chat_empty');
       return { answer };
     }
@@ -341,7 +403,7 @@ export async function openaiChatOnce({
     if (!data && /data:\s*\{/.test(raw)) {
       const answer = accumulateOpenaiSse(raw);
       if (answer) {
-        if (typeof onDelta === 'function') onDelta(answer);
+        if (typeof trackDelta === 'function') trackDelta(answer);
         return { answer };
       }
     }
@@ -353,7 +415,7 @@ export async function openaiChatOnce({
     }
     const answer = extractChatAnswer(data);
     if (!answer) throw new Error('openai_chat_empty');
-    if (typeof onDelta === 'function') onDelta(String(answer));
+    if (typeof trackDelta === 'function') trackDelta(String(answer));
     return { answer: String(answer) };
   };
 
@@ -366,7 +428,19 @@ export async function openaiChatOnce({
       }),
     ]);
   } catch (e) {
-    if (isAbortLike(e)) throw openaiTimeoutError();
+    if (isAbortLike(e)) {
+      const partial = String(lastStreamed || '').trim();
+      const extAbort = userAbort || !!(signal && signal.aborted);
+      if (extAbort) {
+        if (partial.length >= 20) return { answer: partial, truncated: true, aborted: true };
+        const err = new Error('chat_aborted');
+        err.code = 'chat_aborted';
+        throw err;
+      }
+      // Keep mid-answer if outer timeout / abort killed a live stream
+      if (partial.length >= 80) return { answer: partial, truncated: true };
+      throw openaiTimeoutError();
+    }
     throw e;
   } finally {
     if (abortTimer) clearTimeout(abortTimer);

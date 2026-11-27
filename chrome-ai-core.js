@@ -179,8 +179,9 @@ export async function chromeAiWarmup(onProgress) {
   throw Object.assign(new Error('chrome_ai_unavailable'), { code: 'chrome_ai_unavailable' });
 }
 
-export async function chromeAiChatOnce({ title, text, question, onProgress }) {
+export async function chromeAiChatOnce({ title, text, question, lang, onProgress }) {
   const q = String(question || '').trim();
+  const en = lang === 'en';
   const isSummarize =
     !q ||
     q === '__summarize__' ||
@@ -195,7 +196,9 @@ export async function chromeAiChatOnce({ title, text, question, onProgress }) {
       type: q === '__keypoints__' ? 'key-points' : 'tldr',
       length: 'medium',
       format: 'plain-text',
-      sharedContext: '网页阅读助手：请用简洁中文输出摘要。',
+      sharedContext: en
+        ? 'Web reading assistant: write a concise English summary.'
+        : '网页阅读助手：请用简洁中文输出摘要。',
     });
     let avail = 'unavailable';
     try {
@@ -209,7 +212,15 @@ export async function chromeAiChatOnce({ title, text, question, onProgress }) {
           code: 'chrome_ai_need_gesture',
         });
       }
-      notify(avail === 'available' ? '本机摘要中…' : '正在下载本机模型…');
+      notify(
+        avail === 'available'
+          ? en
+            ? 'Summarizing on-device…'
+            : '本机摘要中…'
+          : en
+            ? 'Downloading on-device model…'
+            : '正在下载本机模型…'
+      );
       let stopStall = () => {};
       const s = await Sum.create({
         ...opts,
@@ -242,15 +253,24 @@ export async function chromeAiChatOnce({ title, text, question, onProgress }) {
       code: 'chrome_ai_need_gesture',
     });
   }
-  notify(avail === 'available' ? '本机生成中…' : '正在下载本机模型…');
+  notify(
+    avail === 'available'
+      ? en
+        ? 'Generating on-device…'
+        : '本机生成中…'
+      : en
+        ? 'Downloading on-device model…'
+        : '正在下载本机模型…'
+  );
   let stopStall = () => {};
   const session = await LM.create(
     lmOptions({
       initialPrompts: [
         {
           role: 'system',
-          content:
-            'You are a web reading assistant. Reply in concise Chinese (简体中文), structured and grounded in the article. Do not invent facts.',
+          content: en
+            ? 'You are a web reading assistant. Reply in concise English, structured and grounded in the article. Do not invent facts.'
+            : 'You are a web reading assistant. Reply in concise Chinese (简体中文), structured and grounded in the article. Do not invent facts.',
         },
       ],
       monitor(m) {
@@ -260,7 +280,7 @@ export async function chromeAiChatOnce({ title, text, question, onProgress }) {
   );
   stopStall();
   try {
-    const prompt = buildPrompt({ title, text, question });
+    const prompt = buildPrompt({ title, text, question, lang });
     const answer = await session.prompt(prompt);
     if (!answer) throw new Error('chrome_ai_empty');
     return { answer: String(answer) };

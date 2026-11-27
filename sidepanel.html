@@ -2,24 +2,201 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <title>Lookon</title>
+    <title>过目</title>
     <style>
-      :root {
-        --ink: #141414;
-        --muted: #737373;
-        --line: #e8e8e4;
-        --bg: #f6f6f4;
-        --card: #fff;
-        --primary: #0a5c36;
+      :root,
+      html[data-theme="light"] {
+        color-scheme: light;
+        /* Logo greens: #22c55e #15803d */
+        --ink: #172019;
+        --muted: #667067;
+        --faint: #8c958d;
+        --line: #dde2dc;
+        --bg: #f7f9f7;
+        --card: #ffffff;
+        --surface: #ffffff;
+        --surface-2: #eef1ec;
+        --hover: #f0fdf4;
+        --primary: #16a34a;
         --fill: #16a34a;
         --soft: #f0fdf4;
-        --danger: #b91c1c;
-        --radius: 10px;
+        --soft-line: #bbf7d0;
+        --soft-line-2: #dcfce7;
+        --soft-line-3: #e7f2eb;
+        --danger: #a53d35;
+        --danger-bg: #fef2f2;
+        --danger-line: #fecaca;
+        --radius: 12px;
+        --radius-sm: 8px;
+        --radius-lg: 16px;
+        --space: 8px;
+        --head-from: #ffffff;
+        --head-to: #f7f9f7;
+        --scrim: rgba(12, 37, 26, 0.34);
+        --shadow: 0 18px 52px rgba(22, 65, 42, 0.12);
+        --shadow-soft: 0 3px 13px rgba(23, 65, 40, 0.06);
+        --code-bg: #f0f5f1;
+        --tip-bg: #173b27;
+        --tip-fg: #f9fafb;
+        --on-primary: #ffffff;
+        --speak-bg: #f0fdf4;
+        --speak-line: #16a34a;
+        --hi: #dcfce7;
+        --fx-plain: #f8faf9;
+        --ico-bg: #eef1ec;
+        --fill-hover: #15803d;
+        --warn: #b45309;
+        --warn-bg: #fffbeb;
+        --accent: #16a34a;
+        --accent-hover: #15803d;
+        --accent-soft: #f0fdf4;
+        --accent-ghost: #374151;
+        --accent-ghost-hover: #4b5563;
+        --tip-hover: #1f2937;
+        --chev: #8c958d;
+        --ring: #86efac;
+        --focus: #22c55e;
       }
+      html[data-theme="dark"] {
+        color-scheme: dark;
+        --ink: #edf2ed;
+        --muted: #a7b0a8;
+        --faint: #7f8981;
+        --line: #2d352e;
+        --bg: #111511;
+        --card: #181d18;
+        --surface: #181d18;
+        --surface-2: #202720;
+        --hover: #243028;
+        --primary: #61c88e;
+        --fill: #3d9b68;
+        --soft: #183727;
+        --soft-line: #2f5a3f;
+        --soft-line-2: #1e3226;
+        --soft-line-3: #2a4032;
+        --danger: #f87171;
+        --danger-bg: #3f1d1d;
+        --danger-line: #7f1d1d;
+        --head-from: #181d18;
+        --head-to: #111511;
+        --scrim: rgba(0, 0, 0, 0.55);
+        --shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+        --shadow-soft: 0 4px 16px rgba(0, 0, 0, 0.28);
+        --code-bg: #202720;
+        --tip-bg: #0b1220;
+        --tip-fg: #f1f5f9;
+        --on-primary: #ffffff;
+        --speak-bg: #15261c;
+        --speak-line: #3d9b68;
+        --hi: #183727;
+        --fx-plain: #1e1e1a;
+        --ico-bg: #2c2c28;
+        --fill-hover: #4aad76;
+        --warn: #fbbf24;
+        --warn-bg: #422006;
+        --accent: #61c88e;
+        --accent-hover: #79d79e;
+        --accent-soft: #183727;
+        --accent-ghost: #374151;
+        --accent-ghost-hover: #4b5563;
+        --tip-hover: #374151;
+        --chev: #7f8981;
+        --ring: #3d9b68;
+        --focus: #61c88e;
+      }
+
+      /* Form controls: brand green, not browser blue */
+      input[type="checkbox"],
+      input[type="radio"],
+      input[type="range"] {
+        accent-color: var(--fill);
+      }
+      .sr-only {
+        position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+        overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+      }
+      button:focus-visible,
+      a:focus-visible,
+      textarea:focus-visible,
+      select:focus-visible,
+      input:focus-visible,
+      [tabindex]:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
+      }
+      .tpl-row.is-on .meta .name {
+        color: var(--primary);
+      }
+      /* Press / hover motion 15020ms */
+      button.ghost, button.primary, button.icon-btn,
+      .msg-font-picks button, .stream-fx-card, .chip, .check-item,
+      .prefs-rail button, .pref-row label, .pref-toggle,
+      .tpl-row .acts .ghost, .hist-item .acts .ghost,
+      .tpl-menu-act, .model-pick, .send-btn, .read-tab, .app-top .icon-btn {
+        transition: background .18s ease, border-color .18s ease, color .18s ease,
+          transform .15s ease, box-shadow .18s ease, opacity .18s ease;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.01ms !important;
+          scroll-behavior: auto !important;
+        }
+        button.ghost:active:not(:disabled),
+        button.primary:active:not(:disabled),
+        button.icon-btn:active:not(:disabled),
+        .msg-font-picks button:active,
+        .stream-fx-card:active,
+        .chip:active:not(:disabled),
+        .check-item:active,
+        .prefs-rail button:active,
+        .pref-row label:active,
+        .tpl-row .acts .ghost:active,
+        .hist-item .acts .ghost:active,
+        .tpl-menu-act:active:not(:disabled),
+        .model-pick:active,
+        .send-btn:active:not(:disabled),
+        .read-tab:active:not(:disabled) {
+          transform: none;
+        }
+      }
+      button.ghost:hover { color: var(--ink); border-color: var(--ring); background: var(--hover); }
+      button.primary:hover:not(:disabled) { background: var(--fill-hover); border-color: var(--fill-hover); }
+      button.ghost:active:not(:disabled),
+      button.primary:active:not(:disabled),
+      button.icon-btn:active:not(:disabled),
+      .msg-font-picks button:active,
+      .stream-fx-card:active,
+      .chip:active:not(:disabled),
+      .check-item:active,
+      .prefs-rail button:active,
+      .pref-row label:active,
+      .tpl-row .acts .ghost:active,
+      .hist-item .acts .ghost:active,
+      .tpl-menu-act:active:not(:disabled),
+      .model-pick:active,
+      .send-btn:active:not(:disabled) {
+        transform: scale(0.97);
+      }
+      .msg-font-picks button:hover:not(.is-on),
+      .stream-fx-card:hover:not(.is-on) {
+        border-color: var(--ring); background: var(--hover);
+      }
+      .pref-row label:hover:not(.is-on),
+      .check-item:hover:not(.is-on),
+      .pref-toggle:hover {
+        border-color: var(--ring);
+      }
+      .hist-item .acts .ghost:hover,
+      .tpl-row .acts .ghost:hover {
+        border-color: var(--ring); color: var(--ink); background: var(--hover);
+      }
+
       * { box-sizing: border-box; }
       body {
         margin: 0;
-        font: 13px/1.45 system-ui, 'Segoe UI', sans-serif;
+        font: 13px/1.5 "Segoe UI", "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
         color: var(--ink);
         background: var(--bg);
         height: 100vh;
@@ -27,72 +204,268 @@
         flex-direction: column;
         position: relative;
       }
-      .page-head {
+      .app-top {
         flex: none;
-        padding: 12px 14px 11px;
+        display: flex; align-items: center; gap: 8px;
+        padding: 10px 10px 8px 12px;
         border-bottom: 1px solid var(--line);
-        background: linear-gradient(180deg, #fff 0%, #f7f7f5 100%);
+        background: var(--surface);
+      }
+      .page-head {
+        flex: 1; min-width: 0;
+        padding: 0;
+        border: 0;
+        background: transparent;
       }
       .page-head-title {
         margin: 0;
-        font-size: 14px;
+        font-size: 13px;
         font-weight: 650;
-        letter-spacing: -0.01em;
+        letter-spacing: -0.02em;
         color: var(--ink);
         line-height: 1.35;
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        -webkit-box-orient: vertical;
+        white-space: nowrap;
         overflow: hidden;
-        word-break: break-word;
+        text-overflow: ellipsis;
       }
+      .page-head-link {
+        display: flex; align-items: center; gap: 5px;
+        margin: 2px 0 0; min-width: 0;
+      }
+      .page-head-link[hidden] { display: none !important; }
+      .page-favicon {
+        width: 12px; height: 12px; border-radius: 3px; flex: none;
+        background: var(--accent-soft); object-fit: contain;
+      }
+      .page-favicon[hidden] { display: none !important; }
       .page-head-sub {
-        margin: 4px 0 0;
+        margin: 0;
         font-size: 11px;
         color: var(--muted);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+        min-width: 0;
       }
-      .page-head-sub[hidden] { display: none !important; }
+      .app-top-tools { display: flex; align-items: center; gap: 2px; flex: none; }
+      .app-top .icon-btn { width: 40px; height: 40px; border-radius: 10px; }
+      .tpl-rail {
+        flex: none;
+        display: flex; align-items: center; gap: 6px;
+        min-width: 0;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        cursor: default;
+      }
+      .tpl-rail.is-grabbing { cursor: grabbing; }
+      .tpl-rail[hidden] { display: none !important; }
+      .read-actions {
+        flex: none;
+        display: flex; align-items: center; gap: 6px;
+        min-width: 0;
+      }
+      .read-tab.is-auto {
+        color: var(--accent); background: var(--accent-soft);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+      }
+      .read-tab {
+        appearance: none; border: 0; background: var(--surface-2);
+        padding: 6px 10px; color: var(--muted);
+        font: inherit; font-size: 12px; font-weight: 600;
+        cursor: pointer; white-space: nowrap;
+        border-radius: 9px; min-height: 32px;
+        display: inline-flex; align-items: center; gap: 5px;
+      }
+      .read-tab svg {
+        width: 13px; height: 13px; flex: none;
+        stroke: currentColor; fill: none;
+        stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+      }
+      .read-tab:hover { color: var(--accent); background: var(--accent-soft); }
+      .read-tab.is-on {
+        color: var(--accent); background: var(--accent-soft);
+      }
+      .read-tab-more { color: var(--muted); }
+      .read-tab.is-guide {
+        color: var(--accent);
+        animation: lookon-guide-pulse 1.2s ease-in-out 3;
+      }
+      @media (max-width: 360px) {
+        .read-tab { padding: 6px 8px; font-size: 12px; }
+        .page-head-title { font-size: 12px; }
+        .model-pick { max-width: min(140px, 42vw); }
+        .ask-tools { flex-wrap: wrap; }
+      }
+      .log-shell {
+        position: relative;
+        flex: 1; min-height: 0;
+        display: flex; flex-direction: column; min-width: 0;
+      }
+      .log-day-filter {
+        flex: none;
+        display: flex; flex-wrap: nowrap; gap: 6px; align-items: center;
+        padding: 8px 12px 0; overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .log-day-filter::-webkit-scrollbar { display: none; }
+      .log-day-filter[hidden] { display: none !important; }
+      .hist-day-filter { padding: 8px 0 0; }
+      .log-day-chip {
+        appearance: none; border: 0; flex: none;
+        padding: 4px 10px; border-radius: 999px;
+        background: var(--surface-2); color: var(--muted);
+        font: inherit; font-size: 11px; font-weight: 600;
+        cursor: pointer; white-space: nowrap;
+      }
+      .log-day-chip.is-on {
+        color: var(--accent); background: var(--accent-soft);
+      }
+      .log-day {
+        flex: none; margin: 4px 0 2px;
+        font-size: 11px; font-weight: 650; color: var(--muted);
+        letter-spacing: .04em;
+      }
+      .log-day[hidden], .msg-wrap[hidden] { display: none !important; }
       #log {
         flex: 1; min-height: 0; overflow: auto;
-        padding: 10px 12px; display: flex; flex-direction: column; gap: 12px;
+        padding: 18px 20px 24px 16px; display: flex; flex-direction: column; gap: 16px;
+        font-size: var(--msg-font, 15px);
+      }
+      /* Overlay nav never steal #log width (avoids content jitter). */
+      .log-nav {
+        position: absolute; right: 0; top: 0; bottom: 0; z-index: 5;
+        width: 18px;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 7px; padding: 12px 0;
+        background: transparent; pointer-events: none;
+      }
+      .log-nav .log-nav-dot { pointer-events: auto; }
+      .log-nav[hidden] { display: none !important; }
+      .log-nav-dot {
+        appearance: none; border: 0; padding: 0;
+        width: 7px; height: 7px; border-radius: 50%;
+        background: color-mix(in srgb, var(--muted) 38%, transparent);
+        cursor: pointer; position: relative;
+      }
+      .log-nav-dot {
+        transition: transform .15s ease, background .15s ease;
+      }
+      .log-nav-dot:hover {
+        background: var(--accent);
+        transform: scale(1.2);
+      }
+      .log-nav-dot.is-on {
+        background: var(--accent);
+        transform: scale(1.55);
+      }
+      .log-nav-dot.is-user { background: color-mix(in srgb, var(--accent) 45%, var(--muted)); }
+      .log-nav-dot.is-user.is-on { background: var(--accent); }
+      .log-nav-tip {
+        position: absolute; right: 16px; top: 50%; transform: translateY(-50%);
+        z-index: 12; max-width: min(220px, 70vw);
+        padding: 8px 10px; border-radius: 10px;
+        background: var(--tip-bg); color: var(--tip-fg);
+        font-size: 11px; line-height: 1.4; font-weight: 500;
+        box-shadow: var(--shadow-soft);
+        pointer-events: none; white-space: normal;
+        display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+      }
+      .log-nav-tip[hidden] { display: none !important; }
+      .scroll-bottom-fab {
+        position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%);
+        z-index: 6; width: 36px; height: 36px; border-radius: 999px; border: 0;
+        background: var(--surface); color: var(--accent);
+        box-shadow: var(--shadow-soft), inset 0 0 0 1px var(--line);
+        display: grid; place-items: center; cursor: pointer; padding: 0;
+      }
+      .scroll-bottom-fab[hidden] { display: none !important; }
+      .scroll-bottom-fab:hover { background: var(--accent-soft); }
+      .scroll-bottom-fab svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+      .stop-btn {
+        min-width: 44px; height: 40px; border-radius: 11px; border: 0;
+        background: var(--danger-bg); color: var(--danger); cursor: pointer;
+        display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+        padding: 0 10px; flex: none; font: inherit; font-size: 12px; font-weight: 700;
+        box-shadow: inset 0 0 0 1px var(--danger-line);
+      }
+      .stop-btn[hidden] { display: none !important; }
+      .stop-btn:hover { filter: brightness(1.05); }
+      .stop-btn svg { width: 12px; height: 12px; display: block; fill: currentColor; stroke: none; flex: none; }
+      /*
+        Doubao-like scrollbar: fixed 4px gutter (no layout jump), thumb transparent
+        until user wheels / touches. Width never toggles that was the jitter.
+      */
+      .scroll-auto {
+        scrollbar-width: thin;
+        scrollbar-color: transparent transparent;
+      }
+      .scroll-auto::-webkit-scrollbar { width: 4px; height: 4px; }
+      .scroll-auto::-webkit-scrollbar-track { background: transparent; }
+      .scroll-auto::-webkit-scrollbar-thumb {
+        background: transparent;
+        border-radius: 999px;
+      }
+      .scroll-auto.is-scrolling {
+        scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent;
+      }
+      .scroll-auto.is-scrolling::-webkit-scrollbar-thumb {
+        background: color-mix(in srgb, var(--muted) 48%, transparent);
+      }
+      html[data-theme="dark"] .scroll-auto.is-scrolling {
+        scrollbar-color: color-mix(in srgb, var(--accent) 36%, transparent) transparent;
+      }
+      html[data-theme="dark"] .scroll-auto.is-scrolling::-webkit-scrollbar-thumb {
+        background: color-mix(in srgb, var(--accent) 40%, transparent);
       }
       .msg-wrap { display: flex; flex-direction: column; gap: 6px; max-width: 100%; }
       .msg-wrap.is-user { align-items: flex-end; }
       .msg {
-        padding: 10px 12px; border-radius: var(--radius);
-        background: var(--card); border: 1px solid var(--line);
+        padding: 2px 0; border-radius: 0;
+        background: transparent; border: 0;
         white-space: pre-wrap; word-break: break-word;
+        font-size: 1em; line-height: 1.7; color: var(--ink);
       }
-      .msg-wrap.is-user .msg { background: var(--soft); border-color: #bbf7d0; }
-      .msg.is-sys, .msg.is-err { align-self: stretch; font-size: 12px; }
-      .msg.is-sys { color: var(--muted); background: transparent; border-style: dashed; }
-      .msg.is-err { color: var(--danger); background: #fef2f2; border-color: #fecaca; }
-      .msg.is-thinking { color: var(--muted); font-style: italic; border-style: dashed; }
+      .msg-wrap.is-speaking .msg {
+        border-radius: var(--radius-sm);
+        padding: 8px 10px;
+        background: var(--speak-bg);
+        box-shadow: inset 0 0 0 1px var(--speak-line);
+      }
+      .msg-wrap.is-user .msg {
+        padding: 8px 12px; border-radius: var(--radius);
+        background: var(--accent-soft); color: var(--ink);
+      }
+      .msg-wrap.is-user.is-speaking .msg {
+        box-shadow: inset 0 0 0 1px var(--speak-line);
+      }
+      .msg.is-sys, .msg.is-err { align-self: stretch; font-size: 12px; padding: 8px 10px; border-radius: var(--radius-sm); }
+      .msg.is-sys { color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px dashed var(--line); }
+      .msg.is-err { color: var(--danger); background: var(--danger-bg); box-shadow: inset 0 0 0 1px var(--danger-line); }
+      .msg.is-thinking { color: var(--muted); font-style: italic; padding: 8px 0; }
       .msg.is-streaming::after {
-        content: '▋'; display: inline-block; margin-left: 2px; color: var(--primary);
+        content: '▋';
+        display: inline-block; margin-left: 2px; color: var(--primary);
         animation: lookon-blink .8s step-end infinite;
       }
+      body.stream-fx-plain .msg.is-streaming::after { display: none; }
       .msg.is-md { white-space: normal; }
       .msg.is-md p { margin: 0 0 .5em; }
       .msg.is-md p:last-child { margin-bottom: 0; }
       .msg.is-md h1, .msg.is-md h2, .msg.is-md h3 {
-        margin: .65em 0 .3em; font-weight: 650; line-height: 1.35;
+        margin: .85em 0 .35em; font-weight: 720; line-height: 1.35; letter-spacing: -0.02em;
       }
-      .msg.is-md h1 { font-size: 1.12em; }
-      .msg.is-md h2 { font-size: 1.06em; }
-      .msg.is-md h3 { font-size: 1.02em; }
+      .msg.is-md h1 { font-size: 1.22em; }
+      .msg.is-md h2 { font-size: 1.1em; }
+      .msg.is-md h3 { font-size: 1.04em; color: var(--primary); }
       .msg.is-md ul, .msg.is-md ol { margin: .3em 0 .5em; padding-left: 1.2em; }
       .msg.is-md li { margin: .15em 0; }
       .msg.is-md code {
         font-family: ui-monospace, Consolas, monospace; font-size: .92em;
-        background: #f3f4f6; border-radius: 4px; padding: .1em .35em;
+        background: var(--code-bg); border-radius: 4px; padding: .1em .35em;
       }
       .msg.is-md pre {
         margin: .4em 0; padding: 8px 10px; border-radius: 8px;
-        background: #f3f4f6; overflow: auto; font-size: 12px;
+        background: var(--code-bg); overflow: auto; font-size: 12px;
       }
       .msg.is-md pre code { background: transparent; padding: 0; }
       .msg.is-md a { color: var(--primary); }
@@ -100,86 +473,221 @@
       .msg-acts { display: flex; flex-wrap: wrap; gap: 2px; }
       .msg-acts button {
         appearance: none; border: 0; background: transparent;
-        color: var(--muted); width: 28px; height: 28px; padding: 0;
-        border-radius: 8px; cursor: pointer;
+        color: var(--muted); width: 40px; height: 40px; padding: 0;
+        border-radius: 10px; cursor: pointer;
         display: grid; place-items: center;
       }
       .msg-acts button svg { width: 15px; height: 15px; display: block; }
-      .msg-acts button:hover { background: #eee; color: var(--primary); }
+      .msg-acts button:hover { background: var(--hover); color: var(--primary); }
+      .msg-acts button.is-tts-on {
+        width: 40px; height: 40px;
+        color: var(--accent); background: transparent;
+        box-shadow: inset 0 0 0 1px var(--ring);
+      }
+      .msg-acts button.is-voice-caret:not(.is-tts-on) { width: 20px; }
+      .msg-acts button.is-voice-caret:not(.is-tts-on) svg { width: 12px; height: 12px; }
+      .tts-voice-menu {
+        position: fixed; z-index: 80; max-height: min(280px, 50vh); overflow: auto;
+        padding: 6px; border-radius: 10px; background: var(--card);
+        border: 1px solid var(--line); box-shadow: 0 8px 28px var(--shadow);
+      }
+      .tts-voice-menu[hidden] { display: none !important; }
+      .tts-voice-item {
+        display: block; width: 100%; text-align: left;
+        appearance: none; border: 0; background: transparent;
+        padding: 8px 10px; border-radius: 8px; font: 12px/1.3 inherit;
+        color: var(--ink); cursor: pointer;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .tts-voice-item:hover { background: var(--hover); color: var(--accent); }
+      .tts-voice-item.is-on {
+        background: var(--accent-soft); color: var(--accent); font-weight: 600;
+      }
+      .tts-voice-empty { margin: 8px; font-size: 12px; color: var(--muted); }
       .composer {
-        flex: none; border-top: 1px solid var(--line); background: var(--card);
-        padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
+        flex: none; border-top: 1px solid var(--line); background: var(--surface);
+        padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px;
       }
-      .prompts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      .prompts {
+        display: flex; flex-wrap: nowrap; gap: 6px; align-items: center;
+        flex: none; min-width: 0;
+      }
+      .prompts .chip { flex: none; white-space: nowrap; }
+      .lang-flags {
+        display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      }
+      .lang-flag {
+        appearance: none; border: 0; width: 36px; height: 36px; padding: 0;
+        border-radius: 50%; cursor: pointer;
+        display: grid; place-items: center;
+        font-size: 18px; line-height: 1;
+        background: var(--surface-2);
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      .lang-flag.is-glyph {
+        font-size: 13px; font-weight: 700; letter-spacing: 0;
+        color: var(--ink);
+      }
+      .lang-flag:hover { background: var(--accent-soft); }
+      .lang-flag.is-on {
+        background: var(--accent-soft);
+        box-shadow: inset 0 0 0 2px var(--accent);
+      }
+      .lang-flag.is-glyph.is-on { color: var(--accent); }
+      .icon-btn.is-on {
+        color: var(--accent); background: var(--accent-soft);
+      }
       .chip {
-        appearance: none; border: 1px solid var(--line); border-radius: 999px;
-        background: var(--card); padding: 5px 10px; font: inherit; font-size: 12px;
-        font-weight: 560; color: var(--muted); cursor: pointer;
+        appearance: none; border: 0; border-radius: 9px;
+        background: var(--surface-2); padding: 6px 10px; font: inherit; font-size: 12px;
+        font-weight: 600; color: var(--muted); cursor: pointer; min-height: 32px;
+        display: inline-flex; align-items: center; gap: 5px;
       }
-      .chip:hover:not(:disabled), .chip.is-on {
-        border-color: #8fd6b0; color: var(--primary); background: var(--soft);
+      .chip svg {
+        width: 13px; height: 13px; flex: none;
+        stroke: currentColor; fill: none;
+        stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+      }
+      .chip:hover:not(:disabled) {
+        color: var(--accent); background: var(--accent-soft);
+      }
+      .chip.is-on, .chip.is-auto {
+        color: var(--accent); background: var(--accent-soft);
       }
       .chip:disabled { opacity: .5; cursor: not-allowed; }
-      .chip.is-auto { box-shadow: inset 0 0 0 1px #8fd6b0; }
+      .chip.is-guide {
+        color: var(--accent); background: var(--accent-soft);
+        animation: lookon-guide-pulse 1.2s ease-in-out 3;
+      }
       .chip-icon {
-        width: 30px; height: 30px; padding: 0; border-radius: 999px;
-        display: grid; place-items: center; border-style: dashed; color: var(--primary);
+        width: 32px; height: 32px; padding: 0; border-radius: 9px;
+        display: grid; place-items: center; color: var(--accent);
       }
+      .tool-chip {
+        appearance: none; border: 0; border-radius: 9px;
+        background: transparent; color: var(--muted);
+        display: inline-flex; align-items: center; gap: 5px;
+        height: 40px; padding: 0 8px; cursor: pointer;
+        font: inherit; font-size: 12px; font-weight: 600;
+      }
+      .tool-chip svg { width: 16px; height: 16px; flex: none; }
+      .tool-chip:hover { color: var(--accent); background: var(--accent-soft); }
+      .tool-chip:disabled { opacity: .45; cursor: not-allowed; }
       .chip-icon svg { width: 15px; height: 15px; }
+      .followups {
+        display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 8px;
+      }
+      .msg-wrap.is-followups { padding: 0 12px; }
+      @keyframes lookon-guide-pulse {
+        0%, 100% { box-shadow: 0 0 0 0 rgba(22, 163, 74, .35); }
+        50% { box-shadow: 0 0 0 6px rgba(22, 163, 74, 0); }
+      }
       .ask-box {
-        border: 1px solid var(--line); border-radius: 12px; background: #fafafa;
-        padding: 8px 10px; position: relative;
+        border: 1px solid var(--line); border-radius: 15px; background: var(--card);
+        padding: 10px 10px 7px; position: relative;
+        box-shadow: var(--shadow-soft);
       }
+      .ask-box:focus-within { border-color: var(--ring); }
       .ask-box.is-busy {
-        border-color: #86efac; background: #f7fdf9;
+        border-color: var(--ring); background: var(--card);
       }
-      .ask-box.is-busy textarea { cursor: wait; color: var(--muted); }
+      .ask-box.is-busy textarea { cursor: text; color: var(--ink); }
       .ask-box textarea {
         width: 100%; border: 0; resize: none; outline: none; background: transparent;
-        font: inherit; min-height: 44px; max-height: 120px; color: var(--ink);
+        font: inherit; min-height: 42px; max-height: 120px; color: var(--ink); font-size: 13px;
       }
-      .ask-tools { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+      .ask-box textarea::placeholder { color: var(--faint); }
+      .ask-tools { display: flex; align-items: center; gap: 2px; margin-top: 4px; }
       .ask-tools .grow { flex: 1; min-width: 4px; }
       button.icon-btn {
         appearance: none; border: 0; background: transparent;
-        width: 32px; height: 32px; border-radius: 8px; padding: 0;
+        width: 40px; height: 40px; border-radius: 10px; padding: 0;
         color: var(--muted); cursor: pointer; display: grid; place-items: center;
+        position: relative;
       }
-      button.icon-btn svg { width: 17px; height: 17px; display: block; }
-      button.icon-btn:hover { background: #eee; color: var(--primary); }
+      button.icon-btn svg { width: 18px; height: 18px; display: block; }
+      button.icon-btn:hover { background: var(--accent-soft); color: var(--accent); }
       button.icon-btn:disabled { opacity: .45; cursor: not-allowed; }
+      button.icon-btn.has-update::after {
+        content: '';
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #e11d48;
+        box-shadow: 0 0 0 1.5px var(--bg, #fff);
+        pointer-events: none;
+      }
+      .tts-dock {
+        display: none; align-items: center; gap: 2px;
+        padding: 2px; border-radius: 12px;
+        background: var(--accent-soft);
+        border: 1px solid var(--soft-line);
+      }
+      .tts-dock.is-on { display: inline-flex; }
+      .tts-dock .icon-btn {
+        width: 36px; height: 36px; border-radius: 9px;
+        color: var(--accent); background: transparent; border: 0;
+      }
+      .tts-dock .icon-btn:hover { background: var(--hover); color: var(--accent); }
+      .tts-dock .icon-btn.is-paused { color: var(--warn); background: var(--warn-bg); }
+      html[data-theme="dark"] .tts-dock {
+        background: transparent; border-color: var(--line);
+      }
       button.ghost, button.primary {
         appearance: none; border: 1px solid var(--line); border-radius: 8px;
         background: var(--card); padding: 7px 10px; font: inherit; font-weight: 560;
         cursor: pointer; color: var(--ink); white-space: nowrap;
       }
       button.ghost { background: transparent; color: var(--muted); }
-      button.primary { background: var(--fill); border-color: var(--fill); color: #fff; }
+      button.primary { background: var(--fill); border-color: var(--fill); color: var(--on-primary); }
+      /* Dark: primary = deep-green text, no fill */
+      html[data-theme="dark"] button.primary {
+        background: transparent; border-color: transparent; color: #3d9b68;
+      }
+      html[data-theme="dark"] button.primary:hover:not(:disabled) {
+        background: transparent; border-color: var(--line); color: #61c88e;
+      }
+      html[data-theme="dark"] button.primary:active:not(:disabled) {
+        background: transparent; color: #79d79e;
+      }
       button:disabled { opacity: .55; cursor: not-allowed; }
       .model-pick {
-        display: inline-flex; align-items: center; gap: 4px;
-        max-width: min(128px, 40vw); min-width: 0; height: 30px;
-        padding: 0 8px 0 10px;
-        border: 1px solid var(--line); border-radius: 8px;
+        display: inline-flex; align-items: center; gap: 6px;
+        max-width: min(200px, 52vw); min-width: 0; height: 40px;
+        padding: 0 8px;
+        border: 0; border-radius: 10px;
         background: transparent; color: var(--muted);
         font: inherit; cursor: pointer; text-align: left;
       }
       .model-pick:hover {
-        border-color: #cfcfc9; color: var(--ink); background: #fafafa;
+        color: var(--accent); background: var(--accent-soft);
       }
+      .model-pick .mp-ico {
+        width: 18px; height: 18px; flex: none;
+        display: grid; place-items: center; overflow: hidden;
+        border-radius: 5px; background: var(--ico-bg);
+      }
+      .model-pick .mp-ico .p-ico {
+        width: 18px; height: 18px; border-radius: 5px;
+      }
+      .model-pick .mp-ico .p-ico svg { width: 14px; height: 14px; }
+      .model-pick .mp-ico .p-ico-img img { width: 18px; height: 18px; }
       .model-pick .mp-name {
-        flex: 1; min-width: 0; font-size: 12px; font-weight: 500;
+        flex: 1; min-width: 0; font-size: 12px; font-weight: 560;
         overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       }
       .model-pick .mp-chev {
-        width: 12px; height: 12px; flex: none; color: #a3a3a3;
+        width: 12px; height: 12px; flex: none; color: var(--chev);
         display: grid; place-items: center;
       }
       .model-pick .mp-chev svg { width: 12px; height: 12px; display: block; }
       .model-pop {
         position: absolute; left: 12px; right: 12px; bottom: 72px; z-index: 30;
         background: var(--card); border: 1px solid var(--line);
-        border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.12);
+        border-radius: 12px; box-shadow: 0 8px 24px var(--shadow);
         padding: 10px; max-height: min(420px, 62vh); overflow: auto;
       }
       .model-pop[hidden] { display: none !important; }
@@ -192,27 +700,467 @@
       .p-ico {
         width: 22px; height: 22px; border-radius: 6px; flex: none;
         display: grid; place-items: center; overflow: hidden;
-        background: #f4f4f5;
+        background: var(--ico-bg);
       }
       .p-ico svg { width: 18px; height: 18px; display: block; }
       .p-ico-img { background: transparent; padding: 0; }
       .p-ico-img img { width: 22px; height: 22px; display: block; object-fit: cover; }
       .send-btn {
-        width: 30px; height: 30px; border-radius: 8px; border: 0;
-        background: var(--fill); color: #fff; cursor: pointer;
+        width: 40px; height: 40px; border-radius: 11px; border: 0;
+        background: var(--fill); color: var(--on-primary); cursor: pointer;
         display: grid; place-items: center; padding: 0; flex: none;
       }
-      .send-btn svg { width: 15px; height: 15px; display: block; }
-      .send-btn:hover:not(:disabled) { background: #15803d; }
+      .send-btn svg { width: 17px; height: 17px; display: block; }
+      .send-btn:hover:not(:disabled) { background: var(--fill-hover); }
       .send-btn.is-empty {
-        background: #ecece8; color: #a3a3a3; cursor: not-allowed;
+        background: var(--soft-line-2); color: var(--fill); cursor: not-allowed;
+        box-shadow: none; opacity: .85;
       }
       .send-btn.is-busy,
       .send-btn.is-sending {
-        background: #86efac; color: var(--primary); cursor: wait;
+        background: var(--soft-line); color: var(--primary); cursor: pointer;
+        box-shadow: none;
       }
+      .send-btn.is-busy:disabled,
+      .send-btn.is-sending:disabled { cursor: wait; }
       .send-btn.is-busy svg,
       .send-btn.is-sending svg { animation: lookon-blink .7s ease infinite; }
+      .sel-card {
+        margin: 0 0 12px; padding: 12px; border-radius: 12px;
+        border: 1px solid var(--line); background: var(--surface);
+      }
+      .sel-card.is-on { border-color: var(--ring); background: var(--card); }
+      .sel-card .pref-toggle { margin-bottom: 10px; background: var(--card); }
+      .sel-card-body { margin-top: 10px; }
+      .sel-card-body[hidden] { display: none !important; }
+      .sel-deny-list { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; }
+      .sel-deny-row {
+        display: flex; align-items: center; gap: 8px;
+        padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+        background: var(--card); font-size: 12px;
+      }
+      .sel-deny-row .host { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .sel-deny-row .ghost { padding: 4px 8px; font-size: 11px; }
+      .sel-deny-empty { margin: 0 0 8px; font-size: 11px; color: var(--muted); }
+      .sel-demo {
+        position: relative; margin: 4px 0 10px; padding: 12px 10px 14px;
+        border: 1px dashed var(--ring); border-radius: 10px; background: var(--surface);
+        overflow: hidden; min-height: 84px;
+      }
+      .sel-demo-page {
+        position: relative; font-size: 12px; line-height: 1.55; color: var(--muted);
+        margin-bottom: 12px; padding-right: 8px; width: fit-content; max-width: 100%;
+      }
+      .sel-demo-hi-wrap {
+        position: relative; display: inline-block; vertical-align: baseline;
+      }
+      .sel-demo-hi-base { color: var(--muted); }
+      .sel-demo-hi-fill {
+        position: absolute; left: 0; top: 0; bottom: 0; width: 0;
+        overflow: hidden; white-space: nowrap; pointer-events: none;
+        background: var(--hi); color: var(--ink); border-radius: 2px;
+      }
+      .sel-demo-cursor {
+        position: absolute; left: 0; top: 0; width: 14px; height: 18px;
+        margin-top: 10px; opacity: 0; pointer-events: none; z-index: 3;
+        filter: drop-shadow(0 1px 1px rgba(0,0,0,.35));
+      }
+      .sel-demo-cursor svg { display: block; width: 14px; height: 18px; }
+      .sel-demo-bar {
+        display: flex; flex-wrap: wrap; gap: 2px; align-items: center;
+        width: fit-content; max-width: 100%;
+        padding: 3px; border-radius: 8px; background: var(--card);
+        border: 1px solid var(--soft-line-3); box-shadow: 0 2px 10px var(--shadow);
+        font: 600 11px/1 system-ui, sans-serif; color: var(--primary);
+        opacity: 0; transform: translateY(6px);
+      }
+      .sel-demo-bar .proto-btn {
+        display: inline-flex; align-items: center; gap: 3px;
+        padding: 4px 7px; border-radius: 6px; white-space: nowrap;
+      }
+      .sel-demo-bar .proto-btn.is-on { background: transparent; outline: 1px solid var(--ring); }
+      .sel-demo-bar .proto-btn .ico {
+        display: inline-flex; width: 12px; height: 12px; flex: none; color: var(--primary);
+      }
+      .sel-demo-bar .proto-btn .ico svg { width: 12px; height: 12px; display: block; }
+      .sel-demo-bar .inp {
+        min-width: 64px; max-width: 96px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--soft-line-3);
+        background: var(--fx-plain); color: var(--muted); font: 11px/1 system-ui, sans-serif;
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .sel-demo-bar.is-empty {
+        color: var(--muted); font-weight: 500; padding: 6px 10px;
+      }
+      .sel-demo.is-replay .sel-demo-hi-fill { width: 100%; }
+      .sel-demo.is-replay .sel-demo-bar { opacity: 1; transform: none; }
+      .sel-demo.is-replay .sel-demo-cursor { opacity: 0; }
+      .sel-demo.is-play .sel-demo-hi-fill { animation: sel-demo-sweep 3.2s ease 0.2s 1 both; }
+      .sel-demo.is-play .sel-demo-cursor { animation: sel-demo-cursor 3.2s ease 0.2s 1 both; }
+      .sel-demo.is-play .sel-demo-bar { animation: sel-demo-bar 3.2s ease 1.05s 1 both; }
+      @media (prefers-reduced-motion: reduce) {
+        .sel-demo.is-play .sel-demo-hi-fill,
+        .sel-demo.is-play .sel-demo-cursor,
+        .sel-demo.is-play .sel-demo-bar { animation: none; }
+        .sel-demo.is-play .sel-demo-hi-fill { width: 100%; }
+        .sel-demo.is-play .sel-demo-bar { opacity: 1; transform: none; }
+        .sel-demo.is-play .sel-demo-cursor { opacity: 0; }
+      }
+      .sel-layout-block {
+        margin: 0 0 10px; padding: 10px;
+        border: 1px solid var(--soft-line-3); border-radius: 10px; background: var(--card);
+      }
+      .sel-layout-block .pref-label { margin-bottom: 4px; }
+      .sel-layout-block .pref-hint { margin-bottom: 8px; }
+      .sel-pools {
+        display: flex; flex-direction: column; gap: 8px; margin: 0;
+      }
+      .sel-pool {
+        min-width: 0; padding: 8px; border-radius: 10px;
+        border: 1px solid var(--line); background: var(--surface);
+      }
+      .sel-pool.is-on-pool {
+        border-color: var(--ring); background: var(--card);
+      }
+      .sel-pool-hd {
+        font-size: 11px; font-weight: 600; color: var(--muted);
+        margin: 0 0 8px; letter-spacing: 0.01em;
+      }
+      .sel-pool-chips {
+        display: flex; flex-wrap: wrap; gap: 6px; align-content: flex-start;
+        min-height: 72px; max-height: 160px; overflow: auto;
+      }
+      .sel-pool-chips.is-drop {
+        outline: 1px dashed var(--soft-line); outline-offset: 2px; border-radius: 8px;
+        background: var(--speak-bg);
+      }
+      .sel-chip {
+        display: inline-flex; align-items: center; gap: 4px;
+        max-width: 100%; padding: 5px 8px 5px 5px;
+        border: 1px solid var(--line); border-radius: 999px;
+        background: var(--surface); font-size: 11px; line-height: 1.2;
+        color: var(--ink); cursor: grab; user-select: none; touch-action: none;
+      }
+      .sel-chip:active { cursor: grabbing; }
+      .sel-chip.is-dragging { opacity: 0.4; }
+      .sel-chip.is-drop {
+        border-color: var(--soft-line); box-shadow: inset 0 0 0 1px var(--ring);
+      }
+      .sel-chip .grip {
+        flex: none; width: 10px; color: var(--chev); font-size: 9px;
+        letter-spacing: -1px; line-height: 1; opacity: 0.85;
+      }
+      .sel-chip .ico {
+        flex: none; display: inline-flex; width: 14px; height: 14px; color: var(--primary);
+      }
+      .sel-chip .ico svg { width: 14px; height: 14px; display: block; }
+      .sel-chip .lab {
+        max-width: 4.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .sel-chip.is-cand { border-style: dashed; background: var(--card); }
+      @keyframes sel-demo-sweep {
+        0%, 4% { width: 0; }
+        32% { width: 100%; }
+        78% { width: 100%; }
+        94%, 100% { width: 0; }
+      }
+      @keyframes sel-demo-cursor {
+        0% { opacity: 0; left: 0; transform: translate(-2px, 2px); }
+        6% { opacity: 1; left: 0; transform: translate(-2px, 2px); }
+        32% { opacity: 1; left: calc(100% - 6px); transform: translate(0, 0); }
+        78% { opacity: 1; left: calc(100% - 6px); transform: translate(0, 0); }
+        90% { opacity: 0; left: calc(100% - 6px); transform: translate(4px, 6px); }
+        100% { opacity: 0; left: calc(100% - 6px); }
+      }
+      @keyframes sel-demo-bar {
+        0%, 4% { opacity: 0; transform: translateY(8px) scale(.97); }
+        18%, 72% { opacity: 1; transform: translateY(0) scale(1); }
+        90%, 100% { opacity: 0; transform: translateY(4px) scale(.98); }
+      }
+      .aq-demo {
+        margin: 0 0 12px; padding: 10px;
+        border: 1px dashed var(--ring); border-radius: 10px; background: var(--surface);
+        overflow: hidden;
+      }
+      .aq-demo-stage {
+        position: relative; min-height: 132px; overflow: hidden;
+      }
+      .aq-demo-web {
+        padding: 0 0 4px; min-height: 124px;
+      }
+      .aq-demo-chrome {
+        display: flex; align-items: center; gap: 5px;
+        height: 22px; margin: 0 0 8px; padding: 0 2px;
+        border-bottom: 1px solid var(--line); color: var(--muted);
+      }
+      .aq-demo-chrome i {
+        width: 7px; height: 7px; border-radius: 999px;
+        background: color-mix(in srgb, var(--muted) 35%, transparent);
+      }
+      .aq-demo-page {
+        position: relative; font-size: 12px; line-height: 1.55; color: var(--muted);
+        padding-right: 42%;
+      }
+      .aq-demo-hi {
+        display: inline; border-radius: 2px; color: var(--muted); background: transparent;
+      }
+      .aq-demo-cursor {
+        position: absolute; width: 14px; height: 18px; pointer-events: none;
+        opacity: 0; z-index: 2; filter: drop-shadow(0 1px 1px rgba(0,0,0,.25));
+        left: 38%; top: 0;
+      }
+      .aq-demo-cursor svg { display: block; width: 14px; height: 18px; }
+      .aq-demo-panel {
+        position: absolute; top: 4px; right: 0; bottom: 0; width: 54%;
+        display: flex; flex-direction: column; justify-content: flex-end; gap: 6px;
+        padding: 8px; border-radius: 10px 0 0 10px;
+        background: var(--card); border: 1px solid var(--line); border-right: 0;
+        box-shadow: -8px 0 18px color-mix(in srgb, var(--ink) 10%, transparent);
+        opacity: 0; transform: translateX(108%);
+        z-index: 3;
+      }
+      .aq-demo-quote {
+        display: flex; flex-direction: column; gap: 5px;
+        padding: 7px 8px; border-radius: 8px;
+        background: var(--accent-soft); color: #45624e;
+        opacity: 0; transform: translateY(8px);
+      }
+      html[data-theme="dark"] .aq-demo-quote { color: var(--ink); }
+      .aq-demo-quote-hd {
+        display: flex; align-items: center; gap: 6px;
+        font-size: 10px; font-weight: 600; color: var(--primary);
+      }
+      .aq-demo-quote-hd .grow { flex: 1; }
+      .aq-demo-quote-hd .x { color: var(--muted); font-weight: 500; }
+      .aq-demo-quote-body {
+        font-size: 11px; color: var(--ink); line-height: 1.4;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .aq-demo-ask {
+        padding: 7px 8px; border-radius: 8px; border: 1px solid var(--line);
+        background: var(--surface); font-size: 11px; color: var(--muted);
+      }
+      .aq-demo.is-replay .aq-demo-hi {
+        background: var(--hi); color: var(--ink);
+      }
+      .aq-demo.is-replay .aq-demo-panel {
+        opacity: 1; transform: none;
+      }
+      .aq-demo.is-replay .aq-demo-quote {
+        opacity: 1; transform: none;
+      }
+      .aq-demo.is-play .aq-demo-cursor {
+        animation: aq-demo-cursor 3.6s ease 1 both;
+      }
+      .aq-demo.is-play .aq-demo-hi {
+        animation: aq-demo-hi 3.6s ease 1 both;
+      }
+      .aq-demo.is-play .aq-demo-panel {
+        animation: aq-demo-panel 3.6s ease 1 both;
+      }
+      .aq-demo.is-play .aq-demo-quote {
+        animation: aq-demo-quote 3.6s ease 1 both;
+      }
+      @keyframes aq-demo-cursor {
+        0%, 4% { opacity: 0; left: 22%; top: 2px; }
+        12% { opacity: 1; left: 34%; top: 0; }
+        28% { opacity: 1; left: 72%; top: 0; }
+        36%, 100% { opacity: 0; left: 78%; top: 0; }
+      }
+      @keyframes aq-demo-hi {
+        0%, 10% { background: transparent; color: var(--muted); }
+        28%, 100% { background: var(--hi); color: var(--ink); }
+      }
+      @keyframes aq-demo-panel {
+        0%, 32% { opacity: 0; transform: translateX(108%); }
+        48%, 100% { opacity: 1; transform: translateX(0); }
+      }
+      @keyframes aq-demo-quote {
+        0%, 48% { opacity: 0; transform: translateY(8px); }
+        62%, 100% { opacity: 1; transform: translateY(0); }
+      }
+      .np-demo {
+        margin: 8px 0 0; padding: 10px;
+        border: 1px dashed var(--ring); border-radius: 10px; background: var(--surface);
+        overflow: hidden;
+      }
+      .np-demo-stage {
+        /* tip card + panel hd + rail + ask must fit; 132 clipped the header */
+        position: relative; min-height: 220px; overflow: hidden;
+      }
+      .np-demo-web {
+        padding: 0 0 4px; min-height: 212px; padding-right: 46%;
+      }
+      .np-demo-urlbar {
+        position: relative; height: 22px; margin: 0 0 10px;
+        border-radius: 7px; border: 1px solid var(--line);
+        background: var(--card); overflow: hidden;
+      }
+      .np-demo-url {
+        position: absolute; inset: 0; display: flex; align-items: center;
+        padding: 0 8px; font-size: 10px; color: var(--muted);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .np-demo-url.is-old { opacity: 1; }
+      .np-demo-url.is-new {
+        opacity: 0; color: var(--primary); font-weight: 600;
+        transform: translateY(8px);
+      }
+      .np-demo-url .np-demo-dot {
+        width: 6px; height: 6px; border-radius: 999px; margin-right: 6px; flex: none;
+        background: color-mix(in srgb, var(--muted) 40%, transparent);
+      }
+      .np-demo-url.is-new .np-demo-dot { background: var(--primary); }
+      .np-demo-page {
+        position: relative; font-size: 12px; line-height: 1.55; color: var(--muted);
+        min-height: 72px;
+      }
+      .np-demo-link {
+        position: relative; display: inline-block;
+        color: var(--primary); text-decoration: underline;
+        text-underline-offset: 2px; font-weight: 600;
+      }
+      /* cursor lives on the link so click always lands on it */
+      .np-demo-cursor {
+        position: absolute; width: 14px; height: 18px; pointer-events: none;
+        opacity: 0; z-index: 2; filter: drop-shadow(0 1px 1px rgba(0,0,0,.25));
+        left: 42%; top: 2px;
+      }
+      .np-demo-cursor svg { display: block; width: 14px; height: 18px; }
+      .np-demo-panel {
+        position: absolute; top: 0; right: 0; bottom: 0; width: 54%;
+        display: flex; flex-direction: column;
+        border-radius: 10px 0 0 10px;
+        background: var(--bg); border: 1px solid var(--line); border-right: 0;
+        box-shadow: -8px 0 18px color-mix(in srgb, var(--ink) 10%, transparent);
+        z-index: 3; overflow: hidden;
+      }
+      .np-demo-panel-hd {
+        display: flex; align-items: center; gap: 6px;
+        padding: 7px 8px; border-bottom: 1px solid var(--line);
+        background: linear-gradient(180deg, var(--head-from), var(--head-to));
+        font-size: 10px; font-weight: 650; color: var(--ink);
+      }
+      .np-demo-panel-hd .np-demo-logo {
+        width: 14px; height: 14px; border-radius: 999px; flex: none;
+        background: linear-gradient(135deg, #22c55e, #15803d);
+      }
+      .np-demo-panel-hd .grow { flex: 1; min-width: 0; }
+      .np-demo-panel-body {
+        flex: 1; min-height: 0; position: relative;
+        padding: 8px; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px;
+        background: var(--bg);
+      }
+      .np-demo-tip, .np-demo-auto { display: none; }
+      .np-demo.is-mode-tip .np-demo-tip { display: flex; }
+      .np-demo.is-mode-auto .np-demo-auto { display: block; }
+      .np-demo-tip {
+        flex-direction: column; gap: 6px;
+        padding: 8px 10px; border-radius: 10px;
+        background: transparent; color: var(--ink);
+        border: 1px solid var(--line);
+        box-shadow: var(--shadow-soft);
+        opacity: 0; transform: translateY(10px);
+      }
+      .np-demo-tip-hd {
+        display: flex; align-items: center; gap: 8px;
+        font-size: 11px; font-weight: 600; color: var(--ink);
+      }
+      .np-demo-tip-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .np-demo-tip-x { color: var(--muted); font-weight: 500; }
+      .np-demo-tip-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+      .np-demo-tip-acts span {
+        padding: 4px 8px; border-radius: 6px;
+        border: 1px solid var(--line); background: transparent;
+        font-size: 10px; color: var(--ink); font-weight: 600;
+      }
+      .np-demo-tip-acts span.is-ghost { color: var(--muted); }
+      .np-demo-bubble {
+        width: fit-content; max-width: 100%;
+        padding: 8px 10px; border-radius: 10px;
+        border: 1px dashed var(--line); background: transparent;
+        font-size: 12px; font-style: italic; color: var(--muted);
+        opacity: 0; transform: translateY(6px);
+      }
+      .np-demo-rail {
+        display: flex; gap: 4px; flex-wrap: wrap;
+      }
+      .np-demo-rail i {
+        display: inline-block; height: 18px; min-width: 36px; border-radius: 999px;
+        background: var(--surface-2); border: 1px solid var(--line);
+        font-style: normal;
+      }
+      .np-demo-ask-box {
+        display: flex; flex-direction: column; gap: 5px;
+        padding: 6px; border-radius: 10px; border: 1px solid var(--line);
+        background: var(--card);
+      }
+      .np-demo-ask {
+        padding: 4px 2px; font-size: 11px; color: var(--muted); min-height: 1.4em;
+      }
+      .np-demo-ask-tools {
+        display: flex; align-items: center; gap: 4px;
+      }
+      .np-demo-ask-tools .grow { flex: 1; }
+      .np-demo-ask-tools i {
+        width: 18px; height: 18px; border-radius: 6px; flex: none;
+        background: var(--surface-2); border: 1px solid var(--line);
+        font-style: normal;
+      }
+      .np-demo-ask-tools i.is-send {
+        border-radius: 999px; background: var(--accent); border-color: var(--accent);
+      }
+      /* idle / end state */
+      .np-demo.is-replay .np-demo-url.is-old { opacity: 0; }
+      .np-demo.is-replay .np-demo-url.is-new {
+        opacity: 1; transform: none;
+      }
+      .np-demo.is-replay.is-mode-tip .np-demo-tip,
+      .np-demo.is-replay.is-mode-auto .np-demo-bubble {
+        opacity: 1; transform: none;
+      }
+      .np-demo.is-play .np-demo-cursor {
+        animation: np-demo-cursor 3.8s ease 1 both;
+      }
+      .np-demo.is-play .np-demo-link {
+        animation: np-demo-link 3.8s ease 1 both;
+      }
+      .np-demo.is-play .np-demo-url.is-old {
+        animation: np-demo-url-old 3.8s ease 1 both;
+      }
+      .np-demo.is-play .np-demo-url.is-new {
+        animation: np-demo-url-new 3.8s ease 1 both;
+      }
+      .np-demo.is-play.is-mode-tip .np-demo-tip {
+        animation: np-demo-tip 3.8s ease 1 both;
+      }
+      .np-demo.is-play.is-mode-auto .np-demo-bubble {
+        animation: np-demo-tip 3.8s ease 1 both;
+      }
+      @keyframes np-demo-cursor {
+        0%, 6% { opacity: 0; left: -55%; top: 16px; }
+        14% { opacity: 1; left: -18%; top: 10px; }
+        26% { opacity: 1; left: 42%; top: 2px; }
+        32% { opacity: 1; left: 42%; top: 4px; transform: scale(.9); }
+        38% { opacity: 1; left: 42%; top: 2px; transform: scale(1); }
+        48%, 100% { opacity: 0; left: 48%; top: 0; }
+      }
+      @keyframes np-demo-link {
+        0%, 28% { background: transparent; }
+        32%, 40% { background: var(--hi); border-radius: 2px; }
+        48%, 100% { background: transparent; }
+      }
+      @keyframes np-demo-url-old {
+        0%, 34% { opacity: 1; transform: none; }
+        48%, 100% { opacity: 0; transform: translateY(-6px); }
+      }
+      @keyframes np-demo-url-new {
+        0%, 34% { opacity: 0; transform: translateY(8px); }
+        48%, 100% { opacity: 1; transform: none; }
+      }
+      @keyframes np-demo-tip {
+        0%, 48% { opacity: 0; transform: translateY(10px); }
+        62%, 100% { opacity: 1; transform: translateY(0); }
+      }
       @keyframes lookon-blink {
         0%, 100% { opacity: 1; transform: scale(1); }
         50% { opacity: .12; transform: scale(.82); }
@@ -223,7 +1171,11 @@
         padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
         background: var(--card); cursor: pointer; font: inherit; text-align: left; width: 100%;
       }
-      .check-item.is-on { border-color: #8fd6b0; background: var(--soft); }
+      .check-item.is-on { border-color: var(--ring); background: transparent; }
+      .check-item.is-guide {
+        border-color: var(--fill); background: transparent;
+        animation: lookon-guide-pulse 1.2s ease-in-out 3;
+      }
       .check-item .dot {
         width: 14px; height: 14px; border-radius: 999px; border: 2px solid #c4c4c4; flex: none;
       }
@@ -268,21 +1220,63 @@
       }
       .sms-acts, .auth-acts { display: flex; gap: 8px; flex-wrap: wrap; }
       .sheet {
-        position: absolute; inset: 0; background: rgba(0,0,0,.28);
+        position: absolute; inset: 0;
+        background: var(--scrim);
         display: flex; align-items: flex-end; justify-content: center; z-index: 50;
       }
       .sheet.is-center { align-items: center; padding: 16px; }
       .sheet[hidden], .toast[hidden], .model-pop[hidden], #guide { display: none !important; }
       .sheet-card {
         width: 100%; max-height: 78vh; overflow: auto;
-        background: var(--card); border-radius: 14px 14px 0 0;
-        padding: 14px 14px 16px; box-shadow: 0 -8px 24px rgba(0,0,0,.08);
+        background: var(--card); border-radius: 19px 19px 0 0;
+        padding: 16px 16px 20px; box-shadow: 0 -12px 35px rgba(22, 61, 41, 0.12);
+        animation: lookon-sheet-rise .2s cubic-bezier(.23, 1, .32, 1);
+      }
+      @keyframes lookon-sheet-rise {
+        from { transform: translateY(12px); opacity: .85; }
+        to { transform: translateY(0); opacity: 1; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .sheet-card { animation: none; }
       }
       .sheet.is-center .sheet-card {
         max-width: 320px; border-radius: 14px; max-height: none;
         box-shadow: 0 12px 32px rgba(0,0,0,.14);
         text-align: center; padding: 20px 18px 16px;
       }
+      .sheet-card.is-perm {
+        text-align: left; border: 1px solid var(--ring);
+        background: var(--card);
+        padding: 18px 16px 14px;
+      }
+      .perm-brand {
+        display: flex; align-items: center; gap: 10px; margin-bottom: 10px;
+      }
+      .perm-brand .perm-ico {
+        width: 40px; height: 40px; border-radius: 999px; flex: none;
+        background: transparent; color: #fff; overflow: hidden;
+        display: grid; place-items: center;
+      }
+      .perm-brand .perm-ico img {
+        width: 40px; height: 40px; display: block; object-fit: cover; border-radius: 999px;
+      }
+      .perm-brand .perm-ico svg { width: 22px; height: 22px; display: block; }
+      .perm-brand .perm-ico.is-soft {
+        background: var(--fill);
+      }
+      .perm-brand strong { display: block; font-size: 15px; font-weight: 650; color: var(--ink); }
+      .perm-brand span { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+      .perm-list {
+        margin: 0 0 14px; padding: 10px 12px; border-radius: 10px;
+        background: var(--card); border: 1px solid var(--soft-line-2);
+        font-size: 13px; color: var(--ink); line-height: 1.5;
+      }
+      .perm-list b { font-weight: 600; }
+      .sheet-card.is-perm .lane-acts { justify-content: flex-end; gap: 8px; }
+      .sheet-card.is-perm .primary {
+        min-width: 108px; background: var(--fill); border-color: var(--fill);
+      }
+      .sheet-card.is-perm .ghost { min-width: 72px; }
       .sheet-hd { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
       .sheet-hd h2 { margin: 0; font-size: 14px; flex: 1; }
       .sheet.is-center .sheet-hd { justify-content: center; margin-bottom: 6px; }
@@ -293,17 +1287,109 @@
       .sheet.is-center .lane-acts { justify-content: center; }
       .toast {
         position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%);
-        background: #111; color: #fff; padding: 8px 12px; border-radius: 999px;
+        background: var(--card); color: var(--ink);
+        border: 1px solid var(--soft-line); box-shadow: 0 8px 20px var(--shadow);
+        padding: 8px 14px; border-radius: 999px;
         font-size: 12px; z-index: 60; max-width: 90%;
       }
       .share-qr { display: flex; justify-content: center; margin: 8px 0; }
-      input[type=text], input[type=tel], textarea.field {
-        border: 1px solid #d4d4d4; border-radius: 8px; padding: 7px 8px; font: inherit; width: 100%;
+      select.field {
+        appearance: auto; border: 1px solid var(--line); border-radius: 8px;
+        background: var(--card); padding: 8px 10px; font: inherit; color: var(--ink);
+        accent-color: var(--accent);
       }
-      .tpl-row { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; }
-      .tpl-row .meta { flex: 1; min-width: 0; }
-      .tpl-row .acts { display: flex; gap: 4px; flex: none; }
-      .tpl-row .acts .ghost { padding: 4px 8px; font-size: 11px; }
+      select.field:focus { border-color: var(--focus); }
+      select.field option:checked {
+        background: var(--accent-soft); color: var(--accent);
+      }
+      input[type=text], input[type=tel], textarea.field {
+        border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; font: inherit; width: 100%;
+        background: var(--card); color: var(--ink);
+      }
+      /* List rows: divider only, no card chrome. Actions accordion. */
+      .tpl-tag-bar {
+        display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px;
+      }
+      .tpl-tag-chip {
+        appearance: none; border: 1px solid var(--line); border-radius: 8px;
+        padding: 4px 10px; background: transparent; color: var(--ink);
+        font: 600 11px/1.3 inherit; cursor: pointer;
+      }
+      .tpl-tag-chip.is-on {
+        border-color: var(--ring); color: var(--primary); background: var(--accent-soft);
+      }
+      .tpl-tag-chip.is-add { color: var(--muted); font-weight: 500; }
+      .tpl-tag-chip.is-dragging { opacity: 0.4; }
+      .tpl-tag-chip.is-drop { border-color: var(--ring); box-shadow: inset 0 0 0 1px var(--ring); }
+      .tpl-row {
+        display: flex; flex-direction: column; gap: 0; margin: 0;
+        padding: 10px 2px; border: 0; border-bottom: 1px solid var(--line);
+        border-radius: 0; background: transparent; cursor: grab; user-select: none; touch-action: none;
+      }
+      .tpl-row:active { cursor: grabbing; }
+      .tpl-row.is-off { opacity: 0.72; }
+      .tpl-row.is-dragging { opacity: 0.4; }
+      .tpl-row.is-drop { box-shadow: inset 0 -2px 0 var(--ring); }
+      .tpl-row-main {
+        display: flex; gap: 8px; align-items: center; min-width: 0; cursor: pointer;
+      }
+      .tpl-row .grip {
+        flex: none; color: var(--chev); font-size: 13px; letter-spacing: -2px;
+        line-height: 1.4; cursor: grab;
+      }
+      .tpl-row .tpl-chev {
+        flex: none; color: var(--chev); font-size: 11px; width: 1em; text-align: center;
+      }
+      .tpl-row .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+      .tpl-row .meta .name {
+        display: block; font-weight: 650; font-size: 13px; line-height: 1.35;
+        word-break: break-word; overflow-wrap: anywhere;
+      }
+      .tpl-row .meta .hint {
+        display: none; font-size: 11px; color: var(--muted); line-height: 1.35;
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .tpl-row.is-open .meta .hint { display: block; }
+      .tpl-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+      .tpl-tag {
+        display: inline-flex; align-items: center;
+        padding: 1px 7px; border-radius: 999px;
+        font-size: 10px; font-weight: 650; line-height: 1.5;
+        background: var(--surface-2); color: var(--muted);
+        max-width: 100%; word-break: break-word;
+      }
+      .tpl-tag.is-def {
+        color: var(--accent); background: var(--accent-soft);
+      }
+      .tpl-row .acts {
+        display: none; flex-wrap: wrap; gap: 6px;
+        width: 100%; min-width: 0; padding-top: 8px;
+      }
+      .tpl-row.is-open .acts { display: flex; }
+      .tpl-row .acts .ghost {
+        padding: 5px 10px; font-size: 11px; line-height: 1.3;
+        max-width: 100%; white-space: normal; text-align: center;
+      }
+      .tpl-row .pin.is-on { border-color: var(--ring); background: transparent; color: var(--primary); }
+      .tpl-pools-hint { margin: 0 0 8px; }
+      .msg-font-picks { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+      .msg-font-picks button {
+        appearance: none; border: 1px solid var(--line); border-radius: 8px;
+        padding: 6px 10px; background: var(--card); cursor: pointer; font-size: 12px; color: var(--ink);
+      }
+      .msg-font-picks button.is-on {
+        border-color: var(--ring); background: transparent; color: var(--primary); font-weight: 600;
+      }
+      .msg-font-demo {
+        padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+        background: var(--card); line-height: 1.5; color: var(--ink);
+      }
+      .tts-rate-row { display: flex; align-items: center; gap: 10px; }
+      .tts-rate-row input[type="range"] { flex: 1; min-width: 0; }
+      .tts-rate-val {
+        flex: none; min-width: 3.2em; text-align: right;
+        font-size: 12px; font-weight: 600; color: var(--primary);
+      }
       .tpl-editor label {
         display: flex; flex-direction: column; gap: 4px;
         font-size: 11px; color: var(--muted); margin-bottom: 10px;
@@ -316,13 +1402,65 @@
       }
       .auth-ok .ok-mark {
         width: 48px; height: 48px; border-radius: 999px; margin: 0 auto 12px;
-        background: var(--soft); color: var(--fill);
+        background: transparent; color: var(--fill); border: 1px solid var(--ring);
         display: grid; place-items: center; font-size: 22px; font-weight: 700;
       }
       .auth-ok p { margin: 0 0 8px; font-size: 14px; }
       .auth-ok .auth-hint { margin-bottom: 16px; }
+      .pref-sec {
+        margin: 0 0 4px;
+        padding: 14px 0 10px;
+        border-top: 1px solid var(--line);
+      }
+      .pref-sec:first-of-type { border-top: 0; padding-top: 4px; }
+      .pref-sec-hd {
+        margin: 0 0 10px;
+        font-size: 11px;
+        font-weight: 650;
+        letter-spacing: .04em;
+        text-transform: uppercase;
+        color: var(--muted);
+        line-height: 1.3;
+      }
+      .pref-label {
+        display: block;
+        margin: 0 0 8px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--ink);
+        line-height: 1.4;
+      }
+      .pref-hint {
+        margin: 0 0 10px;
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 1.55;
+      }
+      .pref-field { margin: 0 0 16px; }
+      .pref-field:last-child { margin-bottom: 0; }
+      .pref-field > .pref-hint + .pref-row,
+      .pref-field > .pref-hint + .msg-font-picks,
+      .pref-field > .pref-hint + .stream-fx-picks { margin-top: 0; }
+      .pref-field > .pref-label + .pref-hint { margin-top: -2px; }
+      .pref-field > .pref-row + .pref-hint,
+      .pref-field > .stream-fx-picks + .pref-hint,
+      .pref-field > .msg-font-picks + .pref-hint,
+      .pref-field > .msg-font-demo + .pref-hint { margin-top: 10px; margin-bottom: 0; }
+      .pref-toggle {
+        display: flex; align-items: flex-start; gap: 10px;
+        margin: 0 0 12px; padding: 12px 14px;
+        border: 1px solid var(--line); border-radius: 12px;
+        background: var(--card); cursor: pointer;
+      }
+      .pref-toggle:last-child { margin-bottom: 0; }
+      .pref-toggle input { margin-top: 3px; flex: none; }
+      .pref-toggle .pref-toggle-body { flex: 1; min-width: 0; }
+      .pref-toggle .pref-toggle-title {
+        display: block; font-size: 13px; font-weight: 600; color: var(--ink); line-height: 1.4;
+      }
+      .pref-toggle .pref-hint { margin: 6px 0 0; }
       .pref-adv {
-        margin: 0 0 12px;
+        margin: 0;
         border: 1px solid var(--line, #e5e5e5);
         border-radius: 10px;
         padding: 0 10px 4px;
@@ -332,51 +1470,961 @@
         cursor: pointer;
         list-style: none;
         padding: 10px 2px;
-        font-size: 12px;
-        color: var(--muted);
+        font-size: 13px;
+        font-weight: 560;
+        color: var(--ink);
         user-select: none;
       }
       .pref-adv > summary::-webkit-details-marker { display: none; }
-      .pref-adv > summary::before { content: '▸ '; }
-      .pref-adv[open] > summary::before { content: '▾ '; }
+      .pref-adv > summary::before { content: '▸'; color: var(--muted); font-weight: 400; }
+      .pref-adv[open] > summary::before { content: '▾'; }
+      .pref-adv .pref-hint,
       .pref-adv .sheet-note { margin-top: 4px; }
-      .pref-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+      .pref-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 0; }
+      .pref-row[style*="column"] { gap: 8px; }
       .pref-row label {
-        display: flex; align-items: center; gap: 6px;
-        border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: pointer;
+        display: flex; align-items: flex-start; gap: 8px;
+        border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+        cursor: pointer; line-height: 1.5; font-size: 12.5px; color: var(--ink);
+        background: var(--card);
       }
-      .pref-row label.is-on { border-color: #8fd6b0; background: var(--soft); }
+      .pref-row label input { margin-top: 2px; flex: none; }
+      .pref-row label.is-on { border-color: var(--ring); background: transparent; }
+      #sendKeyPrefs { flex-wrap: nowrap; }
+      #sendKeyPrefs label { flex: 1; justify-content: center; min-width: 0; white-space: nowrap; }
+      /* Full-bleed settings panel avoids bottom-sheet peeping main chrome. */
+      #sheetPrefs {
+        align-items: stretch; padding: 0;
+      }
+      #sheetPrefs .sheet-card {
+        height: 100%; max-height: none;
+        border-radius: 0; animation: none;
+        padding: 0; overflow: hidden;
+        display: flex; flex-direction: column;
+        box-shadow: none;
+      }
+      #sheetPrefs .sheet-hd {
+        flex: none; margin: 0; padding: 14px 14px 10px;
+        border-bottom: 1px solid var(--line);
+      }
+      #sheetPrefs .sheet-hd h2 { padding-left: 2px; }
+      .prefs-layout {
+        display: flex; flex: 1 1 auto; min-height: 0; height: 0;
+      }
+      .prefs-body {
+        flex: 1; min-width: 0; min-height: 0;
+        overflow-x: hidden;
+        overflow-y: auto;
+        padding: 16px 16px 28px;
+        -webkit-overflow-scrolling: touch;
+      }
+      .prefs-rail {
+        flex: none; width: 52px; align-self: stretch;
+        border-left: 1px solid var(--line);
+        background: var(--surface-2);
+        display: flex; flex-direction: column; align-items: center;
+        gap: 4px; padding: 8px 0; overflow: hidden;
+      }
+      .prefs-rail button {
+        appearance: none; border: 0; background: transparent;
+        width: 40px; height: 40px; border-radius: 10px; padding: 0;
+        color: var(--muted); cursor: pointer;
+        display: grid; place-items: center;
+      }
+      .prefs-rail button svg { width: 18px; height: 18px; display: block; }
+      .prefs-rail button:hover { background: var(--hover); color: var(--ink); }
+      .prefs-rail button.is-on {
+        background: transparent; color: var(--primary);
+        box-shadow: inset 0 0 0 1px var(--ring);
+      }
+      .prefs-rail .prefs-close {
+        margin-top: auto;
+        margin-bottom: 4px;
+        color: var(--muted);
+      }
+      .prefs-rail .prefs-close:hover { color: var(--danger); background: var(--danger-bg); }
+      #sheetPrefs .sheet-hd .icon-btn {
+        width: 32px; height: 32px; border-radius: 8px; padding: 0;
+        color: var(--muted); border: 0; background: transparent;
+        display: grid; place-items: center; cursor: pointer;
+      }
+      #sheetPrefs .sheet-hd .icon-btn svg { width: 17px; height: 17px; display: block; }
+      #sheetPrefs .sheet-hd .icon-btn:hover { background: var(--hover); color: var(--ink); }
+      .pref-page {
+        min-height: 100%;
+        box-sizing: border-box;
+      }
+      .pref-page[hidden] { display: none !important; }
+      .pref-page > .pref-sec { border-top: 0; padding-top: 4px; }
+      .pref-page-title {
+        margin: 0 0 18px; padding: 0 0 12px;
+        font-size: 17px; font-weight: 650; color: var(--ink); line-height: 1.3;
+        border-bottom: 1px solid var(--line);
+      }
+      .pref-page .msg-font-picks { gap: 8px; margin: 0 0 12px; }
+      .pref-page .msg-font-picks button { padding: 8px 12px; border-radius: 10px; }
+      .pref-page .msg-font-demo {
+        margin-top: 2px; padding: 12px 14px; line-height: 1.6; border-radius: 12px;
+      }
+      .pref-page .stream-fx-picks { gap: 10px; }
+      .pref-page .stream-fx-card { padding: 12px 10px; border-radius: 12px; }
+      .pref-page .aq-demo,
+      .pref-page .np-demo,
+      .pref-page .sel-demo,
+      .pref-page .fab-demo.is-prefs {
+        margin-top: 12px; padding: 12px; border-radius: 12px;
+      }
+      .fab-demo.is-prefs {
+        margin: 12px 0 0; padding: 0; overflow: hidden;
+        border: 1px dashed var(--ring); border-radius: 12px;
+        background: var(--surface);
+      }
+      .fab-demo.is-prefs::before { display: none; }
+      .pfab-stage {
+        position: relative; height: 148px; overflow: hidden;
+        background:
+          linear-gradient(180deg, var(--card) 0 28px, transparent 28px),
+          linear-gradient(90deg, transparent 12px, var(--line) 12px 13px, transparent 13px),
+          var(--surface);
+      }
+      .pfab-chrome {
+        position: absolute; left: 0; right: 0; top: 0; height: 28px;
+        display: flex; align-items: center; gap: 6px; padding: 0 10px;
+        border-bottom: 1px solid var(--line); color: var(--muted); font-size: 10px;
+      }
+      .pfab-chrome i {
+        width: 7px; height: 7px; border-radius: 50%; background: var(--line); display: block;
+      }
+      .pfab-lines {
+        position: absolute; left: 18px; right: 56px; top: 44px; bottom: 16px;
+        opacity: .55; pointer-events: none;
+        background:
+          repeating-linear-gradient(
+            180deg,
+            transparent 0 9px,
+            var(--line) 9px 10px
+          );
+      }
+      .pfab-unit {
+        position: absolute; top: 78px; right: 10px; left: auto;
+        width: 40px; height: 40px;
+        transition: top .55s cubic-bezier(.22,1,.36,1), right .55s cubic-bezier(.22,1,.36,1), left .55s cubic-bezier(.22,1,.36,1);
+      }
+      .pfab-unit.is-left { left: 10px; right: auto; }
+      .pfab-unit.is-drag { transition: none; }
+      .pfab-ball {
+        position: absolute; inset: 0; width: 40px; height: 40px; border: 0; padding: 0;
+        border-radius: 999px; background: transparent; cursor: default;
+        filter: drop-shadow(0 2px 4px rgba(15,40,25,.28));
+      }
+      .pfab-ball svg { display: block; width: 40px; height: 40px; }
+      .pfab-ball.is-press { transform: scale(.92); }
+      .pfab-menu {
+        display: none; position: absolute; bottom: 48px; right: 0; left: auto;
+        flex-direction: column; gap: 4px; padding: 6px; border-radius: 12px;
+        background: #111827; color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.28);
+        min-width: 118px; z-index: 2;
+        font: 600 11px/1.2 system-ui, -apple-system, sans-serif;
+        transform-origin: bottom right;
+      }
+      html[data-theme="light"] .pfab-menu {
+        background: #fff; color: #111827; border: 1px solid #e5e7eb;
+        box-shadow: 0 8px 24px rgba(15,23,42,.12);
+      }
+      .pfab-unit.is-left .pfab-menu { right: auto; left: 0; transform-origin: bottom left; }
+      .pfab-menu.is-on {
+        display: flex;
+        animation: pfab-menu-in .22s cubic-bezier(.22,1,.36,1);
+      }
+      .pfab-menu span {
+        display: block; border-radius: 8px; padding: 8px 10px;
+        background: #1f2937; color: #fff; white-space: nowrap;
+      }
+      html[data-theme="light"] .pfab-menu span {
+        background: #f3f4f6; color: #111827;
+      }
+      .pfab-menu span.is-import {
+        background: #374151; color: #fff; font-weight: 700;
+      }
+      html[data-theme="light"] .pfab-menu span.is-import {
+        background: #fff; color: #111827; border: 1px solid #d1d5db;
+        box-shadow: inset 3px 0 0 #6b7280;
+      }
+      .pfab-menu span.is-plus {
+        text-align: center; font-size: 15px; font-weight: 700; line-height: 1; padding: 6px 10px; opacity: .85;
+      }
+      @keyframes pfab-menu-in {
+        from { opacity: 0; transform: translateY(6px) scale(.96); }
+        to { opacity: 1; transform: none; }
+      }
+      .pfab-cursor {
+        position: absolute; width: 14px; height: 18px; left: 40%; top: 58%;
+        opacity: 0; pointer-events: none; z-index: 5;
+        filter: drop-shadow(0 1px 1px rgba(0,0,0,.35));
+        transition: left .45s cubic-bezier(.22,1,.36,1), top .45s cubic-bezier(.22,1,.36,1), opacity .15s;
+      }
+      .pfab-cursor svg { display: block; width: 14px; height: 18px; }
+      .pfab-cursor.is-on { opacity: 1; }
+      .pfab-cursor.is-click { transform: scale(.88); }
+      .pfab-edge {
+        position: absolute; top: 36px; bottom: 10px; width: 2px; opacity: 0;
+        background: var(--ring); border-radius: 2px; transition: opacity .2s;
+      }
+      .pfab-edge.is-left { left: 4px; }
+      .pfab-edge.is-right { right: 4px; }
+      .pfab-edge.is-on { opacity: .85; }
+      @media (prefers-reduced-motion: reduce) {
+        .pfab-unit, .pfab-cursor, .pfab-menu.is-on { transition: none; animation: none; }
+      }
+      .pref-page .sel-card {
+        margin: 0; padding: 14px; border-radius: 12px; background: var(--card);
+      }
+      .pref-page .sel-card .pref-toggle {
+        margin-bottom: 0; border: 0; padding: 0; background: transparent;
+      }
+      .pref-page .sel-card-body { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+      .pref-page .sel-layout-block { margin-bottom: 16px; }
+      .catalog-layout { margin-top: 12px; display: flex; flex-direction: column; gap: 14px; }
+      .catalog-edit-row {
+        display: flex; align-items: stretch; gap: 10px; min-width: 0;
+      }
+      .catalog-agents {
+        flex: none; width: 44px; display: flex; flex-direction: column; gap: 6px;
+        padding: 6px; border-radius: 14px; border: 1px solid var(--line);
+        background: var(--card);
+      }
+      .catalog-agent {
+        appearance: none; border: 0; width: 32px; height: 32px; padding: 0;
+        border-radius: 10px; background: transparent; cursor: pointer;
+        display: inline-flex; align-items: center; justify-content: center;
+        color: var(--muted);
+      }
+      .catalog-agent:hover { background: var(--hover); }
+      .catalog-agent.is-on {
+        background: var(--speak-bg);
+        box-shadow: inset 0 0 0 1.5px var(--ring);
+        color: var(--primary);
+      }
+      .catalog-agent .ico {
+        width: 22px; height: 22px; border-radius: 6px; overflow: hidden;
+        display: inline-flex; align-items: center; justify-content: center;
+        background: transparent;
+      }
+      .catalog-agent .ico img { width: 22px; height: 22px; object-fit: cover; display: block; }
+      .catalog-agent .ico svg { width: 16px; height: 16px; }
+      .catalog-acts-edit {
+        flex: 1; min-width: 0; margin: 0;
+      }
+      .catalog-acts-edit .pref-label { margin-bottom: 2px; }
+      .catalog-acts-hint {
+        margin: 0 0 10px; font-size: 11px; color: var(--muted); line-height: 1.35;
+      }
+      .catalog-preview-tabs {
+        display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px;
+        background: var(--surface-2); border: 1px solid var(--line); align-self: flex-start;
+      }
+      .catalog-preview-tabs button {
+        appearance: none; border: 0; border-radius: 8px; padding: 6px 12px;
+        background: transparent; color: var(--muted); font: 600 12px/1.2 system-ui, sans-serif;
+        cursor: pointer;
+      }
+      .catalog-preview-tabs button.is-on {
+        background: var(--card); color: var(--ink);
+        box-shadow: 0 1px 2px rgba(15, 40, 25, 0.08);
+      }
+      .catalog-preview-block { min-width: 0; }
+      .catalog-preview {
+        border-radius: 14px; border: 1px solid var(--line); background: var(--card);
+        padding: 10px; min-height: 132px; max-height: 240px; overflow: auto;
+        display: flex; flex-direction: column; gap: 4px;
+        --cat-fs: 12.5px; --cat-lh: 1.4; --cat-pad: 14px; --cat-indent: 0px;
+        scrollbar-width: thin;
+      }
+      .catalog-preview::-webkit-scrollbar { width: 6px; }
+      .catalog-preview::-webkit-scrollbar-thumb {
+        background: color-mix(in srgb, var(--muted) 35%, transparent); border-radius: 999px;
+      }
+      .catalog-preview.is-scroll-grab::-webkit-scrollbar { width: 3px; }
+      .catalog-preview.is-scroll-grab::-webkit-scrollbar-thumb {
+        background: color-mix(in srgb, var(--muted) 55%, transparent);
+      }
+      .catalog-preview.is-page {
+        max-height: 280px; padding: 0; flex-direction: row; overflow: hidden;
+      }
+      /* Floating-bar preview rows: fixed look, never driven by --cat-* */
+      .catalog-preview .tip-row {
+        display: flex; flex-direction: column; gap: 4px; text-align: right;
+        padding: 8px 10px; border-radius: 10px; color: var(--muted);
+        transition: background .28s ease, box-shadow .28s ease, color .28s ease;
+      }
+      .catalog-preview .tip-row.is-on {
+        background: var(--speak-bg); box-shadow: inset 0 0 0 1px var(--soft-line-2);
+      }
+      .catalog-preview .tip-row-q {
+        margin: 0; font: 650 12.5px/1.4 system-ui, sans-serif; color: var(--ink);
+        display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+        white-space: pre-wrap; word-break: break-word;
+      }
+      .catalog-preview .tip-row-a {
+        margin: 0; font: 400 11.5px/1.45 system-ui, sans-serif; color: var(--muted);
+        display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+        white-space: pre-wrap; word-break: break-word;
+      }
+      .catalog-preview .tip-row.is-on .tip-row-q { -webkit-line-clamp: 3; }
+      .catalog-preview .tip-row.is-on .tip-row-a { -webkit-line-clamp: 5; }
+      .catalog-preview .tip-acts {
+        display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; margin-top: 4px;
+        animation: catalog-demo-acts .32s ease both;
+      }
+      @keyframes catalog-demo-acts {
+        from { opacity: 0; transform: translateY(4px); }
+        to { opacity: 1; transform: none; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .catalog-preview .tip-row { transition: none; }
+        .catalog-preview .tip-acts { animation: none; }
+      }
+      .catalog-preview .tip-acts span {
+        font: 600 11px/1.2 system-ui, sans-serif; padding: 4px 8px; border-radius: 999px;
+        border: 1px solid var(--line); background: var(--card); color: var(--ink);
+      }
+      .catalog-preview .tip-acts span.is-primary {
+        border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink);
+      }
+      /* Big-card left detail only — style sliders target these. */
+      .catalog-page-detail {
+        flex: 1 1 55%; min-width: 0; overflow: auto; text-align: left;
+        padding: var(--cat-pad) calc(var(--cat-pad) + 2px);
+        background: var(--bg); border-right: 1px solid var(--line);
+        scrollbar-width: thin;
+      }
+      .catalog-page-detail::-webkit-scrollbar { width: 6px; transition: width .12s ease; }
+      .catalog-page-detail::-webkit-scrollbar-thumb {
+        background: color-mix(in srgb, var(--muted) 35%, transparent); border-radius: 999px;
+      }
+      .catalog-page-detail.is-scroll-grab::-webkit-scrollbar { width: 3px; }
+      .catalog-page-detail.is-scroll-grab::-webkit-scrollbar-thumb {
+        background: color-mix(in srgb, var(--muted) 55%, transparent);
+      }
+      .catalog-page-detail .dq {
+        margin: 0 0 12px;
+        font: 650 calc(var(--cat-fs) + 1.5px)/var(--cat-lh) system-ui, sans-serif;
+        color: var(--ink); text-indent: var(--cat-indent); white-space: pre-wrap; word-break: break-word;
+      }
+      .catalog-page-detail .da {
+        margin: 0;
+        font: 400 var(--cat-fs)/calc(var(--cat-lh) + 0.1) system-ui, sans-serif;
+        color: var(--muted); text-indent: var(--cat-indent); white-space: pre-wrap; word-break: break-word;
+      }
+      .catalog-preview.is-compact .catalog-page-detail .da { display: none; }
+      .catalog-preview.is-compact .catalog-page-detail {
+        padding: calc(var(--cat-pad) * 0.7) calc(var(--cat-pad) * 0.8);
+      }
+      .catalog-preview.is-detail .catalog-page-detail {
+        padding: calc(var(--cat-pad) * 1.15) calc(var(--cat-pad) + 4px);
+      }
+      .catalog-page-side {
+        flex: 0 0 42%; min-width: 0; display: flex; flex-direction: column; gap: 4px;
+        padding: 8px; overflow: auto; background: var(--card);
+      }
+      .catalog-page-side .tip-row { text-align: right; }
+      .catalog-style-block { display: flex; flex-direction: column; gap: 10px; }
+      .catalog-ios-row {
+        display: grid; grid-template-columns: 52px 1fr 36px; align-items: center; gap: 10px;
+      }
+      .catalog-ios-row .lab {
+        font: 600 12px/1.2 system-ui, sans-serif; color: var(--ink);
+      }
+      .catalog-ios-row .val {
+        text-align: right; font: 600 12px/1 tabular-nums system-ui, sans-serif; color: var(--muted);
+      }
+      .catalog-ios-pair {
+        display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+      }
+      @media (max-width: 360px) {
+        .catalog-ios-pair { grid-template-columns: 1fr; }
+      }
+      .catalog-ios-range {
+        -webkit-appearance: none; appearance: none; width: 100%; height: 4px;
+        border-radius: 999px; background: #e8ebe8; outline: none; margin: 0;
+      }
+      .catalog-ios-range::-webkit-slider-thumb {
+        -webkit-appearance: none; appearance: none; width: 22px; height: 22px;
+        border-radius: 50%; background: #fff; border: 0.5px solid rgba(0,0,0,.1);
+        box-shadow: 0 1px 3px rgba(0,0,0,.18), 0 0 0 0.5px rgba(0,0,0,.04);
+        cursor: pointer;
+      }
+      .catalog-ios-range::-moz-range-thumb {
+        width: 22px; height: 22px; border-radius: 50%; background: #fff;
+        border: 0.5px solid rgba(0,0,0,.1); box-shadow: 0 1px 3px rgba(0,0,0,.18);
+        cursor: pointer;
+      }
+      .catalog-ios-range::-moz-range-track {
+        height: 4px; border-radius: 999px; background: #e8ebe8;
+      }
+      html[data-theme="dark"] .catalog-ios-range {
+        background: #2a322b;
+      }
+      html[data-theme="dark"] .catalog-ios-range::-webkit-slider-thumb {
+        background: #edf2ed; border-color: rgba(255,255,255,.12);
+        box-shadow: 0 1px 3px rgba(0,0,0,.45);
+      }
+      html[data-theme="dark"] .catalog-ios-range::-moz-range-thumb {
+        background: #edf2ed; border-color: rgba(255,255,255,.12);
+      }
+      html[data-theme="dark"] .catalog-ios-range::-moz-range-track {
+        background: #2a322b;
+      }
+      .catalog-style-display {
+        display: flex; gap: 2px; padding: 3px; border-radius: 10px;
+        background: var(--surface-2); border: 1px solid var(--line);
+      }
+      .catalog-style-display button {
+        flex: 1; appearance: none; border: 0; border-radius: 8px; padding: 7px 6px;
+        background: transparent; color: var(--muted); font: 600 11px/1.2 system-ui, sans-serif;
+        cursor: pointer;
+      }
+      .catalog-style-display button.is-on {
+        background: var(--card); color: var(--ink);
+        box-shadow: 0 1px 2px rgba(15, 40, 25, 0.08);
+      }
+      .sel-chip.is-import {
+        border-style: dashed; color: var(--muted); background: transparent;
+      }
+      .pref-page .sel-pools { gap: 10px; }
+      .pref-group {
+        margin: 0 0 8px;
+        padding: 0 0 20px;
+        border-bottom: 1px solid var(--line);
+      }
+      .pref-group:last-child {
+        margin-bottom: 0; padding-bottom: 4px; border-bottom: 0;
+      }
+      .pref-group-title {
+        margin: 0 0 14px;
+        font-size: 11px;
+        font-weight: 650;
+        letter-spacing: .06em;
+        text-transform: uppercase;
+        color: var(--muted);
+        line-height: 1.35;
+      }
+      .pref-group > .pref-toggle { margin-bottom: 0; }
+      .pref-group > .pref-field:last-child { margin-bottom: 0; }
+      /* Dynamic lists only page shell itself has no scrollbar. */
+      #sheetPrefs #tplList {
+        max-height: min(52vh, 360px); overflow: auto;
+      }
+      .fab-tpl-import {
+        margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line);
+      }
+      .fab-tpl-import[hidden] { display: none !important; }
+      .fab-tpl-import-list {
+        display: flex; flex-direction: column; gap: 10px;
+        max-height: min(36vh, 280px); overflow: auto;
+      }
+      .fab-tpl-cat {
+        display: flex; flex-direction: column; gap: 6px;
+      }
+      .fab-tpl-cat-hd {
+        display: flex; align-items: center; gap: 8px;
+        font-size: 12px; font-weight: 650; color: var(--ink);
+      }
+      .fab-tpl-cat-hd label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+      .fab-tpl-cat-items {
+        display: flex; flex-wrap: wrap; gap: 6px; padding-left: 2px;
+      }
+      .fab-tpl-cat-items label {
+        display: inline-flex; align-items: center; gap: 5px;
+        padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px;
+        font-size: 11px; cursor: pointer; background: transparent; color: var(--ink);
+      }
+      .fab-tpl-cat-items label.is-on {
+        border-color: var(--ring); color: var(--primary); background: var(--accent-soft);
+      }
+      .sel-chip.is-import {
+        border-style: dashed; color: var(--muted); font-weight: 500;
+      }
+      #sheetPrefs #selBarDenyList {
+        max-height: 96px; overflow: auto;
+      }
+      .stream-fx-picks {
+        display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+      }
+      .stream-fx-card {
+        appearance: none; border: 1px solid var(--line); border-radius: 10px;
+        background: var(--card); padding: 10px 8px; cursor: pointer; text-align: left;
+        font: inherit; color: var(--ink);
+      }
+      .stream-fx-card.is-on {
+        border-color: var(--ring); background: transparent;
+        box-shadow: none;
+      }
+      .stream-fx-demo {
+        min-height: 36px; margin: 0 0 8px; padding: 8px 10px;
+        border-radius: 8px; font-size: 12px;
+        color: var(--ink); line-height: 1.4;
+      }
+      .stream-fx-demo.is-classic {
+        background: transparent; padding-left: 2px; padding-right: 2px;
+      }
+      .stream-fx-demo.is-classic > span:not(.fx-cur) {
+        display: inline-block; max-width: 0; overflow: hidden;
+        white-space: nowrap; vertical-align: bottom;
+        animation: stream-fx-type 2.8s steps(10, end) infinite;
+      }
+      .stream-fx-demo.is-plain {
+        background: var(--surface);
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      .stream-fx-demo .fx-cur {
+        display: inline-block; margin-left: 1px; color: var(--primary);
+        animation: lookon-blink .8s step-end infinite;
+      }
+      .stream-fx-demo .fx-cur::before { content: '▋'; }
+      .stream-fx-demo.is-plain .fx-cur { display: none; }
+      @keyframes stream-fx-type {
+        0%, 8% { max-width: 0; }
+        48%, 78% { max-width: 14em; }
+        100% { max-width: 0; }
+      }
+      .stream-fx-card .fx-name { font-size: 12px; font-weight: 600; }
+      .scroll-demo {
+        height: 76px; border-radius: 8px; overflow: hidden;
+        background: var(--surface); margin: 0 0 8px;
+        box-shadow: inset 0 0 0 1px var(--line);
+        position: relative;
+      }
+      .scroll-demo-feed {
+        position: absolute; left: 8px; right: 8px; top: 8px;
+        display: flex; flex-direction: column; gap: 5px;
+      }
+      .scroll-demo-feed i {
+        display: block; height: 7px; border-radius: 3px;
+        background: color-mix(in srgb, var(--muted) 28%, transparent);
+        font-style: normal;
+      }
+      .scroll-demo-feed i:nth-child(3n) { width: 72%; }
+      .scroll-demo-feed i:nth-child(3n+1) { width: 92%; }
+      .scroll-demo-feed i:nth-child(3n+2) { width: 58%; }
+      .scroll-demo-feed i.is-new {
+        background: color-mix(in srgb, var(--accent) 42%, transparent);
+      }
+      .scroll-demo-feed.is-pause { animation: lookon-scroll-pause 3.4s ease-in-out infinite; }
+      .scroll-demo-feed.is-follow { animation: lookon-scroll-follow 3.4s ease-in-out infinite; }
+      @keyframes lookon-scroll-pause {
+        0%, 18% { transform: translateY(0); }
+        38% { transform: translateY(-22px); }
+        100% { transform: translateY(-22px); }
+      }
+      @keyframes lookon-scroll-follow {
+        0%, 12% { transform: translateY(0); }
+        100% { transform: translateY(-46px); }
+      }
+      .hist-search {
+        width: 100%; box-sizing: border-box;
+        margin: 0 0 10px; padding: 9px 11px;
+        border-radius: 10px; border: 0;
+        background: var(--surface-2); color: var(--ink);
+        font: inherit; font-size: 13px;
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      .hist-search:focus {
+        outline: none;
+        box-shadow: inset 0 0 0 2px var(--accent);
+      }
+      .prefs-hd-title {
+        margin: 0; display: flex; align-items: center;
+        width: 28px; height: 28px; color: var(--ink);
+      }
+      .prefs-hd-title svg {
+        width: 20px; height: 20px; display: block;
+        stroke: currentColor; fill: none; stroke-width: 1.8;
+        stroke-linecap: round; stroke-linejoin: round;
+      }
+      .cmd-list {
+        margin: 8px 0 0; border: 1px solid var(--line); border-radius: 10px;
+        background: var(--card); overflow: hidden;
+      }
+      .cmd-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 10px 12px; border-bottom: 1px solid var(--line);
+      }
+      .cmd-row:last-child { border-bottom: 0; }
+      .cmd-name { font-size: 12px; font-weight: 600; color: var(--ink); line-height: 1.35; }
+      .cmd-kbd {
+        flex: none; border: 1px solid var(--line); background: var(--surface);
+        border-radius: 8px; padding: 5px 8px; min-width: 72px; text-align: center;
+        font: 600 11px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        color: var(--ink);
+      }
+      .cmd-kbd.is-empty { color: var(--muted); font-weight: 500; }
+      #sheetPrefs .boost-card,
+      #sheetPrefs .net-perm-card { margin-bottom: 0; }
+      .pref-sec .sel-demo { margin: 8px 0 0; }
+      .pref-sec .lane-acts { margin-top: 8px; }
+      .welcome-guides {
+        margin: 0 0 12px; padding: 10px 12px; border-radius: 10px;
+        background: var(--code-bg); border: 1px solid var(--line);
+        font-size: 12px; line-height: 1.55; color: var(--ink);
+      }
+      .welcome-guides p { margin: 0 0 6px; }
+      .welcome-guides p:last-child { margin-bottom: 0; }
+      .welcome-guides strong { font-weight: 650; }
+      .fab-demo {
+        position: relative; margin: 14px 0 12px; padding: 12px 10px 10px;
+        border: 1px solid var(--soft-line-2); border-radius: 14px;
+        background: linear-gradient(145deg, var(--surface), var(--code-bg));
+        overflow: hidden; text-align: left;
+      }
+      .fab-demo::before { content: ''; position: absolute; width: 92px; height: 92px; right: -36px; top: -38px; border-radius: 50%; background: var(--accent-soft); opacity: .9; }
+      .fab-demo-stage { position: relative; min-height: 128px; }
+      .fab-demo-view {
+        display: none; align-items: flex-start; gap: 10px; min-height: 128px;
+        animation: fab-demo-in .32s cubic-bezier(.23,1,.32,1);
+      }
+      .fab-demo-view.is-active { display: flex; }
+      .fab-demo-view.is-catalog { align-items: stretch; }
+      @keyframes fab-demo-in { from { opacity: 0; transform: translateY(7px) scale(.98); } to { opacity: 1; transform: none; } }
+      .fab-orbit {
+        width: 44px; height: 44px; flex: none; border-radius: 50%; padding: 0; border: 0;
+        background: transparent; filter: drop-shadow(0 2px 4px rgba(15,40,25,.28));
+        position: relative;
+      }
+      .fab-orbit svg { display: block; width: 44px; height: 44px; }
+      .fab-demo-copy { min-width: 0; flex: 1; }
+      .fab-demo-copy strong { display: block; font-size: 12px; margin-bottom: 3px; }
+      .fab-demo-copy span { display: block; color: var(--muted); font-size: 11px; line-height: 1.45; }
+      /* AI 目录：仅右侧外发光标签轨（无预览弹窗） */
+      .fab-catalog-stage {
+        position: relative; flex: 1; min-height: 96px; margin-top: 8px;
+        border-radius: 12px; background: #131314; border: 1px solid #2a2b2d;
+        overflow: hidden;
+      }
+      .fab-catalog-stage::before {
+        content: ''; position: absolute; inset: 12px 40px 12px 12px; border-radius: 8px;
+        background: linear-gradient(180deg, #1e1f20 0%, #171818 100%); opacity: .9;
+      }
+      .fab-rail {
+        position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+        display: flex; flex-direction: column; align-items: flex-end; gap: 9px; z-index: 3;
+      }
+      .fab-rail i {
+        display: block; width: 11px; height: 3px; border-radius: 999px;
+        background: rgba(255,255,255,.28); box-shadow: 0 0 0 1px rgba(0,0,0,.25);
+        transform-origin: right center;
+        transition: width .25s ease, height .25s ease, background .25s ease, box-shadow .25s ease;
+      }
+      .fab-rail i.is-ready {
+        width: 14px; background: #9ad0ad; box-shadow: 0 0 0 3px rgba(154,208,173,.28);
+      }
+      .fab-rail i.is-on {
+        width: 24px; height: 5px; background: #e8f6ec;
+        box-shadow: 0 0 0 4px rgba(35,95,56,.45), 0 0 14px rgba(110,231,160,.45);
+        animation: fab-rail-glow 1.8s ease-in-out infinite;
+      }
+      @keyframes fab-rail-glow {
+        50% { box-shadow: 0 0 0 5px rgba(35,95,56,.28), 0 0 18px rgba(110,231,160,.55); }
+      }
+      .fab-command-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+      .fab-command {
+        padding: 4px 7px; border-radius: 7px; background: var(--surface);
+        border: 1px solid var(--line); color: var(--ink); font-size: 10px;
+        opacity: 0; transform: translateX(6px);
+      }
+      .fab-demo-view.is-active .fab-command {
+        animation: fab-command-in .28s both cubic-bezier(.22,1,.36,1);
+      }
+      .fab-demo-view.is-active .fab-command:nth-child(2) { animation-delay: .05s; }
+      .fab-demo-view.is-active .fab-command:nth-child(3) { animation-delay: .1s; }
+      .fab-demo-view.is-active .fab-command:nth-child(4) { animation-delay: .15s; }
+      .fab-command.is-hot { border-color: var(--ring); color: var(--accent); background: var(--accent-soft); }
+      @keyframes fab-command-in { to { opacity: 1; transform: none; } }
+      @media (prefers-reduced-motion: reduce) {
+        .fab-demo-view, .fab-rail i.is-on,
+        .fab-demo-view.is-active .fab-command { animation: none; }
+        .fab-command { opacity: 1; transform: none; }
+      }
+      .boost-card {
+        margin: 0 0 14px; padding: 12px; border-radius: 12px;
+        border: 1px solid var(--line); background: var(--surface);
+      }
+      .boost-card.is-on { border-color: var(--ring); background: var(--card); }
+      .boost-master {
+        display: flex; gap: 10px; align-items: flex-start; cursor: pointer;
+        margin: 0 0 8px;
+      }
+      .boost-master input { margin-top: 3px; }
+      .boost-master strong { display: block; font-size: 14px; }
+      .boost-master em {
+        display: block; font-style: normal; font-size: 12px;
+        color: var(--muted); margin-top: 4px; line-height: 1.45;
+      }
+      .boost-subs { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+      .boost-subs label {
+        display: flex; flex-direction: column; gap: 4px;
+        border: 1px solid var(--line); border-radius: 10px;
+        padding: 10px 12px; background: var(--card); cursor: pointer;
+      }
+      .boost-subs .boost-line { display: flex; align-items: center; gap: 8px; font-weight: 560; }
+      .boost-subs small { color: var(--muted); font-size: 11px; line-height: 1.4; }
+      .tpl-menu {
+        position: absolute; left: 12px; right: 12px; bottom: 118px;
+        z-index: 40; background: var(--card); border: 1px solid var(--line);
+        border-radius: 14px; box-shadow: var(--shadow);
+        padding: 8px; max-height: 280px; overflow: auto;
+      }
+      .tpl-menu-item {
+        display: flex; align-items: center; gap: 6px; width: 100%;
+        border: 0; background: transparent; padding: 8px 8px; border-radius: 10px;
+        font: inherit; text-align: left;
+      }
+      .tpl-menu-item:hover { background: var(--accent-soft); }
+      .tpl-menu-item.is-default { background: var(--accent-soft); }
+      .tpl-menu-label {
+        flex: 1; border: 0; background: transparent; font: inherit;
+        font-size: 13px; font-weight: 600; color: var(--ink);
+        text-align: left; cursor: pointer; padding: 0;
+      }
+      .tpl-menu-act {
+        flex: none; border: 0; border-radius: 8px;
+        background: var(--surface-2); color: var(--muted);
+        font-size: 11px; font-weight: 600; padding: 5px 8px; cursor: pointer;
+      }
+      .tpl-menu-act:hover { color: var(--accent); background: var(--accent-soft); }
+      .tpl-menu-act:disabled { opacity: .45; cursor: default; }
+      .tpl-menu-add {
+        cursor: pointer; color: var(--accent); font-weight: 650;
+        justify-content: flex-start; margin-top: 2px;
+      }
+      .hist-stats {
+        margin: 0 0 12px; padding: 10px 12px; border-radius: 10px;
+        background: var(--card); border: 1px solid var(--ring);
+        font-size: 13px; line-height: 1.5; color: var(--ink);
+      }
+      .hist-stats strong { color: var(--primary); font-weight: 650; }
+      .hist-item {
+        border: 1px solid var(--line); border-radius: 10px;
+        background: var(--card); margin-bottom: 8px; overflow: hidden;
+      }
+      .hist-item > summary {
+        list-style: none; cursor: pointer; user-select: none;
+        display: flex; align-items: flex-start; gap: 8px;
+        padding: 10px 12px; font-size: 13px;
+      }
+      .hist-item > summary::-webkit-details-marker { display: none; }
+      .hist-item > summary::before {
+        content: ''; width: 6px; height: 6px; margin-top: 6px;
+        border-right: 1.5px solid var(--muted);
+        border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg);
+        transition: transform .15s ease; flex: none;
+      }
+      .hist-item[open] > summary::before { transform: rotate(45deg); }
+      .hist-item .hist-sum-main { flex: 1; min-width: 0; }
+      .hist-item .hist-sum-title { font-weight: 600; color: var(--ink); }
+      .hist-item .hist-sum-meta {
+        display: block; margin-top: 2px; font-size: 11px; color: var(--muted);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .hist-item-body { padding: 0 12px 10px; }
+      .hist-item-body .hist-preview {
+        margin: 0 0 8px; font-size: 12px; color: var(--muted); line-height: 1.45;
+        max-height: 4.5em; overflow: hidden;
+      }
+      .hist-item-body .acts { display: flex; flex-wrap: wrap; gap: 4px; }
+      .composer { position: relative; }
+      .sel-quote {
+        display: none; flex-direction: column; gap: 6px;
+        margin: 0 0 8px; padding: 8px 10px; border-radius: 10px;
+        border: 0; background: var(--accent-soft); color: #45624e;
+      }
+      html[data-theme="dark"] .sel-quote { color: var(--ink); }
+      .sel-quote.is-on { display: flex; }
+      .sel-quote-hd {
+        display: flex; align-items: center; gap: 8px;
+        font-size: 11px; font-weight: 600; color: var(--primary);
+      }
+      .sel-quote-hd .grow { flex: 1; }
+      .sel-quote-x {
+        appearance: none; border: 0; background: transparent;
+        width: 22px; height: 22px; border-radius: 6px; cursor: pointer;
+        color: var(--muted); font-size: 14px; line-height: 1;
+      }
+      .sel-quote-x:hover { background: var(--soft-line-2); color: var(--ink); }
+      .sel-quote-body {
+        font-size: 12px; color: var(--ink); line-height: 1.45;
+        max-height: 4.5em; overflow: auto; white-space: pre-wrap; word-break: break-word;
+      }
+      .sel-quote-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+      .sel-quote-acts .ghost { padding: 5px 8px; font-size: 11px; }
+      .page-tip {
+        position: absolute; left: 10px; right: 10px; bottom: calc(100% + 8px);
+        z-index: 25; display: none; flex-direction: column; gap: 8px;
+        padding: 10px 12px; border-radius: 12px;
+        background: transparent; color: var(--ink);
+        border: 1px solid var(--line);
+        box-shadow: var(--shadow-soft);
+      }
+      .page-tip.is-on { display: flex; }
+      .page-tip-hd {
+        display: flex; align-items: flex-start; gap: 8px;
+      }
+      .page-tip-title {
+        flex: 1; min-width: 0; font-size: 12px; font-weight: 600; color: var(--ink);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .page-tip-x {
+        appearance: none; border: 0; background: transparent; color: var(--muted);
+        width: 24px; height: 24px; border-radius: 6px; cursor: pointer; flex: none;
+        font-size: 16px; line-height: 1;
+      }
+      .page-tip-x:hover { background: var(--surface-2); color: var(--ink); }
+      .page-tip-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+      .page-tip-acts button {
+        appearance: none; border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
+        background: transparent; color: var(--ink); font: inherit; font-weight: 600;
+        font-size: 12px; cursor: pointer;
+      }
+      .page-tip-acts button:hover {
+        background: var(--accent-soft); border-color: var(--ring); color: var(--primary);
+      }
+      .page-tip-acts button.is-ghost { color: var(--muted); }
+      .page-tip-acts button.is-ghost:hover {
+        background: var(--surface-2); border-color: var(--line); color: var(--ink);
+      }
+      .shot-thumb {
+        display: block; max-width: 100%; max-height: 140px; border-radius: 8px;
+        margin: 0 0 6px; border: 1px solid var(--line); object-fit: cover;
+      }
+      .msg-wrap .vision-note {
+        font-size: 11px; color: var(--muted); margin: 0 0 4px;
+      }
+      .msg-wrap .msg-quote {
+        align-self: stretch; max-width: 100%;
+        margin: 0 0 2px; padding: 8px 10px; border-radius: 10px;
+        background: color-mix(in srgb, var(--ink) 6%, transparent);
+        border-left: 3px solid var(--primary);
+        color: var(--muted); font-size: 12px; line-height: 1.45;
+        white-space: pre-wrap; word-break: break-word;
+        max-height: 7.5em; overflow: auto;
+      }
+      .msg-wrap .msg-quote-hd {
+        display: block; margin: 0 0 4px;
+        font-size: 10px; font-weight: 700; letter-spacing: .04em;
+        text-transform: uppercase; color: var(--primary);
+      }
+      .msg-wrap.is-user .msg-quote {
+        background: color-mix(in srgb, var(--accent) 18%, transparent);
+      }
+      .net-perm-card {
+        margin: 0 0 14px; padding: 12px; border-radius: 12px;
+        border: 1px solid var(--ring); background: var(--card);
+      }
+      .net-perm-card strong { display: block; font-size: 13px; margin-bottom: 4px; }
+      .net-perm-card .sheet-note { margin-bottom: 8px; }
+      .perm-extra { margin-top: 8px; }
+      .perm-extra .ghost { width: 100%; justify-content: center; }
     </style>
+    <script src="sidepanel-boot.js?v=0.10.95"></script>
   </head>
   <body>
-    <header class="page-head" id="pageHead">
-      <h1 id="pageCtx" class="page-head-title" title="">检测当前页…</h1>
-      <p id="pageHost" class="page-head-sub" hidden></p>
-    </header>
-    <div id="log" aria-live="polite"></div>
+    <div class="app-top">
+      <header class="page-head" id="pageHead">
+        <h1 id="pageCtx" class="page-head-title" title="" data-i18n="detecting">检测当前页…</h1>
+        <div class="page-head-link" id="pageHostRow" hidden>
+          <img class="page-favicon" id="pageFavicon" alt="" width="12" height="12" hidden decoding="async" />
+          <p id="pageHost" class="page-head-sub"></p>
+        </div>
+      </header>
+      <div class="app-top-tools">
+        <button type="button" class="icon-btn" id="btnHistory" title="历史对话" aria-label="历史对话" data-i18n-title="history" data-i18n-aria="history">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="btnSaved" title="收藏" aria-label="收藏">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="btnSettings" title="设置" aria-label="设置" data-i18n-title="settings" data-i18n-aria="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="log-shell">
+      <div class="log-day-filter" id="logDayFilter" hidden role="toolbar" data-i18n-aria="logDayFilter" aria-label="按日筛选"></div>
+      <div id="log" class="scroll-auto" aria-live="polite"></div>
+      <nav class="log-nav" id="logNav" data-i18n-aria="logNavLabel" aria-label="对话导航" hidden></nav>
+      <div class="log-nav-tip" id="logNavTip" hidden></div>
+      <button type="button" class="scroll-bottom-fab" id="btnScrollBottom" hidden title="回到底部" aria-label="回到底部" data-i18n-title="scrollBottom" data-i18n-aria="scrollBottom">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="m5 12 7 7 7-7"/></svg>
+      </button>
+    </div>
 
     <div class="composer">
-      <div class="prompts" id="quickChips"></div>
+      <div class="page-tip" id="pageTip" hidden>
+        <div class="page-tip-hd">
+          <div class="page-tip-title" id="pageTipTitle">当前页</div>
+          <button type="button" class="page-tip-x" id="pageTipClose" aria-label="关闭">×</button>
+        </div>
+        <div class="page-tip-acts">
+          <button type="button" id="pageTipSummarize" data-i18n="pageTipSum">总结此页</button>
+          <button type="button" id="pageTipTranslate" data-i18n="pageTipZh">译成中文</button>
+          <button type="button" class="is-ghost" id="pageTipDismiss" data-i18n="pageTipLater">稍后</button>
+        </div>
+      </div>
+      <div class="tpl-rail scroll-auto" id="tplRail">
+        <nav class="read-actions" id="readActions" data-i18n-aria="readActionsLabel" aria-label="阅读动作">
+          <button type="button" class="read-tab read-tab-more" id="btnTplMore" data-i18n-title="tplMoreTitle" title="全部模板">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h6"/></svg>
+            <span data-i18n="tplMore">更多 ▾</span>
+          </button>
+        </nav>
+        <div class="prompts" id="quickChips" hidden></div>
+      </div>
+      <div class="tpl-menu" id="tplMenu" hidden role="menu"></div>
+      <div class="sel-quote" id="selQuote" hidden>
+        <div class="sel-quote-hd">
+          <span class="grow" data-i18n="selQuoteTitle">来自选区</span>
+          <button type="button" class="sel-quote-x" id="btnSelQuoteClear" aria-label="清除" data-i18n-aria="selQuoteClear">×</button>
+        </div>
+        <div class="sel-quote-body" id="selQuoteText"></div>
+        <div class="sel-quote-acts">
+          <button type="button" class="ghost" id="btnSelQuoteTr" data-i18n="qZh">译成中文</button>
+          <button type="button" class="ghost" id="btnSelQuoteEx" data-i18n="qEli5">通俗讲解</button>
+        </div>
+      </div>
       <div class="ask-box">
-        <textarea id="q" rows="2" placeholder="针对本文提问…" title="就当前页提问"></textarea>
+        <label class="sr-only" for="q" data-i18n="askTitle">就当前页提问</label>
+        <textarea id="q" rows="2" placeholder="针对本文提问…" title="就当前页提问" data-i18n-placeholder="askPlaceholder" data-i18n-title="askTitle"></textarea>
         <div class="ask-tools">
-          <button type="button" class="icon-btn" id="btnClip" title="收藏到过目" aria-label="收藏" hidden>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+          <button type="button" class="icon-btn" id="btnShot" title="截图提问" aria-label="截图提问" data-i18n-title="shotAsk" data-i18n-aria="shotAsk">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
           </button>
-          <button type="button" class="icon-btn" id="btnClear" title="清空对话" aria-label="清空">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+          <button type="button" class="icon-btn is-on" id="btnTplRail" title="快捷对话" aria-label="快捷对话" aria-pressed="true" data-i18n-title="tplRailToggle" data-i18n-aria="tplRailToggle">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
           </button>
-          <button type="button" class="icon-btn" id="btnSettings" title="设置" aria-label="设置">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <button type="button" class="icon-btn" id="btnClear" title="清空对话" aria-label="清空" data-i18n-title="clearChat" data-i18n-aria="clearChat">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a8 8 0 1 1 2 6"/><path d="M4 5v6h6"/></svg>
           </button>
           <span class="grow"></span>
-          <button type="button" class="model-pick" id="btnModelPick" title="选择通道与模型">
+          <div class="tts-dock" id="ttsDock" aria-live="polite">
+            <button type="button" class="icon-btn" id="btnTtsPause" title="暂停朗读" aria-label="暂停朗读" data-i18n-title="pauseSpeak" data-i18n-aria="pauseSpeak">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+            </button>
+            <button type="button" class="icon-btn" id="btnTtsStop" title="停止朗读" aria-label="停止朗读" data-i18n-title="stopSpeak" data-i18n-aria="stopSpeak">
+              <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+            </button>
+          </div>
+          <button type="button" class="model-pick" id="btnModelPick" title="选择通道与模型" data-i18n-title="pickModel">
+            <span class="mp-ico" id="mpIco" aria-hidden="true"></span>
             <span class="mp-name" id="mpName">通道</span>
             <span class="mp-chev" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
             </span>
           </button>
-          <button type="button" class="send-btn is-empty" id="btnSend" title="发送" disabled aria-label="发送">
+          <button type="button" class="stop-btn" id="btnStop" hidden title="停止解读" aria-label="停止解读" data-i18n-title="stopAsk" data-i18n-aria="stopAsk">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+            <span data-i18n="stopAsk">停止</span>
+          </button>
+          <button type="button" class="send-btn is-empty" id="btnSend" title="发送" aria-label="发送" data-i18n-title="send" data-i18n-aria="send">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
           </button>
         </div>
@@ -385,15 +2433,14 @@
 
     <div class="model-pop" id="modelPop" hidden>
       <div class="model-pop-hd">
-        <h2>通道与模型</h2>
-        <button type="button" class="ghost" id="btnModelPopClose">关闭</button>
+        <h2 data-i18n="laneTitle">通道与模型</h2>
+        <button type="button" class="ghost" id="btnModelPopClose" data-i18n="close">关闭</button>
       </div>
-      <div class="sec">通道与模型</div>
       <div class="check-list" id="providerList"></div>
       <div class="check-list" id="modelList" hidden></div>
       <div class="lane-acts">
-        <button type="button" class="primary" id="btnConnect">开通</button>
-        <button type="button" class="ghost" id="btnLaneManage">退出通道…</button>
+        <button type="button" class="primary" id="btnConnect" data-i18n="connect">开通</button>
+        <button type="button" class="ghost" id="btnLaneManage" data-i18n="logoutLane">退出通道</button>
       </div>
     </div>
 
@@ -404,34 +2451,34 @@
       </div>
       <div class="auth-body">
         <div class="auth-panel auth-center" id="qrHost">
-          <p class="auth-hint" id="qrHint">请用微信扫一扫</p>
+          <p class="auth-hint" id="qrHint">请用微信扫一</p>
           <div id="qrFrame"></div>
         </div>
         <div class="auth-panel auth-center" id="zenHost">
-          <p class="auth-hint" id="zenHint">请在浏览器完成 Authorize</p>
+          <p class="auth-hint" id="zenHint">请在浏览器完Authorize</p>
           <div id="zenCode"></div>
           <div id="zenQr"></div>
           <div class="auth-acts" style="justify-content:center;margin-top:12px">
-            <button type="button" class="primary" id="btnZenOpen">打开授权页</button>
+            <button type="button" class="primary" id="btnZenOpen">打开授权</button>
           </div>
         </div>
         <div class="auth-panel auth-center" id="wbHost">
-          <p class="auth-hint" id="wbHint">请在浏览器完成登录</p>
+          <p class="auth-hint" id="wbHint">请在浏览器完成登</p>
           <div class="auth-acts" style="justify-content:center;margin-top:12px">
-            <button type="button" class="primary" id="btnWbOpen">打开登录页</button>
+            <button type="button" class="primary" id="btnWbOpen">打开登录</button>
           </div>
         </div>
         <div class="auth-panel" id="apiHost">
-          <p class="auth-hint">本机 API Key（可选）。多数场景用公共通道即可。</p>
-          <label class="auth-hint">说明：过目站内可在设置填写；侧栏优先公共通道。</label>
-          <div class="auth-acts" style="margin-top:12px">
-            <button type="button" class="primary" id="btnApiDone">我知道了</button>
+          <p class="auth-hint" id="apiHint">请在打开的页面完成登录，完成后点下方继续</p>
+          <div class="auth-acts" style="margin-top:12px;flex-wrap:wrap">
+            <button type="button" class="primary" id="btnApiDone">我已登录，继续同步</button>
+            <button type="button" class="ghost" id="btnApiOpenAgain">重新打开登录</button>
           </div>
         </div>
         <div class="auth-panel auth-ok" id="authOkHost">
-          <div class="ok-mark" aria-hidden="true">✓</div>
+          <div class="ok-mark" aria-hidden="true"></div>
           <p id="authOkTitle">登录成功</p>
-          <p class="auth-hint" id="authOkHint">可以关闭此页，继续使用侧栏对话。</p>
+          <p class="auth-hint" id="authOkHint">可以关闭此页，继续使用侧栏对话</p>
           <div class="auth-acts" style="justify-content:center">
             <button type="button" class="primary" id="btnAuthOk">关闭</button>
           </div>
@@ -446,83 +2493,608 @@
 
     <div class="sheet" id="sheetClip" hidden>
       <div class="sheet-card">
-        <div class="sheet-hd"><h2>收藏到过目</h2><button type="button" class="ghost" id="btnClipSheetClose">关闭</button></div>
-        <p class="sheet-note">选择栏目与保存方式。仅链接会保留标题与网址。</p>
+        <div class="sheet-hd"><h2>收藏到过</h2><button type="button" class="ghost" id="btnClipSheetClose">关闭</button></div>
+        <p class="sheet-note">选择栏目与保存方式。仅链接会保留标题与网址</p>
         <div class="sheet-list" id="clipColumnList"></div>
         <div class="sheet-list">
-          <button type="button" class="check-item is-on" data-clip-mode="summary"><span class="dot"></span><span class="meta"><span class="name">本页摘要</span><span class="hint">标题 + 短摘要 + 链接</span></span></button>
-          <button type="button" class="check-item" data-clip-mode="link"><span class="dot"></span><span class="meta"><span class="name">仅链接（含标题）</span><span class="hint">不抽取正文</span></span></button>
+          <button type="button" class="check-item is-on" data-clip-mode="summary"><span class="dot"></span><span class="meta"><span class="name">本页摘要</span><span class="hint">标题 + 短摘+ 链接</span></span></button>
+          <button type="button" class="check-item" data-clip-mode="link"><span class="dot"></span><span class="meta"><span class="name">仅链接（含标题）</span><span class="hint">不抽取正</span></span></button>
         </div>
-        <p class="sheet-note" id="clipLoginHint">未登录过目时先存本地队列；打开 my.onetone.app 登录后自动入库。</p>
+        <p class="sheet-note" id="clipLoginHint">未登录过目时先存本地队列；打开 my.onetone.app 登录后自动入库</p>
         <div class="lane-acts">
           <button type="button" class="primary" id="btnClipConfirm">确认收藏</button>
-          <button type="button" class="ghost" id="btnClipRegister">去过目登录</button>
+          <button type="button" class="ghost" id="btnClipRegister">去过目登</button>
         </div>
       </div>
     </div>
 
     <div class="sheet" id="sheetManage" hidden>
       <div class="sheet-card">
-        <div class="sheet-hd"><h2>通道管理</h2><button type="button" class="ghost" id="btnManageClose">关闭</button></div>
-        <p class="sheet-note">退出后需重新开通才能继续对话。</p>
+        <div class="sheet-hd"><h2 data-i18n="manageTitle">通道管理</h2><button type="button" class="ghost" id="btnManageClose" data-i18n="close">关闭</button></div>
+        <p class="sheet-note" data-i18n="manageNote">退出后需重新开通才能继续对话</p>
         <div class="lane-acts">
-          <button type="button" class="primary" id="btnLogoutConfirm">退出当前通道</button>
+          <button type="button" class="primary" id="btnLogoutConfirm" data-i18n="logoutConfirm">退出当前通道</button>
         </div>
       </div>
     </div>
 
     <div class="sheet" id="sheetPrefs" hidden>
+      <div class="sheet-card sheet-prefs-card">
+        <div class="sheet-hd">
+          <h2 class="prefs-hd-title" data-i18n-aria="prefsTitle" aria-label="设置">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </h2>
+          <button type="button" class="icon-btn" id="btnPrefsClose" title="关闭" aria-label="关闭" data-i18n-title="close" data-i18n-aria="close">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="prefs-layout">
+          <div class="prefs-body scroll-auto" id="prefsBody">
+            <div class="pref-page" data-pref-page="chat">
+              <h3 class="pref-page-title" data-i18n="prefSecChat">对话</h3>
+              <section class="pref-group">
+                <h4 class="pref-group-title" data-i18n="prefGroupSession">会话</h4>
+                <div class="pref-field">
+                  <div class="pref-label" data-i18n="reopenTitle">当侧栏重新打开</div>
+                  <div class="pref-row" id="reopenPrefs" style="flex-direction:column">
+                    <label data-reopen="auto"><input type="radio" name="reopenMode" value="auto" /> <span data-i18n="reopenAuto">10 分钟内恢复，超时新开</span></label>
+                    <label data-reopen="always"><input type="radio" name="reopenMode" value="always" /> <span data-i18n="reopenAlways">始终恢复上次对话</span></label>
+                    <label data-reopen="new"><input type="radio" name="reopenMode" value="new" /> <span data-i18n="reopenNew">始终开始新对话</span></label>
+                  </div>
+                </div>
+              </section>
+              <section class="pref-group">
+                <h4 class="pref-group-title" data-i18n="prefGroupReading">阅读体验</h4>
+                <div class="pref-field">
+                  <div class="pref-label" data-i18n="scrollTitle">长回复滚</div>
+                  <div class="stream-fx-picks" id="scrollPrefs">
+                    <button type="button" class="stream-fx-card is-on" data-scroll="pause">
+                      <div class="scroll-demo" aria-hidden="true">
+                        <div class="scroll-demo-feed is-pause">
+                          <i></i><i></i><i></i><i></i><i></i><i class="is-new"></i><i class="is-new"></i><i class="is-new"></i>
+                        </div>
+                      </div>
+                      <div class="fx-name" data-i18n="scrollPauseShort">上翻暂停</div>
+                    </button>
+                    <button type="button" class="stream-fx-card" data-scroll="follow">
+                      <div class="scroll-demo" aria-hidden="true">
+                        <div class="scroll-demo-feed is-follow">
+                          <i></i><i></i><i></i><i></i><i></i><i class="is-new"></i><i class="is-new"></i><i class="is-new"></i>
+                        </div>
+                      </div>
+                      <div class="fx-name" data-i18n="scrollFollowShort">始终跟随</div>
+                    </button>
+                  </div>
+                </div>
+                <div class="pref-field">
+                  <div class="pref-label" data-i18n="streamFxTitle">消息流效</div>
+                  <p class="pref-hint" data-i18n="streamFxHint">点选预览效果，流式回复时使用对应样式</p>
+                  <div class="stream-fx-picks" id="streamFxPrefs">
+                    <button type="button" class="stream-fx-card is-on" data-fx="classic">
+                      <div class="stream-fx-demo is-classic" aria-hidden="true"><span data-i18n="streamFxDemo">过目正在解读</span><span class="fx-cur"></span></div>
+                      <div class="fx-name" data-i18n="streamFxClassic">经典</div>
+                    </button>
+                    <button type="button" class="stream-fx-card" data-fx="plain">
+                      <div class="stream-fx-demo is-plain" aria-hidden="true"><span data-i18n="streamFxDemo">过目正在解读</span><span class="fx-cur"></span></div>
+                      <div class="fx-name" data-i18n="streamFxPlain">纯文</div>
+                    </button>
+                  </div>
+                </div>
+              </section>
+              <section class="pref-group">
+                <h4 class="pref-group-title" data-i18n="prefGroupQuote">划选引</h4>
+                <label class="pref-toggle" for="chkAutoQuote">
+                  <input type="checkbox" id="chkAutoQuote" />
+                  <span class="pref-toggle-body">
+                    <span class="pref-toggle-title" data-i18n="autoQuoteTitle">输入框自动引用选中文本</span>
+                  </span>
+                </label>
+                <div class="aq-demo is-replay" id="autoQuoteDemo" aria-hidden="true">
+                  <div class="aq-demo-stage">
+                    <div class="aq-demo-web">
+                      <div class="aq-demo-chrome" aria-hidden="true"><i></i><i></i><i></i></div>
+                      <div class="aq-demo-page">
+                        <span data-i18n="aqDemoPlain">网页里有一段文字，</span><span class="aq-demo-hi" data-i18n="aqDemoHi">划选后自动出现在输入框上方</span>
+                        <span class="aq-demo-cursor" aria-hidden="true">
+                          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 18" width="14" height="18">
+                            <path fill="#111827" stroke="#fff" stroke-width="1.2" d="M1.2 1.2 1.2 14.2 4.6 11.1 7.1 16.4 9 15.6 6.5 10.2 11.2 10.2Z"/>
+                          </svg>
+                        </span>
+                      </div>
+                    </div>
+                    <div class="aq-demo-panel">
+                      <div class="aq-demo-quote">
+                        <div class="aq-demo-quote-hd">
+                          <span class="grow" data-i18n="selQuoteTitle">来自选区</span>
+                          <span class="x" aria-hidden="true">×</span>
+                        </div>
+                        <div class="aq-demo-quote-body" data-i18n="aqDemoHi">划选后自动出现在输入框上方</div>
+                      </div>
+                      <div class="aq-demo-ask" data-i18n="askPlaceholder">针对本文提问</div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+            <div class="pref-page" data-pref-page="boost" hidden>
+              <h3 class="pref-page-title" data-i18n="prefSecBoost">阅读增强</h3>
+              <div class="boost-card" id="readingBoostCard">
+            <label class="boost-master">
+              <input type="checkbox" id="chkReadingBoost" />
+              <span>
+                <strong data-i18n="boostMaster">阅读增强总开关</strong>
+                <em id="readingBoostHint" data-i18n="boostHint">一键打开跟随解读、抽不全补救等。连着读多篇或正文常抽不全时再开，平时可关着</em>
+              </span>
+            </label>
+            <div class="boost-subs" id="boostSubs">
+              <label>
+                <span class="boost-line"><input type="checkbox" id="chkAutoFollow" /> <span data-i18n="follow">跟随解读</span></span>
+                <small data-i18n="followTip">何时开：侧栏开着、连着换多篇文章，想自动读完再决定精读。想自己点按钮时关掉</small>
+              </label>
+              <label>
+                <span class="boost-line"><input type="checkbox" id="chkJinaConsent" /> <span data-i18n="jina">正文抽不全时Jina</span></span>
+                <small data-i18n="jinaTip">何时开：经常出现「正文太短 / 抽不到」。会把链接发给 Jina 帮忙提取公开页</small>
+              </label>
+              <label>
+                <span class="boost-line"><input type="checkbox" id="chkBgTabExtract" /> <span data-i18n="bgTab">后台打开原文再抽</span></span>
+                <small data-i18n="bgTabTip">何时开：上面办法仍失败的现代网站。标签栏可能闪一下，读完即关</small>
+              </label>
+            </div>
+          </div>
+          <p class="sheet-note" id="autoFollowHint" hidden></p>
+          <p class="sheet-note" id="bgTabExtractHint" hidden></p>
+          <div id="readingBoostPrefs" hidden></div>
+          <div id="autoFollowPrefs" hidden></div>
+          <div class="net-perm-card" id="netPermCard" style="margin-top:12px">
+            <strong data-i18n="netPerm">全网 HTTPS 读取权限</strong>
+            <p class="pref-hint" id="silentReadHint" data-i18n="silentHintOff">开过后读新站不再逐个弹窗；Chrome 仍会确认一次。可随时关掉</p>
+            <div class="pref-row" id="silentReadPrefs" style="margin-top:10px">
+              <button type="button" class="primary" id="btnSilentReadAll" data-i18n="silentEnable">开启全网权限</button>
+              <button type="button" class="ghost" id="btnSilentRead" hidden data-i18n="silentAllowSite">允许读取当前待授权站</button>
+            </div>
+          </div>
+          <div id="prefSilentPortal" style="margin-top:12px">
+            <label class="pref-toggle" for="chkPortalIntegration">
+              <input type="checkbox" id="chkPortalIntegration" />
+              <span class="pref-toggle-body">
+                <span class="pref-toggle-title" data-i18n="portalTitle">过目站联</span>
+                <span class="pref-hint" id="portalIntegrationHint" data-i18n="portalHint">想把文章收藏进过目网站时再开。打开Chrome 会问是否允许 my.onetone.app</span>
+              </span>
+            </label>
+            <div id="portalIntegrationPrefs" hidden></div>
+          </div>
+            </div>
+            <div class="pref-page" data-pref-page="ui" hidden>
+              <h3 class="pref-page-title" data-i18n="prefSecUi">界面</h3>
+              <section class="pref-group">
+                <h4 class="pref-group-title" data-i18n="prefGroupLocale">语言与外</h4>
+                <div class="pref-field">
+                  <div class="pref-label" data-i18n="langHint">界面语言</div>
+                  <div class="lang-flags" id="uiLangFlags" role="listbox" data-i18n-aria="langHint" aria-label="界面语言"></div>
+                </div>
+                <div class="pref-field">
+                  <div class="pref-label" data-i18n="appearanceTitle">外观</div>
+                  <p class="pref-hint" data-i18n="appearanceHint">切换浅色或暗色主题，弹窗与卡片同步适配</p>
+                  <div class="msg-font-picks" id="appearancePrefs">
+                    <button type="button" data-appearance="light" data-i18n="appearanceLight">浅色</button>
+                    <button type="button" data-appearance="dark" data-i18n="appearanceDark">暗色</button>
+                  </div>
+                </div>
+              </section>
+              <section class="pref-group">
+                <h4 class="pref-group-title" data-i18n="prefGroupType">文字</h4>
+                <div class="pref-field">
+                  <div class="pref-label" data-i18n="msgFontTitle">消息字体大小</div>
+                  <p class="pref-hint" data-i18n="msgFontHint">只影响对话气泡，不影响设置页与输入框</p>
+                  <div class="msg-font-picks" id="msgFontPrefs">
+                    <button type="button" data-font="sm" data-i18n="msgFontSm"></button>
+                    <button type="button" data-font="md" data-i18n="msgFontMd">标准</button>
+                    <button type="button" data-font="lg" data-i18n="msgFontLg"></button>
+                    <button type="button" data-font="xl" data-i18n="msgFontXl">更大</button>
+                  </div>
+                  <div class="msg-font-demo" id="msgFontDemo" data-i18n="msgFontDemo">过目正在解读这篇文章：要点清晰、读起来更轻松</div>
+                </div>
+              </section>
+            </div>
+            <div class="pref-page" data-pref-page="page" hidden>
+              <h3 class="pref-page-title" data-i18n="prefSecPage">页面交互</h3>
+              <section class="pref-group">
+                <h4 class="pref-group-title" data-i18n="prefGroupNewPage">切页行为</h4>
+                <div class="pref-field">
+                  <div class="pref-label" data-i18n="newPageActionTitle">切页时（侧栏已打开</div>
+                  <p class="pref-hint" data-i18n="newPageActionHint">二者互斥，避免提示条与自动解读同时抢画面</p>
+                  <div class="pref-row" id="newPageActionPrefs" style="flex-direction:column">
+                    <label data-newpage="tip"><input type="radio" name="newPageAction" value="tip" /> <span data-i18n="newPageActionTip">显示新页快捷提示（点一下再解读</span></label>
+                    <label data-newpage="auto"><input type="radio" name="newPageAction" value="auto" /> <span data-i18n="newPageActionAuto">自动解读（需开启跟随解读）</span></label>
+                  </div>
+                  <div class="np-demo is-replay is-mode-tip" id="newPageDemo" aria-hidden="true">
+                    <div class="np-demo-stage">
+                      <div class="np-demo-web">
+                        <div class="np-demo-urlbar" aria-hidden="true">
+                          <span class="np-demo-url is-old"><i class="np-demo-dot"></i><span data-i18n="npDemoTabOld">上一篇</span></span>
+                          <span class="np-demo-url is-new"><i class="np-demo-dot"></i><span data-i18n="npDemoTabNew">新打开的文章</span></span>
+                        </div>
+                        <div class="np-demo-page">
+                          <span data-i18n="aqDemoPlain">网页里有一段文字，</span>
+                          <span class="np-demo-link"><span data-i18n="npDemoTabNew">新打开的文章</span>
+                            <span class="np-demo-cursor" aria-hidden="true">
+                              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 18" width="14" height="18">
+                                <path fill="#111827" stroke="#fff" stroke-width="1.2" d="M1.2 1.2 1.2 14.2 4.6 11.1 7.1 16.4 9 15.6 6.5 10.2 11.2 10.2Z"/>
+                              </svg>
+                            </span>
+                          </span>
+                        </div>
+                      </div>
+                      <div class="np-demo-panel">
+                        <div class="np-demo-panel-hd" aria-hidden="true">
+                          <span class="np-demo-logo"></span>
+                          <span class="grow" data-i18n="brandName">过目</span>
+                        </div>
+                        <div class="np-demo-panel-body">
+                          <div class="np-demo-tip">
+                            <div class="np-demo-tip-hd">
+                              <span class="np-demo-tip-title" data-i18n="npDemoTabNew">新打开的文章</span>
+                              <span class="np-demo-tip-x" aria-hidden="true">×</span>
+                            </div>
+                            <div class="np-demo-tip-acts">
+                              <span data-i18n="pageTipSum">总结此页</span>
+                              <span data-i18n="pageTipZh">译成中文</span>
+                              <span class="is-ghost" data-i18n="pageTipLater">稍后</span>
+                            </div>
+                          </div>
+                          <div class="np-demo-auto">
+                            <div class="np-demo-bubble" data-i18n="thinkingAuto">自动解读中</div>
+                          </div>
+                          <div class="np-demo-rail" aria-hidden="true"><i></i><i></i><i></i></div>
+                          <div class="np-demo-ask-box">
+                            <div class="np-demo-ask" data-i18n="askPlaceholder">针对本文提问</div>
+                            <div class="np-demo-ask-tools" aria-hidden="true">
+                              <i></i><i></i><span class="grow"></span><i class="is-send"></i>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+            <div class="pref-page" data-pref-page="catalog" hidden>
+              <h3 class="pref-page-title" data-i18n="prefSecCatalog">AI目录</h3>
+              <label class="pref-toggle" for="chkCatalogEnabled">
+                <input type="checkbox" id="chkCatalogEnabled" checked />
+                <span class="pref-toggle-body">
+                  <span class="pref-toggle-title" data-i18n="catalogEnableTitle">启用 AI 目录</span>
+                </span>
+              </label>
+              <div class="catalog-layout" id="catalogActsBlock">
+                <div class="catalog-edit-row">
+                  <div class="catalog-agents" id="catalogAgentTabs" role="tablist" aria-label="Agent"></div>
+                  <div class="sel-layout-block catalog-acts-edit">
+                    <div class="pref-label" data-i18n="catalogActsTitle">按钮编辑</div>
+                    <p class="catalog-acts-hint" id="catalogActsHint"></p>
+                    <div class="sel-pools">
+                      <div class="sel-pool is-on-pool">
+                        <div class="sel-pool-hd" data-i18n="catalogActsPoolOn">显示在目录</div>
+                        <div class="sel-pool-chips" id="catalogActsPoolOn" data-catalog-pool="on"></div>
+                      </div>
+                      <div class="sel-pool">
+                        <div class="sel-pool-hd" data-i18n="catalogActsPoolOff">候选</div>
+                        <div class="sel-pool-chips" id="catalogActsPoolOff" data-catalog-pool="off"></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="catalog-preview-tabs" id="catalogPreviewTabs" role="tablist">
+                  <button type="button" data-catalog-preview="bar" class="is-on" data-i18n="catalogPreviewBar">悬浮栏</button>
+                  <button type="button" data-catalog-preview="page" data-i18n="catalogPreviewPage">大卡片</button>
+                </div>
+                <div class="catalog-preview-block">
+                  <div class="catalog-preview" id="catalogPreview" aria-hidden="true"></div>
+                </div>
+                <div class="catalog-style-block" id="catalogStyleBlock">
+                  <div class="catalog-ios-row">
+                    <span class="lab" data-i18n="catalogStyleFont">字号</span>
+                    <input class="catalog-ios-range" type="range" id="catalogStyleFont" min="10" max="20" step="0.5" value="12.5" />
+                    <span class="val" id="catalogStyleFontVal">12.5</span>
+                  </div>
+                  <div class="catalog-ios-pair">
+                    <div class="catalog-ios-row">
+                      <span class="lab" data-i18n="catalogStylePad">边距</span>
+                      <input class="catalog-ios-range" type="range" id="catalogStylePad" min="4" max="24" step="1" value="10" />
+                      <span class="val" id="catalogStylePadVal">10</span>
+                    </div>
+                    <div class="catalog-ios-row">
+                      <span class="lab" data-i18n="catalogStyleLh">行距</span>
+                      <input class="catalog-ios-range" type="range" id="catalogStyleLh" min="1.1" max="2" step="0.05" value="1.4" />
+                      <span class="val" id="catalogStyleLhVal">1.4</span>
+                    </div>
+                  </div>
+                  <div class="catalog-ios-pair">
+                    <div class="catalog-ios-row">
+                      <span class="lab" data-i18n="catalogStyleIndent">缩进</span>
+                      <input class="catalog-ios-range" type="range" id="catalogStyleIndent" min="0" max="32" step="2" value="0" />
+                      <span class="val" id="catalogStyleIndentVal">0</span>
+                    </div>
+                    <div class="catalog-style-display" id="catalogStyleDisplay" role="group">
+                      <button type="button" data-catalog-display="compact" data-i18n="catalogDisplayCompact">紧凑</button>
+                      <button type="button" data-catalog-display="normal" class="is-on" data-i18n="catalogDisplayNormal">标准</button>
+                      <button type="button" data-catalog-display="detail" data-i18n="catalogDisplayDetail">详细</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="pref-page" data-pref-page="fab" hidden>
+              <h3 class="pref-page-title" data-i18n="pageFabTitle">页面悬浮球</h3>
+              <section class="pref-group" id="prefFabGroup">
+                <label class="pref-toggle" for="chkPageFab">
+                  <input type="checkbox" id="chkPageFab" />
+                  <span class="pref-toggle-body">
+                    <span class="pref-toggle-title" data-i18n="pageFabTitle">页面悬浮球</span>
+                    <span class="pref-hint" data-i18n="pageFabHint">悬停出菜单；单击开侧栏；拖动可上下移动并吸附左右边。需侧栏曾打开或已授权读页时注入。</span>
+                  </span>
+                </label>
+                <button type="button" class="ghost" id="btnFabDenyClear" hidden style="margin:6px 0 0;font-size:12px" data-i18n="pageFabDenyClear">
+                  清除已隐藏页面
+                </button>
+                <div class="fab-demo is-prefs" id="pageFabDemo" aria-label="悬浮球功能演示" aria-hidden="false">
+                  <div class="pfab-stage">
+                    <div class="pfab-chrome" aria-hidden="true"><i></i><i></i><i></i></div>
+                    <div class="pfab-lines" aria-hidden="true"></div>
+                    <div class="pfab-edge is-left" data-pfab-edge="left" aria-hidden="true"></div>
+                    <div class="pfab-edge is-right is-on" data-pfab-edge="right" aria-hidden="true"></div>
+                    <div class="pfab-unit" data-pfab-unit>
+                      <div class="pfab-menu" data-pfab-menu>
+                        <span class="is-import" data-i18n="fabTplImport">＋ 导入模板</span>
+                        <span data-i18n="fabCmdSummarize">总结此页</span>
+                        <span data-i18n="fabCmdTranslate">译成中文</span>
+                        <span data-i18n="fabCmdShot">框选截图</span>
+                        <span data-i18n="fabCmdAsk">提问</span>
+                        <span class="is-plus">+</span>
+                      </div>
+                      <button type="button" class="pfab-ball" tabindex="-1" aria-hidden="true">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="40" height="40">
+                          <defs>
+                            <linearGradient id="pageFabLg" x1="28" y1="6" x2="100" y2="122" gradientUnits="userSpaceOnUse">
+                              <stop stop-color="#22c55e"/><stop offset="1" stop-color="#15803d"/>
+                            </linearGradient>
+                          </defs>
+                          <circle cx="64" cy="64" r="64" fill="url(#pageFabLg)"/>
+                          <circle cx="46" cy="38" r="26" fill="#fff" opacity=".14"/>
+                          <rect x="34" y="14" width="60" height="100" rx="30" ry="30" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+                          <ellipse cx="64" cy="64" rx="22" ry="15" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/>
+                          <circle cx="64" cy="64" r="8.5" fill="#fff"/>
+                        </svg>
+                      </button>
+                    </div>
+                    <span class="pfab-cursor" data-pfab-cursor aria-hidden="true">
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 18" width="14" height="18">
+                        <path fill="#111827" stroke="#fff" stroke-width="1.2" d="M1.2 1.2 1.2 14.2 4.6 11.1 7.1 16.4 9 15.6 6.5 10.2 11.2 10.2Z"/>
+                      </svg>
+                    </span>
+                  </div>
+                </div>
+                <div class="sel-layout-block" id="fabShortcutBlock" style="margin-top:12px">
+                  <div class="pref-label" data-i18n="fabShortcutTitle">悬浮球常用命令</div>
+                  <p class="pref-hint" data-i18n="fabShortcutHint">点选显示在悬停菜单里的命令；Agent 对话页也会用同一套（含「AI目录」时间轴）。</p>
+                  <div class="sel-pools">
+                    <div class="sel-pool is-on-pool">
+                      <div class="sel-pool-hd" data-i18n="fabShortcutPoolOn">显示在菜单</div>
+                      <div class="sel-pool-chips" id="fabShortcutPoolOn" data-fab-pool="on"></div>
+                    </div>
+                    <div class="sel-pool">
+                      <div class="sel-pool-hd" data-i18n="fabShortcutPoolOff">候选</div>
+                      <div class="sel-pool-chips" id="fabShortcutPoolOff" data-fab-pool="off"></div>
+                    </div>
+                  </div>
+                  <div class="fab-tpl-import" id="fabTplImport" hidden>
+                    <div class="pref-label" data-i18n="fabTplImportTitle">按分类导入模板</div>
+                    <p class="pref-hint" data-i18n="fabTplImportHint">勾选一个或多个模板（可按标签整组勾选），加入悬浮球菜单</p>
+                    <div class="fab-tpl-import-list" id="fabTplImportList"></div>
+                    <div class="lane-acts" style="margin-top:8px">
+                      <button type="button" class="primary" id="btnFabTplImportOk" data-i18n="fabTplImportOk">加入菜单</button>
+                      <button type="button" class="ghost" id="btnFabTplImportCancel" data-i18n="cancel">取消</button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+            <div class="pref-page" data-pref-page="selbar" hidden>
+              <h3 class="pref-page-title" data-i18n="selBarTitle">划词工具栏</h3>
+              <section class="pref-group">
+                <div class="sel-card" id="selBarCard">
+                  <label class="pref-toggle" for="chkSelectionBar">
+                    <input type="checkbox" id="chkSelectionBar" />
+                    <span class="pref-toggle-body">
+                      <span class="pref-toggle-title" data-i18n="selBarTitle">划词工具栏</span>
+                      <span class="pref-hint" data-i18n="selBarHint">默认关闭。开启后划选文字出现工具栏（含输入框）；可调按钮顺显隐，也可加入提示词模板</span>
+                    </span>
+                  </label>
+                  <div class="sel-demo is-replay" id="selBarDemo" aria-hidden="false">
+                    <div class="sel-demo-page">
+                      <span class="sel-demo-plain" data-i18n="selDemoPlain">网页里有一段文字</span>
+                      <span class="sel-demo-hi-wrap">
+                        <span class="sel-demo-hi-base" data-i18n="selDemoHi">划选后出现工具条</span>
+                        <span class="sel-demo-hi-fill" aria-hidden="true" data-i18n="selDemoHi">划选后出现工具条</span>
+                        <span class="sel-demo-cursor" aria-hidden="true">
+                          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 18" width="14" height="18">
+                            <path fill="#111827" stroke="#fff" stroke-width="1.2" d="M1.2 1.2 1.2 14.2 4.6 11.1 7.1 16.4 9 15.6 6.5 10.2 11.2 10.2Z"/>
+                          </svg>
+                        </span>
+                      </span>
+                    </div>
+                    <div class="sel-demo-bar" id="selBarProtoBar" aria-hidden="true"></div>
+                  </div>
+                  <div class="sel-card-body" id="selBarExtras" hidden>
+                    <div class="sel-layout-block">
+                      <div class="pref-label" data-i18n="selBarLayoutTitle">工具栏内</div>
+                      <p class="pref-hint" data-i18n="selBarLayoutHint">紧接预览下方：拖到「显示在工具栏」会出现在划词条上；拖到「隐藏在候选」收起。模板各有图标，自定义模板用统一模板图标</p>
+                      <div class="sel-pools">
+                        <div class="sel-pool is-on-pool">
+                          <div class="sel-pool-hd" data-i18n="selBarPoolOn">显示在工具栏</div>
+                          <div class="sel-pool-chips" id="selBarPoolOn" data-pool="on"></div>
+                        </div>
+                        <div class="sel-pool">
+                          <div class="sel-pool-hd" data-i18n="selBarPoolOff">隐藏在候</div>
+                          <div class="sel-pool-chips" id="selBarPoolOff" data-pool="off"></div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="pref-field">
+                      <div class="pref-label" data-i18n="selBarWhen">显示时机</div>
+                      <div class="pref-row" id="selBarTriggerPrefs">
+                        <label data-trigger="select"><input type="radio" name="selBarTrigger" value="select" /> <span data-i18n="selBarWhenSelect">选中文字</span></label>
+                        <label data-trigger="alt"><input type="radio" name="selBarTrigger" value="alt" /> <span data-i18n="selBarWhenAlt">选中并按Alt</span></label>
+                      </div>
+                    </div>
+                    <div class="pref-field">
+                      <div class="pref-label" data-i18n="selBarDenyTitle">禁用网站</div>
+                      <p class="pref-hint" data-i18n="selBarDenyHint">在这些站点上不显示划词栏（例如聊天站）</p>
+                      <p class="sel-deny-empty" id="selBarDenyEmpty" data-i18n="selBarDenyEmpty">暂无禁用站点</p>
+                      <div class="sel-deny-list" id="selBarDenyList"></div>
+                      <div class="pref-row">
+                        <button type="button" class="ghost" id="btnSelBarDenyCurrent" data-i18n="selBarDenyCurrent">禁用当前</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+            <div class="pref-page" data-pref-page="keys" hidden>
+              <h3 class="pref-page-title" data-i18n="prefSecKeys">快捷</h3>
+              <div class="pref-field">
+            <div class="pref-label" data-i18n="sendKeyHint">发送快捷键（另一组合键换行）</div>
+            <div class="pref-row" id="sendKeyPrefs">
+              <label data-key="enter"><input type="radio" name="sendKey" value="enter" /> Enter</label>
+              <label data-key="ctrlEnter"><input type="radio" name="sendKey" value="ctrlEnter" /> Ctrl+Enter</label>
+              <label data-key="shiftEnter"><input type="radio" name="sendKey" value="shiftEnter" /> Shift+Enter</label>
+            </div>
+          </div>
+          <div class="pref-field" style="margin-top:12px">
+            <div class="pref-label" data-i18n="cmdKeysTitle">全局快捷</div>
+            <p class="pref-hint" data-i18n="cmdKeysHint">打开侧栏 / 解读 / 翻译。改键需到浏览器扩展快捷键页（扩展内无法直接写入）</p>
+            <div class="cmd-list" id="cmdShortcutList"></div>
+            <div class="pref-row" style="margin-top:8px">
+              <button type="button" class="primary" id="btnChromeShortcuts" data-i18n="cmdKeysEdit">在浏览器里改快捷</button>
+              <button type="button" class="ghost" id="btnRefreshShortcuts" data-i18n="cmdKeysRefresh">刷新当前绑定</button>
+            </div>
+            <p class="pref-hint" id="cmdShortcutErr" hidden></p>
+          </div>
+            </div>
+            <div class="pref-page" data-pref-page="voice" hidden>
+              <h3 class="pref-page-title" data-i18n="prefSecTts">朗读</h3>
+              <label class="pref-toggle" for="chkTtsAuto">
+            <input type="checkbox" id="chkTtsAuto" />
+            <span class="pref-toggle-body">
+              <span class="pref-toggle-title" data-i18n="ttsAutoTitle">自动朗读回复</span>
+              <span class="pref-hint" data-i18n="ttsAutoHint">AI 回复完成后自动用本机语音读出来，可随时点消息上的停止</span>
+            </span>
+          </label>
+              <div class="pref-field">
+            <label class="pref-label" for="ttsVoiceSelect" data-i18n="ttsTitle">朗读音色</label>
+            <div class="pref-row">
+              <select id="ttsVoiceSelect" class="field" style="width:100%"></select>
+            </div>
+            <p class="pref-hint" data-i18n="ttsHint">默认自动挑选当前界面语言下更自然的本机音色（Neural 优先）。无对应语言包时可能听起来怪</p>
+          </div>
+              <div class="pref-field">
+            <label class="pref-label" for="ttsRateRange" data-i18n="ttsRateTitle">朗读语</label>
+            <div class="tts-rate-row">
+              <span aria-hidden="true">0.5×</span>
+              <input type="range" id="ttsRateRange" min="0.5" max="2" step="0.1" value="1" />
+              <span aria-hidden="true">2×</span>
+              <span class="tts-rate-val" id="ttsRateVal">1.0×</span>
+            </div>
+            <p class="pref-hint" data-i18n="ttsRateHint">本机朗读速度.5 倍到 2 倍。改完立即生效于下一次朗读</p>
+          </div>
+            </div>
+            <div class="pref-page" data-pref-page="tpl" hidden>
+              <h3 class="pref-page-title" data-i18n="prefSecTpl">提示模板</h3>
+              <p class="pref-hint tpl-pools-hint" data-i18n="tplMenuHint">按标签分类；点行展开显示/默认/编辑。拖动排序；「侧栏」钉上的出现在快捷栏（最多 5 个）。</p>
+              <div class="tpl-tag-bar" id="tplTagBar" role="toolbar" aria-label="模板标签"></div>
+              <div class="sheet-list" id="tplList"></div>
+              <div class="lane-acts">
+                <button type="button" class="primary" id="btnTplAdd" data-i18n="tplAdd">新增模板</button>
+              </div>
+            </div>
+          </div>
+                    <nav class="prefs-rail" id="prefsRail" aria-label="设置分类">
+            <button type="button" data-pref-page="chat" class="is-on" title="对话" data-i18n-title="prefSecChat" aria-label="对话" data-i18n-aria="prefSecChat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/></svg></button>
+            <button type="button" data-pref-page="boost" title="阅读增强" data-i18n-title="prefSecBoost" aria-label="阅读增强" data-i18n-aria="prefSecBoost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z"/></svg></button>
+            <button type="button" data-pref-page="ui" title="界面" data-i18n-title="prefSecUi" aria-label="界面" data-i18n-aria="prefSecUi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 20h8M12 18v2"/></svg></button>
+            <button type="button" data-pref-page="page" title="页面交互" data-i18n-title="prefSecPage" aria-label="页面交互" data-i18n-aria="prefSecPage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="14" rx="4"/><path d="M12 2v6M10 20h4"/></svg></button>
+            <button type="button" data-pref-page="catalog" title="AI目录" data-i18n-title="prefSecCatalog" aria-label="AI目录" data-i18n-aria="prefSecCatalog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg></button>
+            <button type="button" data-pref-page="fab" title="页面悬浮球" data-i18n-title="pageFabTitle" aria-label="页面悬浮球" data-i18n-aria="pageFabTitle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></button>
+            <button type="button" data-pref-page="selbar" title="划词工具栏" data-i18n-title="selBarTitle" aria-label="划词工具栏" data-i18n-aria="selBarTitle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4l7.5 16 1.8-6.2L20 11.5Z"/><path d="M13.3 13.8 18 19"/></svg></button>
+            <button type="button" data-pref-page="keys" title="快捷键" data-i18n-title="prefSecKeys" aria-label="快捷键" data-i18n-aria="prefSecKeys"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg></button>
+            <button type="button" data-pref-page="voice" title="朗读" data-i18n-title="prefSecTts" aria-label="朗读" data-i18n-aria="prefSecTts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg></button>
+            <button type="button" data-pref-page="tpl" title="提示模板" data-i18n-title="prefSecTpl" aria-label="提示模板" data-i18n-aria="prefSecTpl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></svg></button>
+            <button type="button" class="prefs-close" id="btnPrefsCloseRail" title="关闭" aria-label="关闭" data-i18n-title="close" data-i18n-aria="close">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
+          </nav>
+        </div>
+      </div>
+    </div>
+
+    <div class="sheet" id="sheetHistory" hidden>
       <div class="sheet-card">
-        <div class="sheet-hd"><h2>设置</h2><button type="button" class="ghost" id="btnPrefsClose">关闭</button></div>
-        <p class="sheet-note">发送快捷键（另一组合键换行）</p>
-        <div class="pref-row" id="sendKeyPrefs">
-          <label data-key="enter"><input type="radio" name="sendKey" value="enter" /> Enter 发送</label>
-          <label data-key="ctrlEnter"><input type="radio" name="sendKey" value="ctrlEnter" /> Ctrl+Enter 发送</label>
-          <label data-key="shiftEnter"><input type="radio" name="sendKey" value="shiftEnter" /> Shift+Enter 发送</label>
+        <div class="sheet-hd">
+          <h2 data-i18n="history">历史对话</h2>
+          <button type="button" class="ghost" id="btnHistoryClose" data-i18n="close">关闭</button>
         </div>
-        <p class="sheet-note">静默读取（过目抽全文时按文章网站授权，不必打开原文；仅 HTTPS）</p>
-        <div class="pref-row" id="silentReadPrefs">
-          <button type="button" class="primary" id="btnSilentRead">允许读取当前待授权站点</button>
-          <button type="button" class="ghost" id="btnSilentReadAll">允许所有 HTTPS 网站（高级）</button>
+        <div class="hist-stats" id="historyStats">已帮您解读 <strong>0</strong> 篇，节省 <strong>0</strong> 分钟</div>
+        <input type="search" class="hist-search" id="historySearch" placeholder="搜索标题或内容" data-i18n-placeholder="histSearchPlaceholder" autocomplete="off" />
+        <div class="log-day-filter hist-day-filter" id="historyDayFilter" hidden role="toolbar" data-i18n-aria="logDayFilter" aria-label="按日筛选"></div>
+        <div class="sheet-list" id="historyList"></div>
+        <div class="lane-acts" style="flex-wrap:wrap">
+          <button type="button" class="ghost" id="btnHistoryExportTxt" data-i18n="histExportTxt">全部导出 TXT</button>
+          <button type="button" class="ghost" id="btnHistoryExportMd" data-i18n="histExportMd">全部导出 MD</button>
+          <button type="button" class="ghost" id="btnHistoryClear" data-i18n="histClear">清空历史</button>
         </div>
-        <p class="sheet-note" id="silentReadHint">默认只申请正在抽取的那一个网站；「所有 HTTPS 网站」会显著扩大可读范围，仅高级用户使用。</p>
-        <p class="sheet-note">过目站联动（剪藏、官网桥接；默认关闭）</p>
-        <div class="pref-row" id="portalIntegrationPrefs">
-          <label><input type="checkbox" id="chkPortalIntegration" /> 开启过目站联动</label>
+      </div>
+    </div>
+
+    <div class="sheet" id="sheetSaved" hidden>
+      <div class="sheet-card">
+        <div class="sheet-hd">
+          <button type="button" class="icon-btn" id="btnSavedBack" hidden aria-label="返回">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M15 6 9 12l6 6"/></svg>
+          </button>
+          <h2 id="savedTitle">收藏</h2>
+          <button type="button" class="icon-btn" id="btnSavedClose" aria-label="关闭">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
         </div>
-        <p class="sheet-note" id="portalIntegrationHint">默认关闭。启用后可与 my.onetone.app 通信，并在你主动剪藏时交接标题、链接和可选摘要；浏览器会申请过目站主机权限。</p>
-        <p class="sheet-note">阅读增强（一次开启跟随解读、Jina、后台开页、公共备用）</p>
-        <div class="pref-row" id="readingBoostPrefs">
-          <label><input type="checkbox" id="chkReadingBoost" /> 开启阅读增强</label>
+        <div class="saved-body">
+          <div class="saved-search-row">
+            <input type="search" class="hist-search" id="savedSearch" autocomplete="off" />
+            <button type="button" class="saved-cal-btn" id="btnSavedSince" aria-label="起始日期" title="起始日期">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/></svg>
+            </button>
+            <input type="date" id="savedSince" class="saved-since-input" hidden tabindex="-1" />
+          </div>
+          <div class="saved-tabs" id="savedTabs" role="tablist" aria-label="收藏分类"></div>
+          <p class="saved-status" id="savedStatus" role="status" aria-live="polite"></p>
+          <div class="sheet-list scroll-auto" id="savedResults"></div>
         </div>
-        <p class="sheet-note" id="readingBoostHint">默认关闭。开启后：切页可自动解读；允许 Jina；抽全文失败时可后台打开原文；Kilo 失败可改用 Pollinations。可随时关闭。</p>
-        <details class="pref-adv" id="prefAdvReading">
-          <summary>细分设置（高级）</summary>
-          <p class="sheet-note">跟随解读（侧栏打开 / 切页时自动解读当前页）</p>
-          <div class="pref-row" id="autoFollowPrefs">
-            <label><input type="checkbox" id="chkAutoFollow" /> 开启跟随解读</label>
+        <div class="saved-export-pop" id="savedExportPop" hidden>
+          <div class="saved-export-card" role="dialog" aria-modal="true" aria-labelledby="savedExportTitle">
+            <h3 id="savedExportTitle">导出</h3>
+            <fieldset class="saved-export-fmt">
+              <legend id="savedExportFmtLabel">保存格式</legend>
+              <label><input type="radio" name="savedExportFmt" value="json" checked /> JSON</label>
+              <label><input type="radio" name="savedExportFmt" value="md" /> Markdown</label>
+            </fieldset>
+            <label class="saved-export-name"><span id="savedExportNameLabel">文件名</span>
+              <input type="text" id="savedExportName" maxlength="120" autocomplete="off" />
+            </label>
+            <div class="saved-export-acts">
+              <button type="button" class="ghost" id="btnSavedExportCancel">关闭</button>
+              <button type="button" class="primary" id="btnSavedExportSave">保存</button>
+            </div>
           </div>
-          <p class="sheet-note" id="autoFollowHint">开启后会读取正文、标题与 URL，并发送给当前选择的模型服务商。</p>
-          <p class="sheet-note">允许把文章网址发给 Jina（r.jina.ai）做公开页正文提取</p>
-          <div class="pref-row">
-            <label><input type="checkbox" id="chkJinaConsent" /> 允许使用 Jina 提取</label>
-          </div>
-          <p class="sheet-note">后台打开原文抽取（静默抓取失败时短暂开标签渲染 SPA）</p>
-          <div class="pref-row">
-            <label><input type="checkbox" id="chkBgTabExtract" /> 允许后台打开原文抽取</label>
-          </div>
-          <p class="sheet-note" id="bgTabExtractHint">开启后标签栏可能闪一下后台页，读完即关。</p>
-          <p class="sheet-note">公共通道备用：Kilo 失败时是否改用 Pollinations</p>
-          <div class="pref-row">
-            <label><input type="checkbox" id="chkPublicFailover" /> 允许公共通道自动备用</label>
-          </div>
-        </details>
-        <p class="sheet-note">跟随解读默认模板</p>
-        <div class="pref-row" id="autoTplPrefs"></div>
-        <p class="sheet-note">提示模板（芯片点击即发送；内置可改可删）</p>
-        <div class="sheet-list" id="tplList"></div>
-        <div class="lane-acts">
-          <button type="button" class="primary" id="btnTplAdd">新增模板</button>
         </div>
       </div>
     </div>
@@ -530,74 +3102,193 @@
     <div class="sheet" id="sheetTplEdit" hidden>
       <div class="sheet-card">
         <div class="sheet-hd">
-          <h2 id="tplEditTitle">编辑模板</h2>
-          <button type="button" class="ghost" id="btnTplEditClose">关闭</button>
+          <h2 id="tplEditTitle" data-i18n="tplEditCustom">编辑模板</h2>
+          <button type="button" class="ghost" id="btnTplEditClose" data-i18n="close">关闭</button>
         </div>
         <div class="tpl-editor">
-          <label>名称
-            <input id="tplLabel" type="text" maxlength="24" placeholder="如 风险点" />
+          <label><span data-i18n="tplLabel">标题</span>
+            <input id="tplLabel" type="text" maxlength="24" data-i18n-placeholder="tplLabelPh" placeholder="短名，如：会上怎么说 / 帮我拍板 / 找坑 / 发群摘要" />
           </label>
-          <label>发送提示词（可预览）
-            <textarea id="tplPrompt" class="field" maxlength="2000" placeholder="发送给模型的内容 / 指令"></textarea>
+          <label id="tplTagField"><span data-i18n="tplTag">标签目录</span>
+            <select id="tplTagSelect" class="field" style="width:100%"></select>
+          </label>
+          <label><span data-i18n="tplPromptLabel">发送给模型的提示词</span>
+            <textarea id="tplPrompt" class="field" maxlength="2000" data-i18n-placeholder="tplPromptPh" placeholder="按你平时怎么用就怎么写"></textarea>
           </label>
         </div>
         <div class="lane-acts">
-          <button type="button" class="primary" id="btnTplSave">保存</button>
-          <button type="button" class="ghost" id="btnTplEditCancel">取消</button>
+          <button type="button" class="primary" id="btnTplSave" data-i18n="tplSave">保存</button>
+          <button type="button" class="ghost" id="btnTplEditCancel" data-i18n="cancel">取消</button>
         </div>
+      </div>
+    </div>
+
+    <div class="sheet is-center" id="sheetWelcome" hidden>
+      <div class="sheet-card">
+        <div class="sheet-hd">
+          <h2 data-i18n="welcomeTitle">先开通一个通道</h2>
+          <button type="button" class="ghost" id="btnWelcomeClose" data-i18n="close">关闭</button>
+        </div>
+        <p class="sheet-note" id="welcomeHint" data-i18n="welcomeHint" data-i18n-mode="html">长文懒得啃、外文看得累？先开通一个通道，再点「页面解读」即可。推荐先点 <strong>Kilo 公共</strong>（免填 Key）。</p>
+        <div class="welcome-guides" id="welcomeGuides" data-i18n="welcomeGuides" data-i18n-mode="html">
+          <p><strong>Kilo 公共</strong> — 推荐：点选后「一键启用」，马上能用</p>
+          <p><strong>波利公共</strong> — 同样免 Key，可作备用</p>
+          <p><strong>商汤 / WorkBuddy / OpenCode / Kimi</strong> — 按各通道提示登录即可</p>
+        </div>
+        <div class="lane-acts" style="flex-direction:column;align-items:stretch">
+          <button type="button" class="primary" id="btnWelcomeChannel" data-i18n="welcomeChannel">开通通道</button>
+          <button type="button" class="ghost" id="btnWelcomeAllow" data-i18n="welcomeLater">稍后再说</button>
+          <button type="button" class="ghost" id="btnWelcomeStart" hidden>开始解</button>
+        </div>
+        <p class="sheet-note" data-i18n="welcomeFoot">开通后点下方「页面解读」开始读当前页。</p>
       </div>
     </div>
 
     <div class="sheet is-center" id="sheetSilent" hidden>
-      <div class="sheet-card">
-        <div class="sheet-hd"><h2>允许读取该站？</h2></div>
-        <p class="sheet-note" id="silentSheetNote">过目正在抽取一篇文章的全文，需要读取该文章所在网站。<br/>点击下方按钮后，Chrome 会弹出权限确认；仅授权这一站点。</p>
+      <div class="sheet-card is-perm">
+        <div class="perm-brand">
+          <span class="perm-ico" aria-hidden="true">
+            <img src="icons/icon48.png" alt="" width="40" height="40" />
+          </span>
+          <span>
+            <strong data-i18n="hostNeed">过目需要读这一页</strong>
+            <span data-i18n="hostNeedSub">仅当前站点 · 方便抽出全文</span>
+          </span>
+        </div>
+        <div class="perm-list" id="silentSheetNote" data-i18n="hostNeedBody" data-i18n-mode="html">过目想读取当前页正文，以便给你解读。<br/>点「允许」后 Chrome 会再确认一次；也可一键开通全网，以后不再逐站弹窗。</div>
         <div class="lane-acts">
-          <button type="button" class="primary" id="btnSilentAllow">允许读取该站</button>
-          <button type="button" class="ghost" id="btnSilentLater">稍后</button>
+          <button type="button" class="ghost" id="btnSilentLater" data-i18n="deny">拒绝</button>
+          <button type="button" class="primary" id="btnSilentAllow" data-i18n="allowSite">允许本站</button>
+        </div>
+        <div class="perm-extra">
+          <button type="button" class="ghost" id="btnSilentAllowAll" data-i18n="allowAllHttps">允许所有 HTTPS（推荐，少弹窗）</button>
         </div>
       </div>
     </div>
 
-    <div class="sheet is-center" id="sheetClear" hidden>
+    <div class="sheet is-center" id="sheetNetOnboard" hidden>
+      <div class="sheet-card is-perm">
+        <div class="perm-brand">
+          <span class="perm-ico" aria-hidden="true">
+            <img src="icons/icon48.png" alt="" width="40" height="40" />
+          </span>
+          <span>
+            <strong data-i18n="netOnboardTitle">建议开启全网 HTTPS 权限</strong>
+            <span data-i18n="netOnboardSub">一次授权 · 换站少弹窗</span>
+          </span>
+        </div>
+        <div class="perm-list" data-i18n="netOnboardBody" data-i18n-mode="html">
+          开通通道后，解读网页还需要读正文权限。<br/>
+          推荐现在开启<strong>全网 HTTPS</strong>：以后换站一般不用再逐个点允许。<br/>
+          <span style="color:var(--muted);font-size:12px">下一步 Chrome 仍会确认一次（系统窗无法改样式）。也可先跳过，之后在设置里开。</span>
+        </div>
+        <div class="lane-acts" style="flex-direction:column;align-items:stretch">
+          <button type="button" class="primary" id="btnNetOnboardAllow" data-i18n="silentEnable">开启全网权限</button>
+          <button type="button" class="ghost" id="btnNetOnboardLater" data-i18n="welcomeLater">稍后再说</button>
+        </div>
+      </div>
+    </div>
+
+
+    <div class="sheet is-center" id="sheetFabOnboard" hidden>
       <div class="sheet-card">
-        <div class="sheet-hd"><h2>清空对话？</h2></div>
-        <p class="sheet-note">清空后不可恢复。<br/>可先导出文档。</p>
+        <div class="sheet-hd">
+          <h2 data-i18n="fabOnboardTitle">认识页面悬浮球</h2>
+          <button type="button" class="ghost" id="btnFabOnboardClose" data-i18n="close">关闭</button>
+        </div>
+        <p class="sheet-note" data-i18n="fabOnboardHint" data-i18n-mode="html">网页右下角会出现过目圆球：<strong>悬停</strong>出常用菜单（总结 / 翻译 / 截图 / 提问），<strong>单击</strong>开侧栏，可拖到左右边吸附。</p>
+        <div class="fab-demo" id="fabOnboardDemo" aria-label="悬浮球功能演示">
+          <div class="fab-demo-stage">
+            <div class="fab-demo-view is-catalog is-active" data-fab-demo-view="catalog">
+              <div class="fab-demo-copy">
+                <strong>在 AI 对话页，一球直达</strong>
+                <span>右侧外发光标签是对话目录，点一下即可跳转。</span>
+                <div class="fab-catalog-stage" aria-hidden="true">
+                  <div class="fab-rail">
+                    <i data-fab-rail="0" class="is-ready"></i>
+                    <i data-fab-rail="1" class="is-on"></i>
+                    <i data-fab-rail="2"></i>
+                    <i data-fab-rail="3"></i>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="fab-demo-view" data-fab-demo-view="commands">
+              <div class="fab-orbit" aria-hidden="true">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="44" height="44">
+                  <defs>
+                    <linearGradient id="fabOnboardLg" x1="28" y1="6" x2="100" y2="122" gradientUnits="userSpaceOnUse">
+                      <stop stop-color="#22c55e"/><stop offset="1" stop-color="#15803d"/>
+                    </linearGradient>
+                  </defs>
+                  <circle cx="64" cy="64" r="64" fill="url(#fabOnboardLg)"/>
+                  <circle cx="46" cy="38" r="26" fill="#fff" opacity=".14"/>
+                  <rect x="34" y="14" width="60" height="100" rx="30" ry="30" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+                  <ellipse cx="64" cy="64" rx="22" ry="15" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/>
+                  <circle cx="64" cy="64" r="8.5" fill="#fff"/>
+                </svg>
+              </div>
+              <div class="fab-demo-copy">
+                <strong>悬停过目球，常用命令就在手边</strong>
+                <span>设置里点选显示项，网页上悬停即可快速执行。</span>
+                <div class="fab-command-row">
+                  <span class="fab-command is-hot">总结此页</span>
+                  <span class="fab-command">翻译</span>
+                  <span class="fab-command">截图</span>
+                  <span class="fab-command">提问</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="lane-acts" style="flex-direction:column;align-items:stretch">
+          <button type="button" class="primary" id="btnFabOnboardEnable" data-i18n="fabOnboardEnable">开启悬浮球</button>
+          <button type="button" class="ghost" id="btnFabOnboardLater" data-i18n="welcomeLater">稍后再说</button>
+        </div>
+        <p class="sheet-note" data-i18n="fabOnboardFoot">也可随时在设置 → 页面悬浮球里开关。</p>
+      </div>
+    </div>
+
+<div class="sheet is-center" id="sheetClear" hidden>
+      <div class="sheet-card">
+        <div class="sheet-hd"><h2 data-i18n="clearTitle">清空对话？</h2></div>
+        <p class="sheet-note" data-i18n="clearNote" data-i18n-mode="html">只清空当前侧栏对话，历史记录仍保留。<br/>可先导出文档。</p>
         <div class="lane-acts" style="margin-bottom:8px">
-          <button type="button" class="ghost" id="btnClearExport">导出文档</button>
+          <button type="button" class="ghost" id="btnClearExport" data-i18n="clearExport">导出文档</button>
         </div>
         <div class="lane-acts">
-          <button type="button" class="primary" id="btnClearConfirm" style="background:var(--danger);border-color:var(--danger)">清空</button>
-          <button type="button" class="ghost" id="btnClearCancel">取消</button>
+          <button type="button" class="primary" id="btnClearConfirm" style="background:var(--danger);border-color:var(--danger)" data-i18n="clearConfirm">清空</button>
+          <button type="button" class="ghost" id="btnClearCancel" data-i18n="cancel">取消</button>
         </div>
       </div>
     </div>
 
     <div class="sheet" id="sheetShare" hidden>
       <div class="sheet-card">
-        <div class="sheet-hd"><h2>分享</h2><button type="button" class="ghost" id="btnShareClose">关闭</button></div>
+        <div class="sheet-hd"><h2 data-i18n="share">分享</h2><button type="button" class="ghost" id="btnShareClose" data-i18n="close">关闭</button></div>
         <div class="lane-acts" style="margin-bottom:10px">
-          <button type="button" class="ghost" id="btnShareLink">复制链接</button>
-          <button type="button" class="ghost" id="btnShareText">复制正文</button>
+          <button type="button" class="ghost" id="btnShareLink" data-i18n="copyLink">复制链接</button>
+          <button type="button" class="ghost" id="btnShareText" data-i18n="copyText">复制正文</button>
         </div>
         <div class="share-qr" id="shareQr"></div>
-        <p class="sheet-note" id="shareHint">可用微信扫码打开当前页</p>
+        <p class="sheet-note" id="shareHint">可用微信扫码打开当前</p>
       </div>
     </div>
 
     <div class="sheet" id="sheetExport" hidden>
       <div class="sheet-card">
-        <div class="sheet-hd"><h2>导出</h2><button type="button" class="ghost" id="btnExportClose">关闭</button></div>
+        <div class="sheet-hd"><h2 data-i18n="export">导出</h2><button type="button" class="ghost" id="btnExportClose" data-i18n="close">关闭</button></div>
         <div class="lane-acts">
-          <button type="button" class="ghost" id="btnExportTxt">导出 TXT</button>
-          <button type="button" class="ghost" id="btnExportMd">导出 Markdown</button>
+          <button type="button" class="ghost" id="btnExportTxt" data-i18n="exportTxt">导出 TXT</button>
+          <button type="button" class="ghost" id="btnExportMd" data-i18n="exportMd">导出 Markdown</button>
         </div>
       </div>
     </div>
 
     <div class="toast" id="toast" hidden></div>
-    <script src="sidepanel-boot.js?v=0.10.14"></script>
-    <script src="raccoon-qr.js?v=0.10.14"></script>
-    <script type="module" src="sidepanel.js?v=0.10.14"></script>
+    <link rel="stylesheet" href="saved-panel.css?v=0.10.95" />
+    <script src="raccoon-qr.js?v=0.10.95"></script>
+    <script type="module" src="sidepanel.js?v=0.10.95"></script>
+    <script type="module" src="saved-panel.js?v=0.10.95"></script>
   </body>
 </html>
