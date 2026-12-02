@@ -23,6 +23,34 @@ assert.ok(!pageFab.includes('doubao'));
 assert.match(pageFab, /getElementById\(HOST_ID\)/);
 assert.match(pageFab, /2147483647/);
 assert.match(page, /preferDraggablePageFab/);
+assert.match(page, /isGeminiPage|gemini\.google\.com/);
+assert.match(page, /promoteSavedHostLayer|2147483647/);
+assert.match(page, /setPointerCapture/);
+assert.match(page, /releasePointerCapture/);
+assert.match(page, /pointerId/);
+assert.match(page, /suppressClickUntil/);
+assert.match(page, /fabDragWiredEl/);
+assert.match(page, /fabDragWiredEl === fab/);
+assert.doesNotMatch(page, /document\.addEventListener\(['"]mousemove/);
+assert.doesNotMatch(page, /document\.addEventListener\(['"]mouseup/);
+assert.match(page, /edge-guide|paintFabEdgeGuide|--edge-op|edgeProximity/);
+assert.match(page, /attract-x|is-attract|smoothstep|3 - 2 \* x/);
+assert.match(page, /radial-gradient|cubic-bezier\(\.22,\s*1/);
+assert.doesNotMatch(page, /\.fab-wrap\.is-docked::before|\.fab-wrap\.is-near-edge::before/);
+assert.doesNotMatch(page, /onDocPointerDown|pointOverFabBall/);
+assert.doesNotMatch(page, /height:\s*100vh/);
+assert.match(page, /menu-hide/);
+assert.match(page, /hideSavedFabGlobal|hide_global/);
+assert.match(pageFab, /menu-hide/);
+assert.match(pageFab, /setPointerCapture/);
+assert.match(pageFab, /releasePointerCapture/);
+assert.match(pageFab, /pointerId/);
+assert.match(pageFab, /suppressClickUntil/);
+assert.match(pageFab, /edge-guide|paintEdgeGuide|--edge-op|edgeProximity/);
+assert.match(pageFab, /attract-x|is-attract/);
+assert.match(pageFab, /radial-gradient|cubic-bezier\(\.22,1/);
+assert.doesNotMatch(pageFab, /\.wrap\.is-docked::before|\.wrap\.is-near-edge::before/);
+assert.doesNotMatch(pageFab, /height:\s*100vh/);
 assert.match(bg, /fragile/);
 assert.match(bg, /__lookonPageFab = false/);
 assert.match(src, /flow-markdown-body/);
@@ -39,7 +67,7 @@ const sandbox = { URL };
 vm.createContext(sandbox);
 vm.runInContext(src, sandbox, { filename: 'saved-cn-chats.js' });
 const bag = sandbox.LookonSavedAdapters;
-assert.ok(bag?.deepseek && bag?.doubao && bag?.yuanbao);
+assert.ok(bag?.deepseek && bag?.doubao && bag?.yuanbao && bag?.dsh);
 
 assert.equal(bag.deepseek.supports('https://chat.deepseek.com/a/chat/s/abc'), true);
 assert.equal(bag.deepseek.supports('https://chat.deepseek.com/'), false);
@@ -52,6 +80,24 @@ assert.equal(bag.doubao.conversationId('https://www.doubao.com/chat/xyz'), 'xyz'
 assert.equal(bag.yuanbao.supports('https://yuanbao.tencent.com/chat/q1'), true);
 assert.equal(bag.yuanbao.supports('https://yuanbao.tencent.com/'), false);
 assert.equal(bag.yuanbao.conversationId('https://yuanbao.tencent.com/chat/q1'), 'q1');
+
+assert.equal(bag.dsh.supports('http://127.0.0.1:3080/'), true);
+assert.equal(bag.dsh.supports('http://localhost:3080/chat/abc'), true);
+assert.equal(bag.dsh.supports('https://chat.deepseek.com/a/chat/s/abc'), false);
+assert.equal(bag.dsh.conversationId('http://127.0.0.1:3080/session/abc-1234'), 'abc-1234');
+assert.equal(bag.dsh.conversationId('http://127.0.0.1:3080/?session=sess-xyz9'), 'sess-xyz9');
+assert.match(page, /MEMORY_AUTO_PLATFORMS[\s\S]*'dsh'/);
+assert.match(src, /dshConversationId|dsh-dom:/);
+assert.match(
+  readFileSync(join(dir, 'saved-panel.js'), 'utf8'),
+  /const WEB = new Set\(\[[\s\S]*?'dsh'/,
+);
+assert.match(page, /fetchDshOutline/);
+assert.doesNotMatch(page, /paintDshDebug|dsh-debug|lookon_dsh_debug/);
+assert.match(src, /data-chat-flow-kind/);
+assert.match(src, /dshNativeCandidates/);
+assert.ok(manifest.host_permissions.includes('http://127.0.0.1:3080/*'));
+assert.ok(manifest.host_permissions.includes('http://localhost:3080/*'));
 
 // Fixture DOM parse (Playwright Chromium when available).
 let playwright;
@@ -66,6 +112,7 @@ try {
 }
 
 const deepseekHtml = readFileSync(join(dir, 'fixtures/saved-deepseek.html'), 'utf8');
+const dshHtml = readFileSync(join(dir, 'fixtures/saved-dsh.html'), 'utf8');
 
 if (playwright?.chromium) {
   const browser = await playwright.chromium.launch({ headless: true }).catch(() => null);
@@ -109,6 +156,37 @@ if (playwright?.chromium) {
       assert.match(ds.texts[0], /Hello WORLD 123/);
       assert.match(ds.q0, /DeepSeek keywords/);
       assert.equal(ds.platform, 'deepseek');
+
+      await page.setContent(dshHtml, { waitUntil: 'domcontentloaded' });
+      await page.addScriptTag({ content: src });
+      const dsh = await page.evaluate(() => {
+        const a = LookonSavedAdapters.dsh;
+        const list = a.candidates();
+        const bare = 'http://127.0.0.1:3080/';
+        return {
+          n: list.length,
+          ids: list.map((c) => c.messageId),
+          texts: list.map((c) => c.text),
+          qs: list.map((c) => c.question || ''),
+          pending: list.map((c) => !!c.pending),
+          platform: a.record(list[0], bare).platform,
+          supports: a.supports('http://127.0.0.1:3080/session/abc'),
+          convIdBare: a.conversationId(bare),
+          convIdUrl: a.conversationId('http://127.0.0.1:3080/session/abc-xyz'),
+        };
+      });
+      assert.equal(dsh.n, 3, JSON.stringify(dsh));
+      assert.equal(dsh.ids[0], 'user-node-1');
+      assert.match(dsh.texts[0], /Hello WORLD 123/);
+      assert.match(dsh.qs[0], /DSH harness keywords/);
+      assert.equal(dsh.pending[2], true);
+      assert.match(dsh.qs[2], /Pending only question 999/);
+      assert.equal(dsh.texts[2], '');
+      assert.ok(!dsh.qs.some((q) => /Context panel noise/.test(q)));
+      assert.equal(dsh.platform, 'dsh');
+      assert.equal(dsh.supports, true);
+      assert.equal(dsh.convIdUrl, 'abc-xyz');
+      assert.match(String(dsh.convIdBare || ''), /^dsh-dom:[0-9a-f]{8}$/);
     } finally {
       await browser.close();
     }

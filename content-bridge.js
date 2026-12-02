@@ -13,6 +13,28 @@
   var SOURCE_IN = 'lookon';
   var SOURCE_OUT = 'lookon-bridge';
   var GUOMU_CH = 'guomu-kimi-v1';
+  /** Page→extension RPC allowlist (Lookon path). Privileged sidepanel-only types stay out. */
+  var LOOKON_TYPES = {
+    status: 1,
+    login: 1,
+    connect: 1,
+    logout: 1,
+    sync: 1,
+    chat: 1,
+    warm_kimi: 1,
+    warm: 1,
+    page_text: 1,
+    pref: 1,
+    sync_pref: 1,
+    clips_pending: 1,
+    clips_ack: 1,
+    clip_prefs: 1,
+    set_provider: 1,
+    raccoon_poll: 1,
+    zen_poll: 1,
+    workbuddy_poll: 1,
+    wb_poll: 1,
+  };
   var GEN_BY_LANG = {
     zh: '（正在生成…）',
     'zh-TW': '（正在生成…）',
@@ -124,6 +146,116 @@
     return '';
   }
 
+  /** Lookon / page-client 路径：仅转发门户需要的类型，禁止打到侧栏特权 RPC。 */
+  var LOOKON_ALLOWED = {
+    status: 1,
+    login: 1,
+    connect: 1,
+    logout: 1,
+    sync: 1,
+    chat: 1,
+    warm_kimi: 1,
+    page_text: 1,
+    pref: 1,
+    sync_pref: 1,
+    clips_pending: 1,
+    clips_ack: 1,
+    clip_prefs: 1,
+    set_provider: 1,
+    raccoon_poll: 1,
+    zen_poll: 1,
+    workbuddy_poll: 1,
+    wb_poll: 1,
+    bg_tab_extract: 1,
+    reading_boost: 1,
+  };
+
+  function mapLookonType(type) {
+    var t = String(type || '');
+    if (t === 'wb_poll') return 'workbuddy_poll';
+    if (t === 'login') return 'login';
+    if (t === 'sync_pref') return 'pref';
+    return LOOKON_ALLOWED[t] ? t : '';
+  }
+
+  function isAllowedBridgeOrigin(origin) {
+    try {
+      var o = String(origin || '');
+      if (o === 'https://my.onetone.app' || o === 'https://onetone.pages.dev') return true;
+      if (o === 'http://localhost' || o === 'http://127.0.0.1') return true;
+      // localhost with port
+      if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o)) return true;
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function sanitizeLookonPayload(type, raw) {
+    var data = raw && typeof raw === 'object' ? raw : {};
+    if (type === 'chat') {
+      var payload = {};
+      if (Array.isArray(data.messages)) payload.messages = data.messages;
+      if (data.providerId) payload.providerId = String(data.providerId);
+      if (data.model) payload.model = String(data.model);
+      if (data.title) payload.title = String(data.title);
+      if (data.text) payload.text = String(data.text);
+      if (data.question) payload.question = String(data.question);
+      if (data.streamToken) payload.streamToken = String(data.streamToken);
+      if (data.uiLang) payload.uiLang = String(data.uiLang);
+      return payload;
+    }
+    if (type === 'page_text') {
+      return {
+        url: data.url ? String(data.url) : '',
+        progressId: data.progressId ? String(data.progressId) : '',
+      };
+    }
+    if (type === 'bg_tab_extract' || type === 'reading_boost') {
+      return { enable: !!data.enable };
+    }
+    if (type === 'login' || type === 'connect') {
+      return {
+        providerId: String(data.providerId || 'kilo').trim() || 'kilo',
+        preferEmbed: !!data.preferEmbed,
+      };
+    }
+    if (type === 'pref') {
+      return {
+        providerId: data.providerId ? String(data.providerId) : undefined,
+        preferExtension: data.preferExtension !== false,
+        updatedAt: data.updatedAt || undefined,
+      };
+    }
+    if (type === 'clips_ack') {
+      return {
+        ids: Array.isArray(data.ids) ? data.ids : [],
+        urls: Array.isArray(data.urls) ? data.urls : [],
+        all: !!data.all,
+      };
+    }
+    if (type === 'clip_prefs') {
+      return {
+        columnKey: data.columnKey,
+        openPortalOnClip: data.openPortalOnClip,
+        columns: Array.isArray(data.columns) ? data.columns : undefined,
+      };
+    }
+    if (type === 'set_provider') {
+      return {
+        providerId: data.providerId ? String(data.providerId) : undefined,
+        model: data.model ? String(data.model) : undefined,
+      };
+    }
+    if (type === 'raccoon_poll' || type === 'zen_poll' || type === 'workbuddy_poll') {
+      return { pendingId: data.pendingId ? String(data.pendingId) : '' };
+    }
+    if (type === 'warm_kimi') {
+      return { forceSync: !!data.forceSync };
+    }
+    return null;
+  }
+
   function safeCb(cb, payload) {
     try {
       cb(payload);
@@ -196,6 +328,7 @@
     try {
       if (!isCurrent()) return;
       if (ev.source !== window) return;
+      if (!isAllowedBridgeOrigin(ev.origin)) return;
       var data = ev.data;
       if (!data) return;
 
@@ -336,6 +469,23 @@
       }
 
       if (data.source !== SOURCE_IN || !data.type) return;
+      var lookonType = mapLookonType(data.type);
+      if (!lookonType) {
+        try {
+          window.postMessage(
+            {
+              source: SOURCE_OUT,
+              id: data.id,
+              ok: false,
+              error: 'unknown_type',
+            },
+            location.origin
+          );
+        } catch (_) {
+          /* ignore */
+        }
+        return;
+      }
       if (!getSendMessage()) {
         try {
           window.postMessage(
@@ -345,7 +495,7 @@
               ok: false,
               error: 'Lookon 扩展已重载，请刷新本页后再试',
             },
-            '*'
+            location.origin
           );
         } catch (_) {
           /* ignore */
@@ -355,8 +505,8 @@
       runtimeSend(
         {
           id: data.id,
-          type: data.type,
-          payload: data.payload || null,
+          type: lookonType,
+          payload: sanitizeLookonPayload(lookonType, data.payload),
         },
         function (resp) {
           var out = resp || { id: data.id, ok: false, error: 'no_response' };
@@ -369,7 +519,7 @@
             out.error = 'Lookon 扩展已重载，请刷新本页后再试';
           }
           try {
-            window.postMessage(out, '*');
+            window.postMessage(out, location.origin);
           } catch (_) {
             /* ignore */
           }
@@ -424,7 +574,7 @@
   }
 
   try {
-    window.postMessage({ source: SOURCE_OUT, type: 'ready', ok: true }, '*');
+    window.postMessage({ source: SOURCE_OUT, type: 'ready', ok: true }, location.origin);
     window.postMessage(
       { channel: GUOMU_CH, direction: 'response', id: '__ready__', ok: true },
       location.origin

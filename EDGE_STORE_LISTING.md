@@ -1,11 +1,13 @@
-# Microsoft Edge Add-ons 上架文案 · 过目
+﻿# Microsoft Edge Add-ons 上架文案 · 过目
 
 与 Chrome 同源包（`node scripts/package-lookon-store.mjs --edge`）。Partner Center **只认**包内 `_locales` + `default_locale` + manifest 的 `__MSG_*__`；硬编码中文不会被识别成中文软件。
 
-- 打包：`node scripts/package-lookon-store.mjs --edge` → `artifacts/lookon-edge-store/lookon-edge-<version>.zip`
+- 版本：`0.11.26`（与 `manifest.json` / Chrome 文案一致）
+- 打包：`node scripts/package-lookon-store.mjs --edge` → `artifacts/lookon-edge-store/lookon-edge-0.11.26.zip`
 - 上传：https://partner.microsoft.com/dashboard/microsoftedge
 - 隐私政策：`https://www.onetone.app/lookon-privacy.html`
 - Chrome 文案对照：[`STORE_LISTING.md`](STORE_LISTING.md)
+- 隐私权填写：[`CHROME_PRIVACY_DASHBOARD.md`](CHROME_PRIVACY_DASHBOARD.md)（权限理由可复用）
 
 ## 语言检测核对（上传后）
 
@@ -21,85 +23,111 @@
 - 英文名：Lookon（`_locales/en`）
 - 简介：`AI助手，帮用户快速读懂互联网。`
 
+## 功能更新清单（简要 · 与 Chrome 同口径）
+
+```
+0.11.26
+• 本机会话记忆：对话站快照、关键词搜索／来源时间筛选、导出 JSON／Markdown／纯文本
+• 多 Agent 源：可连接 Codex / Claude Code / WorkBuddy / MiniMax / Qwen / DSH 等本机会话文件夹（复制路径后在系统文件夹选择器中定位）
+• Claude、Gemini 支持主动同步网页历史到本机（可后台继续导入）
+• 对话站 AI 目录扩展：ChatGPT / Gemini / Claude / Kimi / DeepSeek / 豆包 / 元宝 / WorkBuddy / MiniMax / Qwen / Perplexity
+• 权限与隐私对齐：alarms、unlimitedStorage；商店包去除 localhost／宽 optional
+
+0.10.97
+• 对话站 AI 目录：适配 ChatGPT / Gemini / DeepSeek / 豆包 / 元宝 等
+• 补齐英中双语商店文案；目录行内收藏、复制、再问
+
+0.10.89
+• 中文名「过目」；可选划词工具栏、页面悬浮球（默认关）
+• AI 目录与本机单条收藏
+
+0.10.30
+• 首发侧栏解读；公共通道一键启用；跟随解读／Jina／公共备用／过目站联动默认关
+```
+
 ## 详细描述（中文 · 粘贴到 Store Listings → Chinese Simplified）
 
 要求：250–10,000 字符。下列稿可直接粘贴。
 
 ```
-过目（Lookon）是 Microsoft Edge 里的 AI 阅读助手：侧栏常驻解读网页，可选开启划词工具栏与页面悬浮球，在对话站还能用 AI 目录整理回答。
+过目（Lookon）是 Microsoft Edge 里的 AI 阅读助手：侧栏常驻解读网页，可选开启划词工具栏与页面悬浮球；在支持的 AI 对话站还能用 AI 目录整理回答，并把会话记忆与单条收藏保存在本机。
 
 读长文、文档、新闻、技术帖时，不必再复制全文去聊天框。点开右侧「过目」侧栏，即可总结当前页、提炼要点、通俗讲解、译成中文，或针对页面内容追问。需要更快入口时，再到设置打开划词工具栏或悬浮球——默认都关闭，不打扰浏览。
 
 【为什么值得安装】
 • 更快抓重点：复杂长文先变要点，再决定要不要精读
 • 入口随手：侧栏解读；可选划词译 / 通俗讲 / 追问；可选页面悬浮球一键总结、翻译、框选截图提问
-• 对话页也好用：在 Kimi / ChatGPT / Gemini / DeepSeek / 豆包 / 元宝 等页面，可用 AI 目录浏览回答并收藏、复制、再问
+• 对话页也好用：在 Kimi / ChatGPT / Gemini / Claude / DeepSeek / 豆包 / 元宝 / WorkBuddy / MiniMax / Qwen / Perplexity 等页面，可用 AI 目录浏览回答并收藏、复制、再问；可选将会话快照保存在本机
+• 本机 Agent：可授权文件夹导入 Codex、Claude Code、WorkBuddy、DeepSeek Harness、MiniMax、Qwen Code 等本地会话（正文留在本机）
 • 更少配置：Kilo / Pollinations 公共通道一键启用，免填 API Key；也可登录 Kimi、WorkBuddy（CodeBuddy）、小浣熊、OpenCode Zen 等自选通道并切换模型
 • 更可控：悬浮球、划词工具栏、跟随解读、Jina 抽取、公共通道备用、过目站联动等增强项默认关闭，需你主动开启并确认
-• 更安心：扩展无自建服务器、无统计埋点；通道凭据保存在本机扩展存储；页面正文与提示仅在你解读／提问（或开启跟随解读）时发往你选定的第三方 AI 通道
+• 更安心：扩展无自建服务器、无统计埋点；通道凭据与会话记忆保存在本机扩展存储；页面正文与提示仅在你解读／提问（或开启跟随解读）时发往你选定的第三方 AI 通道
 
 【怎么开始】
 1. 点工具栏图标（或 Alt+K），打开右侧「过目」侧栏
-2. 选公共通道并「一键启用」，或按提示扫码 / 登录
-3. 打开要读的网页，点「总结 / 要点 / 通俗讲 / 译成中文」或底部追问；也可用右键「用过目解读此页」，或快捷键 Alt+S 总结、Alt+T 翻译
-4. 需要更快入口时：设置里开启「划词工具栏」（选中文字后译／讲／追问）或「页面悬浮球」（悬停出常用命令）；对话站可开「AI 目录」收藏与回看回答
-5. 需要切页自动解读时，再到设置开启「跟随解读」；需要时在下拉框切换模型
+2. 选 Kilo / 波利公共并「一键启用」，或按提示扫码 / 登录其他通道
+3. 打开要读的网页，在侧栏点「总结 / 要点 / 通俗讲 / 译成中文」或底部追问；也可用右键「用过目解读此页」，或快捷键 Alt+S 总结、Alt+T 翻译
+4. 打开已适配对话站的具体会话页，可自动出现 AI 目录；跨会话搜索请到侧栏「会话记忆 / 已保存」
+5. 可选：连接本机 Agent 文件夹（复制路径 → 系统文件夹选择器定位后导入）；需要更快入口时再开划词工具栏或悬浮球；需要切页自动解读时再开「跟随解读」
 
 【你会用到的能力】
 • 当前页解读：总结、要点、通俗讲、中译，以及自由追问；回复可本机朗读
-• 划词工具栏（默认关）：选中文字后出现工具条，可翻译、通俗讲、追问或填入自定义模板；可设「选中即出」或「按住 Alt 才出」，并按站点禁用
+• 划词工具栏（默认关）：选中文字后出现工具条，可翻译、通俗讲、追问或填入自定义模板
 • 页面悬浮球（默认关）：网页角标可拖动；悬停出总结／翻译／框选截图／提问等；单击打开侧栏；对话页可进「AI 目录」
-• AI 目录：在支持的对话页整理回答时间轴，行内可收藏、复制、总结、翻译、截图、追问；收藏保存在本机，可搜索与导出
-• 多通道切换；公共通道可选手动开启「自动备用」（启用后：Kilo 约 6 秒并行 Pollinations，401/403 时串行回落）
+• AI 目录与会话记忆：在支持的对话页整理回答时间轴；单条收藏与会话快照保存在本机，可搜索、筛选与导出；可选同步 Claude / Gemini 网页历史；可选连接本机 Agent 会话文件夹
+• 多通道切换；公共通道可选手动开启「自动备用」（启用后：Kilo 失败/超时时串行回落到 Pollinations，正文/提示可能发往 Pollinations）
 • 可选：过目阅读器联动与「加入过目」剪藏（默认关闭）；可选 Jina 提取公开页正文（默认关闭）
 
 【隐私与数据（审核与用户请读）】
-单一用途：帮助用户用自选 AI 服务阅读与理解网页内容（侧栏解读、可选划词／悬浮球快捷、对话页 AI 目录与本机收藏）；剪藏与过目站联动用于保存和继续阅读相关文章。
+单一用途：帮助用户用自选 AI 服务阅读与理解网页内容（侧栏解读、可选划词／悬浮球快捷、对话页 AI 目录与本机会话记忆／收藏）；剪藏与过目站联动用于保存和继续阅读相关文章。
 
 • 扩展没有自建服务器，不向开发者发送 AI 解读用的页面正文；无统计、无埋点、无遥测
 • 启用任何通道之前，不会把页面内容发到网络做 AI 解读
 • 手动解读、右键／快捷键解读、划词或悬浮球提问，或你开启「跟随解读」并确认后，相关正文／选区与提示会发送给你选择的第三方 AI 服务；启用公共备用后，相关内容还可能发往 Pollinations
+• 会话记忆与单条收藏默认留在本机；你主动同步 Claude / Gemini 网页历史时，扩展使用已登录会话从对应站点拉取对话到本机
 • 关闭侧栏会停止侧栏跟随读取，但不等同于关闭过目站联动；关闭悬浮球／划词工具栏即停止对应页面注入
-• 通道凭据与 AI 目录收藏保存在本机；登录／鉴权／刷新时会将必要凭据发往对应通道服务
+• 通道凭据与收藏保存在本机；登录／鉴权／刷新时会将必要凭据发往对应通道服务
 • 隐私政策：https://www.onetone.app/lookon-privacy.html
+• 源码 Apache-2.0 开源；官方发行渠道为 Chrome / Edge 商店与 GitHub 仓库 psterman/lookon
 
 【权限说明】
-• 网站数据权限：用于读取当前页正文或选区以完成总结／解读／划词提问。侧栏未打开且无右键／悬浮球／划词／过目站等主动操作时，不读取页面正文。可选全站 HTTPS 权限默认不授予，仅在你确认授权后用于静默抽取与页面快捷入口注入
-• tabs / scripting / storage / sidePanel / activeTab / contextMenus / declarativeNetRequestWithHostAccess：均服务于上述单一用途
+• 网站数据权限：用于读取当前页正文或选区以完成总结／解读／划词提问，以及在支持的对话站注入 AI 目录／会话快照脚本。可选全站 HTTPS 权限默认不授予
+• tabs / scripting / storage / unlimitedStorage / sidePanel / activeTab / contextMenus / alarms / declarativeNetRequestWithHostAccess：均服务于上述单一用途
 
 【关于公共通道】
 Kilo 与 Pollinations 是第三方免费公共通道，不是过目提供的服务，也不是 Kimi 会员；适合快速试用。长期使用建议登录自己的 Kimi / CodeBuddy / OpenCode 账号。
+当前版本不在通道列表下发本机 Gemini（Chrome Built-in AI）。
 ```
 
 ## 英文描述（可选 · English listing）
 
-若保留 English 行，可粘贴：
-
 ```
-Lookon is an AI reading assistant for Microsoft Edge: a side panel for page interpretation, plus optional selection toolbar and floating button; on supported chat sites, an AI catalog helps you browse and save answers.
+Lookon is an AI reading assistant for Microsoft Edge: a side panel for page interpretation, plus optional selection toolbar and floating button; on supported chat sites, an AI catalog and local session memory help you browse and save answers.
 
 When reading long articles, docs, news, or technical posts, you no longer need to copy the whole page into a chat box. Open the Lookon side panel to summarize, extract key points, explain in plain language, translate, or ask follow-ups. Want faster entry points? Turn on the selection toolbar or page floating button in Settings — both are off by default.
 
 Why install
 • Faster skimming: turn dense pages into points before deep reading
 • Handy entry points: side panel; optional selection translate / explain / ask; optional floating button for summarize, translate, and region screenshot ask
-• Better on chat sites: on Kimi / ChatGPT / Gemini / DeepSeek / Doubao / Yuanbao, use AI catalog to browse answers and bookmark, copy, or ask again
+• Better on chat sites: on Kimi / ChatGPT / Gemini / Claude / DeepSeek / Doubao / Yuanbao / WorkBuddy / MiniMax / Qwen / Perplexity, use AI catalog and optional local session snapshots; bookmark a reply, copy, or ask again
+• Local Agent folders: optionally import Codex / Claude Code / WorkBuddy / and similar session folders (content stays on device)
 • Less setup: enable Kilo / Pollinations public channels in one click (no API key); or sign in to Kimi, WorkBuddy (CodeBuddy), Raccoon, OpenCode Zen, and switch models
 • More control: floating button, selection toolbar, follow-along, Jina extract, public fallback, and Lookon site sync stay off until you enable and confirm
-• Privacy-minded: no first-party server or analytics; credentials stay in local extension storage; page text and prompts are sent only when you interpret / ask (or enable follow-along) to the AI channel you chose
+• Privacy-minded: no first-party server or analytics; credentials and session memory stay in local extension storage; page text and prompts are sent only when you interpret / ask (or enable follow-along) to the AI channel you chose
 
 Getting started
 1. Click the toolbar icon (or Alt+K) to open the Lookon side panel
 2. Enable a public channel, or sign in as prompted
 3. Open a page, then Summarize / Key points / Explain / Translate, or ask below; or use the context menu / Alt+S / Alt+T
-4. Optionally enable Selection toolbar or Page floating button; on chat sites, use AI catalog to save answers
+4. Optionally enable Selection toolbar or Page floating button; on chat sites, use AI catalog / session memory
 5. Turn on follow-along in Settings only if you want auto interpret on navigation
 
 Privacy
-Single purpose: help users read and understand web pages with their chosen AI service (side-panel interpret, optional selection / floating shortcuts, AI catalog and local bookmarks on supported chat sites); optional clipping / Lookon site sync for saving and continued reading.
+Single purpose: help users read and understand web pages with their chosen AI service (side-panel interpret, optional selection / floating shortcuts, AI catalog and local session memory on supported chat sites); optional clipping / Lookon site sync for saving and continued reading.
 • No developer-operated AI backend; no telemetry
 • Page content is not sent for AI until a channel is used
 • Privacy policy: https://www.onetone.app/lookon-privacy.html
+Built-in on-device Gemini is not listed in the channel picker in this release.
 ```
 
 ## 搜索词（中文 · ≤7 条，合计约 ≤21 词）
@@ -117,23 +145,25 @@ Single purpose: help users read and understand web pages with their chosen AI se
 ## 单一用途（Privacy / 用途说明）
 
 ```text
-过目是一款帮助用户阅读与理解网页的 Edge 扩展。用户可在侧栏对网页执行总结、要点提炼、通俗讲解、翻译或追问；也可选开启划词工具栏与页面悬浮球作为快捷入口，并在支持的 AI 对话页使用 AI 目录收藏与回看回答。扩展围绕网页阅读与解读这一单一用途处理用户主动请求的内容；剪藏与过目站联动用于保存和继续阅读相关文章。
+过目是一款帮助用户阅读与理解网页的 Edge 扩展。用户可在侧栏对网页执行总结、要点提炼、通俗讲解、翻译或追问；也可选开启划词工具栏与页面悬浮球作为快捷入口，并在支持的 AI 对话页使用 AI 目录、本机会话记忆与单条收藏。扩展围绕网页阅读与解读这一单一用途处理用户主动请求的内容；剪藏与过目站联动用于保存和继续阅读相关文章。
 ```
 
 ## 权限理由（Partner Center 逐项）
 
-| 权限 | 理由 |
-|---|---|
-| `activeTab` | 用户点击工具栏或右键菜单时，临时读取当前标签页正文以生成总结／解读。 |
-| `tabs` | 获取当前活动标签的 URL 与标题，用于切页感知、右键菜单目标与剪藏元数据；不读取浏览历史。 |
-| `scripting` | 在用户已授权或通过 activeTab 临时授权的页面注入脚本，提取可见正文供解读。 |
-| `storage` | 在本机保存通道登录凭据、用户偏好与剪藏队列；少量非敏感偏好经 sync。 |
-| `sidePanel` | 在 Edge 右侧栏展示过目主界面。 |
-| `contextMenus` | 提供「用过目解读此页」；开启「过目站联动」后另有「加入过目」等右键快捷入口。 |
+| 权限                                    | 理由                                                                   |
+| ------------------------------------- | -------------------------------------------------------------------- |
+| `activeTab`                           | 用户点击工具栏或右键菜单时，临时读取当前标签页正文以生成总结／解读。                                   |
+| `tabs`                                | 获取当前活动标签的 URL 与标题，用于切页感知、右键菜单目标、对话站脚本与剪藏元数据；不读取浏览历史。                 |
+| `scripting`                           | 在用户已授权或通过 activeTab 临时授权的页面注入脚本，提取可见正文供解读，或在支持的对话站注入 AI 目录／会话快照脚本。   |
+| `storage`                             | 在本机保存通道登录凭据、用户偏好、剪藏队列与轻量镜像；少量非敏感偏好经 sync。                            |
+| `unlimitedStorage`                    | 本机会话记忆与收藏可能超过普通 storage 配额；正文留在本机。                                   |
+| `sidePanel`                           | 在 Edge 右侧栏展示过目主界面。                                                   |
+| `contextMenus`                        | 提供「用过目解读此页」；开启「过目站联动」后另有「加入过目」等右键快捷入口。                               |
+| `alarms`                              | 用户主动开始的历史导入在侧栏关闭后继续分批执行。                                             |
 | `declarativeNetRequestWithHostAccess` | 仅在使用 WorkBuddy 时，对 `copilot.tencent.com` 写入会话级 User-Agent 规则以调用官方接口。 |
-| 固定主机权限（各 AI 域名） | 仅用于调用用户选定的模型通道与可选 Jina，不用于扫描全网；不含过目站。 |
-| 可选主机权限：过目站 | 默认不授予。用户开启「过目站联动」后才申请 `my.onetone.app` / `onetone.pages.dev`。 |
-| 可选主机权限 `https://*/*` | 默认不授予。用户确认后按文章源授权，或授权全部 HTTPS，供阅读器静默抽取。 |
+| 固定主机权限（各 AI / 对话站域名）                  | 调用用户选定的模型通道、可选 Jina，以及在对应对话站注入目录／快照／历史同步；不含过目站；商店包不含 localhost。      |
+| 可选主机权限：过目站                            | 默认不授予。用户开启「过目站联动」后才申请 `my.onetone.app` / `onetone.pages.dev`。        |
+| 可选主机权限 `https://*/*`                  | 默认不授予。用户确认后按文章源授权，或授权全部 HTTPS，供阅读器静默抽取。                              |
 
 ## Availability / Markets
 
@@ -143,19 +173,31 @@ Single purpose: help users read and understand web pages with their chosen AI se
 
 - 分类与中文产品一致（生产力／新闻与阅读类按后台选项选）
 - 支持网址可用 `https://www.onetone.app/`
-- 认证测试备注用中文简述：默认侧栏解读；跟随解读与过目站联动默认关闭；公共通道可选
+- 认证测试备注用中文简述：默认侧栏解读；跟随解读与过目站联动默认关闭；会话记忆本机存储；公共通道可选；商店包无 localhost
 
 ## 素材
 
-1. 截图 ≥1 张（建议 1280×800），**中文 UI**，与当前版本界面一致
+1. 截图 ≥1 张（建议 1280×800），**中文 UI**，与 **0.11.26** 界面一致
 2. Extension logo：`icons/icon128.png`（绿底眼形）
 3. 详情页显著说明：正文会发送给用户选择的第三方 AI；启用公共备用后还可能发往 Pollinations
+
+## 品牌与发行边界（维护者）
+
+与 Chrome 同口径：Apache-2.0；数据默认留本机；官方发行为 Chrome/Edge 商店与本仓库；fork／再分发须更换 Lookon／过目名称与图标，勿冒充官方。详见 [STORE_LISTING.md](STORE_LISTING.md) 同名小节与根目录 [NOTICE](./NOTICE)。
+
+## 与 Chrome 文案的冲突说明
+
+- 产品名、简介、单一用途、权限理由应与 Chrome 保持同口径；仅把「Chrome」改为「Edge / Microsoft Edge」。
+- 两边版本号必须同为 `0.11.26`；勿一边仍写 `0.10.98`。
+- Edge 包同样经打包脚本剥离 localhost；zip 应含 `LICENSE` / `NOTICE`。
 
 ## 提交检查清单
 
 - [ ] 新 zip 含 `_locales/zh_CN/messages.json` 与 `default_locale: zh_CN`
 - [ ] Store Listings 出现简体中文并 Complete
-- [ ] 中文 Description / 搜索词 / 截图已填
+- [ ] 中文 Description / 搜索词 / 截图已填；版本更新说明已贴
 - [ ] Markets 含目标市场
-- [ ] 隐私与权限表单与 `lookon-privacy.html` 一致
+- [ ] 隐私与权限表单与 `lookon-privacy.html` 及最终 ZIP manifest 一致（含 alarms / unlimitedStorage）
 - [ ] 详情显著说明第三方 AI 会接收页面内容
+- [ ] zip 内 manifest **无** localhost / 127.0.0.1 主机权限
+- [ ] zip 含 `LICENSE` 与 `NOTICE`；不含 `fixtures/` / 测试 / 会话数据

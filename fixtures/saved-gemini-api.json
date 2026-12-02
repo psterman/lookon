@@ -1,0 +1,52 @@
+{
+  "listInner": [
+    null,
+    "CURSOR_PAGE_2",
+    [
+      ["c_aaa111", "Short chat", null, null, null, [1700000000, 0]],
+      ["c_bbb222", "Long chat", null, null, null, [1700001000, 500000000]]
+    ]
+  ],
+  "listInnerLast": [
+    null,
+    null,
+    [
+      ["c_ccc333", "Older chat", null, null, null, [1690000000, 0]]
+    ]
+  ],
+  "bodyInnerPage1": [
+    [
+      [
+        ["c_bbb222", "r_new"],
+        ["c_bbb222", "r_mid", "rc_new"],
+        [["Newest user"]],
+        [[["rc_new", ["Newest assistant reply"]]]],
+        [1700002000, 0]
+      ],
+      [
+        ["c_bbb222", "r_mid"],
+        ["c_bbb222", "r_old", "rc_mid"],
+        [["Middle user"]],
+        [[["rc_mid", ["Middle assistant reply"]], ["rc_alt", ["Abandoned draft"]]]],
+        [1700001500, 0]
+      ]
+    ],
+    "BODY_CURSOR_1"
+  ],
+  "bodyInnerPage2": [
+    [
+      [
+        ["c_bbb222", "r_old"],
+        ["c_bbb222", null, "rc_old"],
+        [["Oldest user"]],
+        [[["rc_old", ["Oldest assistant reply"]]]],
+        [1700001000, 0]
+      ]
+    ],
+    null
+  ],
+  "bodyEmpty": [[], null],
+  "bodyBad": { "not": "array" },
+  "batchListText": ")]}'\n18\n[[\"wrb.fr\",\"MaZiqc\",\"[null,\\\"CURSOR_PAGE_2\\\",[[\\\"c_aaa111\\\",\\\"Short chat\\\",null,null,null,[1700000000,0]]]]\",null,null,null,\"generic\"]]\n",
+  "batchBodyText": ")]}'\n12\n[[\"wrb.fr\",\"hNvQHb\",\"[[[ [\\\"c_bbb222\\\",\\\"r1\\\"], [\\\"c_bbb222\\\",null,\\\"rc1\\\"], [[\\\"Hi\\\"]], [[[\\\"rc1\\\",[\\\"Hello\\\"]]]], [1700000000,0] ]], null]\",null,null,null,\"generic\"]]\n"
+}

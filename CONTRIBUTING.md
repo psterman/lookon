@@ -1,0 +1,64 @@
+# 参与贡献
+
+感谢你愿意改进 **过目（Lookon）**。本仓库是 Chrome / Edge Manifest V3 扩展，侧载即可试用。
+
+## 开发环境
+
+- 最新稳定版 Chrome 或 Edge
+- Node.js 18+（仅跑测试与商店打包脚本；扩展本身不依赖 npm 运行）
+
+## 侧载调试
+
+1. 打开 `chrome://extensions`（Edge：`edge://extensions`）
+2. 开启「开发者模式」
+3. 「加载已解压的扩展程序」→ 选择本仓库**根目录**（含 `manifest.json`）
+4. 改代码后点扩展卡片上的「重新加载」，再刷新目标网页
+
+侧栏：点工具栏图标，或快捷键 `Alt+K`。
+
+## 跑测试
+
+仓库根目录下的 `test-*.mjs` 多为无构建、直接可跑的 Node 单测：
+
+```bash
+node test-chat-prefs.mjs
+node test-saved-core.mjs
+```
+
+改动相关模块时，请至少跑通触及的那几个测试文件。
+
+## 商店包（维护者）
+
+```bash
+node scripts/package-lookon-store.mjs          # Chrome zip → artifacts/
+node scripts/package-lookon-store.mjs --edge   # Edge zip
+```
+
+脚本会剥离 `localhost` 主机权限，并排除测试、`docs`、`fixtures`、`node_modules` 等。日常贡献**不必**打商店包。
+
+## 提交建议
+
+- 一次 PR 尽量只做一件事（修 bug / 加能力 / 文档）
+- 说明「为什么」比罗列文件名更重要
+- 不要提交：`node_modules/`、`artifacts/`、`.codegraph/`、临时探针目录、个人密钥或会话数据
+- 新增用户可见文案时，同步改 `i18n.js`（及已有其它语言条目）
+- 涉及权限、`host_permissions`、隐私文案时，请同步核对 `STORE_LISTING.md` / `CHROME_PRIVACY_DASHBOARD.md`
+
+## 行为边界
+
+- 用户正文只发往**用户选定**的通道；不要加入隐蔽遥测或未说明的外传
+- 公共免 Key 通道是第三方服务，文档里不要写成「官方自建模型」
+- 对外文案可写 Apache-2.0 开源；不要写成 MIT，也不要暗示所有第三方图标 / fixtures 同属本项目原创（见 [NOTICE](./NOTICE)）
+
+## 许可与贡献默认条款
+
+本仓库以 [Apache License 2.0](./LICENSE) 发布。除非你在提交时**明确另行声明**，向本仓库提交的贡献（Issue 补丁、PR、补丁邮件等）默认按 Apache-2.0 授权，与 Apache-2.0 §5（Submission of Contributions）一致。
+
+早期**不要求**签署 CLA。若将来需要集中版权、处理企业贡献或保留重新授权能力，再单独引入 CLA，并提前公告。
+
+请勿提交：用户会话数据、密钥、商店/发布凭据、`artifacts/` 构建产物，以及不应公开的隐私内容。第三方资产与商标边界见 [NOTICE](./NOTICE)。
+
+## 提问与 PR
+
+- Bug / 需求：GitHub Issues → https://github.com/psterman/lookon/issues
+- 安全问题：见 [SECURITY.md](./SECURITY.md)

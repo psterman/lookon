@@ -28,7 +28,7 @@ assert.ok(en[descKey].message.length > 10);
 assert.ok([...zh[nameKey].message].length <= 45);
 assert.ok([...zh[descKey].message].length <= 132);
 
-const pkg = readFileSync(join(dir, '..', '..', 'scripts', 'package-lookon-store.mjs'), 'utf8');
+const pkg = readFileSync(join(dir, 'scripts', 'package-lookon-store.mjs'), 'utf8');
 assert.match(pkg, /default_locale/);
 assert.match(pkg, /_locales/);
 assert.match(pkg, /__MSG_/);

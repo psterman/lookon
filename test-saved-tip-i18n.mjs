@@ -22,6 +22,7 @@ const need = [
   'askQuoteNeedPanel',
   'askQuoteSent',
   'askQuoteDraft',
+  'reviewQuote',
   'noAnswer',
   'youSaid',
   'aiSaid',

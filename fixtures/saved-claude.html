@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Local Claude.ai structure sample</title>
+  <style>
+    body {
+      font: 16px system-ui;
+      max-width: 720px;
+      margin: 30px auto;
+      padding: 16px;
+    }
+    [data-testid='user-message'],
+    [data-testid='assistant-message'] {
+      padding: 12px;
+      border-bottom: 1px solid #ddd;
+    }
+  </style>
+  <main>
+    <div data-test-render-count="1">
+      <div data-testid="user-message">How does Claude catalog keywords 123 work?</div>
+    </div>
+    <div data-test-render-count="2">
+      <div data-testid="assistant-message">
+        <div class="standard-markdown"><p>Claude keeps Hello WORLD 123 on the rail.</p></div>
+      </div>
+    </div>
+    <div data-test-render-count="3">
+      <div data-testid="user-message">Second turn: jump back?</div>
+    </div>
+    <div data-test-render-count="4">
+      <div data-testid="assistant-message">
+        <div class="standard-markdown"><p>Use the glowing rail to jump turns.</p></div>
+      </div>
+    </div>
+  </main>
+</html>

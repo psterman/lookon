@@ -33,7 +33,7 @@ assert.doesNotMatch(fabPrefs[0], /fab-catalog-stage/);
 assert.doesNotMatch(fabPrefs[0], /data-fab-rail/);
 assert.doesNotMatch(fabPrefs[0], /fab-demo-copy/);
 assert.match(fabPrefs[0], /pfab-menu/);
-assert.match(html, /\.pfab-menu\s*\{[\s\S]*?background:\s*#111827/);
+assert.match(html, /\.pfab-menu\s*\{[\s\S]*?background:\s*rgba\(24,29,24/);
 
 assert.match(js, /selBarDemoCtrl/);
 assert.match(js, /pageFabDemoCtrl/);

@@ -8,15 +8,22 @@ const {
   buildExportBundle,
   parseImportBundle,
   formatExportMarkdown,
+  formatExportTxt,
   locateStrength,
   batchFolderTitle,
   sameChatUrl,
 } = LookonSavedCore;
 assert.ok(POINTER_PLATFORMS.has('chatgpt') && POINTER_PLATFORMS.has('gemini'));
 assert.ok(POINTER_PLATFORMS.has('deepseek') && POINTER_PLATFORMS.has('doubao') && POINTER_PLATFORMS.has('yuanbao'));
+assert.ok(POINTER_PLATFORMS.has('claude'));
+assert.ok(POINTER_PLATFORMS.has('qwen'));
+assert.ok(!POINTER_PLATFORMS.has('codebuddy'));
 const { platformFromUrl, resolvePlatform } = LookonSavedCore;
 assert.equal(platformFromUrl('https://chat.deepseek.com/a/chat/s/x'), 'deepseek');
 assert.equal(platformFromUrl('https://www.doubao.com/chat/x'), 'doubao');
+assert.equal(platformFromUrl('https://claude.ai/chat/x'), 'claude');
+assert.equal(platformFromUrl('https://chat.qwen.ai/c/x'), 'qwen');
+assert.equal(platformFromUrl('http://127.0.0.1:7890/'), null);
 assert.equal(
   resolvePlatform({ platform: 'selection', kind: 'pointer', url: 'https://yuanbao.tencent.com/chat/x' }),
   'yuanbao',
@@ -89,6 +96,8 @@ assert.equal(
   false,
 );
 assert.match(formatExportMarkdown([record]), /Rust|连续关键词|messageId/);
+assert.match(formatExportTxt([record]), /Rust|连续关键词|messageId/);
+assert.doesNotMatch(formatExportTxt([record]), /^# |^## /m);
 
 const candidate = {
   text: longBody,

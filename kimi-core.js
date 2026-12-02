@@ -15,6 +15,25 @@ export function isMagicQuestion(q) {
   return /^__[a-z0-9_]+__$/i.test(String(q || '').trim());
 }
 
+/**
+ * Page-grounded ask when: auto interpret, explicit groundPage, selection/quote,
+ * or builtin magic tokens / empty (defaults to summarize).
+ * Plain composer text without selection → free ask.
+ */
+export function shouldGroundOnPage(question, opts = {}) {
+  if (opts && opts.auto) return true;
+  if (opts && opts.groundPage === true) return true;
+  if (opts && opts.groundPage === false) return false;
+  if (String((opts && opts.selectionText) || '').trim()) return true;
+  if (String((opts && opts.quoteTitle) || '').trim()) return true;
+  if (Array.isArray(opts && opts.quoteTabs) && opts.quoteTabs.length) return true;
+  if (Array.isArray(opts && opts.quoteTabIds) && opts.quoteTabIds.length) return true;
+  if (Array.isArray(opts && opts.quoteFiles) && opts.quoteFiles.length) return true;
+  const q = String(question || '').trim();
+  if (!q || isMagicQuestion(q)) return true;
+  return false;
+}
+
 /** Model instruction language: keep native packs; fallback en. */
 export function promptLang(lang) {
   if (
@@ -131,8 +150,12 @@ export function allBuiltinInstructionTexts(question) {
     .filter(Boolean);
 }
 
-export function buildPrompt({ title, text, question, lang }) {
+export function buildPrompt({ title, text, question, lang, freeAsk }) {
   const L = promptLang(lang);
+  const q0 = String(question || '').trim();
+  if (freeAsk) {
+    return q0;
+  }
   const body = truncateBody(text);
   const untitled =
     L === 'en' || L === 'es' || L === 'ru'
@@ -472,6 +495,7 @@ export async function chatOnce({
   messages,
   content,
   lang,
+  freeAsk = false,
   onDelta,
   timeoutMs,
   fetchImpl = fetch,
@@ -493,7 +517,7 @@ export async function chatOnce({
   } else if (Array.isArray(messages) && messages.length) {
     prompt = promptFromMessages(messages);
   } else {
-    prompt = buildPrompt({ title, text, question, lang });
+    prompt = buildPrompt({ title, text, question, lang, freeAsk });
   }
   const answer = await streamCompletion(tokens.accessToken, id, prompt, fetchImpl, {
     onDelta,

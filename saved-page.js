@@ -1,13 +1,36 @@
 (() => {
   // Isolated world only. Do not touch the page until saved:enable — and never mutate
   // React/Angular chat trees (that white-screens fragile SPAs).
+  const LOOKON_SAVED_BUILD = '20261202-fab-edge-material';
   const bag = globalThis.LookonSavedAdapters || {};
   const adapters = () =>
-    [bag.kimi, bag.chatgpt, bag.gemini, bag.deepseek, bag.doubao, bag.yuanbao].filter(Boolean);
+    [
+      bag.kimi,
+      bag.chatgpt,
+      bag.gemini,
+      bag.deepseek,
+      bag.dsh,
+      bag.doubao,
+      bag.yuanbao,
+      bag.workbuddy,
+      bag.minimax,
+      bag.claude,
+      bag.qwen,
+      bag.perplexity,
+    ].filter(Boolean);
   const adapterFor = (url = location.href) => adapters().find((a) => a.supports?.(url)) || null;
   if (!adapters().length) return;
-  // After adapters exist: refuse re-entry (re-inject would stack intervals and upset themes).
-  if (globalThis.__lookonSavedPage) return;
+  // Same build already live — keep running (adapters bag may still have been refreshed above).
+  if (globalThis.__lookonSavedBuild === LOOKON_SAVED_BUILD && globalThis.__lookonSavedPage) return;
+  // New build / first inject: shut down any prior instance so intervals do not stack.
+  if (typeof globalThis.__lookonSavedShutdown === 'function') {
+    try {
+      globalThis.__lookonSavedShutdown();
+    } catch {
+      /* ignore */
+    }
+  }
+  globalThis.__lookonSavedBuild = LOOKON_SAVED_BUILD;
   globalThis.__lookonSavedPage = true;
 
   let lang = 'en';
@@ -22,6 +45,8 @@
   let railActive = -1;
   let railTipIndex = -1;
   let tipHideTimer = 0;
+  /** Live catalog tip controller — set while tip is an open is-catalog panel. */
+  let catalogCtl = null;
 
   function relatedInside(root, related) {
     if (!root || !related) return false;
@@ -30,6 +55,24 @@
     } catch {
       return false;
     }
+  }
+
+  function pointerInRailOrTip(related) {
+    return relatedInside(ui?.rail, related) || relatedInside(ui?.tip, related);
+  }
+
+  function cancelTipHide() {
+    if (tipHideTimer) {
+      clearTimeout(tipHideTimer);
+      tipHideTimer = 0;
+    }
+  }
+
+  function catalogIsOpen() {
+    const tip = ui?.tip;
+    return Boolean(
+      tip && !tip.hidden && tip.classList.contains('is-catalog') && catalogCtl?.paintFocus,
+    );
   }
 
   const labels = () => {
@@ -57,22 +100,60 @@
       gemini: 'Gemini',
       kimi: 'Kimi',
       deepseek: 'DeepSeek',
+      dsh: 'DeepSeek Harness',
       doubao: 'Doubao',
       yuanbao: 'Yuanbao',
+      workbuddy: 'WorkBuddy',
+      minimax: 'MiniMax',
+      claude: 'Claude',
+      qwen: 'Qwen',
+      perplexity: 'Perplexity',
     };
     if (map[id]) return map[id];
     return id ? id.charAt(0).toUpperCase() + id.slice(1) : 'AI';
   }
 
+  function agentFamilyId(raw = adapterFor()?.id) {
+    const id = String(raw || '').trim();
+    if (id === 'codex' || id === 'chatgpt') return 'chatgpt';
+    if (id === 'doubao_agent') return 'doubao';
+    return id;
+  }
+
+  /** Remember this product so the session library shows its icon (lazy rail). */
+  function markCurrentAgentVisited() {
+    const family = agentFamilyId();
+    if (!family) return;
+    runtimeSend({ type: 'saved:markAgentVisited', family }).catch(() => {});
+  }
+
   function ensureUi() {
     if (ui?.host?.isConnected) return ui;
+    // SPA/React often replaces body nodes — host disconnects without tearDown.
+    // Drop stale drag wiring or the new fab mounts with fabDragWired=true and no listeners.
+    try {
+      if (typeof fabDragUnwire === 'function') fabDragUnwire();
+    } catch {
+      /* ignore */
+    }
+    fabDragWired = false;
+    fabDragWiredEl = null;
+    fabDragState = null;
+    if (ui?.host) {
+      try {
+        ui.host.remove();
+      } catch {
+        /* ignore */
+      }
+    }
+    ui = null;
     if (!document.body) return null;
     // Homepage / non-chat: never mount hosts (SPA blank-screen risk).
     if (!adapterFor()) return null;
     // Tear orphan hosts (inject race / prior instance) so Kimi never stacks two rails.
     try {
       document.querySelectorAll('.lookon-saved-host').forEach((n) => {
-        if (n !== ui?.host) n.remove();
+        n.remove();
       });
     } catch {
       /* ignore */
@@ -84,9 +165,10 @@
     // Default light until lookon_appearance resolves (matches sidepanel default).
     host.className = 'lookon-saved-host is-fab-light';
     host.dataset.lookonSaved = 'true';
+    // Max z-index: coexist with Voyager (and similar) overlays that also float at ~2^31-1.
     host.setAttribute(
       'style',
-      'position:fixed;inset:0;width:auto;height:auto;z-index:2147483646;pointer-events:none;background:transparent;border:0;margin:0;padding:0;',
+      'position:fixed;inset:0;width:auto;height:auto;z-index:2147483647;pointer-events:none;background:transparent;border:0;margin:0;padding:0;',
     );
     const root = host.attachShadow({ mode: 'open' });
     const style = document.createElement('style');
@@ -94,111 +176,216 @@
       :host { font: 13px/1.4 system-ui, -apple-system, sans-serif; color: #1c3224; }
       * { box-sizing: border-box; }
       .fab, .fab-wrap, .fab-menu, .panel, .toast, .load, .rail, .tip,
-      .tip-side, .tip-head, .tip-save-all, .tip-catalog, .tip-row, .tip-acts, .tip-acts button, .tip-ask {
+      .tip-side, .tip-head, .tip-catalog, .tip-row, .tip-acts, .tip-acts button, .tip-ask {
         pointer-events: auto;
       }
       .shell {
         position: fixed; right: 4px; bottom: 88px;
         display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
+        pointer-events: none;
       }
-      .fab-wrap { position: relative; width: 40px; height: 40px; }
+      .shell .panel, .shell .load { pointer-events: auto; }
+      .fab-wrap {
+        position: fixed; width: 40px; height: 40px; z-index: 2147483647; pointer-events: auto;
+      }
+      .fab-wrap.is-left .fab-menu { right: auto; left: 0; transform-origin: bottom left; }
+      .fab-wrap.is-left .fab-float-ask { right: auto; left: 0; }
+      /*
+       * Edge adsorb: Apple/Material soft light — diffuse ambient bloom + thin specular,
+       * no hard bar. Strength via --edge-op / --edge-h / --edge-blur (JS proximity).
+       */
+      .edge-guide {
+        position: fixed; top: 0; width: var(--edge-w, 22px); height: var(--edge-h, 52px);
+        pointer-events: none; z-index: 2147483646;
+        opacity: 0; visibility: hidden;
+        border-radius: 999px;
+        /* Specular core (Material tonal) */
+        background:
+          radial-gradient(
+            120% 80% at var(--edge-hot, 0%) 50%,
+            rgba(187, 247, 208, 0.95) 0%,
+            rgba(74, 222, 128, 0.55) 28%,
+            rgba(34, 197, 94, 0.18) 58%,
+            transparent 78%
+          );
+        filter: blur(var(--edge-blur, 7px));
+        /* Apple-like spring settle; Material emphasized decelerate feel */
+        transition:
+          opacity .22s cubic-bezier(.22, 1, .36, 1),
+          top .18s cubic-bezier(.22, 1, .36, 1),
+          width .22s cubic-bezier(.22, 1, .36, 1),
+          height .22s cubic-bezier(.22, 1, .36, 1),
+          filter .22s cubic-bezier(.22, 1, .36, 1);
+        will-change: opacity, top, filter;
+      }
+      .edge-guide.is-on { opacity: var(--edge-op, 0.4); visibility: visible; }
+      .edge-guide.is-left {
+        left: -2px; right: auto; --edge-hot: 0%;
+        mask-image: linear-gradient(90deg, #000 0%, #000 18%, transparent 92%);
+        -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 18%, transparent 92%);
+      }
+      .edge-guide.is-right {
+        right: -2px; left: auto; --edge-hot: 100%;
+        mask-image: linear-gradient(270deg, #000 0%, #000 18%, transparent 92%);
+        -webkit-mask-image: linear-gradient(270deg, #000 0%, #000 18%, transparent 92%);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .edge-guide { transition: opacity .12s linear; }
+        .fab { transition: none !important; }
+      }
       .fab {
         display: inline-flex; align-items: center; justify-content: center;
         width: 40px; height: 40px; padding: 0;
-        border-radius: 999px; border: 0; cursor: pointer;
+        border-radius: 999px; border: 0; cursor: grab;
         background: transparent; overflow: visible;
         filter: drop-shadow(0 2px 4px rgba(15,40,25,.28));
+        touch-action: none; user-select: none;
+        transform: translate3d(var(--attract-x, 0px), 0, 0) scale(var(--attract-s, 1));
+        transition:
+          transform .2s cubic-bezier(.22, 1, .36, 1),
+          filter .2s cubic-bezier(.22, 1, .36, 1);
+      }
+      .fab:active, .fab.is-drag { cursor: grabbing; }
+      .fab.is-attract {
+        filter:
+          drop-shadow(0 2px 4px rgba(15,40,25,.28))
+          drop-shadow(0 0 calc(4px + 10px * var(--attract-g, 0)) rgba(34, 197, 94, calc(0.15 + 0.35 * var(--attract-g, 0))));
       }
       .fab svg { width: 40px; height: 40px; display: block; pointer-events: none; }
       .fab:focus-visible { outline: 3px solid #9ad0ad; outline-offset: 2px; }
       .fab[disabled] { opacity: .65; }
+      /* Green-gray hover menu — mirrors sidepanel --bg/--ink/--shadow, not flat iOS gray. */
       .fab-menu {
         display: none; position: absolute; bottom: 48px; right: 0;
-        flex-direction: column; gap: 4px; padding: 6px; min-width: 148px;
-        border-radius: 12px; background: #111827; color: #fff;
-        box-shadow: 0 8px 24px rgba(0,0,0,.28); z-index: 4;
+        flex-direction: column; gap: 2px; padding: 6px; min-width: 168px;
+        border-radius: 16px;
+        background: rgba(24,29,24,.92); color: #edf2ed; border: 0;
+        box-shadow: 0 18px 48px rgba(0,0,0,.45), 0 2px 8px rgba(0,0,0,.2);
+        backdrop-filter: blur(22px) saturate(1.35);
+        -webkit-backdrop-filter: blur(22px) saturate(1.35);
+        z-index: 4;
       }
       .fab-menu.is-on { display: flex; }
       .fab-menu.is-on { animation: lookon-menu-in .22s cubic-bezier(.22,1,.36,1); transform-origin: bottom right; }
       .fab-menu.is-on button { animation: lookon-command-in .24s both cubic-bezier(.22,1,.36,1); }
-      .fab-menu.is-on button:nth-child(2) { animation-delay: .025s; }
-      .fab-menu.is-on button:nth-child(3) { animation-delay: .05s; }
-      .fab-menu.is-on button:nth-child(4) { animation-delay: .075s; }
-      .fab-menu.is-on button:nth-child(5) { animation-delay: .1s; }
+      .fab-menu.is-on button:nth-child(2) { animation-delay: .02s; }
+      .fab-menu.is-on button:nth-child(3) { animation-delay: .04s; }
+      .fab-menu.is-on button:nth-child(4) { animation-delay: .06s; }
+      .fab-menu.is-on button:nth-child(5) { animation-delay: .08s; }
       @keyframes lookon-menu-in { from { opacity: 0; transform: translateY(6px) scale(.96); } to { opacity: 1; transform: none; } }
-      @keyframes lookon-command-in { from { opacity: 0; transform: translateX(7px); } to { opacity: 1; transform: none; } }
+      @keyframes lookon-command-in { from { opacity: 0; transform: translateX(6px); } to { opacity: 1; transform: none; } }
       @media (prefers-reduced-motion: reduce) { .fab-menu.is-on, .fab-menu.is-on button { animation: none; } }
       .fab-menu button {
-        appearance: none; border: 0; border-radius: 8px; padding: 8px 10px; cursor: pointer;
-        background: #1f2937; color: #fff; font: 600 12px system-ui, sans-serif;
-        text-align: left; white-space: nowrap;
-        transition: background .18s ease, color .18s ease, border-color .18s ease, transform .12s ease;
+        appearance: none; border: 0; border-radius: 10px; padding: 10px 12px; cursor: pointer;
+        background: transparent; color: #edf2ed;
+        font: 510 13px/1.25 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+        text-align: center; white-space: nowrap;
+        transition: background .16s ease, color .16s ease, transform .1s ease;
       }
-      .fab-menu button:hover { background: #374151; }
-      .fab-menu button:active { transform: scale(.98); }
-      .fab-menu button.is-import {
-        background: #374151; color: #fff; font-weight: 700; box-shadow: inset 3px 0 0 #9ca3af;
+      .fab-menu button:hover { background: rgba(97,200,142,.16); color: #fff; }
+      .fab-menu button:active { transform: scale(.985); }
+      .fab-menu button:focus-visible { outline: 2px solid rgba(97,200,142,.7); outline-offset: 1px; }
+      .fab-menu button.is-import { font-weight: 560; }
+      .fab-menu button.is-catalog-command { font-weight: 560; text-align: center; }
+      .fab-menu button.is-catalog-command::after {
+        content: 'AI'; display: inline; vertical-align: super; margin-left: 2px;
+        color: rgba(237,242,237,.5); font-size: 9px; font-weight: 620;
+        letter-spacing: .02em; line-height: 0;
       }
-      .fab-menu button.is-import:hover { background: #4b5563; }
-      .fab-menu button.is-catalog-command { background: #374151; color: #f9fafb; box-shadow: inset 3px 0 0 #9ca3af; }
-      .fab-menu button.is-catalog-command::after { content: 'AI'; float: right; margin-left: 12px; color: #d1d5db; font-size: 10px; font-weight: 700; letter-spacing: .04em; }
-      .fab-menu button.is-muted { opacity: .85; font-weight: 500; }
-      .fab-menu button.is-plus { text-align: center; font-size: 16px; font-weight: 700; line-height: 1; padding: 6px 10px; }
-      /* FAB menu follows lookon_appearance (default light). Neutral — no green fills. */
+      .fab-menu button.is-muted { font-weight: 520; }
+      .fab-menu button.is-plus {
+        text-align: center; font-size: 12px; font-weight: 560; line-height: 1.2; padding: 9px 12px;
+        margin-top: 2px; color: rgba(237,242,237,.72); background: rgba(255,255,255,.06);
+      }
+      .fab-menu button.is-plus:hover { color: #fff; background: rgba(97,200,142,.18); }
+      .menu-hide {
+        display: flex; gap: 2px; margin-top: 2px; padding: 4px;
+        border-radius: 12px; background: rgba(0,0,0,.22);
+      }
+      .menu-hide button.is-icon {
+        flex: 1; display: flex; align-items: center; justify-content: center;
+        position: relative; padding: 9px 4px; border-radius: 9px;
+        background: transparent; color: rgba(237,242,237,.7); overflow: visible;
+      }
+      .menu-hide button.is-icon:hover { background: rgba(97,200,142,.16); color: #fff; }
+      .menu-hide button.is-icon svg { display: block; overflow: visible; }
+      .menu-hide button.is-icon[data-tip]::after {
+        content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%;
+        transform: translateX(-50%); padding: 5px 8px; border-radius: 8px; white-space: nowrap;
+        pointer-events: none; background: #173b27; color: #f9fafb;
+        font: 520 11px/1.2 -apple-system, system-ui, sans-serif;
+        box-shadow: 0 6px 18px rgba(12,37,26,.28); opacity: 0; transition: opacity .14s ease; z-index: 5;
+      }
+      .menu-hide button.is-icon[data-tip]:hover::after,
+      .menu-hide button.is-icon[data-tip]:focus-visible::after { opacity: 1; }
+      /* FAB menu follows lookon_appearance (default light). Soft green-gray panel + pill rows. */
       :host(.is-fab-light) .fab-menu {
-        background: #fff; color: #111827;
-        border: 1px solid #e5e7eb; box-shadow: 0 8px 24px rgba(15,23,42,.12);
+        background: rgba(247,249,247,.94); color: #172019; border: 0;
+        box-shadow: 0 18px 48px rgba(22,65,42,.16), 0 2px 8px rgba(22,65,42,.06);
       }
-      :host(.is-fab-light) .fab-menu button {
-        background: #f3f4f6; color: #111827;
-      }
-      :host(.is-fab-light) .fab-menu button:hover { background: #e5e7eb; }
-      :host(.is-fab-light) .fab-menu button.is-import {
-        background: #fff; color: #111827; border: 1px solid #d1d5db; box-shadow: inset 3px 0 0 #6b7280;
-      }
-      :host(.is-fab-light) .fab-menu button.is-import:hover { background: #f9fafb; }
-      :host(.is-fab-light) .fab-menu button.is-catalog-command {
-        background: #fff; color: #111827; border: 1px solid #d1d5db; box-shadow: inset 3px 0 0 #6b7280;
-      }
-      :host(.is-fab-light) .fab-menu button.is-catalog-command::after { color: #6b7280; }
-      :host(.is-fab-light) .fab-prompts { background: #f9fafb; }
-      :host(.is-fab-light) .fab-prompts-empty { color: #6b7280; }
+      :host(.is-fab-light) .fab-menu button { background: transparent; color: #172019; }
+      :host(.is-fab-light) .fab-menu button:hover { background: rgba(22,163,74,.1); color: #14532d; }
+      :host(.is-fab-light) .fab-menu button:focus-visible { outline-color: #22c55e; }
+      :host(.is-fab-light) .fab-menu button.is-import { background: transparent; }
+      :host(.is-fab-light) .fab-menu button.is-import:hover { background: rgba(22,163,74,.1); }
+      :host(.is-fab-light) .fab-menu button.is-catalog-command { background: transparent; }
+      :host(.is-fab-light) .fab-menu button.is-catalog-command::after { color: #8c958d; }
+      :host(.is-fab-light) .fab-menu button.is-plus { color: #667067; background: rgba(238,241,236,.9); }
+      :host(.is-fab-light) .fab-menu button.is-plus:hover { color: #15803d; background: rgba(22,163,74,.12); }
+      :host(.is-fab-light) .menu-hide { background: rgba(23,65,40,.05); }
+      :host(.is-fab-light) .menu-hide button.is-icon { background: transparent; color: #667067; }
+      :host(.is-fab-light) .menu-hide button.is-icon:hover { background: rgba(22,163,74,.12); color: #15803d; }
+      :host(.is-fab-light) .menu-hide button.is-icon[data-tip]::after { background: #173b27; color: #f9fafb; }
+      :host(.is-fab-light) .fab-prompts { background: rgba(23,65,40,.05); }
+      :host(.is-fab-light) .fab-prompts-empty { color: #667067; }
       :host(.is-fab-light) .fab-float-ask {
-        background: #fff; color: #111827; border: 1px solid #e5e7eb;
-        box-shadow: 0 8px 24px rgba(15,23,42,.12);
+        background: rgba(247,249,247,.96); color: #172019; border: 0;
+        box-shadow: 0 18px 48px rgba(22,65,42,.14);
+        backdrop-filter: blur(20px) saturate(1.35);
+        -webkit-backdrop-filter: blur(20px) saturate(1.35);
       }
-      :host(.is-fab-light) .fab-float-quote { color: #6b7280; }
+      :host(.is-fab-light) .fab-float-quote { color: #667067; border-left-color: #16a34a; }
       :host(.is-fab-light) .fab-float-input {
-        background: #f9fafb; color: #111827; border: 1px solid #e5e7eb;
+        background: rgba(238,241,236,.95); color: #172019; border: 0;
       }
-      :host(.is-fab-light) .fab-float-input::placeholder { color: #9ca3af; }
+      :host(.is-fab-light) .fab-float-input::placeholder { color: #8c958d; }
+      :host(.is-fab-light) .fab-float-send { background: #16a34a; color: #fff; }
+      :host(.is-fab-light) .fab-float-send:hover { background: #15803d; }
       .fab-prompts {
-        display: flex; flex-direction: column; gap: 3px; margin: 2px 0 0; padding: 4px;
-        border-radius: 8px; background: #0b1220;
+        display: flex; flex-direction: column; gap: 2px; margin: 2px 0; padding: 4px;
+        border-radius: 12px; background: rgba(0,0,0,.28);
       }
       .fab-prompts[hidden] { display: none !important; }
-      .fab-prompts button { font-weight: 500; padding: 7px 9px; }
-      .fab-prompts-empty { padding: 6px 8px; color: #9ca3af; font-size: 11px; }
+      .fab-prompts button { font-weight: 500; padding: 9px 12px; border-radius: 8px; }
+      .fab-prompts-empty { padding: 6px 8px; color: rgba(237,242,237,.55); font-size: 11px; }
       .fab-float-ask {
         display: none; position: absolute; bottom: 48px; right: 0; width: min(280px, 72vw);
-        flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px;
-        background: #111827; color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.28); z-index: 5;
+        flex-direction: column; gap: 8px; padding: 10px; border-radius: 16px;
+        background: rgba(24,29,24,.94); color: #edf2ed;
+        border: 0;
+        box-shadow: 0 18px 48px rgba(0,0,0,.42);
+        backdrop-filter: blur(20px) saturate(1.35);
+        -webkit-backdrop-filter: blur(20px) saturate(1.35);
+        z-index: 5;
       }
       .fab-float-ask.is-on { display: flex; }
       .fab-float-quote {
-        font-size: 11px; line-height: 1.35; color: #9ca3af; border-left: 2px solid #6ee7a0;
+        font-size: 11px; line-height: 1.35; color: rgba(237,242,237,.55); border-left: 2px solid #61c88e;
         padding: 2px 0 2px 8px; max-height: 2.7em; overflow: hidden;
       }
       .fab-float-row { display: flex; gap: 6px; align-items: center; }
       .fab-float-input {
-        flex: 1; min-width: 0; appearance: none; border: 0; border-radius: 8px; padding: 8px 10px;
-        background: #1f2937; color: #fff; font: 12px/1.3 system-ui, sans-serif;
+        flex: 1; min-width: 0; appearance: none; border: 0; border-radius: 10px; padding: 8px 10px;
+        background: rgba(255,255,255,.08); color: #edf2ed; font: 12px/1.3 system-ui, sans-serif;
       }
-      .fab-float-input::placeholder { color: #9ca3af; }
+      .fab-float-input::placeholder { color: rgba(237,242,237,.4); }
       .fab-float-send {
-        appearance: none; border: 0; border-radius: 8px; padding: 8px 10px; cursor: pointer;
-        background: #15803d; color: #fff; font: 600 12px system-ui, sans-serif; white-space: nowrap;
+        appearance: none; border: 0; border-radius: 10px; padding: 8px 10px; cursor: pointer;
+        background: #3d9b68; color: #fff; font: 560 12px system-ui, sans-serif; white-space: nowrap;
+        transition: background .18s ease, transform .12s ease;
       }
+      .fab-float-send:hover { background: #4aad76; }
+      .fab-float-send:active { transform: scale(.98); }
       /* Workbuddy-style side pills — high contrast on ChatGPT dark canvas. */
       .rail {
         position: fixed; top: 50%; right: 8px; transform: translateY(-50%);
@@ -206,6 +393,14 @@
         max-height: min(72vh, 560px); overflow-y: auto; overflow-x: visible;
         padding: 14px 6px 14px 14px; scrollbar-width: none;
         z-index: 3;
+      }
+      :host([data-rail-pos="top"]) .rail {
+        top: max(72px, 10vh); bottom: auto; transform: none;
+        max-height: min(58vh, 480px);
+      }
+      :host([data-rail-pos="bottom"]) .rail {
+        top: auto; bottom: max(72px, 10vh); transform: none;
+        max-height: min(58vh, 480px);
       }
       .rail::-webkit-scrollbar { display: none; }
       .rail[hidden] { display: none !important; }
@@ -326,16 +521,33 @@
         display: flex; flex-direction: row; align-items: stretch; gap: 0;
         overflow: hidden;
       }
+      :host([data-rail-pos="top"]) .tip.is-catalog {
+        top: max(48px, 8vh); bottom: auto;
+        transform: translateX(6px);
+        max-height: min(70vh, 560px);
+      }
+      :host([data-rail-pos="top"]) .tip.is-catalog.is-on {
+        transform: translateX(0);
+      }
+      :host([data-rail-pos="bottom"]) .tip.is-catalog {
+        top: auto; bottom: max(48px, 8vh);
+        transform: translateX(6px);
+        max-height: min(70vh, 560px);
+      }
+      :host([data-rail-pos="bottom"]) .tip.is-catalog.is-on {
+        transform: translateX(0);
+      }
       .tip-detail {
         flex: 1 1 56%; min-width: 0; overflow-y: auto; overflow-x: hidden;
         padding: var(--cat-pad, 14px) calc(var(--cat-pad, 14px) + 2px) calc(var(--cat-pad, 14px) + 2px);
         text-align: left;
         background: #f7faf8; border-right: 1px solid #d7e4da;
+        --cat-page-sb: 6px;
         scrollbar-width: thin;
         scrollbar-color: transparent transparent;
         transition: scrollbar-width .12s ease;
       }
-      .tip-detail::-webkit-scrollbar { width: 6px; transition: width .12s ease; }
+      .tip-detail::-webkit-scrollbar { width: var(--cat-page-sb, 6px); transition: width .12s ease; }
       .tip-detail::-webkit-scrollbar-track { background: transparent; }
       .tip-detail::-webkit-scrollbar-thumb {
         background: transparent;
@@ -348,7 +560,10 @@
       .tip-detail.is-scrolling::-webkit-scrollbar-thumb {
         background: rgba(90,114,98,.42);
       }
-      .tip-detail.is-scroll-grab::-webkit-scrollbar { width: 3px; }
+      :host([data-cat-display="compact"]) .tip-detail { --cat-page-sb: 3px; }
+      :host([data-cat-display="normal"]) .tip-detail { --cat-page-sb: 6px; }
+      :host([data-cat-display="detail"]) .tip-detail { --cat-page-sb: 10px; }
+      .tip-detail.is-scroll-grab { --cat-page-sb: 3px; }
       .tip-detail.is-scroll-grab {
         scrollbar-width: thin;
         scrollbar-color: rgba(90,114,98,.62) transparent;
@@ -356,7 +571,7 @@
       .tip-detail.is-scroll-grab::-webkit-scrollbar-thumb {
         background: rgba(90,114,98,.62);
       }
-      /* Left detail = same typography language as tip-row, driven by catalog style vars. */
+      /* Left detail = page surface typography. */
       .tip-detail-q {
         margin: 0 0 12px;
         font: 650 calc(var(--cat-fs, 12.5px) + 1.5px)/var(--cat-lh, 1.45) system-ui, sans-serif;
@@ -373,6 +588,7 @@
         padding: calc(var(--cat-pad, 14px) * 0.7) calc(var(--cat-pad, 14px) * 0.8);
       }
       :host([data-cat-display="compact"]) .tip-detail-q { margin-bottom: 8px; }
+      :host([data-cat-display="compact"]) .tip-detail-a { display: none; }
       :host([data-cat-display="detail"]) .tip-detail {
         padding: calc(var(--cat-pad, 14px) * 1.15) calc(var(--cat-pad, 14px) + 4px);
       }
@@ -391,12 +607,6 @@
         gap: 8px; margin: 0 4px 4px;
       }
       .tip.is-catalog .tip-kicker { margin: 0; text-align: left; flex: 1; min-width: 0; }
-      .tip-save-all {
-        flex: none; min-height: 28px; padding: 4px 10px; border-radius: 8px;
-        border: 1px solid #2f7a45; background: #e8f6ec; color: #1f5a32;
-        font: 600 11px/1.2 system-ui, sans-serif; cursor: pointer;
-      }
-      .tip-save-all:disabled { opacity: .65; cursor: wait; }
       .tip-acts { flex-wrap: wrap; }
       .tip-acts button { font-size: 11px; padding: 4px 7px; }
       .tip-catalog {
@@ -404,10 +614,11 @@
         flex: 1 1 auto; min-height: 0;
         max-height: none; overflow-y: auto; overflow-x: hidden;
         padding: 2px 6px 2px 2px;
+        --cat-bar-sb: 6px;
         scrollbar-width: thin;
         scrollbar-color: transparent transparent;
       }
-      .tip-catalog::-webkit-scrollbar { width: 6px; transition: width .12s ease; }
+      .tip-catalog::-webkit-scrollbar { width: var(--cat-bar-sb, 6px); transition: width .12s ease; }
       .tip-catalog::-webkit-scrollbar-track { background: transparent; }
       .tip-catalog::-webkit-scrollbar-thumb {
         background: transparent;
@@ -420,19 +631,23 @@
       .tip-catalog.is-scrolling::-webkit-scrollbar-thumb {
         background: rgba(90,114,98,.42);
       }
-      .tip-catalog.is-scroll-grab::-webkit-scrollbar { width: 3px; }
+      :host([data-cat-bar-display="compact"]) .tip-catalog { --cat-bar-sb: 3px; }
+      :host([data-cat-bar-display="normal"]) .tip-catalog { --cat-bar-sb: 6px; }
+      :host([data-cat-bar-display="detail"]) .tip-catalog { --cat-bar-sb: 10px; }
+      .tip-catalog.is-scroll-grab { --cat-bar-sb: 3px; }
       .tip-catalog.is-scroll-grab {
         scrollbar-color: rgba(90,114,98,.62) transparent;
       }
       .tip-catalog.is-scroll-grab::-webkit-scrollbar-thumb {
         background: rgba(90,114,98,.62);
       }
-      /* Floating-bar rows: fixed look — catalog style vars must not spill here. */
+      /* Floating-bar rows: bar surface vars (independent of page detail). */
       .tip-row {
         appearance: none; border: 0; background: transparent; cursor: pointer;
         display: flex; flex-direction: column; align-items: stretch; gap: 4px;
         width: 100%; text-align: right;
-        padding: 8px 10px; border-radius: 10px;
+        padding: calc(var(--cat-bar-pad, 10px) * 0.8) var(--cat-bar-pad, 10px);
+        border-radius: 10px;
         color: #5a7262;
       }
       .tip-row-turn {
@@ -440,12 +655,16 @@
         letter-spacing: .02em;
       }
       .tip-row-q {
-        margin: 0; font: 650 12.5px/1.4 system-ui, sans-serif; color: #243b2c;
+        margin: 0;
+        font: 650 var(--cat-bar-fs, 12.5px)/var(--cat-bar-lh, 1.4) system-ui, sans-serif;
+        color: #243b2c; text-indent: var(--cat-bar-indent, 0px);
         display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
         overflow: hidden; white-space: pre-wrap; word-break: break-word;
       }
       .tip-row-a {
-        margin: 0; font: 400 11.5px/1.45 system-ui, sans-serif; color: #5f7464;
+        margin: 0;
+        font: 400 calc(var(--cat-bar-fs, 12.5px) - 1px)/calc(var(--cat-bar-lh, 1.4) + 0.05) system-ui, sans-serif;
+        color: #5f7464; text-indent: var(--cat-bar-indent, 0px);
         display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
         overflow: hidden; white-space: pre-wrap; word-break: break-word;
       }
@@ -454,6 +673,21 @@
       }
       .tip-row.is-on .tip-row-a, .tip-row.is-peek .tip-row-a {
         -webkit-line-clamp: 5; color: #3d5646;
+      }
+      :host([data-cat-bar-display="compact"]) .tip-row-a { display: none; }
+      :host([data-cat-bar-display="compact"]) .tip-row.is-on .tip-row-q,
+      :host([data-cat-bar-display="compact"]) .tip-row.is-peek .tip-row-q {
+        -webkit-line-clamp: 2;
+      }
+      :host([data-cat-bar-display="detail"]) .tip-row-q { -webkit-line-clamp: 3; }
+      :host([data-cat-bar-display="detail"]) .tip-row-a { -webkit-line-clamp: 4; }
+      :host([data-cat-bar-display="detail"]) .tip-row.is-on .tip-row-q,
+      :host([data-cat-bar-display="detail"]) .tip-row.is-peek .tip-row-q {
+        -webkit-line-clamp: 5;
+      }
+      :host([data-cat-bar-display="detail"]) .tip-row.is-on .tip-row-a,
+      :host([data-cat-bar-display="detail"]) .tip-row.is-peek .tip-row-a {
+        -webkit-line-clamp: 8;
       }
       .tip-row .tip-acts { margin-top: 4px; }
       .tip-row:hover { background: #f3f7f4; }
@@ -601,19 +835,26 @@
     tip.setAttribute('role', 'status');
     tip.hidden = true;
     tip.addEventListener('pointerenter', () => {
-      if (tipHideTimer) {
-        clearTimeout(tipHideTimer);
-        tipHideTimer = 0;
-      }
+      cancelTipHide();
     });
     tip.addEventListener('pointerleave', (e) => {
-      if (relatedInside(rail, e.relatedTarget)) return;
+      if (pointerInRailOrTip(e.relatedTarget)) return;
       hideTip(180);
     });
+    rail.addEventListener('pointerenter', () => {
+      cancelTipHide();
+    });
+    rail.addEventListener('pointerleave', (e) => {
+      if (pointerInRailOrTip(e.relatedTarget)) return;
+      hideTip(280);
+    });
+    const edgeGuide = document.createElement('div');
+    edgeGuide.className = 'edge-guide';
+    edgeGuide.setAttribute('aria-hidden', 'true');
     shell.append(panel, load, fabWrap);
-    root.append(style, shell, rail, tip);
+    root.append(style, shell, rail, tip, edgeGuide);
     document.body.append(host);
-    ui = { host, root, fab, fabWrap, fabMenu, panel, load, rail, tip, shell };
+    ui = { host, root, fab, fabWrap, fabMenu, panel, load, rail, tip, shell, edgeGuide };
     applyCatalogStyle();
     syncRailTheme();
     syncFabAppearance();
@@ -693,9 +934,21 @@
     railRows = [];
     railActive = -1;
     railTipIndex = -1;
+    catalogCtl = null;
+    stopMemoryWatch();
     if (tipHideTimer) {
       clearTimeout(tipHideTimer);
       tipHideTimer = 0;
+    }
+    try {
+      if (typeof fabDragUnwire === 'function') fabDragUnwire();
+    } catch {
+      /* ignore */
+    }
+    try {
+      stopFabLayerWatch();
+    } catch {
+      /* ignore */
     }
     if (ui) {
       try {
@@ -705,11 +958,348 @@
       }
       ui = null;
     }
+    fabDragWired = false;
+    fabDragWiredEl = null;
+    fabDragState = null;
+  }
+
+  // —— Web memory: full snapshot upsert (debounce + hash + write lock) ——
+  // ChatGPT uses outline ∪ live; other chat hosts grow timelineAccum from DOM.
+  /** Keep in sync with PAGE_MEMORY_PLATFORMS in saved-background.js.
+   *  Auto DOM snapshots land in 会话 (memory) only — never 单条收藏. */
+  const MEMORY_AUTO_PLATFORMS = new Set([
+    'chatgpt',
+    'kimi',
+    'deepseek',
+    'dsh',
+    'gemini',
+    'doubao',
+    'yuanbao',
+    'workbuddy',
+    'minimax',
+    'claude',
+    'qwen',
+    'perplexity',
+  ]);
+  const MEMORY_DEBOUNCE_MS = 800;
+  const MEMORY_MIN_INTERVAL_MS = 1500;
+  let memoryTimer = 0;
+  let memoryObs = null;
+  let memoryLastUrl = '';
+  let memoryLastSnapshotHash = '';
+  let memoryLastWriteAt = 0;
+  let memoryWriteInFlight = false;
+  let memoryAutoEnabled = true;
+  let memoryAgentFilter = 'all';
+  const MEMORY_AGENT_FILTER_KEY = 'lookon_memory_agent_filter';
+
+  function supportsMemoryAuto(adapter) {
+    return Boolean(adapter && MEMORY_AUTO_PLATFORMS.has(adapter.id));
+  }
+
+  function stopMemoryWatch() {
+    if (memoryTimer) {
+      clearTimeout(memoryTimer);
+      memoryTimer = 0;
+    }
+    if (memoryObs) {
+      try {
+        memoryObs.disconnect();
+      } catch {
+        /* ignore */
+      }
+      memoryObs = null;
+    }
+  }
+
+  function scheduleMemorySnapshot() {
+    const adapter = adapterFor();
+    if (!supportsMemoryAuto(adapter) || !memoryAutoEnabled) return;
+    if (memoryTimer) clearTimeout(memoryTimer);
+    memoryTimer = setTimeout(() => {
+      memoryTimer = 0;
+      runMemorySnapshot().catch(() => {});
+    }, MEMORY_DEBOUNCE_MS);
+  }
+
+  async function simpleSnapHash(text) {
+    try {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+      return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    } catch {
+      let h = 0;
+      for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) >>> 0;
+      return String(h);
+    }
+  }
+
+  /** Short stable fingerprint for DOM rows that lack messageId (Doubao etc.). */
+  function memoryExtFingerprint(text) {
+    const t = String(text || '')
+      .trim()
+      .slice(0, 120);
+    let h = 2166136261;
+    for (let i = 0; i < t.length; i++) {
+      h ^= t.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(36);
+  }
+
+  /** Normalize wall-clock / unix-seconds into ms (mirrors saved-memory-time). */
+  function sourceTimeMs(value) {
+    if (value == null || value === '') return 0;
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value) || value <= 0) return 0;
+      if (value >= 1e9 && value < 1e12) return Math.round(value * 1000);
+      if (value < 1e11) return 0;
+      return Math.round(value);
+    }
+    const s = String(value).trim();
+    if (!s) return 0;
+    if (/^\d+$/.test(s)) return sourceTimeMs(Number(s));
+    const t = Date.parse(s);
+    return Number.isFinite(t) && t > 0 ? t : 0;
+  }
+
+  /** Best-effort DOM datetime near a candidate node (time[datetime], data-*). */
+  function candidateDomTimeMs(c) {
+    const direct = sourceTimeMs(
+      c?.userCreatedAt ?? c?.createdAt ?? c?.createTime ?? c?.create_time ?? c?.timestamp,
+    );
+    if (direct) return direct;
+    const node = c?.node;
+    if (!node || typeof node.querySelector !== 'function') return 0;
+    try {
+      const el =
+        node.querySelector?.('time[datetime]') ||
+        node.closest?.('time[datetime]') ||
+        node.querySelector?.('[datetime]') ||
+        null;
+      if (el) {
+        const raw = el.getAttribute?.('datetime') || el.dateTime || '';
+        const t = sourceTimeMs(raw);
+        if (t) return t;
+      }
+      const data =
+        node.getAttribute?.('data-create-time') ||
+        node.getAttribute?.('data-timestamp') ||
+        node.getAttribute?.('data-time') ||
+        '';
+      return sourceTimeMs(data);
+    } catch {
+      return 0;
+    }
+  }
+
+  /** Map outline/live candidate rows → memory upsert messages. */
+  function memoryMessagesFromCandidates(list) {
+    const out = [];
+    for (const c of list || []) {
+      const turnBase = Number.isInteger(c.outlineIndex)
+        ? c.outlineIndex
+        : Number.isInteger(c.turnIndex)
+          ? c.turnIndex
+          : Number.isInteger(c.order)
+            ? c.order
+            : null;
+      const base = turnBase != null ? turnBase * 2 : out.length;
+      const q = String(c.question || '').trim();
+      const mid = c.messageId ? String(c.messageId) : '';
+      // Prefer real ids; then outline; then question fingerprint (not viewport-relative order).
+      const pairExt = mid
+        ? mid
+        : Number.isInteger(c.outlineIndex)
+          ? `ol:${c.outlineIndex}`
+          : q && q !== '[attachment]'
+            ? `q:${memoryExtFingerprint(q)}`
+            : null;
+      const userTs =
+        sourceTimeMs(c?.userCreatedAt ?? c?.createdAt ?? c?.create_time) || candidateDomTimeMs(c) || 0;
+      const answerTs =
+        sourceTimeMs(c?.answerCreatedAt ?? c?.answerCreateTime ?? c?.answer_create_time) || 0;
+      if (q && q !== '[attachment]') {
+        out.push({
+          role: 'user',
+          content: q,
+          externalId: pairExt ? `${pairExt}:user` : null,
+          turnIndex: base,
+          ...(userTs ? { createdAt: userTs } : {}),
+        });
+      }
+      if (!c.pending) {
+        const a = String(c.text || c.answer || '').trim();
+        if (a && a !== q) {
+          const aExt =
+            pairExt || (a ? `t:${memoryExtFingerprint(a)}` : null);
+          const aCreated = answerTs || userTs || 0;
+          out.push({
+            role: 'assistant',
+            content: a,
+            externalId: aExt ? `${aExt}:assistant` : null,
+            turnIndex: base + 1,
+            ...(aCreated ? { createdAt: aCreated } : {}),
+          });
+        }
+      }
+    }
+    return out;
+  }
+
+  async function runMemorySnapshot({ force = false } = {}) {
+    const adapter = adapterFor();
+    if (!supportsMemoryAuto(adapter)) return;
+    if (!force && !memoryAutoEnabled) return;
+    if (memoryWriteInFlight) return;
+    const url = location.href;
+    const externalId = adapter.conversationId?.(url);
+    if (!externalId) return;
+    if (memoryLastUrl && memoryLastUrl !== url) {
+      memoryLastSnapshotHash = '';
+    }
+    memoryLastUrl = url;
+    // Prefer full conversation outline ∪ live DOM so virtualized history merges in.
+    let messages = [];
+    try {
+      const live = typeof adapter.candidates === 'function' ? adapter.candidates() : [];
+      if (adapter.id === 'chatgpt' || adapter.id === 'dsh' || adapter.id === 'perplexity') {
+        const outline =
+          adapter.id === 'chatgpt'
+            ? await fetchChatgptOutline(adapter)
+            : adapter.id === 'dsh'
+              ? await fetchDshOutline(adapter)
+              : await fetchPerplexityOutline(adapter);
+        if (outline?.length) {
+          messages = memoryMessagesFromCandidates(mergeOutlineWithLive(outline, live));
+        } else if (adapter.id === 'dsh' || adapter.id === 'perplexity') {
+          const route = location.pathname;
+          if (route !== timelineRoute) resetTimelineMemory(route);
+          const seed = live[0]?.node || document.body;
+          const viewport = findScrollContainer(seed) || adapter.scrollContainer?.();
+          const reverse = !!(viewport && isReverseScroller(viewport));
+          timelineAccum = mergeMountedWindow(timelineAccum, live, reverse);
+          const list = sortTimeline(timelineAccum.slice(), reverse).map((c, i) => ({
+            ...c,
+            order: i,
+            turnIndex: i,
+          }));
+          messages = memoryMessagesFromCandidates(list);
+        }
+      } else {
+        // DOM hosts without outline API: grow timelineAccum across scroll/virtualization.
+        // Reindex order by array position so viewport-relative candidate.order cannot collide.
+        const route = location.pathname;
+        if (route !== timelineRoute) resetTimelineMemory(route);
+        const seed = live[0]?.node || document.body;
+        const viewport = findScrollContainer(seed) || adapter.scrollContainer?.();
+        const reverse = !!(viewport && isReverseScroller(viewport));
+        timelineAccum = mergeMountedWindow(timelineAccum, live, reverse);
+        const list = sortTimeline(timelineAccum.slice(), reverse).map((c, i) => ({
+          ...c,
+          order: i,
+          turnIndex: i,
+        }));
+        messages = memoryMessagesFromCandidates(list);
+      }
+    } catch {
+      /* fall back to visible DOM */
+    }
+    if (!messages.length && typeof adapter.transcriptMessages === 'function') {
+      messages = adapter.transcriptMessages();
+    }
+    if (!messages.length) return;
+    const fingerprint = messages.map((m) => `${m.role}:${m.externalId || ''}:${m.content}`).join('\n');
+    const snapshotHash = await simpleSnapHash(fingerprint);
+    if (!force) {
+      if (snapshotHash === memoryLastSnapshotHash) return;
+      if (Date.now() - memoryLastWriteAt < MEMORY_MIN_INTERVAL_MS) return;
+    }
+    if (location.href !== url) return;
+    memoryWriteInFlight = true;
+    try {
+      const outlineTimes =
+        outlineCache?.route === location.pathname ||
+        outlineCache?.route === location.pathname + (location.search || '')
+          ? outlineCache
+          : null;
+      const fromMsgs = messages.reduce(
+        (acc, m) => {
+          const t = sourceTimeMs(m?.createdAt);
+          if (!t) return acc;
+          if (!acc.createdAt || t < acc.createdAt) acc.createdAt = t;
+          if (t > acc.lastActivityAt) acc.lastActivityAt = t;
+          return acc;
+        },
+        { createdAt: 0, lastActivityAt: 0 },
+      );
+      const createdAt = fromMsgs.createdAt || outlineTimes?.createdAt || undefined;
+      const lastActivityAt =
+        fromMsgs.lastActivityAt || outlineTimes?.lastActivityAt || createdAt || undefined;
+      const timeSource =
+        fromMsgs.createdAt || fromMsgs.lastActivityAt
+          ? outlineTimes?.timeSource === 'api'
+            ? 'api'
+            : 'message'
+          : outlineTimes?.timeSource || undefined;
+      const out = await runtimeSend({
+        type: 'saved:memoryUpsert',
+        force: force || undefined,
+        conversation: {
+          source: 'web',
+          platform: adapter.id,
+          externalId,
+          title: document.title || '',
+          sourceUrl: url,
+          ...(createdAt ? { createdAt } : {}),
+          ...(lastActivityAt ? { lastActivityAt } : {}),
+          ...(timeSource ? { timeSource } : {}),
+        },
+        messages,
+      });
+      if (out?.ok && !out.skipped) {
+        memoryLastSnapshotHash = snapshotHash;
+        memoryLastWriteAt = Date.now();
+        // Intentionally memoryUpsert only → 会话. 单条收藏 stays manual per-reply.
+      }
+    } finally {
+      memoryWriteInFlight = false;
+    }
+  }
+
+  /** Panel「立即同步」: push current chat DOM into 会话 even if auto-web is off. */
+  async function forceMemorySnapshot() {
+    const adapter = adapterFor();
+    if (!supportsMemoryAuto(adapter)) return { ok: false, skipped: true, reason: 'unsupported' };
+    active = true;
+    memoryLastSnapshotHash = '';
+    memoryLastWriteAt = 0;
+    await runMemorySnapshot({ force: true });
+    return { ok: true, platform: adapter.id };
+  }
+
+  function startMemoryWatch() {
+    stopMemoryWatch();
+    const adapter = adapterFor();
+    if (!supportsMemoryAuto(adapter)) return;
+    try {
+      chrome.storage.local.get('lookon_memory_auto_web', (d) => {
+        memoryAutoEnabled = !(d && d.lookon_memory_auto_web === false);
+        if (!memoryAutoEnabled || !supportsMemoryAuto(adapterFor())) return;
+        scheduleMemorySnapshot();
+        try {
+          memoryObs = new MutationObserver(() => scheduleMemorySnapshot());
+          memoryObs.observe(document.body, { childList: true, subtree: true, characterData: true });
+        } catch {
+          /* ignore */
+        }
+      });
+    } catch {
+      /* ignore */
+    }
   }
 
   function hideTip(delay = 0) {
-    if (tipHideTimer) clearTimeout(tipHideTimer);
-    tipHideTimer = 0;
+    cancelTipHide();
     const tip = ui?.tip;
     if (!tip) return;
     const go = () => {
@@ -717,6 +1307,7 @@
       tip.hidden = true;
       tip.replaceChildren();
       railTipIndex = -1;
+      catalogCtl = null;
     };
     if (delay > 0) tipHideTimer = setTimeout(go, delay);
     else go();
@@ -996,20 +1587,45 @@
     });
   }
 
-  /** Memory-only catalog of every turn's first sentence — no network, no DOM harvest. */
-  function showCatalogPeek(focusIndex) {
+  /**
+   * In-place focus when catalog tip is already open — avoids tip.replaceChildren flicker.
+   */
+  function focusCatalogPeek(focusIndex) {
+    if (!railRows.length) return;
+    cancelTipHide();
+    const focus = Math.max(
+      0,
+      Math.min(railRows.length - 1, focusIndex >= 0 ? focusIndex : railActive),
+    );
+    if (!catalogIsOpen()) {
+      openCatalogPeek(focus);
+      return;
+    }
+    railTipIndex = focus;
+    try {
+      catalogCtl.paintFocus(focus);
+    } catch {
+      openCatalogPeek(focus);
+    }
+  }
+
+  /** First open: build tip DOM once. */
+  function openCatalogPeek(focusIndex) {
     const box = ensureUi();
     const tip = box?.tip;
     if (!tip || !railRows.length) return;
-    if (tipHideTimer) {
-      clearTimeout(tipHideTimer);
-      tipHideTimer = 0;
-    }
+    cancelTipHide();
     const L = labels();
-    const focus = focusIndex >= 0 ? focusIndex : railActive;
+    const focus = Math.max(
+      0,
+      Math.min(railRows.length - 1, focusIndex >= 0 ? focusIndex : railActive),
+    );
     railTipIndex = focus;
     tip.classList.add('is-catalog');
-    tip.style.top = '50%';
+    // Clear inline coords so host[data-rail-pos] CSS (top/mid/bottom) can apply.
+    tip.style.top = '';
+    tip.style.bottom = '';
+    tip.style.transform = '';
 
     const head = document.createElement('div');
     head.className = 'tip-head';
@@ -1018,63 +1634,8 @@
     kicker.textContent = fill(L.timelineCount || L.pickAnswer || '{n}', {
       n: railRows.length,
     });
-    const saveAll = document.createElement('button');
-    saveAll.type = 'button';
-    saveAll.className = 'tip-save-all';
-    saveAll.textContent = L.saveAll || '全部收藏';
-    saveAll.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      if (tipHideTimer) {
-        clearTimeout(tipHideTimer);
-        tipHideTimer = 0;
-      }
-    });
-    saveAll.addEventListener('click', async (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      saveAll.disabled = true;
-      try {
-        const adapter = adapterFor();
-        if (!adapter) throw Error('unsupported');
-        // Prefer a fresh harvest so virtualized-off turns still carry answer text.
-        let source = railRows;
-        try {
-          const live = adapter.candidates?.() || [];
-          if (live.length) source = live;
-        } catch {
-          /* keep railRows */
-        }
-        const list = source
-          .map((c) => {
-            try {
-              return wireRecord(adapter, c);
-            } catch {
-              return null;
-            }
-          })
-          .filter((r) => r && r.answer);
-        if (!list.length) throw Error('empty');
-        const out = await runtimeSend({
-          type: 'saved:saveBatch',
-          createFolder: true,
-          folderTitle: document.title || '',
-          sourceUrl: location.href,
-          records: list,
-        });
-        if (!out?.ok) throw Error(out?.error || 'failed');
-        toast(
-          fill(L.batchSaved || '已收藏 {added} 条', {
-            added: out.added ?? 0,
-            skipped: out.skipped ?? 0,
-          }),
-        );
-      } catch (err) {
-        toast(L[err.message] || L.failed || 'Failed');
-      } finally {
-        saveAll.disabled = false;
-      }
-    });
-    head.append(kicker, saveAll);
+    // Per-reply bookmarks only — use each row's 「收藏」; no batch 全部收藏.
+    head.append(kicker);
 
     const catalog = document.createElement('div');
     catalog.className = 'tip-catalog';
@@ -1162,19 +1723,26 @@
       } else {
         const empty = document.createElement('p');
         empty.className = 'tip-detail-empty';
-        empty.textContent = c.pending ? '…' : L.noAnswer || 'No answer text yet';
+        // Do not use L.noAnswer for pending — i18n collapses both branches to the same string.
+        empty.textContent = answerMissing(c)
+          ? L.answerPending || '点击本轮以加载回复…'
+          : L.noAnswer || '暂无回答正文';
         detail.append(empty);
       }
     };
 
     const paintPeekFocus = (idx) => {
       askFocusIdx = idx;
+      railTipIndex = idx;
+      // Soft-fill answer from whatever is currently mounted (no scroll on hover).
+      softHydrateRailAnswer(idx);
       catalog.querySelectorAll('.tip-row').forEach((el) => {
         const i = Number(el.dataset.railI);
         const on = i === railActive;
         const peek = i === idx && i !== railActive;
         el.classList.toggle('is-on', on);
         el.classList.toggle('is-peek', peek);
+        el.setAttribute('aria-selected', on || peek ? 'true' : 'false');
         fillCatalogRowBody(el, railRows[i], on || peek);
       });
       clearCatalogRowActs(catalog);
@@ -1182,6 +1750,11 @@
       const c = railRows[idx];
       if (row && c) mountCatalogRowActs(row, c);
       paintDetail(idx);
+      try {
+        row?.scrollIntoView({ block: 'nearest' });
+      } catch {
+        /* ignore */
+      }
     };
 
     let focusBtn = null;
@@ -1195,6 +1768,7 @@
       row.setAttribute('aria-selected', i === railActive ? 'true' : 'false');
       fillCatalogRowBody(row, c, i === focus);
       row.addEventListener('pointerenter', () => {
+        cancelTipHide();
         setRailClasses(railActive, i);
         paintPeekFocus(i);
       });
@@ -1218,6 +1792,11 @@
     side.className = 'tip-side';
     side.append(head, catalog, ask);
     tip.replaceChildren(detail, side);
+    catalogCtl = {
+      paintFocus: paintPeekFocus,
+      rowCount: railRows.length,
+      kicker,
+    };
     paintPeekFocus(focus);
     tip.hidden = false;
     requestAnimationFrame(() => {
@@ -1230,6 +1809,12 @@
     });
   }
 
+  /** Open or refocus catalog — hover / focus / explicit timeline entry. */
+  function showCatalogPeek(focusIndex) {
+    if (catalogIsOpen()) focusCatalogPeek(focusIndex);
+    else openCatalogPeek(focusIndex);
+  }
+
   /**
    * Interaction map (Workbuddy rail):
    * - hover / focus → Q+A catalog immediately (no single-card browse tip)
@@ -1240,10 +1825,7 @@
     const tip = box?.tip;
     const c = railRows[index];
     if (!tip || !c) return;
-    if (tipHideTimer) {
-      clearTimeout(tipHideTimer);
-      tipHideTimer = 0;
-    }
+    cancelTipHide();
     // Hover / focus / ready → full Q+A catalog (skip single-card preview).
     if (mode === 'ready' || mode === 'browse') {
       showCatalogPeek(index);
@@ -1288,6 +1870,112 @@
     });
   }
 
+  function answerMissing(c) {
+    const q = normBlob(c?.question);
+    const t = normBlob(c?.text);
+    // Real answer text wins — pending must not hide an already-harvested body.
+    if (t && t !== q) return false;
+    return !t || t === q;
+  }
+
+  /** Patch rail + timeline with a live answer blob (keeps catalog detail filled). */
+  function rememberOutlineAnswer(question, answer) {
+    const text = String(answer || '').trim();
+    if (!text || !outlineCache.prompts?.length) return;
+    for (const p of outlineCache.prompts) {
+      if (!p) continue;
+      if (
+        questionMatches(p.question, question) ||
+        normBlob(p.question) === normBlob(question)
+      ) {
+        if (text.length > String(p.answer || '').length) p.answer = text.slice(0, 8000);
+      }
+    }
+  }
+
+  function patchRailAnswer(idx, live) {
+    if (idx < 0 || idx >= railRows.length || !live) return false;
+    const text = String(live.text || live.answer || '').trim();
+    const q = normBlob(live.question || railRows[idx].question);
+    if (!text || normBlob(text) === q) return false;
+    const prev = railRows[idx];
+    const next = {
+      ...prev,
+      ...live,
+      question: prev.question || live.question,
+      text,
+      pending: undefined,
+      node: live.node?.isConnected ? live.node : prev.node,
+      questionNode: live.questionNode?.isConnected ? live.questionNode : prev.questionNode,
+      key: prev.key || candidateKey(prev),
+    };
+    railRows[idx] = next;
+    const tIdx = timelineAccum.findIndex(
+      (c) => (c.key || candidateKey(c)) === (next.key || candidateKey(next)),
+    );
+    if (tIdx >= 0) timelineAccum[tIdx] = { ...timelineAccum[tIdx], ...next };
+    rememberOutlineAnswer(next.question, text);
+    return true;
+  }
+
+  /** Fill answer from currently mounted DOM — no scrolling. */
+  function softHydrateRailAnswer(idx) {
+    const c = railRows[idx];
+    if (!c || !answerMissing(c)) return false;
+    if (adapterFor()?.id === 'perplexity') {
+      // Visible turn: scrape answer from the matching workflow entry first.
+      const fromEntry = perplexityHarvestEntryAnswer(c.question);
+      if (fromEntry && patchRailAnswer(idx, fromEntry)) return true;
+      const fromVisible = perplexityHarvestVisibleAnswer(c.question, idx);
+      if (fromVisible && patchRailAnswer(idx, fromVisible)) return true;
+    }
+    const live = resolveLiveCandidate(c);
+    if (live && !answerMissing(live) && patchRailAnswer(idx, live)) return true;
+    const all = adapterFor()?.candidates?.() || [];
+    const hit = all.find(
+      (x) =>
+        x &&
+        !answerMissing(x) &&
+        (questionMatches(x.question, c.question) ||
+          (c.messageId && x.messageId && c.messageId === x.messageId)),
+    );
+    if (hit && patchRailAnswer(idx, hit)) return true;
+    // Outline / API / export may already have the reply even when DOM is virtualized away.
+    const fromOutline = (outlineCache.prompts || []).find(
+      (p) =>
+        p &&
+        String(p.answer || '').trim() &&
+        (questionMatches(p.question, c.question) ||
+          (c.messageId && p.messageId && c.messageId === p.messageId) ||
+          (Number.isInteger(c.outlineIndex) && c.outlineIndex === p.outlineIndex)),
+    );
+    if (fromOutline?.answer) {
+      return patchRailAnswer(idx, { ...c, text: fromOutline.answer, pending: undefined });
+    }
+    // Last resort: single mounted answer — attach to this row when it is the active/latest turn
+    // or the on-screen question matches (pairing often mislabels sidebar chips).
+    if (adapterFor()?.id === 'perplexity') {
+      const filled = all.filter((x) => x && !answerMissing(x));
+      if (filled.length === 1) {
+        const only = filled[0];
+        const isFocus =
+          idx === railActive ||
+          idx === railTipIndex ||
+          idx === railRows.length - 1 ||
+          questionMatches(only.question, c.question);
+        if (isFocus) {
+          return patchRailAnswer(idx, {
+            ...only,
+            question: c.question || only.question,
+            text: only.text,
+            pending: undefined,
+          });
+        }
+      }
+    }
+    return false;
+  }
+
   function activateRailIndex(index, opts = {}) {
     const c = railRows[index];
     if (!c) return;
@@ -1301,26 +1989,40 @@
       btn.classList.add('is-jumping');
       setTimeout(() => btn.classList.remove('is-jumping'), 600);
     }
-    hideTip();
-    if (opts.jump !== false) jumpToCandidate(c, { silent: !!opts.silent });
+    // Keep catalog open and refocus — avoid flash-close when switching nodes.
+    if (catalogIsOpen()) focusCatalogPeek(index);
+    if (opts.jump !== false) {
+      jumpToCandidate(c, { silent: !!opts.silent, railIndex: index });
+    }
     ui?.panel?.querySelectorAll('.pick').forEach((el, i) => {
       el.classList.toggle('is-on', i === index);
     });
   }
 
-  function paintRail(rows, activeIndex = -1) {
+  function paintRail(rows, activeIndex = -1, opts = {}) {
     const box = ensureUi();
     if (!box?.rail) return;
-    syncRailTheme();
-    railRows = Array.isArray(rows) ? rows : [];
-    railActive = activeIndex >= 0 ? activeIndex : railRows.length ? railRows.length - 1 : -1;
-    const rail = box.rail;
-    rail.replaceChildren();
-    if (!railRows.length) {
-      rail.hidden = true;
+    const silent = !!opts.silent;
+    const next = Array.isArray(rows) ? rows : [];
+    // Silent empty harvest: keep last good rail (virtualized windows flicker empty).
+    if (!next.length) {
+      if (silent && railRows.length > 0 && box.rail && !box.rail.hidden) return;
+      syncRailTheme();
+      railRows = [];
+      railActive = -1;
+      box.rail.replaceChildren();
+      box.rail.hidden = true;
       hideTip();
       return;
     }
+    const tipWasOpen = catalogIsOpen();
+    const prevTip = railTipIndex;
+    const prevCount = catalogCtl?.rowCount ?? -1;
+    syncRailTheme();
+    railRows = next;
+    railActive = activeIndex >= 0 ? activeIndex : railRows.length ? railRows.length - 1 : -1;
+    const rail = box.rail;
+    rail.replaceChildren();
     rail.hidden = false;
     rail.setAttribute('aria-label', labels().saveLatest || labels().pickAnswer || 'Timeline');
     railRows.forEach((c, i) => {
@@ -1333,6 +2035,7 @@
       let readyTimer = 0;
       btn.addEventListener('pointerenter', () => {
         // Peek pill now; linger opens catalog list (no separate article-only float).
+        cancelTipHide();
         setRailClasses(railActive, i);
         clearTimeout(readyTimer);
         readyTimer = setTimeout(() => {
@@ -1342,16 +2045,18 @@
       });
       btn.addEventListener('pointerleave', (e) => {
         clearTimeout(readyTimer);
-        if (relatedInside(ui?.tip, e.relatedTarget)) return;
+        // Shared rail+tip hover zone — leaving one dot for another must not hide.
+        if (pointerInRailOrTip(e.relatedTarget)) return;
         setRailClasses(railActive);
         hideTip(280);
       });
       btn.addEventListener('focus', () => {
+        cancelTipHide();
         setRailClasses(railActive, -1, i);
         showCatalogPeek(i);
       });
       btn.addEventListener('blur', (e) => {
-        if (relatedInside(ui?.tip, e.relatedTarget)) return;
+        if (pointerInRailOrTip(e.relatedTarget)) return;
         setRailClasses(railActive);
         hideTip(180);
       });
@@ -1369,6 +2074,23 @@
         on?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       } catch {
         /* ignore */
+      }
+    }
+    // Soft refresh: never hideTip mid-hover; rebuild or refocus catalog if it was open.
+    if (tipWasOpen && railRows.length) {
+      const idx = Math.max(0, Math.min(railRows.length - 1, prevTip >= 0 ? prevTip : railActive));
+      if (prevCount !== railRows.length) openCatalogPeek(idx);
+      else focusCatalogPeek(idx);
+      if (catalogCtl) catalogCtl.rowCount = railRows.length;
+      if (catalogCtl?.kicker) {
+        try {
+          catalogCtl.kicker.textContent = fill(
+            labels().timelineCount || labels().pickAnswer || '{n}',
+            { n: railRows.length },
+          );
+        } catch {
+          /* ignore */
+        }
       }
     }
   }
@@ -1814,6 +2536,9 @@
       turnIndex: Number.isFinite(live.turnIndex) ? live.turnIndex : prev.turnIndex,
       outlineIndex: Number.isFinite(live.outlineIndex) ? live.outlineIndex : prev.outlineIndex,
       pending: live.pending && prev.pending ? true : live.pending && !prev.text ? true : undefined,
+      userCreatedAt: live.userCreatedAt || prev.userCreatedAt || live.createdAt || prev.createdAt,
+      createdAt: live.createdAt || prev.createdAt || live.userCreatedAt || prev.userCreatedAt,
+      answerCreatedAt: live.answerCreatedAt || prev.answerCreatedAt,
       scrollHint: undefined,
       key: prev.key,
     });
@@ -1903,11 +2628,18 @@
   }
 
   function chatgptAnswerForNode(nodeId, mapping) {
+    const meta = chatgptAnswerMetaForNode(nodeId, mapping);
+    return meta.text;
+  }
+
+  /** Best assistant reply under a user node, plus create_time when present. */
+  function chatgptAnswerMetaForNode(nodeId, mapping) {
     const start = mapping?.[nodeId]?.children;
-    if (!Array.isArray(start)) return '';
+    if (!Array.isArray(start)) return { text: '', createTime: 0 };
     const queue = [...start];
     const seen = new Set();
     let best = '';
+    let bestCreate = 0;
     while (queue.length && seen.size < 80) {
       const id = queue.shift();
       if (!id || seen.has(id)) continue;
@@ -1915,12 +2647,15 @@
       const msg = mapping[id]?.message;
       if (msg?.author?.role === 'assistant') {
         const text = chatgptMessageText(msg).trim();
-        if (text.length > best.length) best = text;
+        if (text.length > best.length) {
+          best = text;
+          bestCreate = sourceTimeMs(msg.create_time ?? msg.createTime ?? msg.update_time) || 0;
+        }
       }
       const children = mapping[id]?.children;
       if (Array.isArray(children)) queue.push(...children);
     }
-    return best;
+    return { text: best, createTime: bestCreate };
   }
 
   async function chatgptAccessToken() {
@@ -1932,6 +2667,421 @@
     } catch {
       return '';
     }
+  }
+
+  /** Outline from already-imported ~/.dsh/sessions (IndexedDB 会话), when DOM is virtualized. */
+  async function fetchDshOutline(adapter) {
+    if (adapter?.id !== 'dsh') return null;
+    const id = adapter.conversationId?.(location.href);
+    if (!id) return null;
+    const route = location.pathname + (location.search || '');
+    if (outlineCache.route === route && outlineCache.prompts && Date.now() - outlineCache.at < 15000) {
+      return outlineCache.prompts;
+    }
+    try {
+      const listed = await runtimeSend({
+        type: 'saved:memoryList',
+        platform: 'dsh',
+        query: id,
+      });
+      const convs = Array.isArray(listed?.conversations) ? listed.conversations : [];
+      const conv =
+        convs.find((c) => String(c.externalId || '') === id) ||
+        convs.find((c) => String(c.externalId || '').includes(id)) ||
+        null;
+      if (!conv?.id) return null;
+      const pack = await runtimeSend({ type: 'saved:memoryMessages', id: conv.id });
+      const msgs = Array.isArray(pack?.messages) ? pack.messages : [];
+      const prompts = [];
+      for (let i = 0; i < msgs.length; i++) {
+        const m = msgs[i];
+        if (String(m?.role || '') !== 'user') continue;
+        if (m.hiddenAt) continue;
+        const question = normBlob(m.content || m.text || '');
+        if (question.length < 2) continue;
+        let answer = '';
+        let answerCreatedAt = 0;
+        for (let j = i + 1; j < msgs.length; j++) {
+          const n = msgs[j];
+          if (String(n?.role || '') === 'user') break;
+          if (String(n?.role || '') === 'assistant') {
+            const t = normBlob(n.content || n.text || '');
+            if (t.length > answer.length) answer = t;
+            const at = sourceTimeMs(n.createdAt || n.timestamp);
+            if (at > answerCreatedAt) answerCreatedAt = at;
+          }
+        }
+        const userCreatedAt = sourceTimeMs(m.createdAt || m.timestamp) || 0;
+        prompts.push({
+          question,
+          answer,
+          messageId: String(m.externalId || m.id || ''),
+          outlineIndex: prompts.length,
+          ...(userCreatedAt ? { userCreatedAt, createdAt: userCreatedAt } : {}),
+          ...(answerCreatedAt ? { answerCreatedAt } : {}),
+        });
+      }
+      if (!prompts.length) return null;
+      outlineCache = { route, prompts, at: Date.now() };
+      return prompts;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Strip Perplexity clock prefixes from query strings. */
+  function perplexityCleanQuery(raw) {
+    return String(raw || '')
+      .replace(/^\d{1,2}:\d{2}\s*[AP]M\s*/i, '')
+      .replace(/^\d{1,2}:\d{2}\s+/, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 2000);
+  }
+
+  /**
+   * Full turn list for virtualized /session/ pages.
+   * Prefer React fiber props (same source as page TOC), then REST, then mounted DOM.
+   */
+  function perplexityAnswerFromEntry(entry) {
+    const root = entry?._entry && typeof entry._entry === 'object' ? entry._entry : entry;
+    if (!root || typeof root !== 'object') return '';
+    const blockText = (b) => {
+      const mb = b?.markdown_block || b?.markdown || null;
+      if (!mb || typeof mb !== 'object') return String(b?.answer || '').trim();
+      const direct = String(mb.answer || '').trim();
+      if (direct) return direct;
+      if (Array.isArray(mb.chunks) && mb.chunks.length) {
+        return mb.chunks.map((c) => String(c || '')).join('').trim();
+      }
+      return '';
+    };
+    const blocks = Array.isArray(root.blocks) ? root.blocks : [];
+    let fallback = '';
+    for (const b of blocks) {
+      const usage = String(b?.intended_usage || '').toLowerCase();
+      const md = blockText(b);
+      if (!md) continue;
+      if (usage === 'ask_text' || usage.includes('ask_text') || usage.includes('markdown')) {
+        return md.slice(0, 8000);
+      }
+      if (!fallback || md.length > fallback.length) fallback = md;
+    }
+    if (fallback) return fallback.slice(0, 8000);
+    return String(root.answer || root.text || root.final_answer || entry?.answer || '').trim().slice(0, 8000);
+  }
+
+  function perplexityOutlineFromReact() {
+    try {
+      const el =
+        document.querySelector('main [data-workflow-entry], [data-workflow-entry]') || null;
+      if (!el) return null;
+      const fk = Object.keys(el).find((k) => k.startsWith('__reactFiber'));
+      let f = fk ? el[fk] : null;
+      for (let d = 0; f && d < 80; d++, f = f.return) {
+        const props = f.memoizedProps;
+        if (!props || typeof props !== 'object') continue;
+        for (const key of Object.keys(props)) {
+          const v = props[key];
+          if (!Array.isArray(v) || !v.some((i) => i && i._entry && typeof i._entry.query === 'string')) {
+            continue;
+          }
+          const seen = new Set();
+          const out = [];
+          for (const item of v) {
+            if (!item) continue;
+            const sender = String(item.sender || item.role || '').toLowerCase();
+            const ans = perplexityAnswerFromEntry(item);
+            if (
+              (sender === 'assistant' || sender === 'ai' || sender === 'model' || sender === 'bot') &&
+              !item._entry?.query
+            ) {
+              if (ans && out.length) {
+                const last = out[out.length - 1];
+                if (!last.answer || ans.length > last.answer.length) last.answer = ans;
+              }
+              continue;
+            }
+            if (sender && sender !== 'user' && sender !== 'human') continue;
+            if (!item._entry) continue;
+            const idx = item._entry.idx;
+            if (seen.has(idx)) {
+              if (ans && out.length) {
+                const prev = out.find((p) => p.turnIndex === idx);
+                if (prev && (!prev.answer || ans.length > prev.answer.length)) prev.answer = ans;
+              }
+              continue;
+            }
+            seen.add(idx);
+            const question = perplexityCleanQuery(item._entry.query);
+            if (question.length < 2) continue;
+            const userCreatedAt =
+              sourceTimeMs(
+                item._entry.created_at ??
+                  item._entry.createdAt ??
+                  item.created_at ??
+                  item.createdAt ??
+                  item.timestamp,
+              ) || 0;
+            const answerCreatedAt =
+              sourceTimeMs(
+                item._entry.updated_at ??
+                  item._entry.updatedAt ??
+                  item.updated_at ??
+                  item.updatedAt,
+              ) || 0;
+            out.push({
+              question,
+              answer: ans,
+              messageId: String(item._entry.entryUuid || item.id || `pplx-${idx}`),
+              outlineIndex: -1,
+              turnIndex: Number.isFinite(idx) ? idx : undefined,
+              ...(userCreatedAt ? { userCreatedAt, createdAt: userCreatedAt } : {}),
+              ...(answerCreatedAt ? { answerCreatedAt } : {}),
+            });
+          }
+          out.sort((a, b) => (a.turnIndex ?? 0) - (b.turnIndex ?? 0));
+          return out.length ? out.map((p, i) => ({ ...p, outlineIndex: i })) : null;
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    return null;
+  }
+
+  function perplexityOutlineFromDom() {
+    try {
+      const entries = Array.from(
+        document.querySelectorAll('main [data-workflow-entry], [data-workflow-entry]'),
+      ).filter((e) =>
+        e.querySelector?.(
+          '[class*="group/user-bubble"], [class*="group/query"], [data-testid="user-message"]',
+        ),
+      );
+      if (!entries.length) return null;
+      const out = [];
+      entries.forEach((e, i) => {
+        const bubble =
+          e.querySelector?.(
+            '[class*="group/user-bubble"], [class*="group/query"], [data-testid="user-message"]',
+          ) || null;
+        const lm = bubble?.querySelector?.('[data-renderer="lm"], .prose, span.select-text');
+        const question = perplexityCleanQuery(lm?.innerText || bubble?.innerText || '');
+        if (question.length < 2) return;
+        const ansNode =
+          e.querySelector?.(
+            '[data-workflow-final-text] [data-renderer="lm"], [data-workflow-final-text] .prose, [class*="group/final-text"] [data-renderer="lm"], [data-testid="answer-content"]',
+          ) || null;
+        let answer = '';
+        if (ansNode) {
+          try {
+            answer = String(ansNode.innerText || ansNode.textContent || '')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 8000);
+          } catch {
+            answer = '';
+          }
+        }
+        if (answer && answer === question) answer = '';
+        const idxRaw = e.getAttribute?.('data-workflow-entry');
+        const idx = idxRaw != null && idxRaw !== '' ? Number(idxRaw) : i;
+        out.push({
+          question,
+          answer,
+          messageId: `pplx-dom-${Number.isFinite(idx) ? idx : i}`,
+          outlineIndex: -1,
+          turnIndex: Number.isFinite(idx) ? idx : i,
+        });
+      });
+      out.sort((a, b) => (a.turnIndex ?? 0) - (b.turnIndex ?? 0));
+      return out.length ? out.map((p, i) => ({ ...p, outlineIndex: i })) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function perplexityOutlineFromMainWorld(threadId) {
+    if (!threadId) return null;
+    try {
+      const out = await runtimeSend({
+        type: 'saved:perplexityOutline',
+        threadId,
+      });
+      if (!out?.ok) {
+        return {
+          prompts: null,
+          source: `err:${out?.error || 'fail'}`,
+          status: 0,
+        };
+      }
+      const prompts = Array.isArray(out.prompts) ? out.prompts : null;
+      if (prompts?.length) {
+        return {
+          prompts: prompts.map((p, i) => {
+            const userCreatedAt =
+              sourceTimeMs(p.userCreatedAt || p.createdAt || p.create_time) || 0;
+            const answerCreatedAt = sourceTimeMs(p.answerCreatedAt) || 0;
+            return {
+              question: perplexityCleanQuery(p.question),
+              answer: String(p.answer || '').slice(0, 8000),
+              messageId: String(p.messageId || `pplx-${i}`),
+              outlineIndex: i,
+              turnIndex: Number.isFinite(p.turnIndex) ? p.turnIndex : undefined,
+              ...(userCreatedAt ? { userCreatedAt, createdAt: userCreatedAt } : {}),
+              ...(answerCreatedAt ? { answerCreatedAt } : {}),
+            };
+          }),
+          source: out.source || 'main',
+          status: out.status || 0,
+        };
+      }
+      return { prompts: null, source: out.source || 'main', status: out.status || 0 };
+    } catch (e) {
+      return {
+        prompts: null,
+        source: `err:${e?.message || 'throw'}`,
+        status: 0,
+      };
+    }
+  }
+
+  /** Must append to document (not lookon host): host uses Shadow DOM with no slot. */
+  function paintPerplexityOutlineHint(info) {
+    try {
+      if (!document.body) return;
+      let el = document.getElementById('lookon-pplx-hint');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'lookon-pplx-hint';
+        el.setAttribute('data-lookon-saved', '1');
+        el.style.cssText =
+          'position:fixed;right:12px;bottom:12px;z-index:2147483647;max-width:280px;' +
+          'padding:8px 10px;border-radius:10px;font:12px/1.35 system-ui,sans-serif;' +
+          'background:rgba(20,20,22,.94);color:#f2f2f0;border:1px solid rgba(255,255,255,.16);' +
+          'box-shadow:0 8px 28px rgba(0,0,0,.35);pointer-events:none;';
+        document.body.appendChild(el);
+      }
+      const live = Number(info.live || 0);
+      const outline = Number(info.outline || 0);
+      const rail = Number(info.rail || 0);
+      const http =
+        info.status === 429
+          ? ' · 限流中'
+          : info.status === 403
+            ? ' · 需search链'
+            : info.status
+              ? ` · HTTP${info.status}`
+              : '';
+      const ansN = Number(info.answers || 0);
+      el.textContent = `过目 Perplexity · 可见${live} · outline${outline}${
+        ansN ? `/${ansN}答` : ''
+      } · 轨${rail}${info.source ? ` · ${info.source}` : ''}${http} · ${LOOKON_SAVED_BUILD}`;
+      el.hidden = false;
+      clearTimeout(el._hide);
+      el._hide = setTimeout(() => {
+        el.hidden = true;
+      }, 12000);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function fetchPerplexityOutline(adapter) {
+    if (adapter?.id !== 'perplexity') return null;
+    const id = adapter.conversationId?.(location.href);
+    if (!id) {
+      paintPerplexityOutlineHint({ live: 0, outline: 0, source: 'no-id', status: 0 });
+      return null;
+    }
+    const route = location.pathname;
+    // Only reuse a *rich* outline. A 1-turn cache is usually the SPA's truncated fetch.
+    // Also skip answer-less caches quickly so API/slug resolve can fill replies.
+    const cachedAns = (outlineCache.prompts || []).filter(
+      (p) => String(p?.answer || '').trim().length >= 2,
+    ).length;
+    if (
+      outlineCache.route === route &&
+      outlineCache.prompts?.length >= 2 &&
+      Date.now() - outlineCache.at < (cachedAns ? 15000 : 2500)
+    ) {
+      paintPerplexityOutlineHint({
+        live: adapter.candidates?.()?.length || 0,
+        outline: outlineCache.prompts.length,
+        source: cachedAns ? 'cache' : 'cache-q',
+        status: 0,
+      });
+      return outlineCache.prompts;
+    }
+
+    // Prefer MAIN-world API/React/cache (page cookies). Isolated fetch often empty on /session/.
+    const main = await perplexityOutlineFromMainWorld(id);
+    let prompts = main?.prompts || null;
+    let source = main?.source || '';
+    let status = main?.status || 0;
+
+    if (!prompts?.length) {
+      const domFallback = perplexityOutlineFromReact() || perplexityOutlineFromDom();
+      if (domFallback?.length) {
+        prompts = domFallback;
+        // Keep main error source visible when DOM is only a truncated fallback.
+        source = source?.startsWith('err:') ? `${source}+dom` : source || 'dom';
+      }
+    }
+
+    const liveN = adapter.candidates?.()?.length || 0;
+    const ansN = (prompts || []).filter((p) => String(p?.answer || '').trim().length >= 2).length;
+    paintPerplexityOutlineHint({
+      live: liveN,
+      outline: prompts?.length || 0,
+      answers: ansN,
+      source: source || 'none',
+      status,
+    });
+
+    if (!prompts?.length) return null;
+
+    const extras = [
+      ...(perplexityOutlineFromReact() || []),
+      ...(perplexityOutlineFromDom() || []),
+    ];
+    if (extras.length) {
+      const byQ = new Map(prompts.map((p) => [normBlob(p.question), p]));
+      for (const p of extras) {
+        const q = normBlob(p.question);
+        if (!q) continue;
+        const prev = byQ.get(q);
+        const ans = String(p.answer || '').trim();
+        if (prev) {
+          // Fill empty / shorter answers from React/DOM extras.
+          if (ans && ans.length > String(prev.answer || '').length) {
+            prev.answer = ans.slice(0, 8000);
+          }
+          continue;
+        }
+        const next = { ...p, outlineIndex: prompts.length };
+        prompts.push(next);
+        byQ.set(q, next);
+      }
+    }
+    // Live DOM candidates often hold the only mounted reply — fold those in too.
+    try {
+      for (const live of adapter.candidates?.() || []) {
+        const q = normBlob(live?.question);
+        const ans = String(live?.text || live?.answer || '').trim();
+        if (!q || !ans || ans.length < 2) continue;
+        const prev = prompts.find((p) => normBlob(p.question) === q);
+        if (prev) {
+          if (ans.length > String(prev.answer || '').length) prev.answer = ans.slice(0, 8000);
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    prompts = prompts.map((p, i) => ({ ...p, outlineIndex: i }));
+    outlineCache = { route, prompts, at: Date.now() };
+    return prompts;
   }
 
   // Authoritative oldest→newest user prompts from ChatGPT's own conversation graph.
@@ -2000,18 +3150,46 @@
           }
           // Keep image-only turns as a placeholder so the rail count matches Voyager.
           const label = question.length >= 2 ? question : '[attachment]';
+          const answerMeta = chatgptAnswerMetaForNode(nodeId, mapping);
+          const userCreatedAt =
+            sourceTimeMs(msg.create_time ?? msg.createTime ?? msg.update_time) || 0;
           stack.push({
             question: label,
-            answer: chatgptAnswerForNode(nodeId, mapping),
+            answer: answerMeta.text,
             messageId: String(msg.id || nodeId),
             outlineIndex: -1,
             attachmentOnly: question.length < 2 || undefined,
+            ...(userCreatedAt ? { userCreatedAt, createdAt: userCreatedAt } : {}),
+            ...(answerMeta.createTime ? { answerCreatedAt: answerMeta.createTime } : {}),
           });
         }
         nodeId = node.parent;
       }
       const prompts = stack.reverse().map((p, i) => ({ ...p, outlineIndex: i }));
-      outlineCache = { route, prompts, at: Date.now() };
+      const convCreated = sourceTimeMs(data.create_time ?? data.createTime) || 0;
+      const convUpdated = sourceTimeMs(data.update_time ?? data.updateTime) || 0;
+      const fromMsgs = prompts.reduce(
+        (acc, p) => {
+          const u = sourceTimeMs(p.userCreatedAt || p.createdAt);
+          const a = sourceTimeMs(p.answerCreatedAt);
+          if (u && (!acc.createdAt || u < acc.createdAt)) acc.createdAt = u;
+          if (a && a > acc.lastActivityAt) acc.lastActivityAt = a;
+          if (u && u > acc.lastActivityAt) acc.lastActivityAt = u;
+          return acc;
+        },
+        { createdAt: 0, lastActivityAt: 0 },
+      );
+      outlineCache = {
+        route,
+        prompts,
+        at: Date.now(),
+        createdAt: fromMsgs.createdAt || convCreated || undefined,
+        lastActivityAt: fromMsgs.lastActivityAt || convUpdated || convCreated || undefined,
+        timeSource:
+          fromMsgs.createdAt || fromMsgs.lastActivityAt || convCreated || convUpdated
+            ? 'api'
+            : undefined,
+      };
       return prompts;
     } catch {
       return null;
@@ -2062,6 +3240,10 @@
           pending: p.answer ? undefined : hit.pending,
           outlineIndex: p.outlineIndex,
           messageId,
+          // Prefer API/outline times; keep live DOM times only as fallback.
+          userCreatedAt: p.userCreatedAt || hit.userCreatedAt || p.createdAt || hit.createdAt,
+          createdAt: p.createdAt || p.userCreatedAt || hit.createdAt || hit.userCreatedAt,
+          answerCreatedAt: p.answerCreatedAt || hit.answerCreatedAt,
           key: candidateKey({
             messageId,
             question: hit.question || p.question,
@@ -2079,6 +3261,9 @@
         pending: p.answer ? undefined : true,
         node: null,
         order: p.outlineIndex,
+        userCreatedAt: p.userCreatedAt || p.createdAt,
+        createdAt: p.createdAt || p.userCreatedAt,
+        answerCreatedAt: p.answerCreatedAt,
         key: candidateKey({
           messageId: p.messageId,
           question: p.question,
@@ -2113,10 +3298,13 @@
 
     timelineAccum = mergeMountedWindow(timelineAccum, seedList, reverse);
 
-    const outline = await fetchChatgptOutline(adapter);
+    const outline =
+      (await fetchChatgptOutline(adapter)) ||
+      (await fetchDshOutline(adapter)) ||
+      (await fetchPerplexityOutline(adapter));
     let list;
     if (outline?.length) {
-      // Full prompt list from the API, then overlay whatever is mounted.
+      // Full prompt list from the API / imported jsonl, then overlay whatever is mounted.
       list = mergeOutlineWithLive(outline, timelineAccum);
       timelineAccum = mergeMountedWindow(
         list.map((c) => ({ ...c, key: c.key || candidateKey(c) })),
@@ -2127,6 +3315,8 @@
     } else {
       list = sortTimeline(timelineAccum.slice(), reverse);
     }
+
+    scheduleMemorySnapshot();
 
     // Drop disconnected handles but keep the row (virtualized out ≠ deleted).
     return list.map((c) => ({
@@ -2291,6 +3481,7 @@
   function jumpToCandidate(c, opts = {}) {
     const L = labels();
     const silent = !!opts.silent;
+    const railIndex = Number.isInteger(opts.railIndex) ? opts.railIndex : -1;
     const gen = ++jumpGen;
     const tip = {
       messageId: c?.messageId || null,
@@ -2304,7 +3495,44 @@
       questionNode: c?.questionNode || null,
     };
 
+    const harvestPerplexityAnswer = (question) => {
+      // Prefer answer inside the matching data-workflow-entry (not sidebar chips).
+      const fromEntry = perplexityHarvestEntryAnswer(question);
+      if (fromEntry && !answerMissing(fromEntry)) return fromEntry;
+      const fromVisible = perplexityHarvestVisibleAnswer(question, railIndex);
+      if (fromVisible && !answerMissing(fromVisible)) return fromVisible;
+      const all = adapterFor()?.candidates?.() || [];
+      const exact = all.find(
+        (x) => question && questionMatches(x.question, question) && !answerMissing(x),
+      );
+      if (exact) return exact;
+      const qHit = all.find((x) => question && questionMatches(x.question, question));
+      if (qHit && !answerMissing(qHit)) return qHit;
+      // After remount, /session usually shows one filled answer — attach it to this tip.
+      const filled = all.filter((x) => x && !answerMissing(x));
+      if (filled.length === 1) {
+        return {
+          ...(qHit || {}),
+          ...filled[0],
+          question: question || filled[0].question,
+          text: filled[0].text,
+          pending: undefined,
+        };
+      }
+      return qHit || resolveLiveCandidate(tip);
+    };
+
     const run = async () => {
+      // Perplexity /session rounds: remount the matching entry, then harvest its answer.
+      if (adapterFor()?.id === 'perplexity' && tip.question) {
+        if (!silent && answerMissing(c)) {
+          toast(L.answerPending || L.jumping || '正在加载回复…');
+        }
+        await perplexityRevealRound(tip.question);
+        await frames(8);
+        await new Promise((r) => setTimeout(r, 420));
+      }
+
       const seed = tip.questionNode || tip.node || document.body;
       const viewport = findScrollContainer(seed) || adapterFor()?.scrollContainer?.();
       let live = resolveLiveCandidate(tip);
@@ -2328,21 +3556,61 @@
       }
 
       if (gen !== jumpGen) return false;
-      if (!live?.node?.isConnected) {
+
+      // After remount / round switch, re-harvest answer body into the catalog row.
+      let refreshed =
+        (adapterFor()?.id === 'perplexity'
+          ? harvestPerplexityAnswer(tip.question)
+          : null) ||
+        resolveLiveCandidate(tip) ||
+        (adapterFor()?.candidates?.() || []).find(
+          (x) => tip.question && questionMatches(x.question, tip.question) && !answerMissing(x),
+        ) ||
+        live;
+      if (railIndex >= 0 && refreshed) {
+        patchRailAnswer(railIndex, refreshed);
+        if (catalogIsOpen()) {
+          try {
+            catalogCtl?.paintFocus?.(railIndex);
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+
+      if (!live?.node?.isConnected && !refreshed?.node?.isConnected) {
         if (!silent) toast(L.jumpFailed || L.missing || 'Jump failed');
         return false;
       }
 
+      const anchorLive = refreshed?.node?.isConnected ? refreshed : live;
       // Homing target = user question (Kimi sibling / stored questionNode), not the answer.
       const qNode =
-        (live.questionNode?.isConnected && live.questionNode) ||
-        previousUserTurn(live.node) ||
-        live.node;
+        (anchorLive.questionNode?.isConnected && anchorLive.questionNode) ||
+        previousUserTurn(anchorLive.node) ||
+        anchorLive.node;
       const node = await settleOntoQuestion(tip, qNode, viewport, gen);
       if (gen !== jumpGen) return false;
       if (!node) {
         if (!silent) toast(L.jumpFailed || L.missing || 'Jump failed');
         return false;
+      }
+      // One more hydrate after settle — answer often mounts a beat after the question.
+      await frames(4);
+      await new Promise((r) => setTimeout(r, 200));
+      const after =
+        (adapterFor()?.id === 'perplexity'
+          ? harvestPerplexityAnswer(tip.question)
+          : null) || resolveLiveCandidate(tip);
+      if (railIndex >= 0 && after && !answerMissing(after)) {
+        patchRailAnswer(railIndex, after);
+        if (catalogIsOpen()) {
+          try {
+            catalogCtl?.paintFocus?.(railIndex);
+          } catch {
+            /* ignore */
+          }
+        }
       }
       if (!silent) toast(L.jumped || L.jumpHere || 'Jumped');
       paintJumpMarker(node, L.jumped || L.jumpHere || 'Here');
@@ -2353,6 +3621,358 @@
       if (gen === jumpGen && !silent) toast(L.jumpFailed || L.missing || 'Jump failed');
     });
     return true;
+  }
+
+  /** Click Perplexity round / history chip that matches the question (session UI). */
+  function perplexityThreadScroller() {
+    let e = document.querySelector('main [data-workflow-entry], [data-workflow-entry]');
+    while (
+      e &&
+      !(
+        e.scrollHeight > e.clientHeight + 10 &&
+        /(auto|scroll)/.test(getComputedStyle(e).overflowY || '')
+      )
+    ) {
+      e = e.parentElement;
+    }
+    return e || document.scrollingElement || document.documentElement;
+  }
+
+  /**
+   * When the selected catalog row is the on-screen turn, take the largest non-user
+   * prose in main — covers answers that sit outside data-workflow-entry.
+   */
+  function perplexityHarvestVisibleAnswer(question, railIndex = -1) {
+    const want = normBlob(question);
+    if (want.length < 2) return null;
+    const main = document.querySelector('main') || document.body;
+    if (!main) return null;
+    // Prefer matching the visible user bubble to this catalog question.
+    const bubbles = Array.from(
+      main.querySelectorAll?.(
+        '[class*="group/user-bubble"], [class*="group/query"], [data-testid="user-message"]',
+      ) || [],
+    );
+    let matchedBubble = null;
+    for (const b of bubbles) {
+      const qt = perplexityCleanQuery(b.innerText || b.textContent || '');
+      if (qt && (normBlob(qt) === want || questionMatches(qt, question))) {
+        matchedBubble = b;
+        break;
+      }
+    }
+    const focusRow =
+      railIndex === railActive ||
+      railIndex === railTipIndex ||
+      railIndex === railRows.length - 1;
+    if (!matchedBubble && !focusRow) return null;
+
+    const roots = Array.from(
+      main.querySelectorAll?.(
+        '[data-workflow-final-text], [class*="group/final-text"], [data-renderer="lm"], .prose, [data-testid="answer-content"], [id^="markdown-content-"]',
+      ) || [],
+    );
+    let best = null;
+    let bestLen = 0;
+    for (const n of roots) {
+      try {
+        if (
+          n.closest?.(
+            '[class*="group/user-bubble"], [class*="group/query"], [data-testid="user-message"], .lookon-saved-host, #lookon-pplx-hint',
+          )
+        ) {
+          continue;
+        }
+        // If we matched a bubble, prefer answers that follow it in the same entry/main column.
+        if (matchedBubble) {
+          const entry = matchedBubble.closest?.('[data-workflow-entry]') || main;
+          if (!entry.contains(n)) continue;
+          if (matchedBubble.contains(n)) continue;
+        }
+        const t = String(n.innerText || n.textContent || '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (t.length < 40 || t === want) continue;
+        if (t.length > bestLen) {
+          best = n;
+          bestLen = t.length;
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    if (!best || bestLen < 40) return null;
+    return {
+      question,
+      text: String(best.innerText || best.textContent || '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 8000),
+      node: best,
+      questionNode: matchedBubble,
+      pending: undefined,
+    };
+  }
+
+  /** Scrape assistant prose from the matching data-workflow-entry only. */
+  function perplexityHarvestEntryAnswer(question) {
+    const want = normBlob(question);
+    if (want.length < 2) return null;
+    const entries = Array.from(
+      document.querySelectorAll('main [data-workflow-entry], [data-workflow-entry]'),
+    );
+    for (const e of entries) {
+      const bubble =
+        e.querySelector?.(
+          '[class*="group/user-bubble"], [class*="group/query"], [data-testid="user-message"]',
+        ) || null;
+      const qt = perplexityCleanQuery(bubble?.innerText || bubble?.textContent || '');
+      if (!qt || (!questionMatches(qt, question) && normBlob(qt) !== want)) continue;
+      let ansNode =
+        e.querySelector?.(
+          '[data-workflow-final-text] [data-renderer="lm"], [data-workflow-final-text] .prose, [class*="group/final-text"] [data-renderer="lm"], [data-testid="answer-content"]',
+        ) || null;
+      let text = '';
+      if (ansNode) {
+        try {
+          text = String(ansNode.innerText || ansNode.textContent || '')
+            .replace(/\s+/g, ' ')
+            .trim();
+        } catch {
+          text = '';
+        }
+      }
+      if (text.length < 2 || text === qt) {
+        text = '';
+        const lms = Array.from(e.querySelectorAll?.('[data-renderer="lm"], .prose') || []);
+        for (const lm of lms) {
+          if (bubble && (bubble === lm || bubble.contains(lm))) continue;
+          let t = '';
+          try {
+            t = String(lm.innerText || lm.textContent || '')
+              .replace(/\s+/g, ' ')
+              .trim();
+          } catch {
+            t = '';
+          }
+          if (t.length > text.length && t !== qt) {
+            text = t;
+            ansNode = lm;
+          }
+        }
+      }
+      if (text.length >= 2 && text !== qt) {
+        return {
+          question: qt || question,
+          text: text.slice(0, 8000),
+          node: ansNode || e,
+          questionNode: bubble,
+          pending: undefined,
+        };
+      }
+    }
+    return null;
+  }
+
+  let pplxHydrateGen = 0;
+  /**
+   * Walk the virtual list once and fold every mounted answer into rail + outline.
+   * Latest turn already works from live DOM; this fills older pending rows.
+   */
+  async function perplexityHydrateHistory() {
+    if (adapterFor()?.id !== 'perplexity') return;
+    if (!railRows.some((c) => answerMissing(c))) return;
+    const gen = ++pplxHydrateGen;
+    const sc = perplexityThreadScroller();
+    const startTop = Number(sc.scrollTop || 0);
+    try {
+      sc.dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true, cancelable: true }));
+    } catch {
+      /* ignore */
+    }
+
+    const foldMounted = () => {
+      let n = 0;
+      const all = adapterFor()?.candidates?.() || [];
+      for (let i = 0; i < railRows.length; i++) {
+        if (!answerMissing(railRows[i])) continue;
+        const q = railRows[i].question;
+        const fromEntry = perplexityHarvestEntryAnswer(q);
+        if (fromEntry && patchRailAnswer(i, fromEntry)) {
+          n++;
+          continue;
+        }
+        const hit = all.find(
+          (x) => x && !answerMissing(x) && questionMatches(x.question, q),
+        );
+        if (hit && patchRailAnswer(i, hit)) n++;
+      }
+      return n;
+    };
+
+    foldMounted();
+    const step = () => Math.max(240, (sc.clientHeight || 600) * 0.7);
+    // Older turns load toward scrollTop 0 on /session/.
+    for (let i = 0; i < 48 && gen === pplxHydrateGen; i++) {
+      if (!railRows.some((c) => answerMissing(c))) break;
+      const top = Number(sc.scrollTop || 0);
+      if (top <= 2) break;
+      try {
+        sc.scrollTop = Math.max(0, top - step());
+      } catch {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 160));
+      if (gen !== pplxHydrateGen) return;
+      foldMounted();
+    }
+    // One pass downward in case we started above the latest window.
+    for (let i = 0; i < 24 && gen === pplxHydrateGen; i++) {
+      if (!railRows.some((c) => answerMissing(c))) break;
+      const top = Number(sc.scrollTop || 0);
+      const max = Math.max(0, (sc.scrollHeight || 0) - (sc.clientHeight || 0));
+      if (top >= max - 2) break;
+      try {
+        sc.scrollTop = Math.min(max, top + step());
+      } catch {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 160));
+      if (gen !== pplxHydrateGen) return;
+      foldMounted();
+    }
+
+    try {
+      sc.scrollTop = startTop;
+    } catch {
+      /* ignore */
+    }
+    const ans = railRows.filter((c) => !answerMissing(c)).length;
+    paintPerplexityOutlineHint({
+      live: adapterFor()?.candidates?.()?.length || 0,
+      outline: railRows.length,
+      answers: ans,
+      rail: railRows.length,
+      source: `hydrate:${ans}a`,
+      status: 0,
+    });
+    if (catalogIsOpen()) {
+      try {
+        catalogCtl?.paintFocus?.(Math.max(0, railTipIndex));
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /**
+   * Remount a virtualized /session turn the way Perplexity TOC does:
+   * wheel once (disables stick-to-bottom), then scroll until the entry mounts.
+   */
+  async function perplexityRevealRound(question) {
+    const q = normBlob(question);
+    if (q.length < 4) return false;
+
+    const findEntry = () => {
+      const entries = Array.from(
+        document.querySelectorAll('main [data-workflow-entry], [data-workflow-entry]'),
+      );
+      let best = null;
+      let bestScore = 0;
+      for (const e of entries) {
+        const bubble =
+          e.querySelector?.(
+            '[class*="group/user-bubble"], [class*="group/query"], [data-testid="user-message"]',
+          ) || e;
+        const t = perplexityCleanQuery(bubble?.innerText || bubble?.textContent || '');
+        if (t.length < 2) continue;
+        let score = 0;
+        if (normBlob(t) === q) score = 100;
+        else if (questionMatches(t, question)) score = 70;
+        else if (normBlob(t).includes(q.slice(0, Math.min(32, q.length)))) score = 50;
+        if (score > bestScore) {
+          bestScore = score;
+          best = e;
+        }
+      }
+      return bestScore >= 50 ? best : null;
+    };
+
+    const sc = perplexityThreadScroller();
+    try {
+      sc.dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true, cancelable: true }));
+    } catch {
+      /* ignore */
+    }
+
+    let el = findEntry();
+    if (el) {
+      try {
+        el.scrollIntoView({ block: 'start', behavior: 'instant' });
+      } catch {
+        try {
+          el.scrollIntoView(true);
+        } catch {
+          /* ignore */
+        }
+      }
+      await frames(3);
+      return true;
+    }
+
+    // Not mounted — step the scroller so the virtual list loads older/newer turns.
+    const until = Date.now() + 8000;
+    while (Date.now() < until) {
+      el = findEntry();
+      if (el) {
+        try {
+          el.scrollIntoView({ block: 'start', behavior: 'instant' });
+        } catch {
+          /* ignore */
+        }
+        await frames(3);
+        return true;
+      }
+      try {
+        const step = Math.max(200, (sc.clientHeight || 600) * 0.75);
+        // Prefer scrolling up first — older turns load from the top on /session/.
+        sc.scrollTop = Math.max(0, (sc.scrollTop || 0) - step);
+      } catch {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 120));
+    }
+
+    // Fallback: click any chip/button that carries the question text.
+    const needle = q.slice(0, Math.min(40, q.length));
+    const nodes = Array.from(
+      document.querySelectorAll(
+        'button, [role="button"], [role="tab"], [role="option"], a, [data-testid], div[class*="round"], div[class*="turn"]',
+      ),
+    );
+    let best = null;
+    let bestScore = 0;
+    for (const node of nodes) {
+      if (!node || node.closest?.('.lookon-saved-host, #lookon-pplx-hint')) continue;
+      const t = normBlob(node.innerText || node.textContent || node.getAttribute?.('aria-label') || '');
+      if (t.length < 4 || t.length > 400) continue;
+      let score = 0;
+      if (t === q) score = 100;
+      else if (t.includes(needle)) score = 60 + Math.min(20, needle.length / 2);
+      else if (needle.length >= 12 && q.includes(t.slice(0, 24))) score = 40;
+      if (score > bestScore) {
+        bestScore = score;
+        best = node;
+      }
+    }
+    if (!best || bestScore < 40) return false;
+    try {
+      best.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+      if (typeof best.click === 'function') best.click();
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   function highlight(nodeOrCandidate) {
@@ -2405,6 +4025,7 @@
       title: raw.title || document.title || '',
       conversationId: raw.conversationId || null,
       messageId: raw.messageId || null,
+      role: raw.role === 'user' ? 'user' : 'assistant',
       answer: String(raw.answer || source.text || '').trim(),
       question: raw.question || source.question || null,
       locator: {
@@ -2704,7 +4325,6 @@
   }
 
   let openGen = 0;
-
   function openTimeline(opts = {}) {
     const live = adapterFor();
     if (!live) {
@@ -2727,7 +4347,17 @@
           dims: { ...(c.dims || {}), turn: i + 1 },
         }));
         timelineAccum = rows.map((c) => ({ ...c, key: c.key || candidateKey(c) }));
-        paintRail(rows, rows.length - 1);
+        // Silent boot paints rail dots only — catalog preview opens on rail hover/focus.
+        paintRail(rows, rows.length - 1, { silent: !!opts.silent });
+        if (live.id === 'perplexity') {
+          paintPerplexityOutlineHint({
+            live: live.candidates?.()?.length || 0,
+            outline: rows.filter((r) => Number.isInteger(r.outlineIndex)).length || rows.length,
+            rail: rows.length,
+            source: 'rail',
+            status: 0,
+          });
+        }
         if (opts.panel || opts.focusSearch || opts.askMode) {
           const L = labels();
           showPicker(
@@ -2827,9 +4457,14 @@
     return out;
   }
 
-  let catalogStyle = { fontSize: 12.5, lineHeight: 1.4, pad: 10, indent: 0, display: 'normal' };
+  let catalogStyle = {
+    bar: { fontSize: 12.5, lineHeight: 1.4, pad: 10, indent: 0, display: 'normal' },
+    page: { fontSize: 12.5, lineHeight: 1.4, pad: 10, indent: 0, display: 'normal' },
+    railMark: 'dot',
+    railPos: 'mid',
+  };
 
-  function normalizeCatalogStyleLocal(raw) {
+  function normalizeCatalogStyleSurfaceLocal(raw) {
     const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
     const clamp = (n, lo, hi, d) => {
       const x = Number(n);
@@ -2846,15 +4481,46 @@
     };
   }
 
+  function normalizeCatalogRailPosLocal(raw) {
+    const s = String(raw || '');
+    if (s === 'top' || s === 'bottom') return s;
+    return 'mid';
+  }
+
+  function normalizeCatalogStyleLocal(raw) {
+    const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const railMark = o.railMark === 'bar' ? 'bar' : 'dot';
+    const railPos = normalizeCatalogRailPosLocal(o.railPos);
+    if (!(o.bar || o.page)) {
+      const flat = normalizeCatalogStyleSurfaceLocal(o);
+      return { bar: { ...flat }, page: { ...flat }, railMark, railPos };
+    }
+    return {
+      bar: normalizeCatalogStyleSurfaceLocal(o.bar),
+      page: normalizeCatalogStyleSurfaceLocal(o.page),
+      railMark,
+      railPos,
+    };
+  }
+
   function applyCatalogStyle() {
     const host = ui && ui.host;
     if (!host) return;
-    const st = catalogStyle;
-    host.style.setProperty('--cat-fs', `${st.fontSize}px`);
-    host.style.setProperty('--cat-lh', String(st.lineHeight));
-    host.style.setProperty('--cat-pad', `${st.pad}px`);
-    host.style.setProperty('--cat-indent', `${st.indent}px`);
-    host.dataset.catDisplay = st.display;
+    const bar = catalogStyle.bar;
+    const page = catalogStyle.page;
+    host.style.setProperty('--cat-fs', `${page.fontSize}px`);
+    host.style.setProperty('--cat-lh', String(page.lineHeight));
+    host.style.setProperty('--cat-pad', `${page.pad}px`);
+    host.style.setProperty('--cat-indent', `${page.indent}px`);
+    host.style.setProperty('--cat-bar-fs', `${bar.fontSize}px`);
+    host.style.setProperty('--cat-bar-lh', String(bar.lineHeight));
+    host.style.setProperty('--cat-bar-pad', `${bar.pad}px`);
+    host.style.setProperty('--cat-bar-indent', `${bar.indent}px`);
+    host.dataset.catDisplay = page.display;
+    host.dataset.catBarDisplay = bar.display;
+    host.dataset.railPos = catalogStyle.railPos === 'top' || catalogStyle.railPos === 'bottom'
+      ? catalogStyle.railPos
+      : 'mid';
   }
 
   function catalogActsForCurrentAgent() {
@@ -2876,6 +4542,7 @@
       'open',
       'timeline',
       'prompts',
+      'import_tpl',
     ]);
     fabShortcutLabels = {};
     if (!Array.isArray(raw)) return FAB_DEFAULT_IDS.slice();
@@ -2910,6 +4577,7 @@
     if (act === 'open') return L.openPanel || 'Open side panel';
     if (act === 'timeline') return L.saveLatest || L.pickAnswer || 'Timeline';
     if (act === 'prompts') return L.prompts || 'Prompts';
+    if (act === 'import_tpl') return L.importTpl || '导入模板';
     if (act === 'configure') return '+';
     return act;
   }
@@ -3013,6 +4681,393 @@
     }
   }
 
+  const SAVED_FAB_DENY_KEY = 'lookon_saved_fab_deny';
+  const FAB_HIDE_ICONS = {
+    hide_global:
+      '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" overflow="visible"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg>',
+    hide_page:
+      '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" overflow="visible"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>',
+    hide_session:
+      '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" overflow="visible"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/></svg>',
+  };
+
+  function fabHideTip(key) {
+    const packs = {
+      zh: {
+        hideGlobal: '全局隐藏（彻底关闭）',
+        hidePage: '本网页隐藏（记住此页）',
+        hideSession: '本次隐藏（临时）',
+      },
+      'zh-TW': {
+        hideGlobal: '全域隱藏（徹底關閉）',
+        hidePage: '本網頁隱藏（記住此頁）',
+        hideSession: '本次隱藏（臨時）',
+      },
+      en: {
+        hideGlobal: 'Hide everywhere (turn off)',
+        hidePage: 'Hide on this page',
+        hideSession: 'Hide for this visit',
+      },
+    };
+    const base = String(lang || '').split(/[-_]/)[0];
+    const pack = packs[lang] || packs[base] || packs.en;
+    return pack[key] || key;
+  }
+
+  function savedFabPageKey() {
+    try {
+      const u = new URL(location.href);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+      u.hash = '';
+      u.search = '';
+      let path = u.pathname || '/';
+      if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1);
+      u.pathname = path;
+      return u.toString();
+    } catch {
+      return '';
+    }
+  }
+
+  function isSavedFabPageDenied(denyList) {
+    const key = savedFabPageKey();
+    if (!key || !Array.isArray(denyList)) return false;
+    return denyList.includes(key);
+  }
+
+  function hideSavedFabGlobal() {
+    tearDown();
+    try {
+      chrome.storage.local.set({ lookon_saved_enabled: false });
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function hideSavedFabPage() {
+    const key = savedFabPageKey();
+    tearDown();
+    if (!key) return;
+    try {
+      chrome.storage.local.get(SAVED_FAB_DENY_KEY, (data) => {
+        let list = Array.isArray(data && data[SAVED_FAB_DENY_KEY])
+          ? data[SAVED_FAB_DENY_KEY].slice()
+          : [];
+        if (!list.includes(key)) list.push(key);
+        if (list.length > 100) list = list.slice(list.length - 100);
+        chrome.storage.local.set({ [SAVED_FAB_DENY_KEY]: list });
+      });
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function hideSavedFabSession() {
+    globalThis.__lookonSavedFabSessionHide = true;
+    tearDown();
+  }
+
+  /** Gemini + Voyager both pin bottom-right floats; keep Lookon's saved FAB (timeline). */
+  function isGeminiPage() {
+    try {
+      return location.hostname === 'gemini.google.com';
+    } catch {
+      return false;
+    }
+  }
+
+  const FAB_POS_KEY = 'lookon_fab_pos';
+  const FAB_EDGE = 2;
+  const FAB_SIZE = 40;
+  const FAB_Z = '2147483647';
+  /** @type {{ edge: 'left'|'right', top: number|null }} */
+  let fabPos = { edge: 'right', top: null };
+  /**
+   * page-fab-style drag: setPointerCapture + permanent listeners on fab.
+   * @type {null|{ id: number, startX: number, startY: number, offX: number, offY: number, moved: boolean }}
+   */
+  let fabDragState = null;
+  let fabDragWired = false;
+  /** @type {null|HTMLElement} element that currently owns pointer listeners */
+  let fabDragWiredEl = null;
+  /** @type {null|(() => void)} */
+  let fabDragUnwire = null;
+
+  function clampFabTop(t) {
+    const max = Math.max(FAB_EDGE, window.innerHeight - FAB_SIZE - FAB_EDGE);
+    return Math.min(max, Math.max(FAB_EDGE, Number(t) || FAB_EDGE));
+  }
+
+  function defaultFabTop() {
+    // Stay above Voyager's bottom-right prompt ball (~18px) without fighting it in DOM order.
+    const clearance = isGeminiPage() ? 148 : 88;
+    return Math.max(FAB_EDGE, window.innerHeight - FAB_SIZE - clearance);
+  }
+
+  /** Raise z-index only — never appendChild (that jumped the ball / broke drag). */
+  function promoteSavedHostLayer() {
+    const host = ui?.host;
+    if (!host?.isConnected) return;
+    try {
+      host.style.zIndex = FAB_Z;
+      if (ui?.fabWrap) ui.fabWrap.style.zIndex = FAB_Z;
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function stopFabLayerWatch() {
+    /* retained no-op for tearDown compatibility */
+  }
+
+  function applySavedFabPos() {
+    const wrap = ui?.fabWrap;
+    if (!wrap || wrap.hidden) return;
+    const top = fabPos.top == null ? defaultFabTop() : clampFabTop(fabPos.top);
+    fabPos.top = top;
+    const left =
+      fabPos.edge === 'left' ? FAB_EDGE : Math.max(FAB_EDGE, window.innerWidth - FAB_SIZE - FAB_EDGE);
+    wrap.style.position = 'fixed';
+    wrap.style.top = `${top}px`;
+    wrap.style.left = `${left}px`;
+    wrap.style.right = 'auto';
+    wrap.style.bottom = 'auto';
+    wrap.style.zIndex = FAB_Z;
+    wrap.classList.toggle('is-left', fabPos.edge === 'left');
+    wrap.classList.remove('is-near-edge');
+    hideFabEdgeGuide();
+    promoteSavedHostLayer();
+  }
+
+  function hideFabEdgeGuide() {
+    const guide = ui?.edgeGuide;
+    if (!guide) return;
+    guide.classList.remove('is-on', 'is-left', 'is-right');
+    ['--edge-op', '--edge-h', '--edge-w', '--edge-blur'].forEach((k) =>
+      guide.style.removeProperty(k),
+    );
+    const fab = ui?.fab;
+    if (fab) {
+      fab.classList.remove('is-attract');
+      fab.style.removeProperty('--attract-x');
+      fab.style.removeProperty('--attract-s');
+      fab.style.removeProperty('--attract-g');
+    }
+  }
+
+  /** Smoothstep — gentle start, firm finish (Apple proximity / Material emphasize). */
+  function edgeProximity(t) {
+    const x = Math.max(0, Math.min(1, t));
+    return x * x * (3 - 2 * x);
+  }
+
+  /** Drag-only: soft edge bloom + subtle magnetic attract on the ball. */
+  function paintFabEdgeGuide(left, top) {
+    const guide = ui?.edgeGuide;
+    const fab = ui?.fab;
+    if (!guide) return;
+    const zone = 72;
+    const nearLeft = left <= zone;
+    const nearRight = left >= window.innerWidth - FAB_SIZE - zone;
+    if (!nearLeft && !nearRight) {
+      hideFabEdgeGuide();
+      return;
+    }
+    const dist = nearLeft ? left : Math.max(0, window.innerWidth - FAB_SIZE - left);
+    const strength = edgeProximity(1 - dist / zone);
+    const guideH = 44 + 28 * strength;
+    const guideW = 16 + 14 * strength;
+    const y = Math.max(0, Math.min(window.innerHeight - guideH, top + (FAB_SIZE - guideH) / 2));
+    guide.style.top = `${y}px`;
+    guide.style.setProperty('--edge-op', String(0.12 + 0.78 * strength));
+    guide.style.setProperty('--edge-h', `${guideH}px`);
+    guide.style.setProperty('--edge-w', `${guideW}px`);
+    // Closer → tighter specular (less blur), farther → softer ambient.
+    guide.style.setProperty('--edge-blur', `${8.5 - 4.5 * strength}px`);
+    guide.classList.toggle('is-left', nearLeft);
+    guide.classList.toggle('is-right', !nearLeft && nearRight);
+    guide.classList.add('is-on');
+    if (fab) {
+      // Magnetic nudge toward the edge (Apple Dock–like), capped so it never jumps.
+      const pull = 5 * strength;
+      fab.classList.add('is-attract');
+      fab.style.setProperty('--attract-x', `${nearLeft ? -pull : pull}px`);
+      fab.style.setProperty('--attract-s', String(1 + 0.04 * strength));
+      fab.style.setProperty('--attract-g', String(strength));
+    }
+  }
+
+  function saveSavedFabPos() {
+    try {
+      chrome.storage.local.set({
+        [FAB_POS_KEY]: { edge: fabPos.edge, top: fabPos.top },
+      });
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function loadSavedFabPos() {
+    try {
+      chrome.storage.local.get(FAB_POS_KEY, (data) => {
+        const raw = data && data[FAB_POS_KEY];
+        if (raw && (raw.edge === 'left' || raw.edge === 'right')) {
+          fabPos.edge = raw.edge;
+          fabPos.top = Number.isFinite(Number(raw.top)) ? Number(raw.top) : null;
+        }
+        applySavedFabPos();
+      });
+    } catch {
+      applySavedFabPos();
+    }
+  }
+
+  /**
+   * Pointer Capture + unified drag state: capture on down, move/up/cancel on fab,
+   * open side panel on clean pointerup. No document mouse listeners (avoids
+   * mouse+pointer double-firing). Host stays pointer-events:none; only fab/menu hit.
+   */
+  function wireSavedFabDrag() {
+    const fab = ui?.fab;
+    const wrap = ui?.fabWrap;
+    if (!fab || !wrap) return;
+    // Same node already wired — keep listeners. Remounted fab must rebind.
+    if (fabDragWired && fabDragWiredEl === fab) return;
+    try {
+      if (typeof fabDragUnwire === 'function') fabDragUnwire();
+    } catch {
+      /* ignore */
+    }
+    fabDragWired = true;
+    fabDragWiredEl = fab;
+    fabDragState = null;
+    fab.style.touchAction = 'none';
+    fab.style.cursor = 'grab';
+    fab.style.userSelect = 'none';
+    let openedAt = 0;
+    let suppressClickUntil = 0;
+
+    const openPanel = () => {
+      const now = Date.now();
+      if (now < suppressClickUntil) return;
+      if (now - openedAt < 450) return;
+      openedAt = now;
+      ui?.fabMenu?.classList.remove('is-on');
+      runtimeFab('open');
+    };
+
+    const onMove = (e) => {
+      if (!fabDragState || fabDragState.pointerId !== e.pointerId) return;
+      const dx = e.clientX - fabDragState.startX;
+      const dy = e.clientY - fabDragState.startY;
+      if (!fabDragState.moved && dx * dx + dy * dy < 25) return;
+      fabDragState.moved = true;
+      fab.classList.add('is-drag');
+      ui?.fabMenu?.classList.remove('is-on');
+      const left = Math.max(
+        FAB_EDGE,
+        Math.min(window.innerWidth - FAB_SIZE - FAB_EDGE, e.clientX - fabDragState.offX),
+      );
+      const top = clampFabTop(e.clientY - fabDragState.offY);
+      wrap.style.left = `${left}px`;
+      wrap.style.top = `${top}px`;
+      wrap.style.right = 'auto';
+      wrap.style.bottom = 'auto';
+      const nearLeft = left <= 48;
+      const nearRight = left >= window.innerWidth - FAB_SIZE - 48;
+      if (nearLeft) wrap.classList.add('is-left');
+      else if (nearRight) wrap.classList.remove('is-left');
+      paintFabEdgeGuide(left, top);
+    };
+
+    const endDrag = (e) => {
+      if (!fabDragState || (e && fabDragState.pointerId !== e.pointerId)) return;
+      if (fabDragState.pointerId != null) {
+        try {
+          fab.releasePointerCapture(fabDragState.pointerId);
+        } catch {
+          /* already released */
+        }
+      }
+      fab.classList.remove('is-drag');
+      const wasDrag = fabDragState.moved;
+      fabDragState = null;
+      fab.style.cursor = 'grab';
+      hideFabEdgeGuide();
+      if (wasDrag) {
+        // Block the synthetic click that follows a drag so the side panel stays closed.
+        suppressClickUntil = Date.now() + 300;
+        const r = wrap.getBoundingClientRect();
+        const mid = r.left + r.width / 2;
+        fabPos.edge = mid < window.innerWidth / 2 ? 'left' : 'right';
+        fabPos.top = clampFabTop(r.top);
+        applySavedFabPos();
+        saveSavedFabPos();
+        return;
+      }
+      // Long-press / SPA cancel must not open — only a clean pointerup tap does.
+      if (e && e.type === 'pointercancel') return;
+      openPanel();
+    };
+
+    const onDown = (e) => {
+      if (e.button != null && e.button !== 0) return;
+      if (preferDraggablePageFab()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        fab.setPointerCapture(e.pointerId);
+      } catch {
+        /* some hosts lack capture — ignore */
+      }
+      promoteSavedHostLayer();
+      const r = wrap.getBoundingClientRect();
+      fabDragState = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        offX: e.clientX - r.left,
+        offY: e.clientY - r.top,
+        moved: false,
+      };
+      fab.style.cursor = 'grabbing';
+      fab.classList.add('is-drag');
+      ui?.fabMenu?.classList.remove('is-on');
+    };
+
+    // Swallow post-drag click; tap open stays on pointerup (preventDefault on down can kill click).
+    const onClick = (e) => {
+      if (preferDraggablePageFab()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (Date.now() < suppressClickUntil) return;
+    };
+
+    const onResize = () => applySavedFabPos();
+
+    fab.addEventListener('pointerdown', onDown);
+    fab.addEventListener('pointermove', onMove);
+    fab.addEventListener('pointerup', endDrag);
+    fab.addEventListener('pointercancel', endDrag);
+    fab.addEventListener('click', onClick);
+    window.addEventListener('resize', onResize, { passive: true });
+
+    fabDragUnwire = () => {
+      fab.removeEventListener('pointerdown', onDown);
+      fab.removeEventListener('pointermove', onMove);
+      fab.removeEventListener('pointerup', endDrag);
+      fab.removeEventListener('pointercancel', endDrag);
+      fab.removeEventListener('click', onClick);
+      window.removeEventListener('resize', onResize);
+      fabDragUnwire = null;
+      fabDragWired = false;
+      fabDragWiredEl = null;
+      fabDragState = null;
+    };
+
+    loadSavedFabPos();
+  }
+
   function paintFab() {
     const adapter = adapterFor();
     if (!active || !adapter) {
@@ -3030,8 +5085,10 @@
     fabWrap.hidden = false;
     fab.innerHTML = LOOKON_FAB_SVG;
     fab.setAttribute('aria-label', L.askQuote || '过目');
-    fab.title = '过目：悬停菜单 · 点击开侧栏';
+    fab.title = '过目：悬停菜单 · 点击开侧栏 · 拖动可移';
     syncFabAppearance();
+    applySavedFabPos();
+    wireSavedFabDrag();
 
     fabMenu.replaceChildren();
     fabMenu.hidden = false;
@@ -3077,17 +5134,21 @@
       else if (act === 'translate') runtimeFab('translate');
       else if (act === 'shot') runtimeFab('screenshot');
       else if (act === 'open') runtimeFab('open');
-      else if (act === 'configure') runtimeFab('tpl_new');
+      else if (act === 'configure') runtimeFab('configure');
     };
 
-    mk(L.importTpl || '导入模板', () => runAct('import_tpl'), { cls: 'is-import' });
+    // Configurable commands only — no hardcoded import / session manage block.
+    const menuActs = fabShortcutIds.slice();
 
-    fabShortcutIds.forEach((act) => {
+    menuActs.forEach((act) => {
       if (act === 'prompts') return;
-      mk(fabActLabel(act, L), () => runAct(act), { catalog: act === 'timeline' });
+      mk(fabActLabel(act, L), () => runAct(act), {
+        catalog: act === 'timeline',
+        cls: act === 'import_tpl' ? 'is-import' : undefined,
+      });
     });
 
-    if (fabShortcutIds.includes('prompts')) {
+    if (menuActs.includes('prompts')) {
       const promptsBtn = mk(fabActLabel('prompts', L), async () => {
         let sub = fabMenu.querySelector('.fab-prompts');
         if (!sub) {
@@ -3126,13 +5187,48 @@
       });
     }
 
-    const plusBtn = mk('+', () => runAct('configure'), { muted: true });
+    const plusByLang = {
+      zh: '自定义菜单',
+      'zh-TW': '自定义菜单',
+      en: 'Customize menu',
+      ja: 'テンプレート追加',
+      ko: '템플릿 추가',
+      es: 'Añadir plantilla',
+      ru: 'Добавить шаблон',
+    };
+    const plusLabel = plusByLang[lang] || plusByLang[String(lang || '').split(/[-_]/)[0]] || plusByLang.en;
+    const plusBtn = mk(plusLabel, () => runAct('configure'), { muted: true });
     plusBtn.classList.add('is-plus');
-    plusBtn.setAttribute('aria-label', L.tplAdd || '新增模板');
-    plusBtn.title = L.tplAdd || '新增模板';
+    plusBtn.setAttribute('aria-label', plusLabel);
+
+    // Same three hide icons as page-fab (global / this page / this visit).
+    const hideRow = document.createElement('div');
+    hideRow.className = 'menu-hide';
+    [
+      ['hide_global', 'hideGlobal', hideSavedFabGlobal],
+      ['hide_page', 'hidePage', hideSavedFabPage],
+      ['hide_session', 'hideSession', hideSavedFabSession],
+    ].forEach(([act, tipKey, onClick]) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'is-icon';
+      b.innerHTML = FAB_HIDE_ICONS[act] || '';
+      const tip = fabHideTip(tipKey);
+      b.setAttribute('aria-label', tip);
+      b.setAttribute('data-tip', tip);
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        fabMenu.classList.remove('is-on');
+        onClick();
+      });
+      hideRow.append(b);
+    });
+    fabMenu.append(hideRow);
 
     let hideTimer = 0;
     const showMenu = () => {
+      if (fabDragState) return;
       if (fabWrap.querySelector('.fab-float-ask.is-on')) return;
       if (hideTimer) {
         clearTimeout(hideTimer);
@@ -3152,11 +5248,7 @@
     };
     fabWrap.onmouseenter = showMenu;
     fabWrap.onmouseleave = scheduleHide;
-    fab.onclick = (e) => {
-      e.preventDefault();
-      fabMenu.classList.remove('is-on');
-      runtimeFab('open');
-    };
+    // Click-to-open is handled in wireSavedFabDrag (tap vs drag).
   }
 
   function loadFabShortcuts() {
@@ -3164,12 +5256,33 @@
       chrome.storage.local.get(
         [
           FAB_SHORTCUTS_KEY,
+          MEMORY_AGENT_FILTER_KEY,
           'lookon_catalog_acts',
           'lookon_catalog_acts_by_agent',
           'lookon_catalog_style',
         ],
         (data) => {
           fabShortcutIds = normalizeAgentFabIds(data && data[FAB_SHORTCUTS_KEY]);
+          const filterRaw = String(data?.[MEMORY_AGENT_FILTER_KEY] || 'all');
+          memoryAgentFilter = [
+            'all',
+            'chatgpt',
+            'workbuddy',
+            'minimax',
+            'perplexity',
+            'kimi',
+            'deepseek',
+            'dsh',
+            'gemini',
+            'doubao',
+            'yuanbao',
+            'claude',
+            'qwen',
+          ].includes(filterRaw === 'web' || filterRaw === 'local' || filterRaw === 'codex' ? 'chatgpt' : filterRaw)
+            ? filterRaw === 'web' || filterRaw === 'local' || filterRaw === 'codex'
+              ? 'chatgpt'
+              : filterRaw
+            : 'all';
           catalogActsDefault = normalizeCatalogActsLocal(data && data.lookon_catalog_acts);
           const by = data && data.lookon_catalog_acts_by_agent;
           catalogActsByAgent = {};
@@ -3196,6 +5309,31 @@
       if (changes.lookon_saved_enabled && changes.lookon_saved_enabled.newValue === false) {
         tearDown();
         return;
+      }
+      if (Object.prototype.hasOwnProperty.call(changes, 'lookon_memory_auto_web')) {
+        memoryAutoEnabled = changes.lookon_memory_auto_web.newValue !== false;
+        if (memoryAutoEnabled && active) startMemoryWatch();
+        else stopMemoryWatch();
+      }
+      if (changes[MEMORY_AGENT_FILTER_KEY]) {
+        let filterRaw = String(changes[MEMORY_AGENT_FILTER_KEY].newValue || 'all');
+        if (filterRaw === 'web' || filterRaw === 'local' || filterRaw === 'codex') filterRaw = 'chatgpt';
+        memoryAgentFilter = [
+          'all',
+          'chatgpt',
+          'workbuddy',
+          'minimax',
+          'perplexity',
+          'kimi',
+          'deepseek',
+          'dsh',
+          'gemini',
+          'doubao',
+          'yuanbao',
+        ].includes(filterRaw)
+          ? filterRaw
+          : 'all';
+        if (active) paintFab();
       }
       let catalogDirty = false;
       if (changes.lookon_catalog_acts) {
@@ -3237,25 +5375,30 @@
   function bootRail(opts = {}) {
     const gen = ++railBootGen;
     let best = 0;
-    let autoCatalogShown = false;
+    let hydrated = false;
+    const scheduleHydrate = () => {
+      if (hydrated || adapterFor()?.id !== 'perplexity') return;
+      hydrated = true;
+      setTimeout(() => {
+        perplexityHydrateHistory().catch(() => {});
+      }, 700);
+    };
     const tryOnce = (attempt) => {
       if (gen !== railBootGen || !active) return;
       openTimeline({ silent: true, ...opts }).then((ok) => {
         if (gen !== railBootGen) return;
         const n = railRows.length;
         if (n > best) best = n;
-        // On AI chat pages the conversation directory is the primary affordance:
-        // reveal it once after the first real rows arrive, without fetching twice.
-        if (ok && n >= 1 && !autoCatalogShown) {
-          autoCatalogShown = true;
-          setTimeout(() => {
-            if (gen !== railBootGen || !active || !railRows.length) return;
-            showCatalogPeek(Math.max(0, railRows.length - 1));
-          }, 260);
+        // Paint dots only — never auto-open catalog (hover/focus/explicit action only).
+        if (attempt >= 8) {
+          scheduleHydrate();
+          return;
         }
-        if (attempt >= 8) return;
         // Stop only after a few successful paints so outline can fill the missing turn.
-        if (ok && n >= 1 && attempt >= 4 && n >= best) return;
+        if (ok && n >= 1 && attempt >= 4 && n >= best) {
+          scheduleHydrate();
+          return;
+        }
         setTimeout(() => tryOnce(attempt + 1), 700 + attempt * 350);
       });
     };
@@ -3301,52 +5444,93 @@
   });
 
   // SPA: home → chat must self-enable (background disable on home used to leave rail dead).
-  let lastPath = location.pathname;
+  // Include search so MiniMax /mavis?id=A → ?id=B still reboots the rail.
+  const routeKey = () => `${location.pathname}${location.search || ''}`;
+  let lastPath = routeKey();
   let arming = false;
-  setInterval(() => {
+  const spaTimer = setInterval(() => {
     const onChat = !!adapterFor();
     if (!onChat) {
       if (active || ui) {
         active = false;
         tearDown();
       }
-      lastPath = location.pathname;
+      lastPath = routeKey();
       arming = false;
       return;
     }
     if (!active) {
       if (arming) return;
+      if (globalThis.__lookonSavedFabSessionHide) return;
       arming = true;
       try {
-        chrome.storage.local.get('lookon_saved_enabled', (d) => {
+        chrome.storage.local.get(['lookon_saved_enabled', SAVED_FAB_DENY_KEY], (d) => {
           arming = false;
           if (!adapterFor()) return;
           if (d && d.lookon_saved_enabled === false) return;
+          if (isSavedFabPageDenied(d && d[SAVED_FAB_DENY_KEY])) return;
           active = true;
-          lastPath = location.pathname;
+          lastPath = routeKey();
+          markCurrentAgentVisited();
           try {
             paintFab();
           } catch {
             /* ignore */
           }
           bootRail();
+          startMemoryWatch();
         });
       } catch {
         arming = false;
       }
       return;
     }
-    if (location.pathname !== lastPath) {
-      lastPath = location.pathname;
-      resetTimelineMemory(lastPath);
+    const route = routeKey();
+    if (route !== lastPath) {
+      lastPath = route;
+      resetTimelineMemory(location.pathname);
+      markCurrentAgentVisited();
       try {
         paintFab();
       } catch {
         /* ignore */
       }
       bootRail();
+      startMemoryWatch();
     }
   }, 800);
+
+  globalThis.__lookonSavedShutdown = () => {
+    try {
+      openGen += 1;
+      railBootGen += 1;
+    } catch {
+      /* ignore */
+    }
+    active = false;
+    try {
+      clearInterval(spaTimer);
+    } catch {
+      /* ignore */
+    }
+    try {
+      stopMemoryWatch();
+    } catch {
+      /* ignore */
+    }
+    try {
+      tearDown();
+    } catch {
+      /* ignore */
+    }
+    globalThis.__lookonSavedPage = false;
+    globalThis.__lookonSavedBuild = '';
+    try {
+      delete globalThis.__lookonSavedShutdown;
+    } catch {
+      globalThis.__lookonSavedShutdown = undefined;
+    }
+  };
 
   // No MutationObserver. No work on inject. Wait for explicit enable/locate.
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
@@ -3360,19 +5544,45 @@
       return;
     }
     if (msg.type === 'saved:enable') {
-      active = true;
-      lastPath = location.pathname;
-      // Defer so Kimi/ChatGPT React trees finish hydrating, then mount the multi-dot rail.
-      setTimeout(() => {
-        try {
-          paintFab();
-        } catch {
-          /* ignore */
-        }
-        bootRail();
-      }, 800);
-      reply({ ok: true });
-      return;
+      if (globalThis.__lookonSavedFabSessionHide) {
+        reply({ ok: true, skipped: 'session_hide' });
+        return;
+      }
+      try {
+        chrome.storage.local.get([SAVED_FAB_DENY_KEY, 'lookon_saved_enabled'], (d) => {
+          if (d && d.lookon_saved_enabled === false) {
+            reply({ ok: true, skipped: 'disabled' });
+            return;
+          }
+          if (isSavedFabPageDenied(d && d[SAVED_FAB_DENY_KEY])) {
+            reply({ ok: true, skipped: 'page_deny' });
+            return;
+          }
+          active = true;
+          lastPath = routeKey();
+          markCurrentAgentVisited();
+          // Defer so Kimi/ChatGPT React trees finish hydrating, then mount the multi-dot rail.
+          setTimeout(() => {
+            try {
+              paintFab();
+            } catch {
+              /* ignore */
+            }
+            bootRail();
+            startMemoryWatch();
+          }, 800);
+          reply({ ok: true });
+        });
+      } catch {
+        reply({ ok: false });
+      }
+      return true;
+    }
+    if (msg.type === 'saved:memoryForceSnapshot') {
+      forceMemorySnapshot()
+        .then((out) => reply(out || { ok: true }))
+        .catch((e) => reply({ ok: false, error: String(e?.message || e) }));
+      return true;
     }
     if (msg.type !== 'saved:locate') return;
     (async () => {

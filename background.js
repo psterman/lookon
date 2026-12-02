@@ -38,6 +38,12 @@ import {
   WB_UA,
 } from './workbuddy-core.js';
 import { chromeAiAvailability } from './chrome-ai-core.js';
+import {
+  isGoogleChromeBrowser,
+  chromeAiLaneVisibility,
+  applyChromeAiLane,
+  CHROME_DOWNLOAD_URL,
+} from './chrome-ai-gate.js';
 import { zenOauthRefresh } from './zen-core.js';
 import {
   UPDATE_PENDING_KEY,
@@ -56,8 +62,19 @@ import {
 import {
   AUTO_QUOTE_KEY,
   QUOTE_SELECTION_KEY,
+  MAX_OUT_TOKENS_KEY,
   autoQuoteEnabled,
+  normalizeMaxOutTokens,
 } from './chat-prefs-core.js';
+
+async function resolveMaxOutTokens() {
+  try {
+    const data = await chrome.storage.local.get(MAX_OUT_TOKENS_KEY);
+    return normalizeMaxOutTokens(data[MAX_OUT_TOKENS_KEY]);
+  } catch {
+    return normalizeMaxOutTokens(undefined);
+  }
+}
 import {
   PAGE_FAB_PREF_KEY,
   PAGE_FAB_DENY_KEY,
@@ -649,6 +666,25 @@ async function status() {
   } catch {
     /* ignore */
   }
+  // 商汤：同 Zen，status 顺带捞一次；侧栏 showQr 曾误清 pendingId 时后台仍能完成开通
+  let raccoonPending = null;
+  try {
+    const store = await chrome.storage.local.get(RACCOON_PENDING_KEY);
+    raccoonPending = store[RACCOON_PENDING_KEY] || null;
+    if (raccoonPending) {
+      if (!raccoonBgPollTimer) startRaccoonBgPoll();
+      const polled = await withTimeout(pollRaccoon({}), 2500, { status: 'pending' });
+      if (polled.status === 'ok') raccoonPending = null;
+      else if (polled.status === 'pending') {
+        const again = await chrome.storage.local.get(RACCOON_PENDING_KEY);
+        raccoonPending = again[RACCOON_PENDING_KEY] || null;
+      } else {
+        raccoonPending = null;
+      }
+    }
+  } catch {
+    /* ignore */
+  }
 
   const providerId = await getActiveProviderId();
   const model = await getActiveModel(providerId);
@@ -683,7 +719,20 @@ async function status() {
   const chromeAvail = await chromeAiAvailability().catch(() => ({ ready: false }));
   const chromeDevice =
     (await chrome.storage.local.get('lookon_chrome_ai_device')).lookon_chrome_ai_device || null;
-  const providers = listProviders().map((p) => {
+  const chromeProgress =
+    (await chrome.storage.local.get('lookon_chrome_ai_progress')).lookon_chrome_ai_progress || null;
+  // 仅在明确 unavailable 且非进行中时标不支持；避免一次失败锁死「未开通」
+  const chromeBusy = !!(
+    chromeProgress &&
+    /^(checking|downloading|need_gesture)$/.test(String(chromeProgress.phase || ''))
+  );
+  const isChrome = isGoogleChromeBrowser();
+  const chromeAiVisibility = chromeAiLaneVisibility({
+    isChrome,
+    device: chromeDevice,
+    busy: chromeBusy,
+  });
+  let providers = listProviders().map((p) => {
     let ready = !!readyMap[p.id];
     if (p.id === 'kimi_web') ready = kimiReady;
     if (p.id === 'raccoon') ready = raccoonReady;
@@ -700,37 +749,18 @@ async function status() {
     const out = { ...p, ready, models };
     return out;
   });
-  const chromeProgress =
-    (await chrome.storage.local.get('lookon_chrome_ai_progress')).lookon_chrome_ai_progress || null;
-  // 仅在明确 unavailable 且非进行中时标不支持；避免一次失败锁死「未开通」
-  const chromeBusy =
-    chromeProgress &&
-    /^(checking|downloading|need_gesture)$/.test(String(chromeProgress.phase || ''));
-  if (
-    chromeDevice &&
-    chromeDevice.ok === false &&
-    !chromeBusy &&
-    String(chromeDevice.prompt || '') === 'unavailable' &&
-    String(chromeDevice.summarizer || '') === 'unavailable'
-  ) {
-    for (const p of providers) {
-      if (p.id !== 'chrome_ai') continue;
-      p.unsupported = true;
-      p.deviceUnsupported = true;
-      p.ready = false;
-    }
-  }
+  providers = applyChromeAiLane(providers, chromeAiVisibility);
   const active = providers.find((p) => p.id === providerId) || providers[0];
   const syncPref = await readGuomuSyncPref();
   const silentRead = await hasSilentReadAccess();
-  const [jinaOn, bgTabOn, failoverOn, followStore] = await Promise.all([
+  const [jinaOn, bgTabOn, followStore] = await Promise.all([
     hasJinaConsent(),
     hasBgTabExtract(),
-    hasPublicFailover(),
     chrome.storage.local.get([AUTO_FOLLOW_KEY]),
   ]);
   const followOn = followStore[AUTO_FOLLOW_KEY] === true;
-  const readingBoost = !!(followOn && jinaOn && bgTabOn && failoverOn);
+  // 总开关与侧栏一致：跟随 + Jina + 后台抽文；公共备用单独开关
+  const readingBoost = !!(followOn && jinaOn && bgTabOn);
   const portalIntegration = await hasPortalIntegration();
   return {
     ok: true,
@@ -740,12 +770,24 @@ async function status() {
     hasKimiTab: (await findKimiTabs()).length > 0,
     chromeAi: chromeAvail,
     chromeAiProgress: chromeProgress,
+    chromeAiGate: {
+      isChrome,
+      visibility: chromeAiVisibility,
+      downloadUrl: CHROME_DOWNLOAD_URL,
+    },
     providers,
     wbPending: wbPending
       ? {
           pendingId: wbPending.pendingId,
           authUrl: wbPending.authUrl || '',
           expiresAt: wbPending.expiresAt || 0,
+        }
+      : null,
+    raccoonPending: raccoonPending
+      ? {
+          pendingId: raccoonPending.pendingId,
+          authUrl: raccoonPending.authUrl || '',
+          expiresAt: raccoonPending.expiresAt || 0,
         }
       : null,
     wbModelsError: wbModelsError || '',
@@ -807,11 +849,48 @@ async function loginKimi() {
   return { ok: true, opened: true };
 }
 
+let raccoonBgPollTimer = 0;
+
+function stopRaccoonBgPoll() {
+  if (raccoonBgPollTimer) {
+    clearInterval(raccoonBgPollTimer);
+    raccoonBgPollTimer = 0;
+  }
+}
+
+function startRaccoonBgPoll() {
+  stopRaccoonBgPoll();
+  // 同 Zen/WorkBuddy：侧栏关 overlay / showQr 误清 UI 时，靠后台捞 token
+  raccoonBgPollTimer = setInterval(() => {
+    pollRaccoon({}).catch(() => {});
+  }, 1800);
+}
+
 async function connectRaccoon() {
+  const existing = await getRaccoonCreds();
+  if (existing && existing.accessToken) {
+    await setProviderReady('raccoon', true);
+    await setActiveProvider('raccoon');
+    return { ok: true, providerId: 'raccoon', ready: true, action: 'already_ready' };
+  }
   const prev = (await chrome.storage.local.get(RACCOON_PENDING_KEY))[RACCOON_PENDING_KEY];
+  // 未过期 pending：复用，别把用户刚扫完的那次清掉
+  if (prev && prev.qrcodeCode && prev.expiresAt && prev.expiresAt > Date.now()) {
+    startRaccoonBgPoll();
+    return {
+      ok: true,
+      providerId: 'raccoon',
+      ready: false,
+      action: 'wechat_qr',
+      pendingId: prev.pendingId,
+      authUrl: prev.authUrl,
+      expiresAt: prev.expiresAt,
+    };
+  }
   if (prev && prev.qrcodeCode) await raccoonOauthCancel(prev.qrcodeCode);
   const started = await raccoonOauthStart();
   await chrome.storage.local.set({ [RACCOON_PENDING_KEY]: started });
+  startRaccoonBgPoll();
   return {
     ok: true,
     providerId: 'raccoon',
@@ -829,9 +908,13 @@ async function pollRaccoon(payload) {
   if (payload && payload.pendingId && pending && pending.pendingId !== payload.pendingId) {
     return { ok: true, status: 'expired', error: 'stale_pending' };
   }
-  if (!pending) return { ok: true, status: 'expired', error: 'no_pending' };
+  if (!pending) {
+    stopRaccoonBgPoll();
+    return { ok: true, status: 'expired', error: 'no_pending' };
+  }
   const result = await raccoonOauthPoll(pending);
   if (result.status === 'ok' && result.creds) {
+    stopRaccoonBgPoll();
     await raccoonConfirmIam(result.creds.accessToken).catch(() => {});
     await saveRaccoonCreds(result.creds);
     await chrome.storage.local.remove(RACCOON_PENDING_KEY);
@@ -839,10 +922,16 @@ async function pollRaccoon(payload) {
     return { ok: true, status: 'ok', providerId: 'raccoon', ready: true };
   }
   if (result.status === 'expired' || result.status === 'fail') {
+    stopRaccoonBgPoll();
     if (pending.qrcodeCode) await raccoonOauthCancel(pending.qrcodeCode);
     await chrome.storage.local.remove(RACCOON_PENDING_KEY);
   }
-  return { ok: true, status: result.status, error: result.error || '' };
+  return {
+    ok: true,
+    status: result.status,
+    error: result.error || '',
+    pendingId: pending.pendingId,
+  };
 }
 
 async function connect(payload) {
@@ -861,6 +950,41 @@ async function connect(payload) {
     return { ok: true, providerId: p.id, ready: true, action: 'one_tap' };
   }
   if (p.connectKind === 'chrome_ai') {
+    if (!isGoogleChromeBrowser()) {
+      return {
+        ok: false,
+        providerId: p.id,
+        ready: false,
+        action: 'chrome_ai_need_chrome',
+        error: 'chrome_ai_need_chrome',
+        downloadUrl: CHROME_DOWNLOAD_URL,
+      };
+    }
+    const chromeDeviceCached =
+      (await chrome.storage.local.get('lookon_chrome_ai_device')).lookon_chrome_ai_device || null;
+    const chromeProgressCached =
+      (await chrome.storage.local.get('lookon_chrome_ai_progress')).lookon_chrome_ai_progress || null;
+    const chromeBusyCached = !!(
+      chromeProgressCached &&
+      /^(checking|downloading|need_gesture)$/.test(String(chromeProgressCached.phase || ''))
+    );
+    if (
+      chromeAiLaneVisibility({
+        isChrome: true,
+        device: chromeDeviceCached,
+        busy: chromeBusyCached,
+      }) === 'unsupported' &&
+      !(payload && payload.forceRetry)
+    ) {
+      return {
+        ok: false,
+        providerId: p.id,
+        ready: false,
+        action: 'chrome_ai_unsupported',
+        error: 'chrome_ai_unsupported',
+        downloadUrl: CHROME_DOWNLOAD_URL,
+      };
+    }
     // 不弹独立开通页：侧栏后台检测/下载，进度写入 storage 供门户展示
     const PENDING_CHROME_AI = 'lookon_pending_chrome_ai';
     const model =
@@ -938,9 +1062,33 @@ async function connect(payload) {
   throw Object.assign(new Error('unsupported_connect'), { code: 'unsupported_connect' });
 }
 
+/** 侧栏开通 / OAuth 仅允许已知通道域名，禁止页面桥任意 tabs.create。 */
+const AUTH_URL_HOST_ALLOW = [
+  'kimi.com',
+  'kimi.moonshot.cn',
+  'copilot.tencent.com',
+  'opencode.ai',
+  'console.opencode.ai',
+  'xiaohuanxiong.com',
+  'accounts.google.com',
+  'gemini.google.com',
+];
+
+function isAllowedAuthUrl(url) {
+  try {
+    const u = new URL(String(url || '').trim());
+    if (u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    return AUTH_URL_HOST_ALLOW.some((h) => host === h || host.endsWith('.' + h));
+  } catch {
+    return false;
+  }
+}
+
 async function openAuthTab(url) {
   const u = String(url || '').trim();
   if (!u) return { opened: false, error: 'empty_auth_url' };
+  if (!isAllowedAuthUrl(u)) return { opened: false, error: 'auth_url_not_allowed' };
   try {
     await chrome.tabs.create({ url: u, active: true });
     return { opened: true };
@@ -1152,6 +1300,7 @@ async function logout() {
     await saveRefresh('');
   }
   if (providerId === 'raccoon') {
+    stopRaccoonBgPoll();
     const pend = (await chrome.storage.local.get(RACCOON_PENDING_KEY))[RACCOON_PENDING_KEY];
     if (pend && pend.qrcodeCode) await raccoonOauthCancel(pend.qrcodeCode);
     await chrome.storage.local.remove(RACCOON_PENDING_KEY);
@@ -1164,13 +1313,25 @@ async function logout() {
 }
 
 async function activePageMeta() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  // Prefer last-focused normal browser window; skip side-panel-only edge cases.
+  let tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tabs[0] || !/^https?:\/\//i.test(String(tabs[0].url || ''))) {
+    const wins = await chrome.windows.getAll({ populate: false, windowTypes: ['normal'] });
+    for (const win of wins) {
+      if (win.id == null) continue;
+      const found = await chrome.tabs.query({ active: true, windowId: win.id });
+      if (found[0] && /^https?:\/\//i.test(String(found[0].url || ''))) {
+        tabs = found;
+        break;
+      }
+    }
+  }
+  if (!tabs[0]) tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tab = tabs[0];
   if (!tab || tab.id == null) {
     throw Object.assign(new Error('no_active_tab'), { code: 'no_active_tab' });
   }
-  if (!/^https?:\/\//i.test(String(tab.url || ''))) {
-    throw Object.assign(new Error('restricted_page'), { code: 'restricted_page' });
-  }
+  assertReadableTabUrl(tab.url);
   return {
     ok: true,
     title: String(tab.title || ''),
@@ -1181,9 +1342,33 @@ async function activePageMeta() {
 
 function isHostPermissionError(err) {
   const msg = String((err && err.message) || err || '');
-  return /Cannot access contents|must request permission|Cannot access a chrome:|Missing host permission/i.test(
+  // Gallery / chrome: pages are restricted, not missing host permission.
+  if (isRestrictedScriptError(msg)) return false;
+  return /Cannot access contents|must request permission|Missing host permission/i.test(msg);
+}
+
+/** Chrome/Edge 扩展商店等 https 保护页：浏览器禁止扩展注入脚本。 */
+function isBrowserProtectedUrl(url) {
+  const s = String(url || '').toLowerCase();
+  if (/chrome\.google\.com\/webstore|chromewebstore\.google\.com/.test(s)) return true;
+  if (/microsoftedge\.microsoft\.com\/addons/.test(s)) return true;
+  if (/addons\.mozilla\.org/.test(s)) return true;
+  return false;
+}
+
+/** 浏览器原生报错：扩展商店 / chrome: 等页不可脚本化。 */
+function isRestrictedScriptError(err) {
+  const msg = String((err && err.message) || err || '');
+  return /extensions gallery cannot be scripted|Cannot access a chrome:|Cannot access contents of url ["']?(chrome|edge|devtools|chrome-extension):/i.test(
     msg
   );
+}
+
+function assertReadableTabUrl(url) {
+  const s = String(url || '');
+  if (!/^https?:\/\//i.test(s) || isBrowserProtectedUrl(s)) {
+    throw Object.assign(new Error('restricted_page'), { code: 'restricted_page' });
+  }
 }
 
 async function activePage() {
@@ -1191,14 +1376,15 @@ async function activePage() {
   if (!tab || tab.id == null) {
     throw Object.assign(new Error('no_active_tab'), { code: 'no_active_tab' });
   }
-  if (!/^https?:\/\//i.test(String(tab.url || ''))) {
-    throw Object.assign(new Error('restricted_page'), { code: 'restricted_page' });
-  }
+  assertReadableTabUrl(tab.url);
   // 与静默抽取同源：带图 HTML，避免侧栏/过目只拿到纯文本
   let page;
   try {
     page = await readTabArticle(tab.id);
   } catch (e) {
+    if (isRestrictedScriptError(e)) {
+      throw Object.assign(new Error('restricted_page'), { code: 'restricted_page' });
+    }
     if (isHostPermissionError(e)) {
       throw Object.assign(new Error('needs_host_permission'), {
         code: 'needs_host_permission',
@@ -1215,6 +1401,93 @@ async function activePage() {
     ok: true,
     ...page,
     favIconUrl: String(tab.favIconUrl || ''),
+  };
+}
+
+/** Open http(s) tabs for @ mention picker (current + other normal windows). */
+async function listOpenTabs() {
+  let tabs = [];
+  try {
+    tabs = await chrome.tabs.query({ windowType: 'normal' });
+  } catch {
+    tabs = await chrome.tabs.query({});
+  }
+  const out = [];
+  for (const tab of tabs || []) {
+    if (!tab || tab.id == null) continue;
+    const url = String(tab.url || '');
+    if (!/^https?:\/\//i.test(url) || isBrowserProtectedUrl(url)) continue;
+    out.push({
+      id: tab.id,
+      title: String(tab.title || ''),
+      url,
+      favIconUrl: String(tab.favIconUrl || ''),
+      active: !!tab.active,
+      windowId: tab.windowId != null ? tab.windowId : null,
+    });
+  }
+  return { ok: true, tabs: out };
+}
+
+/** Extract article text for a specific tab (used by @quoted tabs). */
+async function pageByTab(tabId) {
+  const id = Number(tabId);
+  if (!Number.isFinite(id)) {
+    return { ok: false, error: 'no_tab', code: 'no_tab' };
+  }
+  let tab = null;
+  try {
+    tab = await chrome.tabs.get(id);
+  } catch {
+    tab = null;
+  }
+  if (!tab || tab.id == null) {
+    return { ok: false, error: 'no_tab', code: 'no_tab' };
+  }
+  try {
+    assertReadableTabUrl(tab.url);
+  } catch (e) {
+    return {
+      ok: false,
+      error: (e && e.message) || 'restricted_page',
+      code: (e && e.code) || 'restricted_page',
+      url: String(tab.url || ''),
+      host: hostFromUrl(tab.url),
+    };
+  }
+  let page;
+  try {
+    page = await readTabArticle(tab.id);
+  } catch (e) {
+    if (isRestrictedScriptError(e)) {
+      return { ok: false, error: 'restricted_page', code: 'restricted_page', url: String(tab.url || '') };
+    }
+    if (isHostPermissionError(e)) {
+      return {
+        ok: false,
+        error: 'needs_host_permission',
+        code: 'needs_host_permission',
+        url: String(tab.url || ''),
+        host: hostFromUrl(tab.url),
+      };
+    }
+    return { ok: false, error: String((e && e.message) || e || 'read_failed') };
+  }
+  if (!page || !String(page.text || '').trim()) {
+    return {
+      ok: false,
+      error: 'empty_article',
+      code: 'empty_article',
+      title: String((page && page.title) || tab.title || ''),
+      url: String((page && page.url) || tab.url || ''),
+      favIconUrl: String(tab.favIconUrl || ''),
+    };
+  }
+  return {
+    ok: true,
+    ...page,
+    favIconUrl: String(tab.favIconUrl || ''),
+    tabId: tab.id,
   };
 }
 
@@ -1309,17 +1582,16 @@ async function clipActivePage(payload) {
     };
   } else if (mode === 'link') {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab || !/^https?:\/\//i.test(String(tab.url || ''))) {
+    if (!tab) {
       throw Object.assign(new Error('restricted_page'), { code: 'restricted_page' });
     }
+    assertReadableTabUrl(tab.url);
     page = { title: tab.title || '', url: tab.url, text: '' };
   } else {
     page = await activePage();
   }
   const url = String(page.url || '').trim();
-  if (!/^https?:\/\//i.test(url)) {
-    throw Object.assign(new Error('restricted_page'), { code: 'restricted_page' });
-  }
+  assertReadableTabUrl(url);
   const title = String(page.title || '').trim() || '（无标题）';
   const summary =
     mode === 'link'
@@ -1400,7 +1672,7 @@ async function clipsAck(payload) {
 
 const PORTAL_TAB_URLS = [
   'https://my.onetone.app/*',
-  'https://*.pages.dev/*',
+  'https://onetone.pages.dev/*',
   'http://127.0.0.1/*',
   'http://localhost/*',
 ];
@@ -1409,7 +1681,7 @@ function isPortalTabUrl(url) {
   try {
     const u = new URL(String(url || ''));
     const h = u.hostname.toLowerCase();
-    if (h === 'my.onetone.app' || h.endsWith('.pages.dev')) return true;
+    if (h === 'my.onetone.app' || h === 'onetone.pages.dev') return true;
     if (h === 'localhost' || h === '127.0.0.1') {
       return /portal|digest|reader|site\//i.test(u.pathname + u.hash);
     }
@@ -1605,15 +1877,51 @@ async function ensureContextMenus() {
 
 /** Side panel presence via long-lived port from sidepanel.js */
 let sidePanelPortCount = 0;
+const sidePanelPorts = new Set();
+
+async function pushActiveTabToSidepanels() {
+  if (!sidePanelPorts.size) return;
+  try {
+    let tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (!tabs[0]) tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    const tab = tabs[0];
+    const msg = {
+      type: 'lookon_active_tab',
+      url: String(tab?.url || ''),
+      title: String(tab?.title || ''),
+      tabId: tab?.id ?? null,
+    };
+    for (const port of sidePanelPorts) {
+      try {
+        port.postMessage(msg);
+      } catch {
+        /* port died */
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 try {
   chrome.runtime.onConnect.addListener((port) => {
     if (!port || port.name !== 'lookon_sidepanel') return;
+    sidePanelPorts.add(port);
     sidePanelPortCount += 1;
     selectionBarPanelAlive = true;
+    pushActiveTabToSidepanels().catch(() => {});
     port.onDisconnect.addListener(() => {
+      sidePanelPorts.delete(port);
       sidePanelPortCount = Math.max(0, sidePanelPortCount - 1);
       if (sidePanelPortCount === 0) selectionBarPanelAlive = false;
     });
+  });
+  chrome.tabs.onActivated.addListener(() => {
+    pushActiveTabToSidepanels().catch(() => {});
+  });
+  chrome.tabs.onUpdated.addListener((_tabId, info, tab) => {
+    if (!info.url && info.status !== 'complete') return;
+    if (tab && tab.active) pushActiveTabToSidepanels().catch(() => {});
   });
 } catch {
   /* ignore */
@@ -1639,35 +1947,82 @@ function openSidePanelForTab(tab) {
   }
 }
 
-/** Close side panel (Chrome 116+). Call in the same turn as the user gesture. */
+/** Tell live sidepanel documents to close themselves (works without sidePanel.close). */
+function askSidePanelPortsToClose() {
+  let n = 0;
+  for (const port of [...sidePanelPorts]) {
+    try {
+      port.postMessage({ type: 'lookon_close_panel' });
+      n += 1;
+    } catch {
+      sidePanelPorts.delete(port);
+      sidePanelPortCount = Math.max(0, sidePanelPortCount - 1);
+    }
+  }
+  return n;
+}
+
+function markSidePanelClosedLocally() {
+  selectionBarPanelAlive = false;
+  sidePanelPortCount = 0;
+  // Drop port refs now so the next FAB click can open immediately; onDisconnect
+  // may arrive a tick later after window.close() / sidePanel.close().
+  sidePanelPorts.clear();
+}
+
+/** Close side panel. Prefer sidePanel.close (Chrome 141+); always also poke ports. */
 function closeSidePanelForTab(tab) {
   if (!(tab && tab.windowId != null)) return Promise.resolve({ ok: false, error: 'no_tab' });
-  if (!chrome.sidePanel || typeof chrome.sidePanel.close !== 'function') {
-    return Promise.resolve({ ok: false, error: 'no_close_api' });
-  }
-  try {
-    return chrome.sidePanel
-      .close({ windowId: tab.windowId })
-      .then(() => {
-        selectionBarPanelAlive = false;
-        sidePanelPortCount = 0;
-        return { ok: true, closed: true };
-      })
-      .catch((e) => ({
+  const viaPorts = askSidePanelPortsToClose();
+  if (chrome.sidePanel && typeof chrome.sidePanel.close === 'function') {
+    try {
+      return chrome.sidePanel
+        .close({ windowId: tab.windowId })
+        .then(() => {
+          markSidePanelClosedLocally();
+          return { ok: true, closed: true };
+        })
+        .catch(async (e) => {
+          // Chrome 145+: windowId close can miss some panel modes — try tabId.
+          if (tab.id != null) {
+            try {
+              await chrome.sidePanel.close({ tabId: tab.id });
+              markSidePanelClosedLocally();
+              return { ok: true, closed: true };
+            } catch {
+              /* fall through to port fallback */
+            }
+          }
+          if (viaPorts > 0) {
+            markSidePanelClosedLocally();
+            return { ok: true, closed: true, via: 'port' };
+          }
+          return {
+            ok: false,
+            error: String((e && e.message) || e || 'sidepanel_close_failed'),
+          };
+        });
+    } catch (e) {
+      if (viaPorts > 0) {
+        markSidePanelClosedLocally();
+        return Promise.resolve({ ok: true, closed: true, via: 'port' });
+      }
+      return Promise.resolve({
         ok: false,
         error: String((e && e.message) || e || 'sidepanel_close_failed'),
-      }));
-  } catch (e) {
-    return Promise.resolve({
-      ok: false,
-      error: String((e && e.message) || e || 'sidepanel_close_failed'),
-    });
+      });
+    }
   }
+  if (viaPorts > 0) {
+    markSidePanelClosedLocally();
+    return Promise.resolve({ ok: true, closed: true, via: 'port' });
+  }
+  return Promise.resolve({ ok: false, error: 'no_close_api' });
 }
 
 /** Toggle: open if closed, close if open. Must run before any await (gesture). */
 function toggleSidePanelForTab(tab) {
-  if (sidePanelPortCount > 0) return closeSidePanelForTab(tab);
+  if (sidePanelPorts.size > 0 || sidePanelPortCount > 0) return closeSidePanelForTab(tab);
   return openSidePanelForTab(tab);
 }
 
@@ -1790,7 +2145,7 @@ async function injectPageFab(tabId) {
     const tab = await chrome.tabs.get(tabId);
     const url = String((tab && tab.url) || '');
     if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'bad_url' };
-    if (/^(chrome|edge|about|devtools|chrome-extension):/i.test(url)) {
+    if (/^(chrome|edge|about|devtools|chrome-extension):/i.test(url) || isBrowserProtectedUrl(url)) {
       return { ok: false, error: 'restricted' };
     }
     // Kimi is a fragile SPA; page FAB previously contributed to blank home/chat.
@@ -1901,23 +2256,50 @@ async function cropDataUrlToRegion(dataUrl, cssRect, dpr, viewW, viewH) {
   return `data:image/jpeg;base64,${btoa(bin)}`;
 }
 
-async function beginRegionCapture(opts) {
+async function resolveCaptureTab(opts) {
   opts = opts || {};
-  let tab = null;
   if (opts.tabId != null) {
     try {
-      tab = await chrome.tabs.get(opts.tabId);
+      const tab = await chrome.tabs.get(opts.tabId);
+      if (tab && tab.id != null) return tab;
     } catch {
-      tab = null;
+      /* fall through */
     }
   }
-  if (!tab) {
-    const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
-    tab = active || null;
+  // Side panel focus often makes currentWindow unreliable — prefer last focused.
+  try {
+    const [focused] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (focused && focused.id != null) return focused;
+  } catch {
+    /* ignore */
   }
-  if (!tab || tab.id == null) return { ok: false, error: 'no_active_tab' };
-  if (isKimiSiteUrl(tab.url || '')) return { ok: false, error: 'kimi_excluded' };
-  if (!(await hasCaptureHostAccess(tab.url || ''))) {
+  try {
+    const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (active && active.id != null) return active;
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function isCaptureInjectDenied(msg) {
+  return /Cannot access|must request permission|host permission|Cannot script|The extensions gallery|chrome:\/\/|edge:\/\/|about:/i.test(
+    String(msg || ''),
+  );
+}
+
+async function beginRegionCapture(opts) {
+  opts = opts || {};
+  const tab = await resolveCaptureTab(opts);
+  if (!tab || tab.id == null) return { ok: false, error: 'no_active_tab', code: 'no_active_tab' };
+  const tabUrl = String(tab.url || '');
+  if (!/^https?:\/\//i.test(tabUrl)) {
+    return { ok: false, error: 'unsupported_url', code: 'unsupported_url' };
+  }
+  if (isKimiSiteUrl(tabUrl)) {
+    return { ok: false, error: 'kimi_excluded', code: 'kimi_excluded' };
+  }
+  if (!(await hasCaptureHostAccess(tabUrl))) {
     return { ok: false, error: 'need_https_all', code: 'need_https_all' };
   }
   try {
@@ -1937,9 +2319,14 @@ async function beginRegionCapture(opts) {
       files: ['page-shot-region.js'],
     });
   } catch (e) {
+    const msg = String((e && e.message) || e || 'inject_failed');
+    if (isCaptureInjectDenied(msg)) {
+      return { ok: false, error: 'capture_denied', code: 'capture_denied', detail: msg };
+    }
     return {
       ok: false,
-      error: String((e && e.message) || e || 'inject_failed'),
+      error: msg,
+      code: 'inject_failed',
     };
   }
   return { ok: true, tabId: tab.id };
@@ -1997,11 +2384,13 @@ async function finishRegionCapture(payload, sender) {
   } catch {
     /* keep full frame if crop fails */
   }
+  const draft = String(payload.mode || '') === 'stash';
   const out = await captureVisibleAsk({
     openPanel: true,
     tabId: tab.id,
     dataUrl,
     question,
+    draft,
   });
   return out;
 }
@@ -2061,22 +2450,26 @@ async function captureVisibleAsk(opts) {
     question,
   });
   const providerId = await getActiveProviderId().catch(() => '');
-  const visionNote = providerVisionNote(providerId);
+  const activeModel = providerId
+    ? await getActiveModel(providerId).catch(() => '')
+    : '';
+  const visionNote = providerVisionNote(providerId, undefined, activeModel);
   if (opts.openPanel !== false) {
     const openP = openSidePanelForTab(tab);
+    const asDraft = !!opts.draft;
     const payload = buildPendingAskPayload({
       prompt: '',
       selection: text,
       label: '截图提问',
       tabId: tab.id,
-      draft: false,
+      draft: asDraft,
     });
     // Store image separately for sidepanel preview (best-effort).
     try {
       await chrome.storage.local.set({
         [PENDING_ASK_KEY]: {
           ...payload,
-          prompt: '__eli5__',
+          prompt: asDraft ? '' : '__eli5__',
           screenshotDataUrl: dataUrl,
           visionNote,
         },
@@ -2101,7 +2494,15 @@ async function handlePageFabAction(payload, sender) {
   const tab = (sender && sender.tab) || null;
   const action = String((payload && payload.action) || '');
   if (action === 'open') return { ok: true };
-  if (action === 'configure' || action === 'tpl_new') {
+  if (action === 'configure') {
+    try {
+      await chrome.storage.local.set({ lookon_fab_open_settings: Date.now() });
+    } catch {
+      /* ignore */
+    }
+    return { ok: true, settings: true };
+  }
+  if (action === 'tpl_new') {
     try {
       await chrome.storage.local.set({ lookon_fab_open_tpl_new: Date.now() });
     } catch {
@@ -2123,6 +2524,13 @@ async function handlePageFabAction(payload, sender) {
       return { ok: true, prompts };
     } catch {
       return { ok: true, prompts: [] };
+    }
+  }
+  if (action === 'list_tabs') {
+    try {
+      return await listOpenTabs();
+    } catch {
+      return { ok: true, tabs: [] };
     }
   }
   if (action === 'prompt' || action === 'prompt_by_id') {
@@ -2170,12 +2578,16 @@ async function handlePageFabAction(payload, sender) {
     const title = String((payload && payload.quoteTitle) || '').trim();
     const shortTitle = title ? (title.length > 28 ? title.slice(0, 28) + '…' : title) : '';
     const label = String((payload && payload.label) || '').trim() || shortTitle || prompt;
+    const quoteTabIds = Array.isArray(payload && payload.quoteTabIds) ? payload.quoteTabIds : [];
+    const quoteFiles = Array.isArray(payload && payload.quoteFiles) ? payload.quoteFiles : [];
     const pending = buildPendingAskPayload({
       prompt,
       selection: '',
       label,
       quoteTitle: title,
       tabId: tab && tab.id,
+      quoteTabIds,
+      quoteFiles,
       draft: false,
     });
     try {
@@ -2267,7 +2679,7 @@ async function injectSelectionBar(tabId) {
     const tab = await chrome.tabs.get(tabId);
     const url = String((tab && tab.url) || '');
     if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'bad_url' };
-    if (/^(chrome|edge|about|devtools|chrome-extension):/i.test(url)) {
+    if (/^(chrome|edge|about|devtools|chrome-extension):/i.test(url) || isBrowserProtectedUrl(url)) {
       return { ok: false, error: 'restricted' };
     }
     if (isKimiSiteUrl(url)) return { ok: false, error: 'kimi_excluded' };
@@ -2332,13 +2744,19 @@ async function handleSelectionAskMessage(payload, sender) {
   const draft = !!(payload && payload.draft);
   const prompt = draft ? '' : String((payload && payload.prompt) || '');
   const label = String((payload && payload.label) || '').trim();
+  const quoteTitle = String((payload && payload.quoteTitle) || '').trim();
+  const quoteTabIds = Array.isArray(payload && payload.quoteTabIds) ? payload.quoteTabIds : [];
+  const quoteFiles = Array.isArray(payload && payload.quoteFiles) ? payload.quoteFiles : [];
   // Panel already opened by the onMessage branch for content-script clicks;
   // still write pending + inject. Skip a second open to avoid double work.
   const payloadAsk = buildPendingAskPayload({
     prompt,
     selection,
     label,
+    quoteTitle,
     tabId: tab && tab.id != null ? tab.id : null,
+    quoteTabIds,
+    quoteFiles,
     draft,
   });
   try {
@@ -3015,8 +3433,9 @@ async function hasJinaConsent() {
 }
 
 async function hasPublicFailover() {
-  // Kilo 失败/过慢时自动改用 Pollinations，不再要求用户勾选
-  return true;
+  // 默认关：须设置里显式开启「公共通道自动备用」
+  const data = await chrome.storage.local.get(PUBLIC_FAILOVER_KEY);
+  return data[PUBLIC_FAILOVER_KEY] === true;
 }
 
 async function hasBgTabExtract() {
@@ -4094,6 +4513,7 @@ async function chatKimi(payload) {
     question: (payload && payload.question) || '__summarize__',
     messages: msgs.length ? msgs : undefined,
     lang,
+    freeAsk: !!(payload && payload.freeAsk),
     onDelta,
   };
 
@@ -4169,6 +4589,7 @@ async function chatRaccoon(model, payload) {
   const msgs = normalizeChatMessages(payload && payload.messages);
   const onDelta = streamOnDelta(payload);
   const lang = (payload && payload.uiLang) || (await resolveUiLang(payload));
+  const maxTokens = await resolveMaxOutTokens();
   const run = () =>
     openaiChatOnce({
       baseUrl: RACCOON_LLM_BASE,
@@ -4179,6 +4600,8 @@ async function chatRaccoon(model, payload) {
       question: (payload && payload.question) || '__summarize__',
       messages: msgs.length ? msgs : undefined,
       lang,
+      freeAsk: !!(payload && payload.freeAsk),
+      maxTokens,
       extraHeaders: raccoonChatHeaders(creds.officeIdentity),
       stream: !!onDelta,
       onDelta,
@@ -4333,6 +4756,7 @@ async function chatOpenai(provider, model, payload, depth = 0) {
     }
   }
   const lang = (payload && payload.uiLang) || (await resolveUiLang(payload));
+  const maxTokens = await resolveMaxOutTokens();
   const baseOpts = {
     baseUrl: provider.baseUrl,
     apiKey: provider.apiKey,
@@ -4342,7 +4766,8 @@ async function chatOpenai(provider, model, payload, depth = 0) {
     question: (payload && payload.question) || '__summarize__',
     messages: msgs.length ? msgs : undefined,
     lang,
-    maxTokens: 2048,
+    freeAsk: !!(payload && payload.freeAsk),
+    maxTokens,
     timeoutMs: freeLane ? 60000 : 90000,
     firstContentTimeoutMs: freeLane ? 20000 : 0,
     idleTimeoutMs: freeLane ? 12000 : 0,
@@ -4420,7 +4845,9 @@ async function chat(payload) {
   payload.uiLang = await resolveUiLang(payload);
   const msgs = normalizeChatMessages(payload.messages);
   const hasMessages = msgs.length > 0;
-  if (!hasMessages && !String(payload.text || '').trim()) {
+  const freeAsk = !!(payload && payload.freeAsk);
+  const hasQuestion = !!String((payload && payload.question) || '').trim();
+  if (!hasMessages && !String(payload.text || '').trim() && !(freeAsk && hasQuestion)) {
     throw Object.assign(new Error('empty_article'), { code: 'empty_article' });
   }
   let providerId = (payload && payload.providerId) || (await getActiveProviderId());
@@ -4516,6 +4943,7 @@ async function chatWorkbuddy(model, payload) {
     delete extra['User-Agent'];
     delete extra['user-agent'];
     const lang = (payload && payload.uiLang) || (await resolveUiLang(payload));
+    const maxTokens = await resolveMaxOutTokens();
     return openaiChatOnce({
       baseUrl: WB_CHAT_BASE,
       apiKey: token,
@@ -4525,6 +4953,8 @@ async function chatWorkbuddy(model, payload) {
       question: (payload && payload.question) || '__summarize__',
       messages: msgs.length ? msgs : undefined,
       lang,
+      freeAsk: !!(payload && payload.freeAsk),
+      maxTokens,
       extraHeaders: extra,
       stream: true,
       onDelta,
@@ -4577,6 +5007,7 @@ async function chatZen(model, payload) {
     const msgs = normalizeChatMessages(payload && payload.messages);
     const onDelta = streamOnDelta(payload);
     const lang = (payload && payload.uiLang) || (await resolveUiLang(payload));
+    const maxTokens = await resolveMaxOutTokens();
     return openaiChatOnce({
       baseUrl: ZEN_CHAT_BASE,
       apiKey: token,
@@ -4586,6 +5017,8 @@ async function chatZen(model, payload) {
       question: (payload && payload.question) || '__summarize__',
       messages: msgs.length ? msgs : undefined,
       lang,
+      freeAsk: !!(payload && payload.freeAsk),
+      maxTokens,
       stream: !!onDelta,
       onDelta,
       signal: payload && payload._abortSignal,
@@ -4628,12 +5061,55 @@ async function chatZen(model, payload) {
   }
 }
 
+/** 仅扩展页（侧栏等）可调；内容脚本 / 页面桥不得触达。 */
+const EXTENSION_UI_ONLY_TYPES = new Set([
+  'open_auth_url',
+  'ext_update_apply',
+  'ext_update_status',
+  'portal_integration',
+  'ensure_bridge',
+  'silent_read_enable',
+  'silent_read_disable',
+  'silent_read_status',
+  'set_ready',
+  'purge_lookon_kimi_chats',
+  'fulfill_pending_page_text',
+  'selection_bar_pref',
+  'selection_bar_ping',
+  // selection_bar_skills is used by selection-bar.js (content script)
+  'auto_quote_pref',
+  'page_fab_pref',
+  'capture_ask',
+  'capture_selection_quote',
+]);
+
+function isWebContentScriptSender(sender) {
+  if (!sender || !sender.tab) return false;
+  const url = String(sender.url || sender.tab.url || '');
+  if (!url || url.startsWith('chrome-extension://')) return false;
+  return /^https?:\/\//i.test(url);
+}
+
+function rejectContentScriptType(type, sender) {
+  if (!type || !isWebContentScriptSender(sender)) return null;
+  // 页面桥已白名单；此处只挡住侧栏特权 RPC，避免误伤门户页上的悬浮球／划词
+  if (EXTENSION_UI_ONLY_TYPES.has(type)) {
+    return { ok: false, error: 'forbidden_from_content_script' };
+  }
+  return null;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const type = msg && msg.type;
   const id = msg && msg.id;
   // saved:* is owned by saved-background.js — do not answer unknown_type here
   // or the first sendResponse wins and page save always looks like "操作失败".
   if (type && String(type).startsWith('saved:')) return;
+  const denied = rejectContentScriptType(type, sender);
+  if (denied) {
+    sendResponse({ id, ...denied });
+    return;
+  }
   if (type === 'page_fab_action') {
     const tab = sender && sender.tab;
     const action = String((msg.payload && msg.payload.action) || '');
@@ -4641,7 +5117,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const panelP =
       action === 'open'
         ? toggleSidePanelForTab(tab)
-        : action === 'list_prompts' || action === 'ask'
+        : action === 'list_prompts' || action === 'list_tabs' || action === 'ask'
           ? Promise.resolve({ ok: true })
           : tab && tab.windowId != null
             ? openSidePanelForTab(tab)
@@ -4851,20 +5327,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       if (type === 'reading_boost') {
         const enable = !!(msg.payload && msg.payload.enable);
+        // 公共备用单独同意，不随阅读增强总开关强开/强关
         if (enable) {
           await chrome.storage.local.set({
             [AUTO_FOLLOW_KEY]: true,
             [AUTO_FOLLOW_CONSENT_V2_KEY]: true,
             [JINA_CONSENT_KEY]: true,
             [BG_TAB_EXTRACT_KEY]: true,
-            [PUBLIC_FAILOVER_KEY]: true,
           });
         } else {
           await chrome.storage.local.set({
             [AUTO_FOLLOW_KEY]: false,
             [JINA_CONSENT_KEY]: false,
             [BG_TAB_EXTRACT_KEY]: false,
-            [PUBLIC_FAILOVER_KEY]: false,
           });
         }
         return { id, ok: true, enabled: enable };
@@ -4985,6 +5460,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       if (type === 'active_page_meta') return { id, ...(await activePageMeta()) };
       if (type === 'active_page') return { id, ...(await activePage()) };
+      if (type === 'list_open_tabs') return { id, ...(await listOpenTabs()) };
+      if (type === 'page_by_tab') {
+        return { id, ...(await pageByTab(msg.payload && msg.payload.tabId)) };
+      }
       if (type === 'clip_page') return { id, ...(await clipActivePage(msg.payload || {})) };
       if (type === 'clips_pending') return { id, ...(await clipsPending()) };
       if (type === 'clips_ack') return { id, ...(await clipsAck(msg.payload || {})) };

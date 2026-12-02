@@ -1,43 +1,97 @@
 import './saved-core.js';
 const { canonicalUrl } = globalThis.LookonSavedCore;
 export const DB_NAME = 'lookon-saved-answers';
-export const DB_VERSION = 3;
+export const DB_VERSION = 4;
+export const MEMORY_SCHEMA_VERSION = 4;
+export const MEMORY_MIGRATION_VERSION = 1;
 /** Kimi bookmarks store a short quote + ids only — not the full answer body. */
 export const POINTER_QUOTE_MAX = 280;
 export const POINTER_QUESTION_MAX = 500;
 
+/** Create memory stores + meta. Never deletes answers/folders. */
+export function upgradeDatabase(db, oldVersion, _newVersion) {
+  if (!db.objectStoreNames.contains('answers')) {
+    const store = db.createObjectStore('answers', { keyPath: 'id' });
+    store.createIndex('dedupe', 'dedupe', { unique: true });
+  }
+  if (!db.objectStoreNames.contains('folders')) {
+    db.createObjectStore('folders', { keyPath: 'id' });
+  }
+  if (oldVersion < 4) {
+    if (!db.objectStoreNames.contains('conversations')) {
+      const conv = db.createObjectStore('conversations', { keyPath: 'id' });
+      conv.createIndex('dedupeKey', 'dedupeKey', { unique: true });
+      conv.createIndex('platform', 'platform', { unique: false });
+      conv.createIndex('updatedAt', 'updatedAt', { unique: false });
+    }
+    if (!db.objectStoreNames.contains('messages')) {
+      const msg = db.createObjectStore('messages', { keyPath: 'id' });
+      msg.createIndex('dedupeKey', 'dedupeKey', { unique: true });
+      msg.createIndex('conversationId', 'conversationId', { unique: false });
+    }
+    if (!db.objectStoreNames.contains('meta')) {
+      db.createObjectStore('meta', { keyPath: 'id' });
+    }
+  }
+}
+
 export function openSavedDb() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains('answers')) {
-        const store = db.createObjectStore('answers', { keyPath: 'id' });
-        store.createIndex('dedupe', 'dedupe', { unique: true });
-      }
-      if (!db.objectStoreNames.contains('folders')) {
-        db.createObjectStore('folders', { keyPath: 'id' });
+    req.onupgradeneeded = (event) => {
+      try {
+        upgradeDatabase(req.result, event.oldVersion || 0, event.newVersion || DB_VERSION);
+      } catch (error) {
+        // Prefer keeping bookmark stores usable if memory upgrade throws.
+        console.error('[lookon] upgradeDatabase failed', error);
       }
     };
     req.onerror = () => reject(req.error);
     req.onblocked = () => reject(Error('blocked'));
     req.onsuccess = () => {
-      req.result.onversionchange = () => req.result.close();
-      resolve(req.result);
+      const db = req.result;
+      db.onversionchange = () => db.close();
+      // Stamp memory meta once (best-effort; ignore if store missing).
+      if (db.objectStoreNames.contains('meta')) {
+        try {
+          const tx = db.transaction('meta', 'readwrite');
+          tx.objectStore('meta').put({
+            id: 'memory',
+            schemaVersion: MEMORY_SCHEMA_VERSION,
+            migrationVersion: MEMORY_MIGRATION_VERSION,
+            upgradedAt: Date.now(),
+          });
+        } catch {
+          /* ignore */
+        }
+      }
+      resolve(db);
     };
   });
 }
 
-async function transaction(stores, mode, fn) {
+/**
+ * Run a transaction. `fn` may be:
+ * - sync: (bag, done, fail) => { done(value) }
+ * - async: async (bag) => value  (return promise / value)
+ */
+export async function transaction(stores, mode, fn) {
   const names = Array.isArray(stores) ? stores : [stores];
   const db = await openSavedDb();
   try {
     return await new Promise((resolve, reject) => {
-      const tx = db.transaction(names, mode);
+      let tx;
+      try {
+        tx = db.transaction(names, mode);
+      } catch (error) {
+        reject(error);
+        return;
+      }
       let result;
-      tx.oncomplete = () => resolve(result);
-      tx.onerror = tx.onabort = () => reject(tx.error || Error('storage'));
+      let settled = false;
       const fail = (error) => {
+        if (settled) return;
+        settled = true;
         reject(error);
         try {
           tx.abort();
@@ -45,11 +99,35 @@ async function transaction(stores, mode, fn) {
           /* ignore */
         }
       };
+      tx.oncomplete = () => {
+        if (!settled) {
+          settled = true;
+          resolve(result);
+        }
+      };
+      tx.onerror = tx.onabort = () => {
+        if (!settled) {
+          settled = true;
+          reject(tx.error || Error('storage'));
+        }
+      };
       try {
         const bag = Object.fromEntries(names.map((n) => [n, tx.objectStore(n)]));
-        fn(bag, (value) => {
-          result = value;
-        }, fail);
+        const maybe = fn(
+          bag,
+          (value) => {
+            result = value;
+          },
+          fail,
+        );
+        if (maybe != null && typeof maybe.then === 'function') {
+          maybe.then(
+            (value) => {
+              result = value;
+            },
+            fail,
+          );
+        }
       } catch (error) {
         fail(error);
       }
@@ -69,16 +147,35 @@ export const POINTER_PLATFORMS = new Set([
   'deepseek',
   'doubao',
   'yuanbao',
+  'workbuddy',
+  'minimax',
+  'claude',
+  'qwen',
+  'perplexity',
 ]);
+
+/** Local Codex / agent rows often have no https URL — never throw on those. */
+function safeCanonicalUrl(value) {
+  const s = String(value || '').trim();
+  if (!s) return '';
+  try {
+    return canonicalUrl(s);
+  } catch {
+    return '';
+  }
+}
 
 export async function makeRecord(raw) {
   if (!raw || typeof raw.answer !== 'string' || !raw.answer.trim()) throw Error('empty');
-  const pointer = POINTER_PLATFORMS.has(raw.platform) || raw.kind === 'pointer';
+  const url = safeCanonicalUrl(raw.url);
+  // Pointer bookmarks need a real chat URL to jump back; otherwise store as text.
+  const wantPointer =
+    (POINTER_PLATFORMS.has(raw.platform) || raw.kind === 'pointer') && !!url;
+  const pointer = wantPointer;
   const platform = POINTER_PLATFORMS.has(raw.platform)
     ? raw.platform
     : (pointer && globalThis.LookonSavedCore?.platformFromUrl?.(raw.url)) || 'selection';
   if (!pointer && raw.answer.length > 2_000_000) throw Error('tooLarge');
-  const url = canonicalUrl(raw.url);
   const str = (x, max = 2000) => (typeof x === 'string' ? x.slice(0, max) : null);
   const locator = raw.locator || {};
   const messageId = str(raw.messageId);
@@ -95,6 +192,8 @@ export async function makeRecord(raw) {
   const order = Number.isInteger(locator.order) ? locator.order : null;
   const dimsIn = raw.dims && typeof raw.dims === 'object' ? raw.dims : {};
   const folderId = typeof raw.folderId === 'string' && raw.folderId.trim() ? raw.folderId.trim() : null;
+  const roleRaw = String(raw.role || '').toLowerCase();
+  const role = roleRaw === 'user' || roleRaw === 'assistant' ? roleRaw : null;
   return {
     schemaVersion: pointer ? 2 : 1,
     kind: pointer ? 'pointer' : 'text',
@@ -104,6 +203,7 @@ export async function makeRecord(raw) {
     title: str(raw.title) || '',
     conversationId: str(raw.conversationId),
     messageId,
+    role,
     answer,
     question,
     questionStatus: question ? 'captured' : 'unavailable',

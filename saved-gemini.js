@@ -69,7 +69,8 @@
       try {
         const u = new URL(url);
         if (u.hostname !== 'gemini.google.com') return false;
-        return /^\/app\/[^/]+/.test(u.pathname);
+        // Home shell (/app) + concrete chats (/app/<id>).
+        return /^\/app(\/|$)/.test(u.pathname);
       } catch {
         return false;
       }

@@ -1,6 +1,8 @@
-# Chrome 应用商店上架文案 · 过目
+﻿# Chrome 应用商店上架文案 · 过目
 
 > Edge Add-ons（Partner Center）上架文案与语言检测说明见 [`EDGE_STORE_LISTING.md`](EDGE_STORE_LISTING.md)。两店共用 `_locales`（`default_locale: zh_CN`）。
+>
+> 隐私权五个区块填写稿见 [`CHROME_PRIVACY_DASHBOARD.md`](CHROME_PRIVACY_DASHBOARD.md)。
 
 ## 名称
 
@@ -8,7 +10,7 @@
 
 - short_name：`过目`
 - 英文曾用名：Lookon
-- 版本：`0.10.95`
+- 版本：`0.11.26`（须与 `manifest.json` 一致）
 
 ## 简介（≤132 字）
 
@@ -16,58 +18,128 @@
 AI助手，帮用户快速读懂互联网。
 ```
 
+> 该文案来自 `_locales/zh_CN/messages.json` → `extDescription`，勿在商店后台硬改；改简介请改 locale 后重新打包。
+
+## 功能更新清单（商店「更新内容」粘贴 · 简要）
+
+> 现网商店最近公开发布为 **0.10.97**（2026-11-28）。本次上传 **0.11.26** 时，更新说明可只贴最新版；下列四版供对照 / 审核备注。
+
+```
+0.11.26
+• 本机会话记忆：对话站快照、关键词搜索／来源时间筛选、导出 JSON／Markdown／纯文本
+• 多 Agent 源：可连接 Codex / Claude Code / WorkBuddy / MiniMax / Qwen / DSH 等本机会话文件夹（复制路径后在系统文件夹选择器中定位）
+• Claude、Gemini 支持主动同步网页历史到本机（可后台继续导入）
+• 对话站 AI 目录扩展：ChatGPT / Gemini / Claude / Kimi / DeepSeek / 豆包 / 元宝 / WorkBuddy / MiniMax / Qwen / Perplexity
+• 权限与隐私对齐：alarms、unlimitedStorage；商店包去除 localhost
+
+0.10.97
+• 对话站 AI 目录：适配 ChatGPT / Gemini / DeepSeek / 豆包 / 元宝 等
+• 补齐英中双语商店文案（_locales）
+• 目录行内收藏、复制、再问等快捷操作
+
+0.10.89
+• 中文名「过目」上架；简介与详情改为中文主推
+• 可选划词工具栏、页面悬浮球（默认关闭）
+• AI 目录与本机单条收藏（IndexedDB）
+
+0.10.30
+• 首发：侧栏解读（总结／要点／通俗讲／翻译／追问）
+• 公共通道 Kilo／Pollinations 一键启用；可登录 Kimi／WorkBuddy／小浣熊／OpenCode
+• 跟随解读、Jina、公共备用、过目站联动默认关闭
+```
+
+英文（可选 · 仅最新版）：
+
+```
+0.11.26
+• Local session memory: snapshots, search/filter by source time, export JSON/MD/TXT
+• Connect local Agent folders (Codex / Claude Code / WorkBuddy / MiniMax / Qwen / DSH, etc.)
+• Optional Claude & Gemini web history sync (can continue in background)
+• More chat-site AI catalogs: ChatGPT / Gemini / Claude / Kimi / DeepSeek / Doubao / Yuanbao / WorkBuddy / MiniMax / Qwen / Perplexity
+• Permissions: alarms + unlimitedStorage; store zip strips localhost
+```
+
+## 0.11.26 相对现网 0.10.97 · 权限说明须同步更新
+
+上传 0.11.26 后，Chrome 开发者后台「隐私权 / 权限理由」至少补齐下列项（相对现网 0.10.97 清单）：
+
+| 项 | 相对 0.10.97 | 后台动作 |
+|---|---|---|
+| `alarms` | **新增** | 新增权限理由：用户主动历史导入时，侧栏关闭后分批继续拉取 |
+| `unlimitedStorage` | **新增** | 新增权限理由：本机会话记忆／收藏体积可能超过默认 storage 配额 |
+| `storage` 理由 | 文案需改 | 补充「轻量会话镜像／导入状态」；仍不含把正文写入 sync |
+| `scripting` / `tabs` 理由 | 文案需改 | 从「AI 目录」扩写为「AI 目录／会话快照／历史同步目标标签」 |
+| 固定主机：WorkBuddy 站 | **新增** | `workbuddy.ai` / `workbuddy.cn`（及子域）— 对话站目录／快照 |
+| 固定主机：MiniMax | **新增** | `agent.minimax.*` / `chat.minimax*` — 同上 |
+| 固定主机：Claude | **新增** | `claude.ai` — 目录／快照／可选历史同步 |
+| 固定主机：Qwen | **新增** | `chat.qwen.ai` — 目录／快照 |
+| 固定主机：Perplexity | **新增** | `perplexity.ai` — 目录／快照 |
+| 既有对话站主机理由 | 文案需改 | ChatGPT／Gemini／DeepSeek／豆包／元宝：用途写「目录＋会话快照」（不只是收藏） |
+| 主机权限合并大框 | 须整段替换 | 用本文「固定主机权限域名」+ `CHROME_PRIVACY_DASHBOARD.md` 主机权限段 |
+| 单一用途说明 | 文案需改 | 写入「本机会话记忆／单条收藏」，避免像第二用途 |
+| 数据用途／接收方 | 文案需改 | 披露 Claude／Gemini 主动历史同步；会话记忆本机 IndexedDB |
+| 公开隐私政策 | 已上线 | https://www.onetone.app/lookon-privacy.html 已是 0.11.26 |
+| `localhost` / `127.0.0.1` | **不得出现在商店 ZIP** | 打包脚本已剥离；后台也不要按源码清单勾选 |
+| 可选 `http://*/*`、`<all_urls>` | 源码有 | **商店包已剥离**（打包脚本）；后台只填 `https://*/*` + 过目站 |
+
+> 现网 0.10.97 已有、本版**不用改口径**的：`activeTab`、`sidePanel`、`contextMenus`、`declarativeNetRequestWithHostAccess`、可选过目站、可选 `https://*/*`（静默抽文）——可保留旧理由，仅建议在 scripting／tabs 上按上表微调。
+
 ## 详细描述
 
 ```
-过目（Lookon）是 Chrome 里的 AI 阅读助手：侧栏常驻解读网页，可选开启划词工具栏与页面悬浮球，在对话站还能用 AI 目录整理回答。
+过目（Lookon）是 Chrome 里的 AI 阅读助手：侧栏常驻解读网页，可选开启划词工具栏与页面悬浮球；在支持的 AI 对话站还能用 AI 目录整理回答，并把会话记忆与单条收藏保存在本机。
 
 读长文、文档、新闻、技术帖时，不必再复制全文去聊天框。点开右侧「过目」侧栏，即可总结当前页、提炼要点、通俗讲解、译成中文，或针对页面内容追问。需要更快入口时，再到设置打开划词工具栏或悬浮球——默认都关闭，不打扰浏览。
 
 【为什么值得安装】
 • 更快抓重点：复杂长文先变要点，再决定要不要精读
 • 入口随手：侧栏解读；可选划词译 / 通俗讲 / 追问；可选页面悬浮球一键总结、翻译、框选截图提问
-• 对话页也好用：在 Kimi / ChatGPT / Gemini / DeepSeek / 豆包 / 元宝 等页面，可用 AI 目录浏览回答并收藏、复制、再问
+• 对话页也好用：在 Kimi / ChatGPT / Gemini / Claude / DeepSeek / 豆包 / 元宝 / WorkBuddy / MiniMax / Qwen / Perplexity 等页面，可用 AI 目录浏览回答并收藏、复制、再问；可选将会话快照保存在本机
+• 本机 Agent：可授权文件夹导入 Codex、Claude Code、WorkBuddy、DeepSeek Harness、MiniMax、Qwen Code 等本地会话（正文留在本机）
 • 更少配置：Kilo / Pollinations 公共通道一键启用，免填 API Key；也可登录 Kimi、WorkBuddy（CodeBuddy）、小浣熊、OpenCode Zen 等自选通道并切换模型
 • 更可控：悬浮球、划词工具栏、跟随解读、Jina 抽取、公共通道备用、过目站联动等增强项默认关闭，需你主动开启并确认
-• 更安心：扩展无自建服务器、无统计埋点；通道凭据保存在本机扩展存储；页面正文与提示仅在你解读／提问（或开启跟随解读）时发往你选定的第三方 AI 通道
+• 更安心：扩展无自建服务器、无统计埋点；通道凭据与会话记忆保存在本机；页面正文与提示仅在你解读／提问（或开启跟随解读）时发往你选定的第三方 AI 通道
 
 【怎么开始】
 1. 点工具栏图标（或 Alt+K），打开右侧「过目」侧栏
-2. 选公共通道并「一键启用」，或按提示扫码 / 登录
-3. 打开要读的网页，点「总结 / 要点 / 通俗讲 / 译成中文」或底部追问；也可用右键「用过目解读此页」，或快捷键 Alt+S 总结、Alt+T 翻译
-4. 需要更快入口时：设置里开启「划词工具栏」（选中文字后译／讲／追问）或「页面悬浮球」（悬停出常用命令）；对话站可开「AI 目录」收藏与回看回答
-5. 需要切页自动解读时，再到设置开启「跟随解读」；需要时在下拉框切换模型
+2. 选 Kilo / 波利公共并「一键启用」，或按提示扫码 / 登录其他通道
+3. 打开要读的网页，在侧栏点「总结 / 要点 / 通俗讲 / 译成中文」或底部追问；也可用右键「用过目解读此页」，或快捷键 Alt+S 总结、Alt+T 翻译
+4. 打开已适配对话站的具体会话页，可自动出现 AI 目录；跨会话搜索请到侧栏「会话记忆 / 已保存」
+5. 可选：连接本机 Agent 文件夹（复制路径 → 系统文件夹选择器定位后导入）；需要更快入口时再开划词工具栏或悬浮球；需要切页自动解读时再开「跟随解读」
 
 【你会用到的能力】
 • 当前页解读：总结、要点、通俗讲、中译，以及自由追问；回复可本机朗读
 • 划词工具栏（默认关）：选中文字后出现工具条，可翻译、通俗讲、追问或填入自定义模板；可设「选中即出」或「按住 Alt 才出」，并按站点禁用
 • 页面悬浮球（默认关）：网页角标可拖动；悬停出总结／翻译／框选截图／提问等；单击打开侧栏；对话页可进「AI 目录」
-• AI 目录：在支持的对话页整理回答时间轴，行内可收藏、复制、总结、翻译、截图、追问；收藏保存在本机，可搜索与导出
-• 多通道切换；公共通道可选手动开启「自动备用」（启用后：Kilo 约 6 秒并行 Pollinations，401/403 时串行回落）
+• AI 目录与会话记忆：在支持的对话页整理回答时间轴；单条收藏与会话快照保存在本机，可搜索、筛选与导出；可选同步 Claude / Gemini 网页历史；可选连接本机 Agent 会话文件夹
+• 多通道切换；公共通道可选手动开启「自动备用」（启用后：Kilo 失败/超时时串行回落到 Pollinations，正文/提示可能发往 Pollinations）
 • 可选：过目阅读器联动与「加入过目」剪藏（默认关闭）；可选 Jina 提取公开页正文（默认关闭）
 
 【隐私与数据（审核与用户请读）】
-单一用途：帮助用户用自选 AI 服务阅读与理解网页内容（侧栏解读、可选划词／悬浮球快捷、对话页 AI 目录与本机收藏）；剪藏与过目站联动用于保存和继续阅读相关文章。
+单一用途：帮助用户用自选 AI 服务阅读与理解网页内容（侧栏解读、可选划词／悬浮球快捷、对话页 AI 目录与本机会话记忆／收藏）；剪藏与过目站联动用于保存和继续阅读相关文章。
 
 • 扩展没有自建服务器，不向开发者发送 AI 解读用的页面正文；无统计、无埋点、无遥测
 • 启用任何通道之前，不会把页面内容发到网络做 AI 解读
 • 手动解读、右键／快捷键解读、划词或悬浮球提问，或你开启「跟随解读」并确认后，相关正文／选区与提示会发送给你选择的第三方 AI 服务；启用公共备用后，相关内容还可能发往 Pollinations
+• 会话记忆与单条收藏默认留在本机 IndexedDB；你主动同步 Claude / Gemini 网页历史时，扩展使用你已登录的浏览器会话从对应站点拉取对话到本机（不发往过目服务器）
 • 关闭侧栏会停止侧栏跟随读取，但不等同于关闭过目站联动；关闭悬浮球／划词工具栏即停止对应页面注入
-• 通道凭据与 AI 目录收藏保存在本机；登录／鉴权／刷新时会将必要凭据发往对应通道服务
+• 通道凭据与收藏保存在本机；登录／鉴权／刷新时会将必要凭据发往对应通道服务
 • 隐私政策：https://www.onetone.app/lookon-privacy.html
+• 源码 Apache-2.0 开源；官方发行渠道为 Chrome / Edge 商店与 GitHub 仓库 psterman/lookon
 
 【权限说明】
-• 网站数据权限：用于读取当前页正文或选区以完成总结／解读／划词提问。侧栏未打开且无右键／悬浮球／划词／过目站等主动操作时，不读取页面正文。可选全站 HTTPS 权限默认不授予，仅在你确认授权后用于静默抽取与页面快捷入口注入
-• tabs / scripting / storage / sidePanel / activeTab / contextMenus / declarativeNetRequestWithHostAccess：均服务于上述单一用途
+• 网站数据权限：用于读取当前页正文或选区以完成总结／解读／划词提问，以及在支持的对话站注入 AI 目录／会话快照脚本。侧栏未打开且无右键／悬浮球／划词／过目站等主动操作时，不读取普通网页正文。可选全站 HTTPS 权限默认不授予，仅在你确认授权后用于静默抽取与页面快捷入口注入
+• tabs / scripting / storage / unlimitedStorage / sidePanel / activeTab / contextMenus / alarms / declarativeNetRequestWithHostAccess：均服务于上述单一用途
 
 【关于公共通道】
 Kilo 与 Pollinations 是第三方免费公共通道，不是过目提供的服务，也不是 Kimi 会员；适合快速试用。长期使用建议登录自己的 Kimi / CodeBuddy / OpenCode 账号。
+当前版本不在通道列表下发本机 Gemini（Chrome Built-in AI）。
 ```
 
 ## 单一用途（商店后台）
 
 ```text
-过目是一款帮助用户阅读与理解网页的 Chrome 扩展。用户可在侧栏对网页执行总结、要点提炼、通俗讲解、翻译或追问；也可选开启划词工具栏与页面悬浮球作为快捷入口，并在支持的 AI 对话页使用 AI 目录收藏与回看回答。扩展围绕网页阅读与解读这一单一用途处理用户主动请求的内容；剪藏与过目站联动用于保存和继续阅读相关文章。
+过目是一款帮助用户阅读与理解网页的 Chrome 扩展。用户可在侧栏对网页执行总结、要点提炼、通俗讲解、翻译或追问；也可选开启划词工具栏与页面悬浮球作为快捷入口，并在支持的 AI 对话页使用 AI 目录、本机会话记忆与单条收藏。扩展围绕网页阅读与解读这一单一用途处理用户主动请求的内容；剪藏与过目站联动用于保存和继续阅读相关文章。
 ```
 
 ## 权限理由（商店后台逐项填写）
@@ -75,40 +147,85 @@ Kilo 与 Pollinations 是第三方免费公共通道，不是过目提供的服�
 | 权限 | 理由 |
 |---|---|
 | `activeTab` | 用户点击工具栏或右键菜单时，临时读取当前标签页正文以生成总结／解读。 |
-| `tabs` | 获取当前活动标签的 URL 与标题，用于切页感知、右键菜单目标与剪藏元数据；不读取浏览历史。 |
-| `scripting` | 在用户已授权或通过 activeTab 临时授权的页面注入脚本，提取可见正文供解读。 |
-| `storage` | 在本机保存通道登录凭据、用户偏好与剪藏队列；少量非敏感偏好经 sync。 |
-| `sidePanel` | 在 Chrome 右侧栏展示 Lookon 主界面。 |
+| `tabs` | 获取当前活动标签的 URL 与标题，用于切页感知、右键菜单目标、对话站脚本目标与剪藏元数据；不读取浏览历史。 |
+| `scripting` | 在用户已授权或通过 activeTab 临时授权的页面注入脚本，提取可见正文供解读，或在支持的对话站注入 AI 目录／会话快照脚本。 |
+| `storage` | 在本机保存通道登录凭据、用户偏好、剪藏队列与轻量镜像；少量非敏感偏好经 sync。 |
+| `unlimitedStorage` | 本机会话记忆与收藏可能超过普通 storage 配额；正文与对话保存在本机，不上传过目服务器。 |
+| `sidePanel` | 在 Chrome 右侧栏展示过目主界面。 |
 | `contextMenus` | 提供「用过目解读此页」；开启「过目站联动」后另有「加入过目」等右键快捷入口。 |
+| `alarms` | 用户主动开始的 Gemini 等历史导入在侧栏关闭后，用闹钟继续分批拉取，避免 Service Worker 休眠中断。 |
 | `declarativeNetRequestWithHostAccess` | 仅在使用 WorkBuddy 时，对 `copilot.tencent.com` 写入会话级 User-Agent 规则以调用官方接口。 |
-| 固定主机权限（各 AI 域名） | 仅用于调用用户选定的模型通道与可选 Jina，不用于扫描全网；不含过目站。 |
-| 可选主机权限：过目站 | 默认不授予。用户开启设置中的「过目站联动」后才申请 `my.onetone.app` / `onetone.pages.dev`，用于桥接、站内 AI 阅读与剪藏交接。 |
+| 固定主机权限（各 AI / 对话站域名） | 调用用户选定的模型通道、可选 Jina，以及在对应对话站注入目录／快照／历史同步；不用于扫描全网；不含过目站。 |
+| 可选主机权限：过目站 | 默认不授予。用户开启「过目站联动」后才申请 `my.onetone.app` / `onetone.pages.dev`。 |
 | 可选主机权限 `https://*/*` | 默认不授予。用户确认后按当前文章源授权，或（高级）授权全部 HTTPS 站，供过目阅读器静默抽取正文。 |
+
+### 固定主机权限域名（须与最终商店 ZIP 的 manifest 一致）
+
+```
+https://kimi.com/* · https://*.kimi.com/* · https://kimi.moonshot.cn/*
+https://chatgpt.com/* · https://*.chatgpt.com/* · https://chat.openai.com/* · https://*.chat.openai.com/*
+https://gemini.google.com/*
+https://chat.deepseek.com/*
+https://doubao.com/* · https://*.doubao.com/*
+https://yuanbao.tencent.com/*
+https://workbuddy.ai/* · https://*.workbuddy.ai/* · https://workbuddy.cn/* · https://*.workbuddy.cn/*
+https://agent.minimax.io/* · https://*.agent.minimax.io/* · https://agent.minimax.cn/* · https://*.agent.minimax.cn/*
+https://agent.minimaxi.com/* · https://*.agent.minimaxi.com/* · https://chat.minimax.io/* · https://chat.minimaxi.com/*
+https://claude.ai/* · https://*.claude.ai/*
+https://chat.qwen.ai/* · https://*.chat.qwen.ai/*
+https://perplexity.ai/* · https://*.perplexity.ai/*
+https://ai-gateway.kilo.ai/*
+https://text.pollinations.ai/* · https://*.pollinations.ai/*
+https://xiaohuanxiong.com/* · https://*.xiaohuanxiong.com/*
+https://copilot.tencent.com/*
+https://opencode.ai/* · https://console.opencode.ai/*
+https://r.jina.ai/*
+```
+
+> **商店 ZIP 不含** `http://127.0.0.1:3080/*` / `http://localhost:3080/*`（开发机 DeepSeek Harness）。源码 manifest 可保留；`node scripts/package-lookon-store.mjs` 打包时自动剥离。
 
 ## Privacy Practices 申报建议
 
 至少如实勾选／说明：
 
-- 网站内容（页面正文、提示词、回复、剪藏）
+- 网站内容（页面正文、提示词、回复、剪藏、本机会话记忆）
 - 浏览活动／页面 URL（当前页 URL／标题；不调用 history）
 - 身份验证信息（各通道 OAuth／会话 token；本机保存，鉴权时发往对应通道）
 - 个人通信（用户在邮件／聊天页解读时可能涉及）
 - 用户生成内容（追问与主动剪藏）
 
-隐私政策 URL（须已部署、无需登录即可访问）：`https://www.onetone.app/lookon-privacy.html`
+隐私政策 URL：`https://www.onetone.app/lookon-privacy.html`
 
 ## 图标
 
 过目定稿 **原版 3-01** 眼形 + Lookon **绿色版**（`#16a34a` 底）：
 
-- 线稿源：`daily-image-site-open/artifacts/guomu-icon-301-512.png`（深灰底）
-- 绿版主图：`daily-image-site-open/artifacts/lookon-icon-green-512.png`
 - 扩展已写入：`icons/icon16.png` · `32` · `48` · `128.png`
+
+## 冲突与文本冲突说明（上传前必读）
+
+| 冲突点 | 现象 | 正确口径 / 处理 |
+|---|---|---|
+| 版本号分裂 | 旧文档写 `0.10.98`，侧栏曾混用 `0.10.98` / `0.11.26`，manifest 曾为 `0.11.13` | **一律以 `manifest.json` = `0.11.26` 为准**；商店后台、隐私页、截图说明同步 |
+| 本机 Gemini | README/隐私旧稿「未下发」vs 仓库仍有 `gemini-setup` / `chrome-ai-*` | **产品口径：通道列表不下发**；代码保留供日后开启。勿在商店宣传本机 Gemini |
+| localhost 主机权限 | 源码含 `127.0.0.1:3080` / `localhost:3080`；旧 STORE 要求商店包勿含 | **商店 ZIP 必须剥离**（打包脚本已做）。勿把含 localhost 的解压目录直接 zip 上传 |
+| 权限表不全 | 旧隐私稿未列 `alarms`、`unlimitedStorage` 及 ChatGPT/Claude/… 等对话站 | 以后台 **最终 ZIP 的 manifest** 为准逐项填写；本文与 `CHROME_PRIVACY_DASHBOARD.md` 已对齐 |
+| 单一用途 vs 会话记忆 | 会话导入像「第二用途」 | 表述为 **对话页阅读辅助**：目录、本机收藏与会话回看，服务同一「读懂网页／对话内容」用途；勿写成独立同步云盘产品 |
+| Lookon / 过目 | 英文名 Lookon，中文名过目 | `default_locale: zh_CN`，中文 listing 用「过目」；英文 listing 用 Lookon |
+| 打包脚本路径 | 提取独立仓后旧路径 `../../scripts/...` 失效 | 使用本仓 `scripts/package-lookon-store.mjs` |
+| 截图过期 | 仍按 0.10 界面 | 截图须含当前侧栏、AI 目录／会话记忆入口；默认关闭项勿拍成「已开」 |
+
+## 品牌与发行边界（维护者）
+
+- 口径：**Lookon（过目）采用 Apache-2.0；数据默认留本机；官方发行为 Chrome/Edge 商店与本仓库；第三方可 fork／再分发，但不得用 Lookon／过目名称、图标或文案制造官方仿品。**
+- README 中的品牌说明是项目使用政策，**不等于**已完成商标注册；正式商标权取决于注册与实际使用。
+- 第三方组件与 `icons/providers/*` 边界见根目录 [NOTICE](./NOTICE)；商店 zip 应含 `LICENSE` 与 `NOTICE`，不含 `fixtures/`、`docs/`、测试与会话数据。
 
 ## 商店还需准备
 
-1. 截图 ≥1 张（1280×800 或 640×400），须与 0.10.95 实际界面一致（建议各一张：侧栏解读、划词工具栏、悬浮球菜单、对话页 AI 目录；跟随解读／悬浮球／划词／过目站联动默认关闭）
+1. 截图 ≥1 张（1280×800 或 640×400），须与 **0.11.26** 实际界面一致（建议：侧栏解读、划词工具栏、悬浮球菜单、对话页 AI 目录／会话；跟随解读／悬浮球／划词／过目站联动／公共备用默认关闭）
 2. Chrome 开发者账号，且已启用两步验证
-3. 隐私政策 URL（本仓库公开页）
-4. 打包 zip 本目录（勿含 `.git`；商店包勿含 localhost 主机权限）
+3. 隐私政策 URL 可匿名 HTTPS 打开，版本表述与本包一致
+4. 打包：`node scripts/package-lookon-store.mjs` → 上传 `artifacts/lookon-chrome-store/lookon-0.11.26.zip`（勿含 `.git` / `node_modules` / localhost；应含 `LICENSE` / `NOTICE`）
 5. 详情页显著说明：正文会发送给用户选择的第三方 AI 服务；启用公共备用后还可能发往 Pollinations
+6. 提交审核备注可写：默认侧栏解读；增强功能默认关；会话记忆仅本机；商店包无 localhost 权限

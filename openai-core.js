@@ -287,10 +287,11 @@ export async function openaiChatOnce({
   question,
   messages,
   lang,
+  freeAsk = false,
   extraHeaders,
   stream = false,
   onDelta,
-  maxTokens = 1024,
+  maxTokens = 4096,
   timeoutMs = 55000,
   firstContentTimeoutMs = 0,
   idleTimeoutMs = 0,
@@ -302,7 +303,7 @@ export async function openaiChatOnce({
   const chatMessages =
     direct.length > 0
       ? direct
-      : [{ role: 'user', content: buildPrompt({ title, text, question, lang }) }];
+      : [{ role: 'user', content: buildPrompt({ title, text, question, lang, freeAsk }) }];
   const wantLive = stream && typeof onDelta === 'function';
   const headers = Object.assign(
     {

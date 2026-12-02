@@ -26,17 +26,20 @@
     'font:12px/1.3 system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.3);white-space:nowrap}' +
     '.box{position:absolute;border:2px solid #4ade80;background:rgba(74,222,128,.12);' +
     'box-shadow:0 0 0 9999px rgba(15,23,42,.45);pointer-events:none}' +
-    '.acts{position:absolute;display:none;gap:6px;z-index:2}' +
+    '.acts{position:absolute;display:none;gap:6px;z-index:2;flex-wrap:wrap}' +
     '.acts.is-on{display:flex}' +
     '.acts button{appearance:none;border:0;border-radius:8px;padding:7px 12px;cursor:pointer;' +
-    'font:12px/1 system-ui,sans-serif;font-weight:650}' +
+    'font:12px/1 system-ui,sans-serif;font-weight:650;white-space:nowrap}' +
     '.ok{background:#16a34a;color:#fff}' +
+    '.stash{background:#2563eb;color:#fff}' +
     '.cancel{background:#fff;color:#111}' +
     '</style>' +
     '<div class="mask"></div>' +
     '<div class="hint">拖拽框选区域 · Esc 取消</div>' +
     '<div class="box" hidden></div>' +
-    '<div class="acts"><button type="button" class="ok">截取</button>' +
+    '<div class="acts">' +
+    '<button type="button" class="ok">截图发送</button>' +
+    '<button type="button" class="stash">截图暂存</button>' +
     '<button type="button" class="cancel">取消</button></div>';
 
   document.documentElement.appendChild(root);
@@ -44,6 +47,7 @@
   var box = shadow.querySelector('.box');
   var acts = shadow.querySelector('.acts');
   var btnOk = shadow.querySelector('.ok');
+  var btnStash = shadow.querySelector('.stash');
   var btnCancel = shadow.querySelector('.cancel');
   var start = null;
   var rect = null;
@@ -69,7 +73,7 @@
     box.style.width = r.w + 'px';
     box.style.height = r.h + 'px';
     acts.classList.add('is-on');
-    var ax = Math.min(window.innerWidth - 140, Math.max(8, r.x));
+    var ax = Math.min(window.innerWidth - 280, Math.max(8, r.x));
     var ay = r.y + r.h + 8;
     if (ay + 36 > window.innerHeight) ay = Math.max(8, r.y - 40);
     acts.style.left = ax + 'px';
@@ -88,9 +92,10 @@
     return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
   }
 
-  function finish(ok) {
+  /** @param {'send'|'stash'|false} mode */
+  function finish(mode) {
     document.removeEventListener('keydown', onKey, true);
-    if (!ok || !rect || rect.w < 8 || rect.h < 8) {
+    if (!mode || !rect || rect.w < 8 || rect.h < 8) {
       cleanup();
       try {
         chrome.runtime.sendMessage({ type: 'region_capture_result', payload: { cancel: true } });
@@ -101,6 +106,7 @@
     }
     var payload = {
       cancel: false,
+      mode: mode === 'stash' ? 'stash' : 'send',
       x: rect.x,
       y: rect.y,
       w: rect.w,
@@ -149,7 +155,12 @@
   btnOk.addEventListener('click', function (e) {
     e.preventDefault();
     e.stopPropagation();
-    finish(true);
+    finish('send');
+  });
+  btnStash.addEventListener('click', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    finish('stash');
   });
   btnCancel.addEventListener('click', function (e) {
     e.preventDefault();

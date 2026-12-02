@@ -120,6 +120,40 @@
             const questionNode =
               previous && matchesAny(previous, USERS) ? previous : null;
             const question = questionNode ? readable(questionNode) : null;
+            const createdAt = (() => {
+              for (const n of [questionNode, node]) {
+                if (!n) continue;
+                try {
+                  const el =
+                    n.querySelector?.('time[datetime]') ||
+                    n.closest?.('time[datetime]') ||
+                    n.querySelector?.('[datetime]');
+                  if (el) {
+                    const t = Date.parse(el.getAttribute?.('datetime') || el.dateTime || '');
+                    if (Number.isFinite(t) && t > 1e11) return t;
+                  }
+                  for (const attr of [
+                    'data-create-time',
+                    'data-created-at',
+                    'data-timestamp',
+                    'data-time',
+                  ]) {
+                    const v =
+                      n.getAttribute?.(attr) ||
+                      n.querySelector?.(`[${attr}]`)?.getAttribute?.(attr);
+                    if (!v) continue;
+                    const num = Number(v);
+                    if (Number.isFinite(num) && num >= 1e12) return Math.round(num);
+                    if (Number.isFinite(num) && num >= 1e9) return Math.round(num * 1000);
+                    const t = Date.parse(String(v));
+                    if (Number.isFinite(t) && t > 1e11) return t;
+                  }
+                } catch {
+                  /* ignore */
+                }
+              }
+              return 0;
+            })();
             return {
               node,
               // Jump must land on the user prompt, not the assistant reply.
@@ -130,6 +164,7 @@
               messageId: messageIdOf(node),
               before: previous ? readable(previous).slice(-240) : null,
               after: next ? readable(next).slice(0, 240) : null,
+              ...(createdAt ? { createdAt, userCreatedAt: createdAt } : {}),
               attachments: {
                 detected: Boolean(node.querySelector('img,video,audio,[download]')),
               },

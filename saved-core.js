@@ -7,17 +7,50 @@
     u.hash = '';
     return u.href;
   };
-  const AGENT_PLATFORMS = ['kimi', 'chatgpt', 'gemini', 'deepseek', 'doubao', 'yuanbao'];
+  // Shared registry for background detection, catalog settings and saved-entry icons.
+  const AGENTS = [
+    { id: 'kimi', label: 'Kimi', icon: 'kimi.png' },
+    { id: 'chatgpt', label: 'ChatGPT', icon: 'ChatGPT.png' },
+    { id: 'gemini', label: 'Gemini', icon: 'Gemini.png' },
+    { id: 'deepseek', label: 'DeepSeek', icon: 'DeepSeekHarness.png' },
+    { id: 'dsh', label: 'DeepSeek Harness', icon: 'Dsh.png' },
+    { id: 'doubao', label: '\u8c46\u5305', icon: '\u8c46\u5305.png' },
+    { id: 'yuanbao', label: '\u5143\u5b9d', icon: '\u5143\u5b9d.png' },
+    { id: 'workbuddy', label: 'WorkBuddy', icon: 'workbuddy.png' },
+    { id: 'minimax', label: 'MiniMax', icon: 'MiniMax.png' },
+    { id: 'claude', label: 'Claude', icon: 'Claude.png' },
+    { id: 'cursor', label: 'Cursor', icon: 'Cursor.png' },
+    { id: 'codebuddy', label: 'CodeBuddy', icon: 'workbuddy.png' },
+    { id: 'qwen', label: 'Qwen Code', icon: 'Qwen.png' },
+    { id: 'perplexity', label: 'Perplexity', icon: 'Perplexity.png' },
+  ].map(Object.freeze);
+  Object.freeze(AGENTS);
+  const AGENT_PLATFORMS = AGENTS.map((agent) => agent.id);
 
   function platformFromUrl(value) {
     try {
-      const host = new URL(value).hostname;
+      const url = new URL(value);
+      if (!/^https?:$/.test(url.protocol)) return null;
+      const host = url.hostname.toLowerCase();
       if (/^(www\.)?kimi\.com$|^kimi\.moonshot\.cn$/.test(host)) return 'kimi';
       if (/^(www\.)?(chatgpt\.com|chat\.openai\.com)$/.test(host)) return 'chatgpt';
       if (host === 'gemini.google.com') return 'gemini';
       if (host === 'chat.deepseek.com') return 'deepseek';
+      if ((host === '127.0.0.1' || host === 'localhost') && url.port === '3080') return 'dsh';
       if (/^(www\.)?doubao\.com$/.test(host)) return 'doubao';
-      if (host === 'yuanbao.tencent.com') return 'yuanbao';
+
+      if (/^(www\.)?yuanbao\.tencent\.com$/.test(host)) return 'yuanbao';
+      if (/^(www\.)?workbuddy\.(ai|cn)$/.test(host)) return 'workbuddy';
+      if (
+        /^(www\.)?agent\.minimax\.(io|cn)$/.test(host) ||
+        /^(www\.)?agent\.minimaxi\.com$/.test(host) ||
+        /^(www\.)?chat\.minimax(i)?\.(io|com|cn)$/.test(host)
+      ) {
+        return 'minimax';
+      }
+      if (/^(www\.)?claude\.ai$/.test(host)) return 'claude';
+      if (/^(www\.)?chat\.qwen\.ai$/.test(host)) return 'qwen';
+      if (/^(www\.)?perplexity\.ai$/.test(host)) return 'perplexity';
     } catch {
       /* ignore */
     }
@@ -33,20 +66,22 @@
     return 'selection';
   }
 
-  function search(records, { query = '', platform = '', since = 0 } = {}) {
+  function search(records, { query = '', platform = '', since = 0, until = 0, newestFirst = true } = {}) {
     const terms = normalize(query).split(' ').filter(Boolean);
+    const end = until > 0 ? until : Number.POSITIVE_INFINITY;
     return records
       .filter(
         (r) =>
           (!platform || resolvePlatform(r) === platform) &&
           r.savedAt >= since &&
+          r.savedAt <= end &&
           terms.every((t) =>
             normalize(
               `${r.answer}\n${r.question || ''}\n${r.title}\n${r.locator?.quote || ''}\n${r.conversationId || ''}\n${r.messageId || ''}`,
             ).includes(t),
           ),
       )
-      .sort((a, b) => b.savedAt - a.savedAt);
+      .sort((a, b) => (newestFirst ? b.savedAt - a.savedAt : a.savedAt - b.savedAt));
   }
   /** strong = messageId; medium = quote+question; weak = order/quote only. */
   function locateStrength(record) {
@@ -109,6 +144,34 @@
       if (r.url) lines.push(`- url: ${r.url}`);
       lines.push('');
       lines.push(String(r.answer || r.locator?.quote || '').trim());
+      lines.push('');
+    });
+    return lines.join('\n');
+  }
+
+  /** Plain-text export (no markdown markers); restore still needs JSON. */
+  function formatExportTxt(records) {
+    const rows = Array.isArray(records) ? records : [];
+    const lines = [
+      'Lookon saved',
+      `exported: ${new Date().toISOString()}`,
+      `count: ${rows.length}`,
+      '',
+    ];
+    rows.forEach((r, i) => {
+      const strength = locateStrength(r);
+      const title = String(r.question || r.title || 'saved').replace(/\s+/g, ' ').slice(0, 120);
+      lines.push(`${i + 1}. ${title}`);
+      lines.push(`platform: ${r.platform || ''}`);
+      lines.push(`locate: ${strength}`);
+      if (r.dims?.turn != null) lines.push(`turn: ${r.dims.turn}`);
+      if (r.messageId) lines.push(`messageId: ${r.messageId}`);
+      if (r.conversationId) lines.push(`conversationId: ${r.conversationId}`);
+      if (r.url) lines.push(`url: ${r.url}`);
+      lines.push('');
+      lines.push(String(r.answer || r.locator?.quote || '').trim());
+      lines.push('');
+      lines.push('----------');
       lines.push('');
     });
     return lines.join('\n');
@@ -192,6 +255,7 @@
     normalize,
     canonicalUrl,
     AGENT_PLATFORMS,
+    AGENTS,
     platformFromUrl,
     resolvePlatform,
     search,
@@ -202,6 +266,7 @@
     buildExportBundle,
     parseImportBundle,
     formatExportMarkdown,
+    formatExportTxt,
     toSaveRaw,
   };
 })();

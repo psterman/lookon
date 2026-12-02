@@ -10,7 +10,7 @@ const bg = readFileSync(join(dir, 'background.js'), 'utf8');
 const sp = readFileSync(join(dir, 'sidepanel.js'), 'utf8');
 const html = readFileSync(join(dir, 'sidepanel.html'), 'utf8');
 const i18n = readFileSync(join(dir, 'i18n.js'), 'utf8');
-const pkg = readFileSync(join(dir, '..', '..', 'scripts', 'package-lookon-store.mjs'), 'utf8');
+const pkg = readFileSync(join(dir, 'scripts', 'package-lookon-store.mjs'), 'utf8');
 
 assert.equal(UPDATE_PENDING_KEY, 'lookon_update_pending');
 assert.equal(normalizePending(null), null);

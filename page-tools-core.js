@@ -19,9 +19,10 @@ export const FAB_BUILTIN_IDS = [
   'open',
   'timeline',
   'prompts',
+  'import_tpl',
 ];
 
-/** Default: original template menu on; open/AI目录/提示词 off until configured. */
+/** Default: page actions on; open / prompts / import off until configured. */
 export const FAB_DEFAULT_LAYOUT = [
   { id: 'ask', visible: true },
   { id: 'summarize', visible: true },
@@ -30,6 +31,7 @@ export const FAB_DEFAULT_LAYOUT = [
   { id: 'open', visible: false },
   { id: 'timeline', visible: true },
   { id: 'prompts', visible: false },
+  { id: 'import_tpl', visible: false },
 ];
 
 /** Imported prompt-template shortcuts use `tpl:<templateId>`. */
@@ -184,26 +186,128 @@ export function pageTipShouldShow(opts) {
 }
 
 /**
- * Vision capability for current Lookon chat lanes.
- * All current text chat paths are text-only; screenshot asks OCR/extract text.
- * @param {string} providerId
- * @returns {'text_only'|'vision'}
+ * Heuristic: model id looks like a multimodal / vision model.
+ * Conservative — only positive hits; unknown ids stay text.
+ * @param {string} modelId
  */
-export function providerVisionMode(providerId) {
+export function modelLikelyVision(modelId) {
+  const id = String(modelId || '').toLowerCase();
+  if (!id) return false;
+  // Known text / code-only families first.
+  if (
+    /gpt-oss|big-pickle|grok-code|codex|deepseek|flash-lite|nano-|o1-mini|o3-mini/.test(id)
+  ) {
+    return false;
+  }
+  return /gemini|gpt-4o|gpt-4\.1|gpt-5|claude|sonnet|opus|vision|\bvl\b|qwen[-_.]?vl|glm-4v|kimi|seed-1\.|doubao/.test(
+    id
+  );
+}
+
+/**
+ * Vision capability for Lookon chat lanes.
+ * Distinguishes model-native vision from Lookon outbound wiring:
+ * - text_only: model does not see images (or Nano / free text lanes)
+ * - vision_model: model can see images, but Lookon still sends text only
+ * - vision: model can see images AND Lookon will send image payloads (wired)
+ * @param {string} providerId
+ * @param {string} [modelId]
+ * @returns {'text_only'|'vision_model'|'vision'}
+ */
+export function providerVisionMode(providerId, modelId) {
   const id = String(providerId || '');
-  // Reserved for future multimodal lanes (e.g. kimi vision).
+  const mid = String(modelId || '');
+  // Reserved: fully wired multimodal lane.
   if (id === 'kimi_vision') return 'vision';
+  // Live probes: free public routes reject image input.
+  if (id === 'kilo' || id === 'pollinations') return 'text_only';
+  // Chrome Built-in Gemini Nano ≠ cloud Gemini vision.
+  if (id === 'chrome_ai') return 'text_only';
+  if (id === 'kimi_web') return 'vision_model';
+  if (id === 'workbuddy') {
+    if (!mid) return 'vision_model'; // catalog often includes Gemini / GPT-4o / Claude
+    return modelLikelyVision(mid) ? 'vision_model' : 'text_only';
+  }
+  if (id === 'opencode_zen') {
+    if (!mid) return 'text_only';
+    return modelLikelyVision(mid) ? 'vision_model' : 'text_only';
+  }
+  if (id === 'raccoon') {
+    if (!mid) return 'text_only';
+    return modelLikelyVision(mid) ? 'vision_model' : 'text_only';
+  }
   return 'text_only';
 }
 
 /**
+ * File / attachment acceptance for Lookon chat lanes.
+ * Upload path inlines text files into the prompt; binary (image/PDF) is not sent
+ * unless the lane is fully wired (`vision`).
  * @param {string} providerId
- * @param {{ visionLabel?: string, textLabel?: string }} labels
+ * @param {string} [modelId]
+ * @returns {{ text: boolean, image: boolean, pdf: boolean, mode: 'text'|'vision_model'|'vision' }}
  */
-export function providerVisionNote(providerId, labels) {
+export function providerFileAccept(providerId, modelId) {
+  const mode = providerVisionMode(providerId, modelId);
+  return {
+    text: true,
+    image: mode === 'vision',
+    pdf: false,
+    mode,
+  };
+}
+
+/**
+ * Short capability line for the channel picker (附件范围).
+ * @param {string} providerId
+ * @param {{ textOnly?: string, visionModel?: string, vision?: string, chromeAi?: string }} [labels]
+ * @param {string} [modelId]
+ */
+export function providerFileAcceptHint(providerId, labels, modelId) {
   labels = labels || {};
-  if (providerVisionMode(providerId) === 'vision') {
+  const id = String(providerId || '');
+  const mode = providerVisionMode(id, modelId);
+  if (id === 'chrome_ai') {
+    return (
+      labels.chromeAi ||
+      '附件：文本 · 本机 Nano 不识图（≠云端 Gemini）/ 不支持 PDF'
+    );
+  }
+  if (mode === 'vision') {
+    return labels.vision || '附件：文本 + 图片 · PDF 暂不支持';
+  }
+  if (mode === 'vision_model') {
+    return (
+      labels.visionModel ||
+      '附件：文本 · 模型可识图（过目暂只发文字）/ 不支持 PDF'
+    );
+  }
+  return labels.textOnly || '附件：文本（txt/md/json…）· 不识图 / 不支持 PDF';
+}
+
+/**
+ * @param {string} providerId
+ * @param {{ visionLabel?: string, visionModelLabel?: string, textLabel?: string, chromeAiLabel?: string }} [labels]
+ * @param {string} [modelId]
+ */
+export function providerVisionNote(providerId, labels, modelId) {
+  labels = labels || {};
+  const id = String(providerId || '');
+  const mode = providerVisionMode(id, modelId);
+  if (id === 'chrome_ai') {
+    return (
+      labels.chromeAiLabel ||
+      '本机 Gemini Nano 不识图：截图作参考，已附页面可见文字'
+    );
+  }
+  if (mode === 'vision') {
     return labels.visionLabel || '当前通道可看图';
+  }
+  if (mode === 'vision_model') {
+    return (
+      labels.visionModelLabel ||
+      '当前模型可识图，但过目暂只发文字：已附页面可见文字（截图仅预览）'
+    );
   }
   return labels.textLabel || '当前通道只理解文字：截图作参考，已附页面可见文字';
 }

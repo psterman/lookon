@@ -1,6 +1,7 @@
 /** Lookon chat UI prefs (pure). */
 
 export const REOPEN_KEY = 'lookon_reopen_mode';
+export const REOPEN_PAGE_KEY = 'lookon_reopen_page';
 export const SCROLL_KEY = 'lookon_scroll_mode';
 export const STREAM_FX_KEY = 'lookon_stream_fx';
 export const AUTO_QUOTE_KEY = 'lookon_auto_quote';
@@ -8,11 +9,42 @@ export const QUOTE_SELECTION_KEY = 'lookon_quoted_selection';
 export const SESSION_KEY = 'lookon_live_session';
 export const REOPEN_AUTO_MS = 10 * 60 * 1000;
 
+/**
+ * Side-panel destinations opened when the side panel boots.
+ * (Not browser tab URLs.)
+ */
+export const REOPEN_COMMON_PAGES = Object.freeze([
+  { id: 'chat', labelKey: 'reopenPageChat', hintKey: 'reopenPageChatSub' },
+  { id: 'saved', labelKey: 'reopenPageSaved', hintKey: 'reopenPageSavedSub' },
+  { id: 'settings', labelKey: 'reopenPageSettings', hintKey: 'reopenPageSettingsSub' },
+  { id: 'history', labelKey: 'reopenPageHistory', hintKey: 'reopenPageHistorySub' },
+  { id: 'tpl', labelKey: 'reopenPageTpl', hintKey: 'reopenPageTplSub' },
+  { id: 'catalog', labelKey: 'reopenPageCatalog', hintKey: 'reopenPageCatalogSub' },
+  { id: 'memory', labelKey: 'reopenPageMemory', hintKey: 'reopenPageMemorySub' },
+]);
+
+const REOPEN_PAGE_IDS = new Set(REOPEN_COMMON_PAGES.map((p) => p.id));
+
 /** @param {unknown} raw @returns {'auto'|'always'|'new'} */
 export function reopenMode(raw) {
   const s = String(raw || '');
   if (s === 'always' || s === 'new') return s;
   return 'auto';
+}
+
+/**
+ * Preferred side-panel page when the panel opens.
+ * - '' / null / unknown / legacy URL → none
+ * @param {unknown} raw
+ * @returns {{ id: string, url: string }}
+ */
+export function normalizeReopenPage(raw) {
+  const s = String(raw || '').trim();
+  if (!s || s === 'none') return { id: '', url: '' };
+  // Drop legacy external-site / custom URL prefs.
+  if (s.startsWith('custom:') || /^https?:\/\//i.test(s)) return { id: '', url: '' };
+  if (REOPEN_PAGE_IDS.has(s)) return { id: s, url: '' };
+  return { id: '', url: '' };
 }
 
 /** @param {unknown} raw @returns {'pause'|'follow'} */
@@ -28,6 +60,33 @@ export function streamFxMode(raw) {
 /** Pref default: off. */
 export function autoQuoteEnabled(raw) {
   return raw === true;
+}
+
+/** OpenAI-compatible max_tokens for page/chat replies. */
+export const MAX_OUT_TOKENS_KEY = 'lookon_max_out_tokens';
+export const MAX_OUT_TOKEN_STEPS = Object.freeze([1024, 2048, 4096, 8192, 16384, 32768]);
+export const MAX_OUT_TOKENS_DEFAULT = 4096;
+
+/** @param {unknown} raw @returns {number} */
+export function normalizeMaxOutTokens(raw) {
+  const n = Number(raw);
+  if (MAX_OUT_TOKEN_STEPS.includes(n)) return n;
+  return MAX_OUT_TOKENS_DEFAULT;
+}
+
+/** @param {number} cur @returns {number} */
+export function nextMaxOutTokens(cur) {
+  const n = normalizeMaxOutTokens(cur);
+  const i = MAX_OUT_TOKEN_STEPS.indexOf(n);
+  if (i < 0) return MAX_OUT_TOKENS_DEFAULT;
+  return MAX_OUT_TOKEN_STEPS[Math.min(MAX_OUT_TOKEN_STEPS.length - 1, i + 1)];
+}
+
+/** @param {unknown} raw @returns {string} */
+export function formatMaxOutLabel(raw) {
+  const n = normalizeMaxOutTokens(raw);
+  if (n >= 1024) return `${Math.round(n / 1024)}K`;
+  return String(n);
 }
 
 export const MSG_FONT_KEY = 'lookon_msg_font';

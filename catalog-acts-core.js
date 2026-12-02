@@ -1,3 +1,4 @@
+import './saved-core.js';
 /** AI-catalog tip-act layout + tip typography (pure). */
 
 export const CATALOG_ENABLED_KEY = 'lookon_saved_enabled';
@@ -8,14 +9,7 @@ export const CATALOG_STYLE_KEY = 'lookon_catalog_style';
 /** Builtin act ids shown under each catalog row. */
 export const CATALOG_ACT_IDS = ['bookmark', 'copy', 'summarize', 'translate', 'shot', 'ask'];
 
-export const CATALOG_AGENTS = [
-  { id: 'kimi', label: 'Kimi', icon: 'Kimi.png' },
-  { id: 'chatgpt', label: 'ChatGPT', icon: 'ChatGPT.png' },
-  { id: 'gemini', label: 'Gemini', icon: 'Gemini.png' },
-  { id: 'deepseek', label: 'DeepSeek', icon: 'DeepSeekHarness.png' },
-  { id: 'doubao', label: '豆包', icon: '豆包.png' },
-  { id: 'yuanbao', label: '元宝', icon: '元宝.png' },
-];
+export const CATALOG_AGENTS = globalThis.LookonSavedCore.AGENTS;
 
 export const CATALOG_ACT_DEFAULTS = CATALOG_ACT_IDS.map((id) => ({ id, visible: true }));
 
@@ -40,10 +34,10 @@ function clamp(n, lo, hi, fallback) {
 }
 
 /**
- * Tip typography for catalog preview + live tip panel.
+ * One surface's tip typography + density (bar list or page detail).
  * @param {unknown} raw
  */
-export function normalizeCatalogStyle(raw) {
+export function normalizeCatalogStyleSurface(raw) {
   const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const display = String(o.display || 'normal');
   return {
@@ -52,6 +46,49 @@ export function normalizeCatalogStyle(raw) {
     pad: clamp(o.pad, 4, 28, 10),
     indent: clamp(o.indent, 0, 40, 0),
     display: display === 'compact' || display === 'detail' ? display : 'normal',
+  };
+}
+
+/** Outline / bookmark rail mark: green dots or long ticks. */
+export function normalizeCatalogRailMark(raw) {
+  return raw === 'bar' ? 'bar' : 'dot';
+}
+
+/** Floating catalog rail vertical dock: top / mid / bottom on the right edge. */
+export function normalizeCatalogRailPos(raw) {
+  const s = String(raw || '');
+  if (s === 'top' || s === 'bottom') return s;
+  return 'mid';
+}
+
+/**
+ * Tip typography for catalog preview + live tip panel.
+ * Split into `bar` (directory list / 悬浮栏) and `page` (left detail / 大卡片)
+ * so the two scroll surfaces do not overwrite each other.
+ * Legacy flat `{ fontSize, … }` migrates into both surfaces.
+ * `railMark` / `railPos` are shared by chat outline, bookmark TOC, and prefs preview.
+ * @param {unknown} raw
+ * @returns {{
+ *   bar: ReturnType<typeof normalizeCatalogStyleSurface>,
+ *   page: ReturnType<typeof normalizeCatalogStyleSurface>,
+ *   railMark: 'dot' | 'bar',
+ *   railPos: 'top' | 'mid' | 'bottom'
+ * }}
+ */
+export function normalizeCatalogStyle(raw) {
+  const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const railMark = normalizeCatalogRailMark(o.railMark);
+  const railPos = normalizeCatalogRailPos(o.railPos);
+  const hasSplit = !!(o.bar || o.page);
+  if (!hasSplit) {
+    const flat = normalizeCatalogStyleSurface(o);
+    return { bar: { ...flat }, page: { ...flat }, railMark, railPos };
+  }
+  return {
+    bar: normalizeCatalogStyleSurface(o.bar),
+    page: normalizeCatalogStyleSurface(o.page),
+    railMark,
+    railPos,
   };
 }
 

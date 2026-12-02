@@ -24,7 +24,7 @@ export function applySelectionPlaceholder(prompt, selection) {
 
 /**
  * Build storage payload for sidepanel consumption.
- * @param {{ prompt?: string, selection?: string, label?: string, quoteTitle?: string, tabId?: number|null, draft?: boolean, at?: number }} opts
+ * @param {{ prompt?: string, selection?: string, label?: string, quoteTitle?: string, tabId?: number|null, quoteTabIds?: number[], quoteFiles?: Array<{ name?: string, text?: string }>, draft?: boolean, at?: number }} opts
  */
 export function buildPendingAskPayload(opts) {
   opts = opts || {};
@@ -35,9 +35,26 @@ export function buildPendingAskPayload(opts) {
   const draft = !!opts.draft;
   const at = opts.at != null ? Number(opts.at) : Date.now();
   const tabId = opts.tabId != null && Number.isFinite(Number(opts.tabId)) ? Number(opts.tabId) : null;
+  const quoteTabIds = Array.isArray(opts.quoteTabIds)
+    ? opts.quoteTabIds
+        .map((id) => Number(id))
+        .filter((id) => Number.isFinite(id))
+        .slice(0, 8)
+    : [];
+  const quoteFiles = Array.isArray(opts.quoteFiles)
+    ? opts.quoteFiles
+        .filter((f) => f && String(f.text || '').trim())
+        .slice(0, 3)
+        .map((f) => ({
+          name: String(f.name || 'file').trim().slice(0, 120) || 'file',
+          text: String(f.text || '').slice(0, 24_000),
+        }))
+    : [];
   return {
     at: Number.isFinite(at) ? at : Date.now(),
     tabId,
+    quoteTabIds,
+    quoteFiles,
     prompt,
     selection,
     label,

@@ -1,0 +1,72 @@
+Lookon (过目)
+Copyright 2026 psterman
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file in the project root.
+
+The Apache License covers only material for which the copyright holder
+has the right to grant that license. Third-party components and marks
+remain under their own terms, as noted below.
+
+------------------------------------------------------------------------------
+Third-party software
+------------------------------------------------------------------------------
+
+fzstd.mjs
+  Origin: https://github.com/101arrowz/fzstd (vendored ESM build)
+  License: MIT
+  Copyright (c) 2020 Arjun Barrett
+
+  Full MIT text is available in that upstream repository. A copy of the
+  permission notice is retained here for redistribution:
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+------------------------------------------------------------------------------
+Trademarks and brand assets
+------------------------------------------------------------------------------
+
+- "Lookon" / "过目" are the project / product names used by the official
+  releases. Forks and redistributions must not use these names, the Lookon
+  product icons (icons/icon*.png, icons/logo.svg), or official store copy in
+  a way that implies they are the official Lookon build. Apache-2.0 does not
+  grant trademark rights. Formal trademark protection depends on registration
+  and use under applicable law; this NOTICE is a usage policy, not a
+  registration certificate.
+
+- icons/providers/* identify third-party AI products and services. Those
+  names and logos are trademarks of their respective owners and are used
+  here only for recognition in the UI. They are not licensed under
+  Apache-2.0 by this project.
+
+------------------------------------------------------------------------------
+Fixtures and non-source material
+------------------------------------------------------------------------------
+
+- fixtures/ holds captured HTML / JSON used by tests. It may include
+  third-party page markup or sample payloads and is not claimed as original
+  Lookon product content under Apache-2.0. Fixtures are excluded from store
+  packaging scripts.
+
+- User session data, API keys, store credentials, and build outputs
+  (e.g. artifacts/, node_modules/) must not be committed. See CONTRIBUTING.md
+  and .gitignore.
+
+- This repository has no committed custom webfonts and no checked-in
+  node_modules. If dependencies are added later, record them here.

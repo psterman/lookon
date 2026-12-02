@@ -51,7 +51,12 @@
           reject(e);
         },
       };
-      global.postMessage({ source: SOURCE_IN, id: id, type: type, payload: payload || null }, '*');
+      var target =
+        global.location && global.location.origin ? global.location.origin : '*';
+      global.postMessage(
+        { source: SOURCE_IN, id: id, type: type, payload: payload || null },
+        target
+      );
     });
   }
 

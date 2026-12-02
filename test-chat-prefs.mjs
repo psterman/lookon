@@ -14,6 +14,10 @@ import {
   appearanceMode,
   normalizeTplLayout,
   TPL_SIDEBAR_MAX,
+  normalizeMaxOutTokens,
+  nextMaxOutTokens,
+  formatMaxOutLabel,
+  MAX_OUT_TOKENS_DEFAULT,
 } from './chat-prefs-core.js';
 import { ttsRateValue } from './tts-core.js';
 
@@ -74,6 +78,14 @@ assert.equal(ttsRateValue(1.25), 1.3);
 assert.equal(ttsRateValue(0.2), 0.5);
 assert.equal(ttsRateValue(9), 2);
 assert.equal(ttsRateValue(undefined), 1);
+assert.equal(normalizeMaxOutTokens(undefined), MAX_OUT_TOKENS_DEFAULT);
+assert.equal(normalizeMaxOutTokens(4096), 4096);
+assert.equal(normalizeMaxOutTokens(999), MAX_OUT_TOKENS_DEFAULT);
+assert.equal(nextMaxOutTokens(1024), 2048);
+assert.equal(nextMaxOutTokens(8192), 16384);
+assert.equal(nextMaxOutTokens(32768), 32768);
+assert.equal(formatMaxOutLabel(4096), '4K');
+assert.equal(formatMaxOutLabel(16384), '16K');
 
 const ids = ['a', 'b', 'c', 'd', 'e'];
 const def = normalizeTplLayout(null, ids);
@@ -103,9 +115,9 @@ assert.ok(capped.some((x) => x.id === 'f' && !x.pinned));
   assert.match(html, /stream-fx-type/);
   assert.match(html, /id="autoQuoteDemo"[\s\S]*aq-demo-panel/);
   assert.match(html, /id="newPageDemo"[\s\S]*np-demo-urlbar[\s\S]*np-demo-panel[\s\S]*np-demo-tip/);
-  // page tip card: no solid fill (demo + live), theme tokens only
-  assert.match(html, /\.page-tip\s*\{[^}]*background:\s*transparent/s);
-  assert.match(html, /\.np-demo-tip\s*\{[^}]*background:\s*transparent/s);
+  // page tip card: opaque theme fill (demo + live), never hardcode dark green
+  assert.match(html, /\.page-tip\s*\{[^}]*background:\s*var\(--card\)/s);
+  assert.match(html, /\.np-demo-tip\s*\{[^}]*background:\s*var\(--card\)/s);
   assert.doesNotMatch(html, /\.page-tip\s*\{[^}]*background:\s*#294536/s);
   // fab + selbar are rail pages under AI catalog, not buried in page
   const rail = html.match(/id="prefsRail"[\s\S]*?<\/nav>/)?.[0] || '';
@@ -114,8 +126,23 @@ assert.ok(capped.some((x) => x.id === 'f' && !x.pinned));
   assert.match(rail, /data-pref-page="selbar"/);
   assert.ok(rail.indexOf('data-pref-page="catalog"') < rail.indexOf('data-pref-page="fab"'));
   assert.ok(rail.indexOf('data-pref-page="fab"') < rail.indexOf('data-pref-page="selbar"'));
+  // 数据统计 sits directly under 管理 AI.
+  assert.ok(rail.indexOf('data-pref-page="memory"') < rail.indexOf('data-pref-page="page"'));
+  assert.ok(rail.indexOf('data-pref-page="page"') < rail.indexOf('data-pref-page="boost"'));
+  // Chat owns page-interaction demos; former page slot is data stats.
+  const chatSec = html.match(/data-pref-page="chat"[\s\S]*?(?=<div class="pref-page")/)?.[0] || '';
+  assert.match(chatSec, /id="newPageActionPrefs"/);
+  assert.match(chatSec, /id="newPageDemo"/);
+  assert.match(chatSec, /id="autoQuoteDemo"/);
   const pageSec = html.match(/data-pref-page="page"[\s\S]*?(?=<div class="pref-page"|$)/)?.[0] || '';
+  assert.match(pageSec, /id="prefsMemoryStats"/);
+  assert.match(pageSec, /id="btnMemoryClearAll"/);
+  assert.doesNotMatch(pageSec, /id="newPageDemo"|id="newPageActionPrefs"/);
   assert.doesNotMatch(pageSec, /id="pageFabDemo"|id="selBarDemo"|id="chkPageFab"|id="chkSelectionBar"/);
+  const memorySec = html.match(/data-pref-page="memory"[\s\S]*?(?=<div class="pref-page")/)?.[0] || '';
+  assert.match(memorySec, /id="prefsMemoryHub"/);
+  assert.match(memorySec, /id="savedManageStatus"/);
+  assert.doesNotMatch(memorySec, /id="prefsMemoryStats"|id="btnMemoryClearAll"/);
 }
 
 console.log('lookon chat-prefs: ok');

@@ -1,18 +1,187 @@
 import './saved-core.js';
 import './saved-i18n.js';
+import './saved-import-codex.js';
+import './saved-import-workbuddy.js';
+import './saved-import-dsh.js';
+import './saved-import-minimax.js';
+import './saved-import-claude.js';
+import './saved-import-qwen.js';
+import './saved-import-cursor.js';
+import './saved-import-codebuddy.js';
+import { renderMarkdownLite } from './md-lite.js';
+import { resolveCodexSessionsRoot } from './saved-codex-resolve.js';
+import { acceptPickedSessionDir, pickedDirStatusKey } from './saved-dir-pick.js';
+import {
+  SOURCE_ADAPTERS,
+  BUILTIN_SOURCE_TYPES,
+  defaultSourceId,
+  getSourceAdapter,
+  listAddableAdapters,
+} from './saved-source-adapters.js';
+import {
+  loadMemorySources,
+  saveMemorySources,
+  upsertMemorySource,
+  patchMemorySource,
+  removeMemorySource,
+  findSourceByType,
+  connectedSources,
+  latestSyncAt,
+  normalizeSource,
+  isRetiredSourceType,
+} from './saved-memory-sources.js';
+import {
+  WEB_AGENT_REGISTRY,
+  LOCAL_CONNECT_RETIRED,
+  loadWebAgentRuntime,
+  patchWebAgentRuntime,
+  loadPinnedAgents,
+  pinAgent,
+  buildFamilySourcesView,
+  formatAgentSummaryText,
+  primaryActionLabel,
+  familyOfPlatform,
+  localTypesForFamily,
+} from './saved-family-sources.js';
+import { decompress as zstdDecompress } from './fzstd.mjs';
 import { loadUiLang, getUiLang } from './i18n.js';
+import {
+  CATALOG_STYLE_KEY,
+  normalizeCatalogStyle,
+} from './catalog-acts-core.js';
+import {
+  conversationActivityMs,
+  conversationFilterMs,
+} from './saved-memory-time.js';
+import {
+  geminiImportChipRatio,
+  geminiLocalImportProgress,
+  isGeminiHardStopPause,
+  isGeminiRetryablePause,
+  mergeGeminiImportProgress,
+} from './saved-gemini-api.js';
 
 const panel = document.getElementById('sheetSaved');
 const entry = document.getElementById('btnSaved');
 let records = [];
 let folders = [];
+let conversations = [];
+let conversationMessages = [];
 let query = '';
 let platform = '';
+/** Inclusive start date YYYY-MM-DD (empty = no lower bound). */
 let since = '';
+/** Inclusive end date YYYY-MM-DD (empty = no upper bound). */
+let until = '';
+/** Active quick preset: '' | '1d' | '7d' | '30d'. */
+let datePreset = '';
+/** Newest → oldest when true. */
+let sortNewestFirst = true;
+/** '' | 'user' | 'assistant' — filter bookmarks / transcript by role. */
+let roleFilter = '';
+/** '' | 'local' | 'web' — filter memory sessions by source kind. */
+let sourceKindFilter = '';
 let focusId = null;
 let openFolderId = null;
+/** Bookmark detail drill-in (list cards stay 2 lines; click opens this). */
+let openBookmarkId = null;
+let openConversationId = null;
+/** Show soft-hidden messages in the open transcript. */
+let showHiddenMessages = false;
 let exportRecord = null;
 let renderVersion = 0;
+/** 'memory' | 'bookmarks' */
+let viewMode = 'memory';
+let autoWebMemory = true;
+/** Background Codex import — user can keep browsing. */
+let importBusy = false;
+/** Gemini RPC history import in flight (panel loop) — blocks stacked Update/导入历史. */
+let geminiImportRunning = false;
+let importChipHidden = false;
+let importChipTimer = 0;
+/** Shared with ChatGPT page FAB: 'all' | platform id */
+const MEMORY_AGENT_FILTER_KEY = 'lookon_memory_agent_filter';
+const MEMORY_OPEN_MANAGE_KEY = 'lookon_memory_open_manage';
+/** Families whose chat pages the user has opened (icons appear only after visit). */
+const MEMORY_VISITED_AGENTS_KEY = 'lookon_memory_visited_agents_v2';
+/** Optional: open manage focused on a family / source type. */
+const MEMORY_MANAGE_FOCUS_KEY = 'lookon_memory_manage_focus';
+/** First-visit guide to add a local session folder (会话库). */
+const MEMORY_ONBOARD_KEY = 'lookon_memory_onboarded_v1';
+/** @type {boolean} */
+let memoryOnboarded = false;
+/** Open library → silent sync authorized ChatGPT local jsonl folder (Codex sessions). */
+const AUTO_LOCAL_JSONL_KEY = 'lookon_memory_auto_local_jsonl';
+const AUTO_LOCAL_JSONL_AT_KEY = 'lookon_memory_auto_local_jsonl_at';
+const AUTO_LOCAL_JSONL_MIN_MS = 90_000;
+const AUTO_WB_JSONL_KEY = 'lookon_memory_auto_workbuddy_jsonl';
+const AUTO_WB_JSONL_AT_KEY = 'lookon_memory_auto_workbuddy_jsonl_at';
+const AUTO_DSH_JSONL_KEY = 'lookon_memory_auto_dsh_jsonl';
+const AUTO_DSH_JSONL_AT_KEY = 'lookon_memory_auto_dsh_jsonl_at';
+const AUTO_MM_JSONL_KEY = 'lookon_memory_auto_minimax_jsonl';
+const AUTO_MM_JSONL_AT_KEY = 'lookon_memory_auto_minimax_jsonl_at';
+const AUTO_CLAUDE_JSONL_KEY = 'lookon_memory_auto_claude_jsonl';
+const AUTO_CLAUDE_JSONL_AT_KEY = 'lookon_memory_auto_claude_jsonl_at';
+const AUTO_QWEN_JSONL_KEY = 'lookon_memory_auto_qwen_jsonl';
+const AUTO_QWEN_JSONL_AT_KEY = 'lookon_memory_auto_qwen_jsonl_at';
+const AUTO_CURSOR_JSONL_KEY = 'lookon_memory_auto_cursor_jsonl';
+const AUTO_CURSOR_JSONL_AT_KEY = 'lookon_memory_auto_cursor_jsonl_at';
+const AUTO_CODEBUDDY_JSONL_KEY = 'lookon_memory_auto_codebuddy_jsonl';
+const AUTO_CODEBUDDY_JSONL_AT_KEY = 'lookon_memory_auto_codebuddy_jsonl_at';
+/** Per-file size:mtime map so quiet/manual jsonl sync only re-reads changed sessions. */
+const JSONL_FP_KEY = 'lookon_jsonl_import_fp_v1';
+/** Lightweight Codex connection summary (not a full memorySources store). */
+const CODEX_SOURCE_KEY = 'lookon_memory_source_codex';
+/** Last painted snapshot — open paints this first; IDB refresh runs in background. */
+const PANEL_CACHE_KEY = 'lookon_saved_panel_cache_v1';
+const BOOKMARK_MIRROR_KEY = 'lookon_saved_mirror';
+const MEMORY_MIRROR_KEY = 'lookon_memory_list_mirror';
+/** After「清空记忆」, skip quiet auto-sync until the user explicitly syncs. */
+const MEMORY_CLEAR_HOLD_KEY = 'lookon_memory_clear_hold_v1';
+/**
+ * Once per browser session: quiet folder→DB sync after restart.
+ * chrome.storage.session clears when the browser quits — everyday panel opens stay quiet.
+ */
+const STARTUP_SYNC_DONE_KEY = 'lookon_memory_startup_sync_v1';
+/** Keep transcript cache small enough for chrome.storage.local. */
+const MAX_CACHED_MESSAGES = 80;
+let listFingerprint = '';
+let openConvMsgFp = '';
+let panelSyncBusy = false;
+let panelSyncQueued = false;
+let memoryAgentFilter = 'all';
+/** @type {Set<string>} */
+let visitedAgents = new Set();
+let autoLocalJsonl = true;
+let autoWbJsonl = true;
+let autoDshJsonl = true;
+let autoMmJsonl = true;
+let autoClaudeJsonl = true;
+/** Family that owns the current #savedStatus FS-reauth copy (only when actually written). */
+let statusOwnerFamily = '';
+let autoQwenJsonl = true;
+let autoCursorJsonl = true;
+let autoCodebuddyJsonl = true;
+/** @type {{ connected?: boolean, displayName?: string, permission?: string, lastSyncAt?: number, lastResult?: object, autoEnabled?: boolean, needsReauth?: boolean }} */
+let codexSource = {};
+/**
+ * In-document only: FS Access often returns queryPermission 'prompt' until
+ * requestPermission runs with a user gesture. Quiet probes must not persist
+ * needsReauth for that — only show the banner until revive succeeds.
+ */
+let codexAwaitingGesture = false;
+/** @type {import('./saved-memory-sources.js').MemorySource[]} */
+let memorySources = [];
+/** Source id whose overflow menu is open. */
+let activeSourceMenuId = '';
+/** @type {Record<string, object>} */
+let webAgentRuntime = {};
+/** @type {string[]} */
+let pinnedAgents = [];
+/** Expanded agent family id in 「管理 AI」. */
+let expandedAgentFamily = '';
+/** Families whose local folder is the sync source of truth (skip web DOM on update). */
+const LOCAL_TRUTH_TYPES = new Set(['dsh', 'minimax', 'workbuddy']);
 
 const tr = (key) => {
   const raw = String(getUiLang() || 'en');
@@ -23,12 +192,23 @@ const tr = (key) => {
 
 const SVG = {
   all: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+  sourceWeb:
+    '<svg class="saved-source-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18"/><path d="M12 3a15 15 0 0 0 0 18"/></svg>',
+  sourceLocal:
+    '<svg class="saved-source-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
   kimi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8 12h8M12 8v8"/></svg>',
   chatgpt: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3 5 7v5c0 4 3 7 7 9 4-2 7-5 7-9V7l-7-4Z"/></svg>',
   gemini: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3v6M12 15v6M3 12h6M15 12h6M6.5 6.5l4 4M13.5 13.5l4 4M17.5 6.5l-4 4M10.5 13.5l-4 4"/></svg>',
   deepseek: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 16c4-8 12-8 16 0"/><path d="M7 12c3-5 7-5 10 0"/><circle cx="12" cy="18" r="1.5"/></svg>',
   doubao: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><ellipse cx="12" cy="13" rx="7" ry="8"/><path d="M9 7c1-2 5-2 6 0"/></svg>',
   yuanbao: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8 12h8M10 9h4M10 15h4"/></svg>',
+  codex: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 7h8v10H8z"/><path d="M10 4h4M10 20h4M7 10H5M7 14H5M19 10h-2M19 14h-2"/></svg>',
+  workbuddy:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8z"/><path d="M8 8V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M9 13h6"/></svg>',
+  minimax:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 18 8 6l4 8 4-8 4 12"/><path d="M6 18h12"/></svg>',
+  perplexity:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8 12h8M9.5 8.5 14.5 15.5M14.5 8.5 9.5 15.5"/></svg>',
   selection: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 5h6v6H5zM13 13h6v6h-6z"/><path d="M9 15H7a2 2 0 0 1-2-2V7"/></svg>',
   folder:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>',
@@ -36,14 +216,48 @@ const SVG = {
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
 };
 
+/** Brand marks under icons/providers/ — same files as sidepanel providers. */
+const PROVIDER_ICON_FILE = {
+  ...Object.fromEntries(globalThis.LookonSavedCore.AGENTS.map(({ id, icon }) => [id, icon])),
+  // Knocked-out black orca; CSS .is-mono-ink inverts on dark theme.
+  dsh: 'Dsh.png',
+  doubao_agent: '豆包.png',
+  codex: 'Codex.png',
+  claude: 'Claude.png',
+  qwen: 'Qwen.png',
+  cursor: 'Cursor.png',
+  codebuddy: 'workbuddy.png',
+};
+
+function providerIconHtml(id) {
+  const file = PROVIDER_ICON_FILE[id];
+  if (file) {
+    // Monochrome ink logos (black body) need invert under dark theme.
+    const mono = id === 'dsh' ? ' is-mono-ink' : '';
+    return `<img class="saved-provider-ico${mono}" src="icons/providers/${file}" alt="" draggable="false" />`;
+  }
+  return SVG[id] || SVG.selection;
+}
+
 const PLATFORM_META = {
-  kimi: { label: 'Kimi', icon: SVG.kimi },
-  chatgpt: { label: 'ChatGPT', icon: SVG.chatgpt },
-  gemini: { label: 'Gemini', icon: SVG.gemini },
-  deepseek: { label: 'DeepSeek', icon: SVG.deepseek },
-  doubao: { label: '豆包', icon: SVG.doubao },
-  yuanbao: { label: '元宝', icon: SVG.yuanbao },
-  selection: { labelKey: 'selection', icon: SVG.selection },
+  kimi: { label: 'Kimi', icon: () => providerIconHtml('kimi') },
+  chatgpt: { label: 'ChatGPT', icon: () => providerIconHtml('chatgpt') },
+  gemini: { label: 'Gemini', icon: () => providerIconHtml('gemini') },
+  deepseek: { label: 'DeepSeek', icon: () => providerIconHtml('deepseek') },
+  dsh: { label: 'DeepSeek Harness', icon: () => providerIconHtml('dsh') },
+  doubao: { label: '豆包', icon: () => providerIconHtml('doubao') },
+  doubao_agent: { label: '豆包客户端', icon: () => providerIconHtml('doubao_agent') },
+  yuanbao: { label: '元宝', icon: () => providerIconHtml('yuanbao') },
+  codex: { label: 'Codex', icon: () => providerIconHtml('codex') },
+  workbuddy: { label: 'WorkBuddy', icon: () => providerIconHtml('workbuddy') },
+  minimax: { label: 'MiniMax', icon: () => providerIconHtml('minimax') },
+  claude: { label: 'Claude', icon: () => providerIconHtml('claude') },
+  qwen: { label: 'Qwen Code', icon: () => providerIconHtml('qwen') },
+  cursor: { label: 'Cursor', icon: () => providerIconHtml('cursor') },
+  codebuddy: { label: 'CodeBuddy', icon: () => providerIconHtml('codebuddy') },
+  perplexity: { label: 'Perplexity', icon: () => providerIconHtml('perplexity') },
+  custom: { labelKey: 'customAgentCustom', icon: () => providerIconHtml('codex') },
+  selection: { labelKey: 'selection', icon: () => SVG.selection },
 };
 
 async function request(type, payload = {}) {
@@ -52,14 +266,266 @@ async function request(type, payload = {}) {
   return out;
 }
 
-function status(text) {
+function status(text, { force = false, family = '' } = {}) {
+  const value = String(text || '').trim();
   const s = document.getElementById('savedStatus');
-  if (s) s.textContent = text || '';
+  // Keep main status quiet while background import chip is showing progress,
+  // unless the caller forces an update (explicit user sync / clear).
+  // Ownership tracks only what is actually painted — never update when importBusy blocks.
+  if (s && (force || !importBusy)) {
+    s.textContent = value;
+    s.hidden = !value;
+    s.classList.toggle('is-on', !!value);
+    statusOwnerFamily = value ? String(family || '') : '';
+  }
+  const m = document.getElementById('savedManageStatus');
+  if (m && isManageOpen()) {
+    m.textContent = value;
+    if (value) m.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }
+  const stats = document.getElementById('savedStatsStatus');
+  if (stats && isStatsOpen()) {
+    stats.textContent = value;
+    if (value) stats.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }
+}
+
+/** Wait out a quiet/background import so an explicit Sync Now is not a no-op. */
+async function waitForImportIdle({ timeoutMs = 120_000 } = {}) {
+  const start = Date.now();
+  while (importBusy && Date.now() - start < timeoutMs) {
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return !importBusy;
+}
+
+async function armMemoryClearHold() {
+  try {
+    await chrome.storage.local.set({ [MEMORY_CLEAR_HOLD_KEY]: Date.now() });
+  } catch {
+    /* ignore */
+  }
+}
+
+async function releaseMemoryClearHold() {
+  try {
+    await chrome.storage.local.remove(MEMORY_CLEAR_HOLD_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+async function isMemoryClearHoldActive() {
+  try {
+    const data = await chrome.storage.local.get(MEMORY_CLEAR_HOLD_KEY);
+    return !!data?.[MEMORY_CLEAR_HOLD_KEY];
+  } catch {
+    return false;
+  }
+}
+
+/** Drop in-memory + chrome.storage snapshots so ChatGPT cannot flash back after clear. */
+async function wipeMemoryUiCaches() {
+  conversations = [];
+  conversationMessages = [];
+  openConversationId = null;
+  openConvMsgFp = '';
+  listFingerprint = '';
+  try {
+    const prev = (await chrome.storage.local.get(PANEL_CACHE_KEY))[PANEL_CACHE_KEY] || {};
+    await chrome.storage.local.set({
+      [PANEL_CACHE_KEY]: {
+        at: Date.now(),
+        memory: { conversations: [], openConversationId: null, messages: [] },
+        bookmarks: prev.bookmarks || { records: [], folders: [] },
+      },
+      [MEMORY_MIRROR_KEY]: { at: Date.now(), conversations: [] },
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
+function isPrefsPageOpen(pageId) {
+  const prefs = document.getElementById('sheetPrefs');
+  const page = document.querySelector(
+    `#prefsBody .pref-page[data-pref-page="${String(pageId || '')}"]`,
+  );
+  return !!(prefs && !prefs.hidden && page && !page.hidden);
+}
+
+function isManageOpen() {
+  return isPrefsPageOpen('memory');
+}
+
+function isStatsOpen() {
+  // Prefs rail id stays "page"; label is 数据统计.
+  return isPrefsPageOpen('page');
+}
+
+/** Full source manager lives in Settings → 会话库管理. */
+function openManage({ focusFamily = '', openPicker = false } = {}) {
+  paintLabels();
+  // sheetSaved stacks above sheetPrefs (same z-index, later in DOM) — hide it or
+  // the gear click looks like a no-op.
+  if (panel && !panel.hidden) {
+    closeExportPop();
+    closeSourcePicker();
+    closeSourceMenu();
+    panel.hidden = true;
+  }
+  const openPrefs = globalThis.LookonOpenPrefsPage;
+  if (typeof openPrefs === 'function') {
+    openPrefs('memory');
+  } else {
+    chrome.storage.local.set({ lookon_prefs_open_memory: Date.now() }).catch(() => {});
+  }
+  const fam = familyOfAgentId(focusFamily);
+  if (fam) expandedAgentFamily = fam;
+  paintSourcesCenter();
+  requestAnimationFrame(() => {
+    if (openPicker) {
+      const addSec = document.getElementById('lblAgentAdd');
+      if (addSec) addSec.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      else openSourcePicker();
+    }
+    if (!fam) return;
+    const card = document.querySelector(
+      `#savedSourcesList [data-agent-family="${CSS.escape(fam)}"]`,
+    );
+    const target =
+      card || document.getElementById('lblAgentMine') || document.getElementById('savedSourcesList');
+    target?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  });
+}
+
+function closeManage() {
+  closeSourcePicker();
+  closeCustomSetup();
+  closeSourceMenu();
+  const m = document.getElementById('savedManageStatus');
+  if (m) m.textContent = '';
+  const stats = document.getElementById('savedStatsStatus');
+  if (stats) stats.textContent = '';
+}
+
+/** Open the sync/pause/… menu for a linked local source (agent header). */
+function openAgentSourceMenu() {
+  if (viewMode !== 'memory' || memoryAgentFilter === 'all') return;
+  const sourceType = sourceTypeForFamily(memoryAgentFilter);
+  if (!sourceType) return;
+  const source = findSourceByType(memorySources, sourceType);
+  if (!source?.displayName) return;
+  openSourceMenu(source.id);
+}
+
+/** Clear #savedStatus when it mirrors the import chip (avoids twin cards). */
+function clearStatusIfMatches(text) {
+  const value = String(text || '').trim();
+  if (!value) return;
+  const s = document.getElementById('savedStatus');
+  if (s && String(s.textContent || '').trim() === value) {
+    s.textContent = '';
+    s.hidden = true;
+    s.classList.remove('is-on');
+    statusOwnerFamily = '';
+  }
+}
+
+function setImportChip({ text, ratio = null, done = false, forceShow = false } = {}) {
+  const chip = document.getElementById('savedImportChip');
+  const label = document.getElementById('savedImportChipText');
+  const bar = document.getElementById('savedImportBar');
+  if (!chip || !label) return;
+  if (forceShow) importChipHidden = false;
+  if (importChipHidden && !done) {
+    chip.hidden = true;
+    return;
+  }
+  chip.hidden = false;
+  chip.classList.toggle('is-done', !!done);
+  label.textContent = text || '';
+  // Chip owns progress/result UI — drop the twin status bar card.
+  clearStatusIfMatches(text);
+  if (done) {
+    status('', { force: true });
+    // Web sync / chip done clears the bar; restore local FS reauth from need_auth truth.
+    restoreLocalReauthStatusForCurrentRail();
+  }
+  if (bar) {
+    if (ratio == null) bar.style.width = done ? '100%' : bar.style.width || '0%';
+    else bar.style.width = `${Math.max(0, Math.min(100, Math.round(ratio * 100)))}%`;
+  }
+  clearTimeout(importChipTimer);
+  if (done) {
+    importChipTimer = setTimeout(() => {
+      chip.hidden = true;
+      chip.classList.remove('is-done');
+      clearStatusIfMatches(text);
+      restoreLocalReauthStatusForCurrentRail();
+    }, 3200);
+  }
+}
+
+function hideImportChip() {
+  importChipHidden = true;
+  const chip = document.getElementById('savedImportChip');
+  const label = document.getElementById('savedImportChipText');
+  const text = label?.textContent || '';
+  if (chip) chip.hidden = true;
+  clearTimeout(importChipTimer);
+  clearStatusIfMatches(text);
+  status('', { force: true });
+}
+
+function displayTitle(conv) {
+  let t = String(conv?.title || '').trim();
+  if (/environment_context/i.test(t.slice(0, 48))) {
+    t = t
+      .replace(/<environment_context>[\s\S]*?<\/environment_context>/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  if (!t || /^</.test(t)) {
+    const ms = conversationActivityMs(conv);
+    const when = ms ? new Date(ms).toLocaleDateString() : '';
+    return [platformLabel(conv?.platform) || conv?.platform || 'Session', when].filter(Boolean).join(' · ');
+  }
+  return clipText(t, 72);
+}
+
+/** List/transcript time — source activity; annotate first_seen / unknown. */
+function conversationWhenLabel(conv) {
+  const src = String(conv?.timeSource || '');
+  const ms = conversationActivityMs(conv);
+  if (!ms) return tr('timeUnknown') || '时间未知';
+  const base = shortWhen(ms) || formatRelativeShort(ms);
+  if (src === 'first_seen' || src === 'unknown') {
+    const prefix = tr('timeFirstSeen') || '首次收录';
+    return base ? `${prefix} · ${base}` : prefix;
+  }
+  return base;
+}
+
+function shortWhen(ts) {
+  if (!ts) return '';
+  try {
+    return new Date(ts).toLocaleString(undefined, {
+      month: 'numeric',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
 }
 
 function close() {
   if (!panel) return;
+  closeDatePop();
   closeExportPop();
+  closeManage();
   panel.hidden = true;
   entry?.focus();
 }
@@ -71,23 +537,151 @@ function platformLabel(id) {
 }
 
 function paintLabels() {
-  setText('savedTitle', openFolderId ? folderById(openFolderId)?.title || tr('saved') : tr('saved'));
+  const bookmarkOpen = viewMode === 'bookmarks' && !!openBookmarkId;
+  const folderOpen = viewMode === 'bookmarks' && !!openFolderId && !bookmarkOpen;
+  const drillOpen = viewMode === 'bookmarks' && (!!openFolderId || !!openBookmarkId);
+  const openBm = bookmarkOpen ? records.find((r) => r.id === openBookmarkId) : null;
+  const title =
+    viewMode === 'memory'
+      ? tr('memorySessions')
+      : bookmarkOpen
+        ? cardHeadline(openBm || { title: tr('saved') })
+        : folderOpen
+          ? folderById(openFolderId)?.title || tr('saved')
+          : tr('saved');
+  setText('savedTitle', title);
+  document.getElementById('sheetSaved')?.classList.toggle('is-folder-open', drillOpen);
+  document.querySelector('#sheetSaved .saved-body')?.classList.toggle('is-folder-open', drillOpen);
   const closeBtn = document.getElementById('btnSavedClose');
   if (closeBtn) closeBtn.setAttribute('aria-label', tr('close'));
   const back = document.getElementById('btnSavedBack');
   if (back) {
-    back.hidden = !openFolderId;
+    // Memory uses left rail — no drill-in back. Bookmarks nest folder / detail.
+    back.hidden = !drillOpen;
     back.setAttribute('aria-label', tr('folderBack'));
   }
   const search = document.getElementById('savedSearch');
   if (search) search.placeholder = tr('search');
   const cal = document.getElementById('btnSavedSince');
   if (cal) {
-    cal.title = cal.getAttribute('aria-label') || tr('since');
-    cal.setAttribute('aria-label', tr('since'));
+    cal.title = tr('dateFilter') || tr('since');
+    cal.setAttribute('aria-label', tr('dateFilter') || tr('since'));
+    cal.hidden = drillOpen;
+    cal.classList.toggle(
+      'is-on',
+      !!(since || until) || !sortNewestFirst || !!roleFilter || !!sourceKindFilter,
+    );
   }
+  setText('savedDatePopTitle', tr('dateRange'));
+  setText('lblSavedDateFrom', tr('dateFrom'));
+  setText('lblSavedDateTo', tr('dateTo'));
+  setText('lblSavedSortDesc', tr('dateSortDesc'));
+  setText('lblSavedRoleFilter', tr('roleFilter'));
+  setText('lblSavedSourceKindFilter', tr('source'));
+  setText('btnSavedDateApply', tr('dateApply'));
+  setText('btnSavedDateClear', tr('dateClear'));
+  const sourceBlock = document.getElementById('savedSourceKindBlock');
+  if (sourceBlock) sourceBlock.hidden = viewMode !== 'memory';
+  const sourceGroup = document.getElementById('savedSourceKindFilter');
+  if (sourceGroup) sourceGroup.setAttribute('aria-label', tr('source') || 'Source');
+  const presets = document.getElementById('savedDatePresets');
+  if (presets) {
+    for (const btn of presets.querySelectorAll('[data-preset]')) {
+      const key =
+        btn.dataset.preset === '1d'
+          ? 'datePreset1d'
+          : btn.dataset.preset === '7d'
+            ? 'datePreset7d'
+            : 'datePreset30d';
+      btn.textContent = tr(key);
+      btn.classList.toggle('is-on', datePreset === btn.dataset.preset);
+    }
+  }
+  paintRoleFilterChips();
+  paintSourceKindFilterChips();
+  const fromEl = document.getElementById('savedDateFrom');
+  const toEl = document.getElementById('savedDateTo');
+  const sortEl = document.getElementById('chkSavedSortDesc');
+  if (fromEl && document.activeElement !== fromEl) fromEl.value = since;
+  if (toEl && document.activeElement !== toEl) toEl.value = until;
+  if (sortEl) sortEl.checked = sortNewestFirst;
   const tabs = document.getElementById('savedTabs');
-  if (tabs) tabs.setAttribute('aria-label', tr('saved'));
+  if (tabs) {
+    tabs.setAttribute('aria-label', tr('saved'));
+    tabs.hidden = viewMode === 'memory' || drillOpen;
+  }
+  const modeRow = document.getElementById('savedModeRow');
+  if (modeRow) modeRow.hidden = drillOpen;
+  const searchRow = document.querySelector('#sheetSaved .saved-search-row');
+  if (searchRow) searchRow.hidden = drillOpen;
+  const split = document.getElementById('savedMemorySplit');
+  const results = document.getElementById('savedResults');
+  const agentTabs = document.getElementById('savedAgentTabs');
+  if (split) split.hidden = viewMode !== 'memory';
+  if (results) results.hidden = viewMode === 'memory';
+  if (agentTabs) agentTabs.hidden = viewMode !== 'memory' || drillOpen;
+  document.getElementById('btnSavedModeMemory')?.classList.toggle('is-on', viewMode === 'memory');
+  document.getElementById('btnSavedModeBookmarks')?.classList.toggle('is-on', viewMode === 'bookmarks');
+  document.getElementById('btnSavedModeMemory')?.setAttribute('aria-selected', String(viewMode === 'memory'));
+  document
+    .getElementById('btnSavedModeBookmarks')
+    ?.setAttribute('aria-selected', String(viewMode === 'bookmarks'));
+  setText('btnSavedModeMemory', tr('memorySessions'));
+  setText('btnSavedModeBookmarks', tr('memoryBookmarks'));
+  setText('lblManageAiTitle', tr('agentManageTitle') || tr('manageSectionSources'));
+  setText('lblManageSources', tr('agentMineSection') || tr('manageSectionSources'));
+  setText('btnSourcesSyncAll', tr('agentActionUpdate') || tr('sourcesSyncAll'));
+  setText('btnSourcesAdd', tr('agentAddSection') || tr('sourcesAdd'));
+  setText('lblSourcesImportFiles', tr('sourcesImportFiles'));
+  setText('lblSourcesImportFilesSub', tr('sourcesImportFilesSub'));
+  setText('savedSourcePickerTitle', tr('agentAddSection') || tr('sourcesAddTitle'));
+  setText('savedSourcePickerLead', tr('agentConnectDedupHint') || tr('sourcesAddLead'));
+  setText('btnSourcePickerBack', tr('folderBack'));
+  setText('lblSourceManualSep', tr('sourcesOr'));
+  setText('lblSourcePickerManual', tr('sourcesImportFiles'));
+  setText('lblSourcePickerManualSub', tr('sourcesImportFilesSub'));
+  setText('lblSrcActSync', tr('sourcesSyncNow'));
+  setText('lblSrcActChange', tr('codexChangeDir'));
+  setText('lblSrcActCopy', tr('copyCodexPath'));
+  setText('lblSrcActFiles', tr('sourcesImportFiles'));
+  setText('lblSrcActRename', tr('sourcesRename'));
+  setText('lblSrcActDisconnect', tr('sourcesDisconnect'));
+  setText('lblManageWeb', tr('manageSectionWebChat'));
+  setText('lblManageData', tr('manageSectionData'));
+  setText('btnCodexReauthBanner', tr('codexReauthBanner'));
+  setText('btnClaudeSyncBanner', tr('claudeSyncBanner') || tr('sourcesSyncNow'));
+  setText('btnGeminiImportBanner', tr('geminiImportBanner') || tr('geminiImportHistory') || '导入 Gemini 历史');
+  setText('lblMemoryAutoWeb', tr('autoWebMemory'));
+  setText('lblMemoryAutoWebSub', tr('autoWebMemorySub'));
+  setText('lblMemoryClearAll', tr('clearAllMemory'));
+  {
+    const setIco = (id, label) => {
+      const el = document.getElementById(id);
+      if (!el || !label) return;
+      el.title = label;
+      el.setAttribute('aria-label', label);
+    };
+    setIco('btnTranscriptDelete', tr('remove'));
+    setIco('btnTranscriptManage', tr('agentHeroManage'));
+    setIco('btnTranscriptRename', tr('editTitle'));
+    setIco('btnTranscriptJump', tr('openOriginal'));
+    setIco('btnTranscriptCopy', tr('copyThread'));
+    setIco('btnTranscriptBookmark', tr('bookmark'));
+  }
+  paintHeroSourceActions();
+  paintTranscriptManage();
+  const empty = document.getElementById('savedTranscriptEmpty');
+  if (empty && !openConversationId) empty.textContent = tr('pickSession');
+  paintCodexSourceStatus();
+  paintCodexReauthBanner();
+  paintSourcesCenter();
+  paintMemoryStats().catch(() => {});
+  const clearBtnRow = document.getElementById('btnMemoryClearAll');
+  if (clearBtnRow) clearBtnRow.hidden = !conversations.length;
+  const chk = document.getElementById('chkMemoryAutoWeb');
+  if (chk) chk.checked = autoWebMemory;
+  const manualRow = document.getElementById('savedSourcesManual');
+  if (manualRow) manualRow.hidden = typeof showDirectoryPicker === 'function';
   if (entry) entry.title = entry.ariaLabel = tr('saved');
   setText('savedExportTitle', tr('exportOne'));
   setText('savedExportFmtLabel', tr('exportFormat'));
@@ -108,28 +702,1576 @@ function formatStorageBytes(bytes) {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** Usage tip on the manage icon (card UI removed). */
 async function paintStorageUsage() {
-  const card = document.querySelector('#sheetSaved .saved-storage');
-  const meta = document.getElementById('savedStorageMeta');
-  const fill = document.getElementById('savedStorageFill');
-  const track = document.querySelector('#sheetSaved .saved-storage-track');
-  if (!card || !meta || !fill || !track) return;
+  const manageBtn = document.getElementById('btnSavedHeroManage');
+  if (!manageBtn) return;
+  const manageLabel = tr('agentHeroManage') || '管理';
   try {
     const bytes = await chrome.storage.local.getBytesInUse(null);
-    const estimate = await navigator.storage?.estimate?.();
-    const quota = Number(estimate?.quota) > bytes ? Number(estimate.quota) : 0;
-    const percent = quota ? Math.min(100, Math.round((bytes / quota) * 100)) : 0;
-    fill.style.width = quota ? `${Math.max(percent, bytes ? 1 : 0)}%` : '0%';
-    track.setAttribute('aria-valuenow', String(percent));
-    track.setAttribute('aria-valuetext', quota ? `${formatStorageBytes(bytes)} / ${formatStorageBytes(quota)}` : `${formatStorageBytes(bytes)}，无固定上限`);
-    meta.textContent = quota
-      ? `${formatStorageBytes(bytes)} / ${formatStorageBytes(quota)} · ${records.length} 条收藏`
-      : `${formatStorageBytes(bytes)} · 无固定上限 · ${records.length} 条收藏`;
-    card.classList.toggle('is-warn', quota > 0 && percent >= 70 && percent < 90);
-    card.classList.toggle('is-full', quota > 0 && percent >= 90);
+    const tip = `${manageLabel} · ${formatStorageBytes(bytes)} · ${conversations.length} 会话 · ${records.length} 收藏`;
+    manageBtn.title = tip;
+    manageBtn.setAttribute('aria-label', manageLabel);
   } catch {
-    meta.textContent = `空间统计暂不可用 · ${records.length} 条收藏`;
+    manageBtn.title = `${manageLabel} · ${conversations.length} 会话 · ${records.length} 收藏`;
+    manageBtn.setAttribute('aria-label', manageLabel);
   }
+  paintMemoryStats().catch(() => {});
+}
+
+const STATS_BAR_COLORS = {
+  codex: '#2563eb',
+  chatgpt: '#10a37f',
+  workbuddy: '#7c3aed',
+  dsh: '#0d9488',
+  deepseek: '#4f46e5',
+  minimax: '#111827',
+  kimi: '#0ea5e9',
+  gemini: '#4285f4',
+  doubao: '#6366f1',
+  doubao_agent: '#8b5cf6',
+  yuanbao: '#eab308',
+  perplexity: '#22d3ee',
+  selection: '#94a3b8',
+};
+
+function platformStatsLabel(platform) {
+  const meta = PLATFORM_META[platform];
+  if (!meta) return platform || 'AI';
+  if (meta.labelKey) return tr(meta.labelKey) || meta.labelKey;
+  return meta.label || platform;
+}
+
+/** Settings → 数据统计: full IDB stats (not the side-panel filtered list). */
+async function paintMemoryStats() {
+  const summaryEl = document.getElementById('savedStatsSummary');
+  const distEl = document.getElementById('savedStatsDist');
+  if (!summaryEl && !distEl) return;
+
+  let stats;
+  try {
+    stats = await request('memoryStats');
+  } catch {
+    stats = null;
+  }
+  if (!stats) {
+    if (summaryEl) {
+      summaryEl.innerHTML = `<p class="saved-stats-empty">${escapeHtml(tr('statsDistEmpty'))}</p>`;
+    }
+    if (distEl) distEl.replaceChildren();
+    return;
+  }
+
+  const sessions = Number(stats.sessions) || 0;
+  const msgTotal = Number(stats.messages) || 0;
+  const platformCount = Number(stats.platforms) || 0;
+  const bookmarks = Number(stats.bookmarks) || 0;
+  const bytes = Number(stats.bytes) || 0;
+  const byRows = Array.isArray(stats.byPlatform) ? stats.byPlatform : [];
+
+  if (summaryEl) {
+    const cells = [
+      { label: tr('statsSessions'), value: String(sessions) },
+      { label: tr('statsMessages'), value: msgTotal.toLocaleString() },
+      { label: tr('statsBookmarks'), value: String(bookmarks) },
+      { label: tr('statsPlatforms'), value: String(platformCount) },
+      { label: tr('statsStorage'), value: formatStorageBytes(bytes) },
+    ];
+    summaryEl.innerHTML = cells
+      .map(
+        (cell) => `<div class="saved-stats-cell">
+        <strong>${escapeHtml(cell.value)}</strong>
+        <span>${escapeHtml(cell.label)}</span>
+      </div>`,
+      )
+      .join('');
+  }
+
+  if (!distEl) return;
+  if (!byRows.length) {
+    distEl.innerHTML = `<p class="saved-stats-empty">${escapeHtml(tr('statsDistEmpty'))}</p>`;
+    return;
+  }
+  const weightTotal = Math.max(
+    1,
+    byRows.reduce((n, x) => n + Math.max(Number(x.messages) || 0, Number(x.sessions) || 0), 0),
+  );
+  const rows = byRows.map((info) => {
+    const sessionsN = Number(info.sessions) || 0;
+    const messagesN = Number(info.messages) || 0;
+    const weight = Math.max(messagesN, sessionsN);
+    const pct = Math.round((weight / weightTotal) * 100);
+    return {
+      plat: String(info.platform || 'selection'),
+      sessions: sessionsN,
+      messages: messagesN,
+      web: !!info.web,
+      weight,
+      pct,
+    };
+  });
+
+  distEl.innerHTML = rows
+    .map((row) => {
+      const ico = PLATFORM_META[row.plat]?.icon?.() || providerIconHtml(row.plat);
+      const name = platformStatsLabel(row.plat);
+      const meta = fillTpl(tr('statsSessionsMsgs'), {
+        sessions: row.sessions,
+        messages: row.messages.toLocaleString(),
+      });
+      const share = fillTpl(tr('statsMsgShare') || '消息占比 {pct}%', { pct: row.pct });
+      const web = row.web
+        ? `<span class="saved-stats-web">${escapeHtml(tr('statsWebBadge'))}</span>`
+        : '';
+      const color = STATS_BAR_COLORS[row.plat] || '#64748b';
+      const barPct = Math.max(row.pct > 0 ? row.pct : row.sessions ? 1 : 0, 0);
+      return `<div class="saved-stats-row">
+        <span class="saved-stats-ico" aria-hidden="true">${ico}</span>
+        <div class="saved-stats-main">
+          <div class="saved-stats-top">
+            <span class="saved-stats-name">${escapeHtml(name)}${web}</span>
+            <span class="saved-stats-pct" title="${escapeHtml(share)}">${escapeHtml(share)}</span>
+          </div>
+          <div class="saved-stats-meta">${escapeHtml(meta)}</div>
+          <div class="saved-stats-bar" aria-hidden="true"><i style="width:${barPct}%;background:${color}"></i></div>
+        </div>
+      </div>`;
+    })
+    .join('');
+}
+
+/** Top-level product families (not web/local). Sources stay as row badges. */
+const MEMORY_AGENT_FAMILIES = {
+  chatgpt: {
+    id: 'chatgpt',
+    platforms: ['chatgpt', 'codex'],
+    icon: () => providerIconHtml('chatgpt'),
+    label: () => PLATFORM_META.chatgpt.label,
+  },
+  workbuddy: {
+    id: 'workbuddy',
+    platforms: ['workbuddy'],
+    icon: () => providerIconHtml('workbuddy'),
+    label: () => PLATFORM_META.workbuddy.label,
+  },
+  minimax: {
+    id: 'minimax',
+    platforms: ['minimax'],
+    icon: () => providerIconHtml('minimax'),
+    label: () => PLATFORM_META.minimax.label,
+  },
+  claude: {
+    id: 'claude',
+    platforms: ['claude'],
+    icon: () => providerIconHtml('claude'),
+    label: () => PLATFORM_META.claude.label,
+  },
+  qwen: {
+    id: 'qwen',
+    platforms: ['qwen'],
+    icon: () => providerIconHtml('qwen'),
+    label: () => PLATFORM_META.qwen.label,
+  },
+  cursor: {
+    id: 'cursor',
+    platforms: ['cursor'],
+    icon: () => providerIconHtml('cursor'),
+    label: () => PLATFORM_META.cursor.label,
+  },
+  codebuddy: {
+    id: 'codebuddy',
+    platforms: ['codebuddy'],
+    icon: () => providerIconHtml('codebuddy'),
+    label: () => PLATFORM_META.codebuddy.label,
+  },
+  kimi: {
+    id: 'kimi',
+    platforms: ['kimi'],
+    icon: () => providerIconHtml('kimi'),
+    label: () => PLATFORM_META.kimi.label,
+  },
+  deepseek: {
+    id: 'deepseek',
+    platforms: ['deepseek'],
+    icon: () => providerIconHtml('deepseek'),
+    label: () => PLATFORM_META.deepseek.label,
+  },
+  dsh: {
+    id: 'dsh',
+    platforms: ['dsh'],
+    icon: () => providerIconHtml('dsh'),
+    label: () => PLATFORM_META.dsh.label,
+  },
+  gemini: {
+    id: 'gemini',
+    platforms: ['gemini'],
+    icon: () => providerIconHtml('gemini'),
+    label: () => PLATFORM_META.gemini.label,
+  },
+  doubao: {
+    id: 'doubao',
+    platforms: ['doubao', 'doubao_agent'],
+    icon: () => providerIconHtml('doubao'),
+    label: () => PLATFORM_META.doubao.label,
+  },
+  yuanbao: {
+    id: 'yuanbao',
+    platforms: ['yuanbao'],
+    icon: () => providerIconHtml('yuanbao'),
+    label: () => PLATFORM_META.yuanbao.label,
+  },
+  perplexity: {
+    id: 'perplexity',
+    platforms: ['perplexity'],
+    icon: () => providerIconHtml('perplexity'),
+    label: () => PLATFORM_META.perplexity.label,
+  },
+  custom: {
+    id: 'custom',
+    platforms: ['custom'],
+    icon: () => {
+      const hit = (memorySources || []).find((s) => s.type === 'custom' && s.icon);
+      return providerIconHtml(hit?.icon || 'codex');
+    },
+    label: () => {
+      const hit = (memorySources || []).find((s) => s.type === 'custom' && s.name);
+      return hit?.name || tr('customAgentCustom') || '自定义';
+    },
+  },
+};
+
+/** Agents a custom JSONL source can bind to (platform written on import). */
+const CUSTOM_AGENT_BINDINGS = [
+  { id: 'codex', platform: 'codex', family: 'chatgpt', label: 'ChatGPT / Codex', icon: 'codex' },
+  { id: 'workbuddy', platform: 'workbuddy', family: 'workbuddy', label: 'WorkBuddy', icon: 'workbuddy' },
+  { id: 'dsh', platform: 'dsh', family: 'dsh', label: 'DeepSeek Harness', icon: 'dsh' },
+  { id: 'minimax', platform: 'minimax', family: 'minimax', label: 'MiniMax', icon: 'minimax' },
+  { id: 'claude', platform: 'claude', family: 'claude', label: 'Claude', icon: 'claude' },
+  { id: 'qwen', platform: 'qwen', family: 'qwen', label: 'Qwen Code', icon: 'qwen' },
+  { id: 'cursor', platform: 'cursor', family: 'cursor', label: 'Cursor', icon: 'cursor' },
+  { id: 'codebuddy', platform: 'codebuddy', family: 'codebuddy', label: 'CodeBuddy', icon: 'codebuddy' },
+  { id: 'kimi', platform: 'kimi', family: 'kimi', label: 'Kimi', icon: 'kimi' },
+  { id: 'chatgpt', platform: 'chatgpt', family: 'chatgpt', label: 'ChatGPT', icon: 'chatgpt' },
+  { id: 'gemini', platform: 'gemini', family: 'gemini', label: 'Gemini', icon: 'gemini' },
+  { id: 'deepseek', platform: 'deepseek', family: 'deepseek', label: 'DeepSeek', icon: 'deepseek' },
+  { id: 'doubao', platform: 'doubao', family: 'doubao', label: '豆包', icon: 'doubao' },
+  { id: 'yuanbao', platform: 'yuanbao', family: 'yuanbao', label: '元宝', icon: 'yuanbao' },
+  { id: 'perplexity', platform: 'perplexity', family: 'perplexity', label: 'Perplexity', icon: 'perplexity' },
+  { id: 'custom', platform: 'custom', family: 'custom', labelKey: 'customAgentCustom', subKey: 'customAgentCustomSub', icon: 'codex' },
+];
+
+const CUSTOM_ICON_CANDIDATES = [
+  'codex',
+  'chatgpt',
+  'workbuddy',
+  'dsh',
+  'minimax',
+  'claude',
+  'qwen',
+  'cursor',
+  'codebuddy',
+  'kimi',
+  'gemini',
+  'deepseek',
+  'doubao',
+  'yuanbao',
+  'perplexity',
+];
+
+/** @type {{ agentId: string, icon: string, name: string }} */
+let customSetupDraft = { agentId: 'custom', icon: 'codex', name: '' };
+
+function normalizeMemoryFilter(raw) {
+  const v = String(raw || 'all');
+  // Legacy web/local chips → ChatGPT family (OpenAI web + Codex client).
+  if (v === 'web' || v === 'local' || v === 'codex' || v === 'agent') return 'chatgpt';
+  // dsh stays its own family (not DeepSeek web).
+  if (v === 'doubao_agent') return 'doubao';
+  if (v === 'all' || MEMORY_AGENT_FAMILIES[v]) return v;
+  if (PLATFORM_META[v]) return v;
+  return 'all';
+}
+
+/** Map platform / adapter id → product family used in the agent rail. */
+function familyOfAgentId(raw) {
+  const v = normalizeMemoryFilter(raw);
+  return MEMORY_AGENT_FAMILIES[v] ? v : '';
+}
+
+/** Active browser tab → product family (shared LookonSavedCore.platformFromUrl). */
+function familyFromTabUrl(url) {
+  return LookonSavedCore.platformFromUrl(url) || '';
+}
+
+/** Prefer the agent the user is currently browsing when opening 会话库. */
+async function preferActiveTabAgentFilter() {
+  try {
+    // Match toolbar icon: prefer last-focused window's active tab.
+    let tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (!tabs[0]) tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    const fam = familyFromTabUrl(tabs[0]?.url);
+    if (!fam || !MEMORY_AGENT_FAMILIES[fam]) return;
+    await markAgentVisited(fam);
+    if (memoryAgentFilter === fam) return;
+    memoryAgentFilter = fam;
+    try {
+      await chrome.storage.local.set({ [MEMORY_AGENT_FILTER_KEY]: fam });
+    } catch {
+      /* ignore */
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Local jsonl source type for a product family (if any). */
+function sourceTypeForFamily(family) {
+  if (family === 'chatgpt') return 'codex';
+  if (family === 'workbuddy') return 'workbuddy';
+  if (family === 'dsh') return 'dsh';
+  if (family === 'minimax') return 'minimax';
+  if (family === 'claude') return 'claude';
+  if (family === 'qwen') return 'qwen';
+  if (family === 'cursor') return 'cursor';
+  if (family === 'codebuddy') return 'codebuddy';
+  if (family === 'custom') return 'custom';
+  return '';
+}
+
+/** Product family for a local source type. */
+function familyForSourceType(type) {
+  if (type === 'codex') return 'chatgpt';
+  if (type === 'workbuddy') return 'workbuddy';
+  if (type === 'dsh') return 'dsh';
+  if (type === 'minimax') return 'minimax';
+  if (type === 'claude') return 'claude';
+  if (type === 'qwen') return 'qwen';
+  if (type === 'cursor') return 'cursor';
+  if (type === 'codebuddy') return 'codebuddy';
+  if (type === 'custom') return 'custom';
+  return '';
+}
+
+/** Family for a custom source's bound platform (or custom). */
+function familyForCustomSource(source) {
+  const plat = String(source?.platform || '').trim();
+  if (!plat || plat === 'custom') return 'custom';
+  if (plat === 'codex') return 'chatgpt';
+  return familyOfAgentId(plat) || 'custom';
+}
+
+/** Web DOM platforms for a product family (excludes pure local-only ids like codex). */
+function webPlatformsForFamily(family) {
+  const fam = MEMORY_AGENT_FAMILIES[family];
+  if (!fam) return null;
+  const WEB = new Set([
+    'chatgpt',
+    'kimi',
+    'deepseek',
+    'dsh',
+    'gemini',
+    'doubao',
+    'yuanbao',
+    'workbuddy',
+    'minimax',
+    'claude',
+    'qwen',
+    'perplexity',
+  ]);
+  return fam.platforms.filter((p) => WEB.has(p));
+}
+
+/**
+ * Miyo-style: pull Claude.ai history via session API into 会话.
+ * Opens/uses a claude.ai tab; falls back to DOM sync when API fails.
+ */
+async function syncClaudeSessionApi({ quiet = false, fallbackDom = true } = {}) {
+  if (!quiet) {
+    // One progress surface only — hide status + CTA so they don't stack with the chip.
+    status('', { force: true });
+    const banner = document.getElementById('savedClaudeSyncBanner');
+    if (banner) banner.hidden = true;
+    setImportChip({
+      text: fillTpl(tr('importRunning') || '同步 {i}/{n}', { i: 0, n: '…' }),
+      ratio: 0.12,
+      forceShow: true,
+    });
+  }
+  let out = null;
+  try {
+    out = await chrome.runtime.sendMessage({ type: 'saved:memorySyncClaudeApi', quiet: !!quiet });
+  } catch (err) {
+    out = { ok: false, error: String(err?.message || err || 'failed') };
+  }
+  // Quiet + no Claude tab: background must not have opened one; just record state.
+  if (out?.noTab || out?.error === 'no_tab') {
+    await patchWebAgentRuntime('claude', {
+      status: 'no_tabs',
+      noTabs: true,
+      lastError: 'no_tab',
+    }).catch(() => {});
+    webAgentRuntime = {
+      ...webAgentRuntime,
+      claude: { ...(webAgentRuntime.claude || {}), status: 'no_tabs', noTabs: true },
+    };
+    paintClaudeSyncBanner();
+    paintSourcesCenter();
+    restoreLocalReauthStatusForCurrentRail();
+    return { ...out, noTab: true };
+  }
+  if (
+    out?.needLogin ||
+    out?.error === 'not_logged_in' ||
+    out?.error === 'permission' ||
+    out?.error === 'no_org'
+  ) {
+    await patchWebAgentRuntime('claude', {
+      status: 'need_login',
+      needLogin: true,
+      lastError: 'need_login',
+    }).catch(() => {});
+    webAgentRuntime = { ...webAgentRuntime, claude: { ...(webAgentRuntime.claude || {}), status: 'need_login', needLogin: true } };
+    if (!quiet) {
+      hideImportChip();
+      status('', { force: true });
+      paintClaudeSyncBanner({ forceShow: true });
+      restoreLocalReauthStatusForCurrentRail();
+      // Explicit user update may open the site; quiet auto paths never pop a tab.
+      try {
+        await chrome.tabs.create({ url: 'https://claude.ai/', active: true });
+      } catch {
+        /* ignore */
+      }
+    } else {
+      paintClaudeSyncBanner();
+    }
+    paintSourcesCenter();
+    restoreLocalReauthStatusForCurrentRail();
+    return { ...out, needLogin: true };
+  }
+  if (out?.ok && !out?.needLogin && !out?.error) {
+    await markAgentVisited('claude').catch(() => {});
+    // Partial = real detail/upsert errors among attempted rows — never treat
+    // incremental skips (sessions < listed) as partial failure.
+    const errN = Number(out.errors) || 0;
+    const sessN = Number(out.sessions) || 0;
+    const listedN = Number(out.listed) || 0;
+    const skippedN = Number(out.skipped) || 0;
+    // Partial only when some rows saved and others failed — never sessions < listed.
+    const partial = !!(out.partial || (errN > 0 && sessN > 0));
+    // All listed rows already stamped / nothing new — success, never「同步失败」.
+    const upToDate = !!(
+      out.upToDate ||
+      (errN === 0 && sessN === 0 && (skippedN > 0 || listedN === 0))
+    );
+    const allAttemptFailed =
+      errN > 0 && sessN === 0 && listedN > skippedN;
+    if (allAttemptFailed) {
+      // Library already has Claude rows → soft keep, not a scary hard fail.
+      const hasLocal = (conversations || []).some(
+        (c) => familyOfAgentId(c?.platform) === 'claude',
+      );
+      await patchWebAgentRuntime('claude', {
+        status: hasLocal ? 'ok' : 'error',
+        lastError: hasLocal ? 'keep_local' : 'partial_all_failed',
+        lastSyncAt: hasLocal ? Date.now() : Number(webAgentRuntime.claude?.lastSyncAt) || 0,
+      }).catch(() => {});
+      if (!quiet) {
+        const msg = out?.error === 'quota'
+          ? tr('quota')
+          : hasLocal
+            ? tr('agentSyncUpToDate') || '已是最新，无需更新'
+            : tr('agentSyncFailed') || '同步失败，请确认已登录后重试';
+        setImportChip({ text: msg, ratio: 1, done: true, forceShow: true });
+      }
+      paintClaudeSyncBanner();
+      paintSourcesCenter();
+      return {
+        ...out,
+        ok: hasLocal,
+        upToDate: hasLocal,
+        error: out?.error === 'quota' ? 'quota' : hasLocal ? null : 'failed',
+      };
+    }
+    await patchWebAgentRuntime('claude', {
+      status: partial ? 'partial' : 'ok',
+      needLogin: false,
+      partial,
+      noTabs: false,
+      lastSyncAt: Date.now(),
+      lastError: partial ? 'partial' : null,
+    }).catch(() => {});
+    webAgentRuntime = {
+      ...webAgentRuntime,
+      claude: {
+        ...(webAgentRuntime.claude || {}),
+        status: partial ? 'partial' : 'ok',
+        needLogin: false,
+        partial,
+        lastSyncAt: Date.now(),
+      },
+    };
+    if (!quiet) {
+      let summary;
+      if (partial) {
+        summary = tr('agentSummaryPartial') || '已保存部分会话，部分历史未更新';
+        if (errN) summary += ` · ${errN}`;
+      } else if (upToDate) {
+        summary = tr('agentSyncUpToDate') || '已是最新，无需更新';
+      } else {
+        summary =
+          fillTpl(tr('importDoneShort') || '已同步 {sessions} 个会话', {
+            sessions: sessN,
+          }) + (listedN ? ` · ${listedN}` : '');
+      }
+      // Chip only (auto-hides); never twin with #savedStatus.
+      setImportChip({ text: summary, ratio: 1, done: true, forceShow: true });
+    }
+    paintClaudeSyncBanner();
+    paintSourcesCenter();
+    return { ...out, upToDate };
+  }
+  // API failed — optional DOM fallback for open Claude tabs (never on quiet).
+  // DOM success after API failure is partial (some history via open tabs only).
+  if (fallbackDom && !quiet) {
+    const dom = await syncWebDomTabsOnly('claude');
+    const domOk = Number(dom?.synced) > 0;
+    if (domOk) {
+      await markAgentVisited('claude').catch(() => {});
+      await patchWebAgentRuntime('claude', {
+        status: 'partial',
+        partial: true,
+        needLogin: false,
+        lastSyncAt: Date.now(),
+        lastError: String(out?.error || 'api_failed_dom_ok'),
+      }).catch(() => {});
+      webAgentRuntime = {
+        ...webAgentRuntime,
+        claude: {
+          ...(webAgentRuntime.claude || {}),
+          status: 'partial',
+          partial: true,
+          lastSyncAt: Date.now(),
+        },
+      };
+      setImportChip({
+        text: tr('agentSummaryPartial') || '已保存部分会话，部分历史未更新',
+        ratio: 1,
+        done: true,
+        forceShow: true,
+      });
+      paintClaudeSyncBanner();
+      paintSourcesCenter();
+      return { ...(out || {}), fallback: dom, partial: true, ok: true };
+    }
+    // API miss + DOM added nothing: if we already have Claude sessions, treat as up-to-date
+    // (common when history was synced earlier and open tabs have nothing new).
+    const hasLocal = (conversations || []).some(
+      (c) => familyOfAgentId(c?.platform) === 'claude',
+    );
+    if (hasLocal && out?.error !== 'quota') {
+      await patchWebAgentRuntime('claude', {
+        status: 'ok',
+        lastError: null,
+        lastSyncAt: Date.now(),
+      }).catch(() => {});
+      setImportChip({
+        text: tr('agentSyncUpToDate') || '已是最新，无需更新',
+        ratio: 1,
+        done: true,
+        forceShow: true,
+      });
+      paintClaudeSyncBanner();
+      paintSourcesCenter();
+      return { ...(out || {}), fallback: dom, ok: true, upToDate: true };
+    }
+    const failMsg =
+      out?.error === 'quota'
+        ? tr('quota')
+        : out?.error === 'permission'
+          ? tr('permission') || tr('agentSyncFailed')
+          : tr('agentSyncFailed') || '同步失败，请确认已登录后重试';
+    setImportChip({ text: failMsg, ratio: 1, done: true, forceShow: true });
+    paintClaudeSyncBanner({ forceShow: true });
+    await patchWebAgentRuntime('claude', {
+      status: 'error',
+      lastError: String(out?.error || 'failed'),
+    }).catch(() => {});
+    paintSourcesCenter();
+    return { ...(out || {}), fallback: dom, ok: false };
+  }
+  // Quiet / no-DOM path: keep local library — don't scare with「同步失败」when sessions exist.
+  {
+    const hasLocal = (conversations || []).some(
+      (c) => familyOfAgentId(c?.platform) === 'claude',
+    );
+    if (hasLocal && out?.error !== 'quota') {
+      await patchWebAgentRuntime('claude', {
+        status: 'ok',
+        lastError: null,
+        lastSyncAt: Date.now(),
+      }).catch(() => {});
+      if (!quiet) {
+        setImportChip({
+          text: tr('agentSyncUpToDate') || '已是最新，无需更新',
+          ratio: 1,
+          done: true,
+          forceShow: true,
+        });
+      }
+      paintClaudeSyncBanner();
+      paintSourcesCenter();
+      return { ...(out || {}), ok: true, upToDate: true };
+    }
+  }
+  await patchWebAgentRuntime('claude', {
+    status: 'error',
+    lastError: String(out?.error || 'failed'),
+  }).catch(() => {});
+  if (!quiet) {
+    const msg =
+      out?.error === 'quota'
+        ? tr('quota')
+        : tr('agentSyncFailed') || '同步失败，请确认已登录后重试';
+    setImportChip({ text: msg, ratio: 1, done: true, forceShow: true });
+  }
+  paintClaudeSyncBanner();
+  paintSourcesCenter();
+  return out || { ok: false };
+}
+
+/** DOM-only web sync (no Claude API). */
+async function syncWebDomTabsOnly(family = '') {
+  const fam = family ? familyOfAgentId(family) : '';
+  if (fam) {
+    const webs = webPlatformsForFamily(fam);
+    if (!webs?.length) return { ok: true, synced: 0, skipped: 'no_web' };
+  }
+  const platforms = fam ? webPlatformsForFamily(fam) : null;
+  try {
+    const out = await chrome.runtime.sendMessage({
+      type: 'saved:memorySyncWeb',
+      family: fam || '',
+      platforms,
+    });
+    return out || { ok: false, synced: 0 };
+  } catch {
+    return { ok: false, synced: 0 };
+  }
+}
+
+/** Push open chat-tab DOM into 会话 for one family (or all when empty). */
+async function syncWebDomForFamily(family = '') {
+  const fam = family ? familyOfAgentId(family) : '';
+  // Claude: prefer session API (full sidebar history), then DOM for open tabs.
+  if (fam === 'claude') {
+    const api = await syncClaudeSessionApi({ quiet: false, fallbackDom: true });
+    if (api?.ok && !api?.needLogin && !api?.error) {
+      await syncWebDomTabsOnly('claude').catch(() => {});
+    }
+    return api;
+  }
+  if (!fam) {
+    // Sync-all: Claude API quiet (no tab pop), then every open chat DOM tab.
+    // Skip web DOM for families whose connected local folder is localTruth.
+    await syncClaudeSessionApi({ quiet: true, fallbackDom: false }).catch(() => {});
+    const skip = new Set();
+    for (const s of connectedSources(memorySources)) {
+      if (LOCAL_TRUTH_TYPES.has(s.type) && s.displayName) {
+        const f = familyForSourceType(s.type);
+        for (const p of webPlatformsForFamily(f) || []) skip.add(p);
+      }
+    }
+    if (!skip.size) return syncWebDomTabsOnly('');
+    const allWeb = Object.values(WEB_AGENT_REGISTRY).flatMap((r) => r.platforms);
+    const platforms = allWeb.filter((p) => !skip.has(p));
+    try {
+      return (
+        (await chrome.runtime.sendMessage({
+          type: 'saved:memorySyncWeb',
+          family: '',
+          platforms,
+        })) || { ok: false, synced: 0 }
+      );
+    } catch {
+      return { ok: false, synced: 0 };
+    }
+  }
+  return syncWebDomTabsOnly(fam);
+}
+
+async function loadVisitedAgents() {
+  try {
+    const data = await chrome.storage.local.get(MEMORY_VISITED_AGENTS_KEY);
+    const list = data?.[MEMORY_VISITED_AGENTS_KEY];
+    if (Array.isArray(list)) {
+      visitedAgents = new Set(list.map((id) => familyOfAgentId(id)).filter(Boolean));
+      return;
+    }
+  } catch {
+    /* migrate below */
+  }
+  // First run: do not preload every product that ever scraped — only linked local sources.
+  visitedAgents = new Set();
+  for (const s of memorySources || []) {
+    const fam = s.type === 'codex' ? 'chatgpt' : familyForSourceType(s.type) || familyOfAgentId(s.type);
+    if (fam && s.displayName) visitedAgents.add(fam);
+  }
+  await persistVisitedAgents();
+}
+
+async function persistVisitedAgents() {
+  try {
+    await chrome.storage.local.set({
+      [MEMORY_VISITED_AGENTS_KEY]: [...visitedAgents],
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
+async function markAgentVisited(raw) {
+  const fam = familyOfAgentId(raw);
+  if (!fam || visitedAgents.has(fam)) return fam;
+  visitedAgents.add(fam);
+  await persistVisitedAgents();
+  paintAgentTabs();
+  paintHeroSourceActions();
+  return fam;
+}
+
+async function loadMemoryAgentFilter() {
+  try {
+    const data = await chrome.storage.local.get(MEMORY_AGENT_FILTER_KEY);
+    memoryAgentFilter = normalizeMemoryFilter(data?.[MEMORY_AGENT_FILTER_KEY]);
+  } catch {
+    memoryAgentFilter = 'all';
+  }
+  await loadVisitedAgents();
+}
+
+async function setMemoryAgentFilter(next, { refreshList = true } = {}) {
+  const v = normalizeMemoryFilter(next);
+  memoryAgentFilter = v;
+  // Drop sticky Codex path/import hints when switching library tabs.
+  status('');
+  clearStaleFsReauthStatus();
+  restoreLocalReauthStatusForCurrentRail();
+  if (v !== 'all') await markAgentVisited(v);
+  try {
+    await chrome.storage.local.set({ [MEMORY_AGENT_FILTER_KEY]: v });
+  } catch {
+    /* ignore */
+  }
+  paintAgentTabs();
+  paintHeroSourceActions();
+  if (refreshList) await refresh();
+}
+
+function presentMemoryFamilies() {
+  const seen = new Set();
+  // Visit-driven rail: only products the user opened (plus connected local sources).
+  for (const id of visitedAgents) {
+    if (MEMORY_AGENT_FAMILIES[id]) seen.add(id);
+  }
+  for (const s of memorySources || []) {
+    if (!s?.displayName && s?.type !== 'custom') continue;
+    if (s.type === 'custom') {
+      if (s.displayName || s.platform) seen.add(familyForCustomSource(s));
+      continue;
+    }
+    const fam = s.type === 'codex' ? 'chatgpt' : familyForSourceType(s.type) || familyOfAgentId(s.type);
+    if (fam) seen.add(fam);
+  }
+  for (const c of conversations || []) {
+    const plat = String(c?.platform || '');
+    if (!plat) continue;
+    if (plat === 'custom') {
+      seen.add('custom');
+      continue;
+    }
+    // Any saved session should surface its product icon on the rail
+    // (not only visit marks / linked folders).
+    const fam =
+      plat === 'codex' ? 'chatgpt' : familyOfAgentId(plat) || familyForSourceType(plat);
+    if (fam) seen.add(fam);
+  }
+  if (memoryAgentFilter !== 'all' && MEMORY_AGENT_FAMILIES[memoryAgentFilter]) {
+    seen.add(memoryAgentFilter);
+  }
+  const order = [
+    'chatgpt',
+    'workbuddy',
+    'minimax',
+    'claude',
+    'qwen',
+    'cursor',
+    'codebuddy',
+    'perplexity',
+    'kimi',
+    'deepseek',
+    'dsh',
+    'gemini',
+    'doubao',
+    'yuanbao',
+    'custom',
+  ];
+  return order.filter((id) => seen.has(id) && MEMORY_AGENT_FAMILIES[id]);
+}
+
+function paintAgentTabs() {
+  const tabs = document.getElementById('savedAgentTabs');
+  if (!tabs) return;
+  if (viewMode !== 'memory') {
+    tabs.hidden = true;
+    paintHeroSourceActions();
+    return;
+  }
+  tabs.hidden = false;
+  tabs.replaceChildren();
+  const mk = (id, label, iconHtml) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'saved-agent-tab' + (memoryAgentFilter === id ? ' is-on' : '');
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', String(memoryAgentFilter === id));
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.dataset.agent = id;
+    b.innerHTML = iconHtml;
+    b.addEventListener('click', () => setMemoryAgentFilter(id));
+    tabs.append(b);
+  };
+  // Only「全部」+ visited / linked families — never preload every agent icon.
+  mk('all', tr('filterLibraryAll') || '全部', SVG.all);
+  for (const id of presentMemoryFamilies()) {
+    const fam = MEMORY_AGENT_FAMILIES[id];
+    mk(id, fam.label(), fam.icon());
+  }
+  paintHeroSourceActions();
+}
+
+async function loadMemoryOnboarded() {
+  try {
+    const data = await chrome.storage.local.get(MEMORY_ONBOARD_KEY);
+    memoryOnboarded = !!data?.[MEMORY_ONBOARD_KEY];
+  } catch {
+    memoryOnboarded = false;
+  }
+}
+
+async function markMemoryOnboarded() {
+  memoryOnboarded = true;
+  try {
+    await chrome.storage.local.set({ [MEMORY_ONBOARD_KEY]: true });
+  } catch {
+    /* ignore */
+  }
+  paintMemoryOnboard();
+}
+
+function shouldShowMemoryOnboard() {
+  return viewMode === 'memory' && !memoryOnboarded && connectedSources(memorySources).length === 0;
+}
+
+/** First visit: light guide — browse web / open 管理 AI (no「未连接」pressure). */
+function paintMemoryOnboard() {
+  const el = document.getElementById('savedMemoryOnboard');
+  if (!el) return;
+  const show = shouldShowMemoryOnboard();
+  el.hidden = !show;
+  if (!show) return;
+  setText('savedMemoryOnboardTitle', tr('agentManageTitle') || tr('agentHeroSyncConnect'));
+  setText('savedMemoryOnboardLead', tr('agentManageLead') || tr('sourcesEmptyHint'));
+  setText('btnMemoryOnboardAdd', tr('agentManageTitle') || tr('sourcesAdd'));
+  const dismiss = document.getElementById('btnMemoryOnboardDismiss');
+  if (dismiss) {
+    dismiss.title = tr('close');
+    dismiss.setAttribute('aria-label', tr('close'));
+  }
+}
+
+/** True when hero「更新」should show a visual hint (open chat tabs / partial). */
+let heroSyncHintOn = false;
+/** After a successful Update, suppress the hint briefly so the dot isn't sticky. */
+let heroSyncHintSuppressUntil = 0;
+let heroSyncHintTimer = 0;
+
+/** Chat hosts the panel can force-snapshot via「更新」. */
+const HERO_SYNC_TAB_URLS = [
+  'https://chatgpt.com/*',
+  'https://chat.openai.com/*',
+  'https://gemini.google.com/*',
+  'https://claude.ai/*',
+  'https://*.claude.ai/*',
+  'https://www.kimi.com/*',
+  'https://kimi.com/*',
+  'https://*.kimi.com/*',
+  'https://kimi.moonshot.cn/*',
+  'https://chat.deepseek.com/*',
+  'https://www.doubao.com/*',
+  'https://*.doubao.com/*',
+  'https://yuanbao.tencent.com/*',
+  'https://workbuddy.ai/*',
+  'https://*.workbuddy.ai/*',
+  'https://workbuddy.cn/*',
+  'https://*.workbuddy.cn/*',
+  'https://agent.minimaxi.com/*',
+  'https://*.agent.minimaxi.com/*',
+  'https://agent.minimax.io/*',
+  'https://chat.qwen.ai/*',
+  'https://*.chat.qwen.ai/*',
+  'https://www.perplexity.ai/*',
+  'https://perplexity.ai/*',
+  'https://*.perplexity.ai/*',
+  'http://127.0.0.1:3080/*',
+  'http://localhost:3080/*',
+];
+
+function familyHasPartialRuntime(family) {
+  if (!family) {
+    return Object.values(webAgentRuntime || {}).some((r) => r?.partial);
+  }
+  return !!webAgentRuntime?.[family]?.partial;
+}
+
+/** Open chat tabs matching the active agent filter (or any when「全部」). */
+async function countOpenSyncTabs(family = '') {
+  const fam = family ? familyOfAgentId(family) : '';
+  const want = fam ? new Set(webPlatformsForFamily(fam) || []) : null;
+  if (fam && !want?.size) return 0;
+  try {
+    const tabs = await chrome.tabs.query({ url: HERO_SYNC_TAB_URLS });
+    let n = 0;
+    for (const tab of tabs || []) {
+      const plat = LookonSavedCore.platformFromUrl(tab?.url);
+      if (!plat) continue;
+      if (want && !want.has(plat)) continue;
+      n += 1;
+    }
+    return n;
+  } catch {
+    return 0;
+  }
+}
+
+async function refreshHeroSyncHint() {
+  if (viewMode !== 'memory') {
+    heroSyncHintOn = false;
+    return false;
+  }
+  if (Date.now() < heroSyncHintSuppressUntil) {
+    heroSyncHintOn = false;
+    return false;
+  }
+  const family = memoryAgentFilter === 'all' ? '' : familyOfAgentId(memoryAgentFilter);
+  if (familyHasPartialRuntime(family)) {
+    heroSyncHintOn = true;
+    return true;
+  }
+  const openN = await countOpenSyncTabs(family);
+  heroSyncHintOn = openN > 0;
+  return heroSyncHintOn;
+}
+
+function applyHeroSyncHint(syncBtn) {
+  if (!syncBtn) return;
+  syncBtn.classList.toggle('has-update', !!heroSyncHintOn);
+  const updateLabel = tr('agentActionUpdate') || tr('sourcesSyncNow') || '更新';
+  const tip = heroSyncHintOn
+    ? tr('agentSyncHintAvailable') || `${updateLabel} · 有可同步的在线对话`
+    : updateLabel;
+  syncBtn.title = tip;
+  syncBtn.setAttribute('aria-label', tip);
+}
+
+function scheduleHeroSyncHintRefresh() {
+  clearTimeout(heroSyncHintTimer);
+  heroSyncHintTimer = setTimeout(() => {
+    refreshHeroSyncHint()
+      .then(() => {
+        const syncBtn = document.getElementById('btnSavedHeroSync');
+        if (syncBtn && !syncBtn.hidden) applyHeroSyncHint(syncBtn);
+      })
+      .catch(() => {});
+  }, 200);
+}
+
+/** Search-row icons: bookmark-all / sync / manage. Hero sync =「更新」, never「连接电脑版」. */
+function paintHeroSourceActions() {
+  const syncBtn = document.getElementById('btnSavedHeroSync');
+  const manageBtn = document.getElementById('btnSavedHeroManage');
+  const bookmarkAllBtn = document.getElementById('btnSavedHeroBookmarkAll');
+  if (!syncBtn || !manageBtn) return;
+  const hideAll = () => {
+    syncBtn.hidden = true;
+    syncBtn.classList.remove('has-update');
+    manageBtn.hidden = true;
+    if (bookmarkAllBtn) bookmarkAllBtn.hidden = true;
+  };
+  if (viewMode !== 'memory') {
+    hideAll();
+    paintMemoryOnboard();
+    return;
+  }
+  const listCount = filteredConversations().length;
+  if (bookmarkAllBtn) {
+    bookmarkAllBtn.hidden = listCount < 1;
+    const label = tr('saveAll') || '收藏全部';
+    bookmarkAllBtn.title = listCount > 0 ? `${label} (${listCount})` : label;
+    bookmarkAllBtn.setAttribute('aria-label', bookmarkAllBtn.title);
+  }
+
+  const updateLabel = tr('agentActionUpdate') || tr('sourcesSyncNow') || '更新';
+  const manageLabel = tr('agentManageTitle') || tr('agentHeroManage') || '管理 AI';
+
+  if (memoryAgentFilter === 'all') {
+    syncBtn.hidden = false;
+    syncBtn.title = updateLabel;
+    syncBtn.setAttribute('aria-label', syncBtn.title);
+    manageBtn.hidden = false;
+    manageBtn.title = manageLabel;
+    manageBtn.setAttribute('aria-label', manageBtn.title);
+    paintStorageUsage().catch(() => {});
+    paintMemoryOnboard();
+    paintClaudeSyncBanner();
+    paintGeminiImportBanner();
+    scheduleHeroSyncHintRefresh();
+    return;
+  }
+
+  const fam = MEMORY_AGENT_FAMILIES[memoryAgentFilter];
+  if (!fam) {
+    hideAll();
+    paintMemoryOnboard();
+    return;
+  }
+  // Always「更新」for the active agent — connect lives in 管理 AI detail.
+  syncBtn.hidden = false;
+  syncBtn.title = updateLabel;
+  syncBtn.setAttribute('aria-label', syncBtn.title);
+  manageBtn.hidden = false;
+  manageBtn.title = manageLabel;
+  manageBtn.setAttribute('aria-label', manageBtn.title);
+  paintStorageUsage().catch(() => {});
+  paintMemoryOnboard();
+  paintClaudeSyncBanner();
+  paintGeminiImportBanner();
+  scheduleHeroSyncHintRefresh();
+}
+
+/** Plain progress line for Gemini history pull (always fillTpl — never show raw {tokens}). */
+function geminiImportProgressText(
+  kind,
+  { discovered = 0, imported = 0, pending = 0, retry = 0, wait = '' } = {},
+) {
+  const vars = { discovered, imported, pending, retry, wait };
+  if (kind === 'backoff') {
+    return fillTpl(
+      tr('geminiImportBackoff') ||
+        '请求有点频繁，{wait}后会自动继续。已保存 {imported} 个，还剩 {pending} 个',
+      vars,
+    );
+  }
+  if (kind === 'stopped') {
+    return fillTpl(
+      tr('geminiImportStoppedPending') ||
+        '已暂停。已保存 {imported} 个，还剩 {pending} 个 — 点「更新」或「导入历史」继续',
+      vars,
+    );
+  }
+  if (kind === 'paused') {
+    return fillTpl(
+      tr('geminiImportPaused') || '已暂停：已保存 {imported} 个，还剩 {pending} 个',
+      vars,
+    );
+  }
+  if (kind === 'done') {
+    return fillTpl(
+      tr('geminiImportDone') || '已拉取完成：共找到 {discovered} 个对话，已保存 {imported} 个',
+      vars,
+    );
+  }
+  // running
+  if (pending > 0) {
+    return fillTpl(
+      tr('geminiImportRunning') ||
+        '正在后台拉取对话，已保存 {imported} 个，还剩 {pending} 个（可关闭面板）',
+      vars,
+    );
+  }
+  return fillTpl(
+    tr('geminiImportRunningIdle') ||
+      tr('geminiImportRunning') ||
+      '正在后台拉取对话，已保存 {imported} 个（可关闭面板）',
+    vars,
+  );
+}
+
+function paintManageGeminiProgress(text) {
+  const summaryEl = document.getElementById('savedSourcesSummary');
+  if (summaryEl && text) summaryEl.textContent = text;
+}
+
+/** Merge SW/meta + local IDB counts for the Gemini import chip. */
+function paintGeminiImportProgressChip(
+  sw = {},
+  { done = false, paused = false, backoffSec = 0 } = {},
+) {
+  const local = geminiLocalImportProgress(conversations);
+  const merged = mergeGeminiImportProgress(sw, local);
+  const { discovered, imported, pending, retry } = merged;
+  const ratio = geminiImportChipRatio({ discovered, imported, done: done && !paused });
+  let text = '';
+  if (paused && backoffSec > 0) {
+    const waitLabel =
+      backoffSec >= 60
+        ? fillTpl(tr('geminiImportBackoffMin') || '约 {min} 分钟', {
+            min: Math.max(1, Math.round(backoffSec / 60)),
+          })
+        : fillTpl(tr('geminiImportBackoffSec') || '{sec} 秒', { sec: backoffSec });
+    text = geminiImportProgressText('backoff', {
+      discovered,
+      imported,
+      pending,
+      retry,
+      wait: waitLabel,
+    });
+    setImportChip({
+      text,
+      ratio: Math.max(ratio, 0.15),
+      done: false,
+      forceShow: true,
+    });
+  } else if (paused) {
+    // Plain paused chip = autoRun cleared (SW alarms stopped). Not the rate-limit wait state.
+    text =
+      pending > 0
+        ? geminiImportProgressText('stopped', { discovered, imported, pending, retry })
+        : geminiImportProgressText('paused', { discovered, imported, pending, retry });
+    setImportChip({
+      text,
+      ratio: Math.max(ratio, 0.2),
+      done: false,
+      forceShow: true,
+    });
+  } else if (done) {
+    text = geminiImportProgressText('done', { discovered, imported, pending, retry });
+    setImportChip({
+      text,
+      ratio: 1,
+      done: true,
+      forceShow: true,
+    });
+  } else {
+    text = geminiImportProgressText('running', { discovered, imported, pending, retry });
+    setImportChip({
+      text,
+      ratio,
+      forceShow: true,
+    });
+  }
+  paintManageGeminiProgress(text);
+  return merged;
+}
+
+async function fetchGeminiImportMetaStatus() {
+  try {
+    const st = await chrome.runtime.sendMessage({ type: 'saved:memoryImportGeminiStatus' });
+    return st && typeof st === 'object' ? st : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Watch SW-owned Gemini import progress (alarms keep running if the panel closes).
+ * Does not kick a new batch — only paints the chip until autoRun ends.
+ */
+async function watchGeminiImportProgress() {
+  if (geminiImportRunning) return;
+  geminiImportRunning = true;
+  let lastPaintedImported = -1;
+  let lastPaintedDiscovered = -1;
+  try {
+    const maxPolls = 9000; // ~5h at 2s — SW alarms own the real work
+    for (let i = 0; i < maxPolls; i++) {
+      const st = await fetchGeminiImportMetaStatus();
+      if (!st) {
+        await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
+      const local = geminiLocalImportProgress(conversations);
+      const merged = mergeGeminiImportProgress(st, local);
+      const waitSec = Math.max(
+        0,
+        Math.ceil(
+          Math.max(Number(st.waitMs) || 0, (Number(st.coolUntil) || 0) - Date.now()) / 1000,
+        ),
+      );
+      const workLeft =
+        (merged.pending || 0) > 0 ||
+        (merged.queueLeft || 0) > 0 ||
+        !st.listDone ||
+        st.phase === 'listing' ||
+        st.phase === 'fetching';
+      const auto = !!st.autoRun;
+      const reason = st.pauseReason || '';
+
+      if (st.needLogin || st.error === 'no_tokens' || reason === 'need_login' || reason === 'no_tokens') {
+        setImportChip({
+          text: tr('geminiImportNeedLogin') || '请先登录 gemini.google.com',
+          ratio: 1,
+          done: true,
+          forceShow: true,
+        });
+        paintGeminiImportBanner({ forceShow: true });
+        return st;
+      }
+
+      if (st.phase === 'done' || (!auto && !workLeft && st.listDone)) {
+        paintGeminiImportProgressChip(st, { done: true });
+        await refresh().catch(() => {});
+        paintGeminiImportBanner();
+        return st;
+      }
+
+      if (auto && (st.phase === 'paused' || waitSec > 0)) {
+        paintGeminiImportProgressChip(st, {
+          paused: true,
+          backoffSec: Math.max(waitSec, 1),
+        });
+      } else if (!auto && (st.phase === 'paused' || isGeminiHardStopPause(reason))) {
+        paintGeminiImportProgressChip(st, { paused: true });
+        return st;
+      } else {
+        paintGeminiImportProgressChip(st);
+      }
+
+      if (
+        merged.imported !== lastPaintedImported ||
+        merged.discovered !== lastPaintedDiscovered
+      ) {
+        lastPaintedImported = merged.imported;
+        lastPaintedDiscovered = merged.discovered;
+        await refresh({ soft: true }).catch(() => {});
+        paintGeminiImportProgressChip(st, {
+          paused: auto && waitSec > 0,
+          backoffSec: auto && waitSec > 0 ? waitSec : 0,
+        });
+      }
+
+      if (!auto && !workLeft) {
+        paintGeminiImportProgressChip(st, { done: st.listDone });
+        return st;
+      }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  } finally {
+    geminiImportRunning = false;
+    await refresh().catch(() => {});
+  }
+}
+
+/**
+ * Explicit Gemini batchexecute history import.
+ * Panel kicks one batch + arms SW chrome.alarms; then only watches progress.
+ * Hero「更新」for Gemini also uses this (DOM alone cannot fill pending shells).
+ */
+async function importGeminiHistory({ resume = true, watchOnly = false } = {}) {
+  if (geminiImportRunning) {
+    const st = await fetchGeminiImportMetaStatus();
+    paintGeminiImportProgressChip(st || {});
+    return { ok: false, error: 'busy', running: true };
+  }
+  status('', { force: true });
+  const banner = document.getElementById('savedGeminiImportBanner');
+  if (banner) banner.hidden = true;
+
+  const seed = await fetchGeminiImportMetaStatus();
+  paintGeminiImportProgressChip(seed || {});
+
+  if (watchOnly) {
+    if (seed?.autoRun) return watchGeminiImportProgress();
+    return seed;
+  }
+
+  const openConv = conversations.find((c) => c.id === openConversationId);
+  const preferExternalIds =
+    openConv?.platform === 'gemini' && openConv.externalId
+      ? [String(openConv.externalId)]
+      : [];
+
+  let out = null;
+  try {
+    out = await chrome.runtime.sendMessage({
+      type: 'saved:memoryImportGeminiHistory',
+      resume: !!resume,
+      createIfMissing: true,
+      preferExternalIds,
+      autoRun: true,
+    });
+  } catch (err) {
+    out = { ok: false, error: String(err?.message || err || 'failed') };
+  }
+
+  if (out?.needLogin || out?.error === 'no_tokens') {
+    setImportChip({
+      text: tr('geminiImportNeedLogin') || '请先登录 gemini.google.com',
+      ratio: 1,
+      done: true,
+      forceShow: true,
+    });
+    paintGeminiImportBanner({ forceShow: true });
+    return out;
+  }
+  if (out?.noTab || out?.error === 'no_tab') {
+    // SW will retry via alarm if autoRun was seeded; keep watching.
+    paintGeminiImportProgressChip(out || {}, {
+      paused: true,
+      backoffSec: Math.max(1, Math.round((Number(out?.waitMs) || 30_000) / 1000)),
+    });
+  } else if (out?.error && out.ok === false && !out.paused && out.error !== 'busy') {
+    setImportChip({
+      text: syncErrorStatus(out) || tr('agentSyncFailed'),
+      ratio: 1,
+      done: true,
+      forceShow: true,
+    });
+    return out;
+  } else {
+    paintGeminiImportProgressChip(out || {});
+  }
+
+  // Hand off to SW alarms — panel only mirrors progress (safe to close).
+  return watchGeminiImportProgress();
+}
+
+/** If SW autoRun is already going, attach the chip watcher without a second kick. */
+async function maybeAttachGeminiImportWatcher() {
+  if (geminiImportRunning) return;
+  const st = await fetchGeminiImportMetaStatus();
+  if (!st?.autoRun) return;
+  paintGeminiImportProgressChip(st, {
+    paused: st.phase === 'paused',
+    backoffSec: Math.max(0, Math.ceil((Number(st.waitMs) || 0) / 1000)),
+  });
+  watchGeminiImportProgress().catch(() => {});
+}
+
+/** Custom locals bound to a product family (platform on the source). */
+function customSourcesForFamily(family) {
+  const fam = familyOfAgentId(family) || String(family || '');
+  if (!fam) return [];
+  return (memorySources || []).filter(
+    (s) => s.type === 'custom' && s.displayName && familyForCustomSource(s) === fam,
+  );
+}
+
+/** Update channels currently allowed for one Agent (no directory picker). */
+async function syncAgentFamily(family, { quiet = false } = {}) {
+  const fam = familyOfAgentId(family);
+  if (!fam) {
+    await syncAllConnectedSources({ quiet, withWeb: true });
+    return;
+  }
+  const sourceType = sourceTypeForFamily(fam);
+  const source = sourceType ? findSourceByType(memorySources, sourceType) : null;
+  const customs = customSourcesForFamily(fam);
+  const localTruth = !!(sourceType && LOCAL_TRUTH_TYPES.has(sourceType) && source?.displayName);
+
+  if (source?.displayName) {
+    // Claude: local JSONL + web API (Codex/ChatGPT-style dual channel).
+    // Skip generic DOM withWeb — Claude needs session API, not tab snapshots alone.
+    // Local step is isolated: need_auth / throw must not block Session API.
+    try {
+      await syncSourceById(source.id, {
+        quiet,
+        withWeb: !localTruth && fam !== 'claude',
+      });
+    } catch {
+      /* local failure already persisted; web step still runs for Claude */
+    }
+    if (fam === 'claude') {
+      await syncClaudeSessionApi({ quiet, fallbackDom: !quiet });
+      if (!quiet) await syncWebDomTabsOnly('claude').catch(() => {});
+    }
+  } else if (fam === 'claude') {
+    await syncClaudeSessionApi({ quiet, fallbackDom: !quiet });
+    if (!quiet) await syncWebDomTabsOnly('claude').catch(() => {});
+  } else if (fam === 'gemini') {
+    // RPC history import fills pending shells; DOM only snapshots open /app/{id} tabs.
+    // Always stamp webAgentRuntime.lastSyncAt on explicit Update — otherwise the
+    // manage card stays stuck on「N 小时前」even when import is already done.
+    let importOut = null;
+    let domOut = null;
+    try {
+      if (!quiet) {
+        importOut = await importGeminiHistory({ resume: true });
+        domOut = await syncWebDomTabsOnly('gemini').catch(() => null);
+      } else {
+        domOut = await syncWebDomTabsOnly('gemini').catch(() => null);
+      }
+    } finally {
+      const needLogin = !!(importOut?.needLogin || importOut?.error === 'no_tokens');
+      const hardFail =
+        importOut?.ok === false &&
+        !!importOut?.error &&
+        importOut.error !== 'busy' &&
+        !importOut?.paused &&
+        !importOut?.noTab &&
+        !needLogin;
+      const shouldStamp = !quiet || !!domOut?.synced;
+      if (shouldStamp) {
+        await patchWebAgentRuntime('gemini', {
+          status: needLogin ? 'need_login' : hardFail ? 'error' : 'ok',
+          needLogin,
+          noTabs: !!(domOut && !domOut.tried && !domOut.synced),
+          lastSyncAt: Date.now(),
+          lastError: needLogin ? 'need_login' : hardFail ? String(importOut.error || 'failed') : null,
+        }).catch(() => {});
+        webAgentRuntime = await loadWebAgentRuntime().catch(() => webAgentRuntime);
+      }
+    }
+  } else {
+    const webs = webPlatformsForFamily(fam);
+    if (webs?.length) {
+      const out = await syncWebDomTabsOnly(fam);
+      const noTabs = !out?.tried && !out?.synced;
+      await patchWebAgentRuntime(fam, {
+        status: out?.synced ? 'ok' : noTabs ? 'no_tabs' : 'idle',
+        noTabs,
+        lastSyncAt: out?.synced ? Date.now() : Number(webAgentRuntime[fam]?.lastSyncAt) || 0,
+        lastError: out?.synced ? null : noTabs ? 'no_tabs' : null,
+      }).catch(() => {});
+      webAgentRuntime = await loadWebAgentRuntime().catch(() => webAgentRuntime);
+      if (!quiet && noTabs && !customs.length) {
+        setImportChip({
+          text: tr('agentSummaryNoTabs') || '打开对话页后，会自动保存',
+          ratio: 1,
+          done: true,
+          forceShow: true,
+        });
+      }
+    }
+  }
+
+  // Always sync custom locals for this family — even when no builtin local is linked.
+  for (const s of customs) {
+    try {
+      await syncSourceById(s.id, { quiet, withWeb: false });
+    } catch {
+      /* keep other customs / refresh */
+    }
+  }
+
+  await refresh().catch(() => {});
+  paintSourcesCenter();
+}
+
+async function onHeroSyncClick() {
+  const family = memoryAgentFilter === 'all' ? '' : familyOfAgentId(memoryAgentFilter);
+
+  // Quiet startup sync holds importBusy; without waiting, Sync Now no-ops and the
+  // previous「操作失败」banner stays forever.
+  status(tr('loading'), { force: true });
+  const idle = await waitForImportIdle();
+  if (!idle) {
+    status(tr('loading'), { force: true });
+    return;
+  }
+  // Gemini import loop already running — refresh chip from meta instead of stacking.
+  if (geminiImportRunning && (!family || family === 'gemini')) {
+    const st = await fetchGeminiImportMetaStatus();
+    paintGeminiImportProgressChip(st || {});
+    status('', { force: true });
+    paintHeroSourceActions();
+    return;
+  }
+
+  // Hero「更新」never opens a directory picker — connect is only from 管理 AI.
+  // Pulls every open chat tab for this agent (or all agents when filter=全部).
+  // Gemini family also resumes batchexecute history import (pending shells);
+  // lasting feedback lives on #savedImportChip (not the interim status bar).
+  status(tr('agentActionUpdate') || tr('sourcesSyncNow'), { force: true });
+  await syncAgentFamily(family, { quiet: false });
+  heroSyncHintSuppressUntil = Date.now() + 45_000;
+  heroSyncHintOn = false;
+  const bar = document.getElementById('savedStatus');
+  const interim = tr('agentActionUpdate') || tr('sourcesSyncNow');
+  if (bar && (bar.textContent === interim || bar.textContent === tr('loading') || bar.textContent === tr('sourcesSyncAll'))) {
+    status('', { force: true });
+  }
+  paintHeroSourceActions();
+}
+
+function onHeroManageClick() {
+  openManage({ focusFamily: memoryAgentFilter !== 'all' ? memoryAgentFilter : '' });
+}
+
+async function handleAgentPrimaryAction(family, action) {
+  const fam = familyOfAgentId(family) || String(family || '');
+  if (!fam) return;
+  if (action === 'connect' || action === 'reauth') {
+    if (action === 'connect' && LOCAL_CONNECT_RETIRED.has(fam)) return;
+    const type = sourceTypeForFamily(fam);
+    if (type) {
+      await addSourceOfType(type);
+      return;
+    }
+  }
+  if (action === 'login' || action === 'open_site') {
+    const url = WEB_AGENT_REGISTRY[fam]?.openUrl;
+    if (url) {
+      try {
+        await chrome.tabs.create({ url, active: true });
+      } catch {
+        /* ignore */
+      }
+    }
+    if (action === 'login' && fam === 'claude') {
+      // After opening login, user can tap 更新 again; don't auto-run with tab pop in quiet.
+      return;
+    }
+    if (action === 'open_site') return;
+  }
+
+  // Manage AI page cannot see #savedImportChip (lives on the memory panel).
+  // Mirror hero Sync: wait for idle + show feedback on #savedSourcesSummary.
+  const summaryEl = document.getElementById('savedSourcesSummary');
+  const updatingLabel = tr('panelUpdating') || tr('loading') || '正在更新…';
+  if (summaryEl) summaryEl.textContent = updatingLabel;
+  status(updatingLabel, { force: true });
+  const idle = await waitForImportIdle();
+  if (!idle) {
+    if (summaryEl) summaryEl.textContent = updatingLabel;
+    return;
+  }
+  if (fam === 'gemini' && geminiImportRunning) {
+    const st = await fetchGeminiImportMetaStatus();
+    paintGeminiImportProgressChip(st || {});
+    status('', { force: true });
+    return;
+  }
+  try {
+    await syncAgentFamily(fam, { quiet: false });
+  } catch (err) {
+    const msg = syncErrorStatus(err) || tr('agentSyncFailed');
+    status(msg, { force: true });
+    if (summaryEl) summaryEl.textContent = msg;
+  }
+}
+
+function paintTranscriptManage() {
+  const btn = document.getElementById('btnTranscriptManage');
+  if (!btn) return;
+  if (viewMode !== 'memory' || memoryAgentFilter === 'all' || !openConversationId) {
+    btn.hidden = true;
+    return;
+  }
+  const sourceType = sourceTypeForFamily(memoryAgentFilter);
+  const source = sourceType ? findSourceByType(memorySources, sourceType) : null;
+  btn.hidden = !(source?.displayName);
 }
 
 function fillTpl(template, vars) {
@@ -151,11 +2293,60 @@ function recordWhen(record) {
   return new Date(t).toLocaleString();
 }
 
-function leaveFolder() {
-  openFolderId = null;
+function leaveBookmarkDetail() {
+  openBookmarkId = null;
   focusId = null;
   paintLabels();
   paintResults();
+}
+
+function leaveFolder() {
+  if (openBookmarkId) {
+    leaveBookmarkDetail();
+    return;
+  }
+  openFolderId = null;
+  openConversationId = null;
+  conversationMessages = [];
+  focusId = null;
+  paintLabels();
+  paintResults();
+}
+
+function setViewMode(mode) {
+  viewMode = mode === 'bookmarks' ? 'bookmarks' : 'memory';
+  openFolderId = null;
+  openBookmarkId = null;
+  if (mode !== 'memory') {
+    openConversationId = null;
+    conversationMessages = [];
+    openConvMsgFp = '';
+  }
+  focusId = null;
+  memorySearchHitIds = null;
+  memorySearchGen += 1;
+  if (memorySearchTimer) {
+    clearTimeout(memorySearchTimer);
+    memorySearchTimer = 0;
+  }
+  listFingerprint = '';
+  paintLabels();
+  const revive =
+    viewMode === 'memory' ? reviveLocalJsonlPermissions().catch(() => {}) : Promise.resolve();
+  hydrateFromCache()
+    .then((had) => {
+      if (had) {
+        paintLabels();
+        if (viewMode === 'memory') paintAgentTabs();
+        else paintTabs();
+        paintResults();
+      }
+      schedulePanelSync({ showProgress: true });
+    })
+    .catch(() => schedulePanelSync({ showProgress: true }));
+  if (viewMode === 'memory') {
+    void revive.then(() => maybeRunStartupQuietSyncs());
+  }
 }
 
 /** Doubao-like: thumb only while user scrolls (matches theme .scroll-auto). */
@@ -176,12 +2367,21 @@ function bindAutoScrollbar(el) {
   });
 }
 
-function cardHeadline(record) {
-  const title = String(record.title || '')
+/** Strip markdown noise so card titles stay short and readable. */
+function cleanPreviewText(raw) {
+  return String(raw || '')
+    .replace(/^#+\s+/gm, '')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/\*\*|__/g, '')
+    .replace(/`+/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function cardHeadline(record) {
+  const title = cleanPreviewText(record.title || '');
   if (title) return clipText(title, 64);
-  return clipText(record.question || tr('unknownQuestion'), 64);
+  return clipText(cleanPreviewText(record.question) || tr('unknownQuestion'), 64);
 }
 
 function folderById(id) {
@@ -191,12 +2391,24 @@ function folderById(id) {
 function presentPlatforms() {
   const order = [...LookonSavedCore.AGENT_PLATFORMS, 'selection'];
   const seen = new Set(records.map((r) => LookonSavedCore.resolvePlatform(r)));
+  // Always show web-adapter platforms so 收藏 tags stay discoverable (empty OK).
+  for (const id of LookonSavedCore.AGENT_PLATFORMS) seen.add(id);
+  if (records.some((r) => LookonSavedCore.resolvePlatform(r) === 'selection')) {
+    seen.add('selection');
+  }
   return order.filter((id) => seen.has(id));
 }
 
 function paintTabs() {
   const host = document.getElementById('savedTabs');
   if (!host) return;
+  // Bookmarks-only rail. Memory mode uses #savedAgentTabs — never paint both.
+  if (viewMode !== 'bookmarks') {
+    host.hidden = true;
+    host.replaceChildren();
+    return;
+  }
+  host.hidden = false;
   const ids = presentPlatforms();
   if (platform && !ids.includes(platform)) platform = '';
   host.replaceChildren();
@@ -220,41 +2432,199 @@ function paintTabs() {
   };
   addTab('', tr('all'), SVG.all);
   for (const id of ids) {
-    const meta = PLATFORM_META[id] || { icon: SVG.selection };
-    addTab(id, platformLabel(id), meta.icon);
+    addTab(id, platformLabel(id), providerIconHtml(id));
   }
+}
+
+function isDatePopOpen() {
+  const pop = document.getElementById('savedDatePop');
+  return !!(pop && !pop.hidden);
+}
+
+function paintRoleFilterChips() {
+  const host = document.getElementById('savedRoleFilter');
+  if (!host) return;
+  for (const btn of host.querySelectorAll('[data-role]')) {
+    const role = btn.getAttribute('data-role') || '';
+    btn.textContent =
+      role === 'user'
+        ? tr('roleFilterUser')
+        : role === 'assistant'
+          ? tr('roleFilterAi')
+          : tr('all');
+    btn.classList.toggle('is-on', roleFilter === role);
+  }
+}
+
+function paintSourceKindFilterChips() {
+  const host = document.getElementById('savedSourceKindFilter');
+  if (!host) return;
+  for (const btn of host.querySelectorAll('[data-source-kind]')) {
+    const kind = btn.getAttribute('data-source-kind') || '';
+    btn.textContent =
+      kind === 'local'
+        ? tr('agentBadgeLocal') || tr('filterLibraryLocal') || tr('sourceAgent')
+        : kind === 'web'
+          ? tr('agentBadgeWeb') || tr('filterLibraryWeb') || tr('sourceWeb')
+          : tr('all');
+    btn.classList.toggle('is-on', sourceKindFilter === kind);
+  }
+}
+
+function syncDatePopFields() {
+  const fromEl = document.getElementById('savedDateFrom');
+  const toEl = document.getElementById('savedDateTo');
+  const sortEl = document.getElementById('chkSavedSortDesc');
+  if (fromEl) fromEl.value = since;
+  if (toEl) toEl.value = until;
+  if (sortEl) sortEl.checked = sortNewestFirst;
+  const presets = document.getElementById('savedDatePresets');
+  if (presets) {
+    for (const btn of presets.querySelectorAll('[data-preset]')) {
+      btn.classList.toggle('is-on', datePreset === btn.dataset.preset);
+    }
+  }
+  paintRoleFilterChips();
+  paintSourceKindFilterChips();
+  const sourceBlock = document.getElementById('savedSourceKindBlock');
+  if (sourceBlock) sourceBlock.hidden = viewMode !== 'memory';
+}
+
+/** Resolve bookmark role for filtering (legacy rows use answer/question heuristic). */
+function bookmarkRole(record) {
+  const explicit = String(record?.role || '').toLowerCase();
+  if (explicit === 'user' || explicit === 'assistant') return explicit;
+  const q = String(record?.question || '').trim();
+  const a = String(record?.answer || record?.locator?.quote || '').trim();
+  if (!a) return 'user';
+  if (q && a === q) return 'user';
+  return 'assistant';
+}
+
+function matchesRoleFilter(role) {
+  if (!roleFilter) return true;
+  return role === roleFilter;
+}
+
+function matchDatePreset(from, to) {
+  const today = toYmd(new Date());
+  if (!from || !to || to !== today) return '';
+  if (from === today) return '1d';
+  if (from === toYmd(addCalendarDays(new Date(), -6))) return '7d';
+  if (from === toYmd(addCalendarDays(new Date(), -29))) return '30d';
+  return '';
+}
+
+function openDatePop() {
+  const pop = document.getElementById('savedDatePop');
+  const btn = document.getElementById('btnSavedSince');
+  if (!pop) return;
+  syncDatePopFields();
+  pop.hidden = false;
+  btn?.setAttribute('aria-expanded', 'true');
+}
+
+function closeDatePop() {
+  const pop = document.getElementById('savedDatePop');
+  const btn = document.getElementById('btnSavedSince');
+  if (!pop || pop.hidden) return;
+  pop.hidden = true;
+  btn?.setAttribute('aria-expanded', 'false');
+}
+
+function toggleDatePop() {
+  if (isDatePopOpen()) closeDatePop();
+  else openDatePop();
+}
+
+function dayStartMs(ymd) {
+  if (!ymd) return 0;
+  const t = new Date(`${ymd}T00:00:00`).getTime();
+  return Number.isFinite(t) ? t : 0;
+}
+
+function dayEndMs(ymd) {
+  if (!ymd) return 0;
+  const t = new Date(`${ymd}T23:59:59.999`).getTime();
+  return Number.isFinite(t) ? t : 0;
+}
+
+function toYmd(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function addCalendarDays(date, delta) {
+  const next = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  next.setDate(next.getDate() + delta);
+  return next;
+}
+
+function applyDatePreset(preset) {
+  const today = new Date();
+  const end = toYmd(today);
+  if (preset === '1d') {
+    since = end;
+    until = end;
+  } else if (preset === '7d') {
+    since = toYmd(addCalendarDays(today, -6));
+    until = end;
+  } else if (preset === '30d') {
+    since = toYmd(addCalendarDays(today, -29));
+    until = end;
+  } else {
+    return;
+  }
+  datePreset = preset;
+}
+
+function inDateRange(ts) {
+  const t = Number(ts) || 0;
+  const start = dayStartMs(since);
+  const end = dayEndMs(until);
+  if (start && t < start) return false;
+  if (end && t > end) return false;
+  return true;
+}
+
+function sortByTime(rows, getTs) {
+  const mul = sortNewestFirst ? -1 : 1;
+  return rows.slice().sort((a, b) => mul * ((Number(getTs(a)) || 0) - (Number(getTs(b)) || 0)));
 }
 
 function filteredRecords() {
   let rows = LookonSavedCore.search(records, {
     query,
     platform,
-    since: since ? new Date(`${since}T00:00:00`).getTime() : 0,
+    since: dayStartMs(since),
+    until: dayEndMs(until),
+    newestFirst: sortNewestFirst,
   });
   if (openFolderId) rows = rows.filter((r) => r.folderId === openFolderId);
   else rows = rows.filter((r) => !r.folderId);
+  if (roleFilter) rows = rows.filter((r) => matchesRoleFilter(bookmarkRole(r)));
   return rows;
 }
 
 function filteredFolders() {
   if (openFolderId) return [];
   const q = LookonSavedCore.normalize(query);
-  return folders
-    .filter((f) => {
+  return sortByTime(
+    folders.filter((f) => {
       if (platform) {
         const has = records.some(
           (r) => r.folderId === f.id && LookonSavedCore.resolvePlatform(r) === platform,
         );
         if (!has) return false;
       }
-      if (since) {
-        const t = new Date(`${since}T00:00:00`).getTime();
-        if (f.createdAt < t) return false;
-      }
+      if (!inDateRange(f.createdAt)) return false;
       if (q && !LookonSavedCore.normalize(f.title).includes(q)) return false;
       return true;
-    })
-    .sort((a, b) => b.createdAt - a.createdAt);
+    }),
+    (f) => f.createdAt,
+  );
 }
 
 function folderCount(id) {
@@ -307,15 +2677,21 @@ function openExportPop(record) {
   name?.focus();
 }
 
+function exportPickerType(blob) {
+  if (blob.type.includes('markdown')) {
+    return { description: 'Markdown', accept: { 'text/markdown': ['.md'] } };
+  }
+  if (blob.type.includes('json')) {
+    return { description: 'JSON', accept: { 'application/json': ['.json'] } };
+  }
+  return { description: 'Text', accept: { 'text/plain': ['.txt'] } };
+}
+
 async function writeExportBlob(filename, blob) {
   if (typeof window.showSaveFilePicker === 'function') {
     const handle = await window.showSaveFilePicker({
       suggestedName: filename,
-      types: [
-        blob.type.includes('markdown')
-          ? { description: 'Markdown', accept: { 'text/markdown': ['.md'] } }
-          : { description: 'JSON', accept: { 'application/json': ['.json'] } },
-      ],
+      types: [exportPickerType(blob)],
     });
     const writable = await handle.createWritable();
     await writable.write(blob);
@@ -344,6 +2720,14 @@ async function runExportSave() {
         name,
         new Blob([LookonSavedCore.formatExportMarkdown([exportRecord])], {
           type: 'text/markdown;charset=utf-8',
+        }),
+      );
+    } else if (fmt === 'txt') {
+      if (!name.endsWith('.txt')) name += '.txt';
+      await writeExportBlob(
+        name,
+        new Blob([LookonSavedCore.formatExportTxt([exportRecord])], {
+          type: 'text/plain;charset=utf-8',
         }),
       );
     } else {
@@ -403,10 +2787,137 @@ function paintMoveMenu(host, record) {
   host.append(menu);
 }
 
-function paintFolderChrome(list, folder) {
-  const row = document.createElement('div');
-  row.className = 'saved-folder is-open';
-  row.dataset.folderId = folder.id;
+function setFolderRailActive(rail, index) {
+  if (!rail) return;
+  rail.querySelectorAll('.saved-folder-rail-dot').forEach((dot, i) => {
+    dot.classList.toggle('is-on', i === index);
+  });
+}
+
+/** Rail hover preview: body lead + answer — not the card title (AI catalog tip-row). */
+function bookmarkRailPreview(record) {
+  const title = cleanPreviewText(record?.title || '');
+  const question = cleanPreviewText(record?.question || '');
+  let answer = cleanPreviewText(record?.answer || record?.locator?.quote || '');
+  const stripLead = (src, lead) => {
+    if (!src || !lead || lead.length < 8) return src;
+    if (src === lead) return '';
+    if (src.startsWith(lead)) {
+      return src.slice(lead.length).replace(/^[\s ·\-—:：]+/, '');
+    }
+    return src;
+  };
+  // Drop duplicated title/question prefixes that often pad the stored answer.
+  answer = stripLead(answer, title);
+  answer = stripLead(answer, question);
+
+  let qLine = question;
+  // Prefer real question text; never fall back to title-only for the preview.
+  if (!qLine && answer) {
+    const cut = answer.search(/[。！？\n]/);
+    qLine = cut > 12 && cut < 64 ? answer.slice(0, cut + 1) : clipText(answer, 56);
+    answer = answer.slice(qLine.length).replace(/^[\s ·\-—:：]+/, '');
+  }
+  if (!qLine) qLine = clipText(answer, 56) || '…';
+  if (answer === qLine) answer = '';
+
+  return {
+    q: clipText(qLine, 72) || '…',
+    a: clipText(answer, 140),
+  };
+}
+
+function showFolderRailTip(tipEl, btn, preview) {
+  if (!tipEl || !btn) return;
+  const qText = String(preview?.q || '').trim() || '…';
+  const aText = String(preview?.a || '').trim();
+  tipEl.replaceChildren();
+  const q = document.createElement('p');
+  q.className = 'tip-row-q';
+  q.textContent = qText;
+  tipEl.append(q);
+  if (aText) {
+    const a = document.createElement('p');
+    a.className = 'tip-row-a';
+    a.textContent = aText;
+    tipEl.append(a);
+  }
+  tipEl.hidden = false;
+  const main = tipEl.parentElement;
+  if (!main) return;
+  const mr = main.getBoundingClientRect();
+  const br = btn.getBoundingClientRect();
+  const tipH = tipEl.offsetHeight || 48;
+  const maxTop = Math.max(8, mr.height - tipH - 8);
+  const top = Math.min(maxTop, Math.max(8, br.top - mr.top + br.height / 2 - tipH / 2));
+  tipEl.style.top = `${top}px`;
+  tipEl.style.right = '28px';
+  tipEl.style.transform = 'none';
+}
+
+/** Shared with settings AI目录 → 绿点 / 长条. */
+let catalogRailMark = 'dot';
+
+function applySavedRailMark(root = panel) {
+  const mark = catalogRailMark === 'bar' ? 'bar' : 'dot';
+  root?.querySelectorAll?.('.saved-folder-rail').forEach((rail) => {
+    rail.classList.toggle('is-mark-bar', mark === 'bar');
+    rail.classList.toggle('is-mark-dot', mark !== 'bar');
+  });
+}
+
+async function refreshCatalogRailMark() {
+  try {
+    const data = await chrome.storage.local.get(CATALOG_STYLE_KEY);
+    catalogRailMark = normalizeCatalogStyle(data[CATALOG_STYLE_KEY]).railMark;
+  } catch {
+    catalogRailMark = 'dot';
+  }
+  applySavedRailMark();
+}
+
+function hideFolderRailTip(tipEl) {
+  if (tipEl) tipEl.hidden = true;
+}
+
+function bindFolderRailSpy(scroll, rail) {
+  if (!scroll || !rail) return;
+  let raf = 0;
+  const sync = () => {
+    raf = 0;
+    const cards = [...scroll.querySelectorAll('.saved-item[data-record-id]')];
+    const dots = [...rail.querySelectorAll('.saved-folder-rail-dot')];
+    if (!cards.length || cards.length !== dots.length) return;
+    const focusY = scroll.getBoundingClientRect().top + Math.min(88, scroll.clientHeight * 0.22);
+    let best = 0;
+    for (let i = 0; i < cards.length; i++) {
+      if (cards[i].getBoundingClientRect().top <= focusY + 6) best = i;
+      else break;
+    }
+    if (scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 24) {
+      best = cards.length - 1;
+    }
+    setFolderRailActive(rail, best);
+  };
+  scroll.addEventListener(
+    'scroll',
+    () => {
+      if (raf) return;
+      raf = requestAnimationFrame(sync);
+    },
+    { passive: true },
+  );
+  sync();
+}
+
+/** Full-screen folder view: header + scroll + right TOC rail. */
+function paintFolderStage(list, folder) {
+  const stage = document.createElement('div');
+  stage.className = 'saved-folder-stage';
+
+  const hd = document.createElement('div');
+  hd.className = 'saved-folder-hd';
+  hd.dataset.folderId = folder.id;
   const back = document.createElement('button');
   back.type = 'button';
   back.className = 'icon-btn saved-folder-back';
@@ -429,18 +2940,27 @@ function paintFolderChrome(list, folder) {
   count.className = 'saved-folder-count';
   count.textContent = fillTpl(tr('folderCount'), { n: folderCount(folder.id) });
   meta.append(title, count);
-  const closeBtn = document.createElement('button');
-  closeBtn.type = 'button';
-  closeBtn.className = 'icon-btn saved-folder-close';
-  closeBtn.setAttribute('aria-label', tr('close'));
-  closeBtn.innerHTML = SVG.close;
-  closeBtn.onclick = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    close();
-  };
-  row.append(back, icon, meta, closeBtn);
-  list.append(row);
+  hd.append(back, icon, meta);
+
+  const main = document.createElement('div');
+  main.className = 'saved-folder-main';
+  const scroll = document.createElement('div');
+  scroll.className = 'saved-folder-scroll saved-scroll scroll-auto';
+  const matches = filteredRecords();
+  if (!matches.length) {
+    const note = document.createElement('p');
+    note.className = 'sheet-note';
+    note.textContent = tr('emptyFolder');
+    scroll.append(note);
+    main.append(scroll);
+    bindAutoScrollbar(scroll);
+  } else {
+    for (const record of matches) paintRecordCard(scroll, record);
+    paintBookmarkRail(main, scroll, matches);
+  }
+
+  stage.append(hd, main);
+  list.append(stage);
 }
 
 function paintFolderRow(list, folder) {
@@ -496,9 +3016,10 @@ function paintFolderRow(list, folder) {
   list.append(row);
 }
 
+/** Long text block with fade + expand (no nested scrollbar). */
 function paintRecordCard(list, record) {
   const card = document.createElement('article');
-  card.className = 'saved-item';
+  card.className = 'saved-item saved-entry';
   card.dataset.recordId = record.id;
   card.draggable = true;
   card.addEventListener('dragstart', (e) => {
@@ -507,76 +3028,170 @@ function paintRecordCard(list, record) {
     e.dataTransfer.effectAllowed = 'move';
   });
 
-  const strength = LookonSavedCore.locateStrength(record);
   const plat = LookonSavedCore.resolvePlatform(record);
-  const quote = String(record.answer || record.locator?.quote || '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  const question = String(record.question || '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const answerRaw = String(record.answer || record.locator?.quote || '').trim();
+  const questionRaw = String(record.question || '').trim();
+  const quoteFlat = cleanPreviewText(answerRaw);
+  const questionFlat = cleanPreviewText(questionRaw);
 
-  const face = document.createElement('div');
+  // Always exactly 2 lines in the list — details open on a separate stage.
+  const face = document.createElement('button');
+  face.type = 'button';
   face.className = 'saved-card-face';
+
+  const row1 = document.createElement('div');
+  row1.className = 'saved-card-row is-title';
   const title = document.createElement('div');
   title.className = 'saved-card-title';
   title.textContent = cardHeadline(record);
-  const when = document.createElement('div');
-  when.className = 'saved-card-when';
-  when.textContent = recordWhen(record);
-  const chips = document.createElement('div');
-  chips.className = 'saved-chips';
-  const chip = (text, cls) => {
-    const el = document.createElement('span');
-    el.className = 'saved-chip' + (cls ? ` ${cls}` : '');
-    el.textContent = text;
-    chips.append(el);
-  };
-  if (!platform) chip(platformLabel(plat));
-  if (record.dims?.turn != null) chip(fillTpl(tr('turn'), { n: record.dims.turn }));
-  if (strength === 'weak' || !record.messageId) chip(tr('locateWeak'), 'is-weak');
-  if (record.dims?.hasCode) chip(tr('hasCode'));
-  if (record.dims?.hasTable) chip(tr('hasTable'));
+  const agent = document.createElement('span');
+  agent.className = 'saved-card-agent';
+  agent.setAttribute('aria-hidden', 'true');
+  const platMeta = plat ? PLATFORM_META[plat] : null;
+  const iconHtml = platMeta?.icon
+    ? platMeta.icon()
+    : plat
+      ? providerIconHtml(plat)
+      : '';
+  if (iconHtml) agent.innerHTML = iconHtml;
+  if (plat) agent.title = platformLabel(plat);
+  row1.append(title, agent);
 
+  const row2 = document.createElement('div');
+  row2.className = 'saved-card-row is-meta';
   const preview = document.createElement('p');
   preview.className = 'saved-sum-quote';
-  preview.textContent = clipText(quote || question, 120);
+  preview.textContent = clipText(quoteFlat || questionFlat, 64);
+  const when = document.createElement('time');
+  when.className = 'saved-card-when';
+  when.textContent = recordWhen(record);
+  row2.append(preview, when);
+  face.append(row1, row2);
 
-  const bar = document.createElement('div');
-  bar.className = 'saved-card-bar';
-  const mkBtn = (cls, text, onClick) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'ghost ' + cls;
-    b.textContent = text;
-    b.onclick = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      onClick(b);
-    };
-    return b;
+  face.addEventListener('click', (e) => {
+    e.preventDefault();
+    openBookmarkId = record.id;
+    focusId = record.id;
+    paintLabels();
+    paintResults();
+  });
+
+  card.append(face);
+  list.append(card);
+}
+
+function mkEntryActBtn(cls, text, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'saved-entry-act ' + cls;
+  b.textContent = text;
+  b.onclick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onClick(b);
   };
-  bar.append(
-    mkBtn('saved-jump', tr('back'), (btn) => jumpBack(record, btn)),
-    mkBtn('saved-copy', tr('copy'), async () => {
-      const body = [question, quote].filter(Boolean).join('\n\n');
+  return b;
+}
+
+/** Full bookmark view — list cards stay 2 lines; click drills in here. */
+function paintBookmarkDetail(list, record) {
+  const stage = document.createElement('div');
+  stage.className = 'saved-bookmark-detail';
+  stage.dataset.recordId = record.id;
+
+  const plat = LookonSavedCore.resolvePlatform(record);
+  const answerRaw = String(record.answer || record.locator?.quote || '').trim();
+  const questionRaw = String(record.question || '').trim();
+  const quoteFlat = cleanPreviewText(answerRaw);
+  const questionFlat = cleanPreviewText(questionRaw);
+
+  const face = document.createElement('div');
+  face.className = 'saved-card-face is-static';
+  const row1 = document.createElement('div');
+  row1.className = 'saved-card-row is-title';
+  const title = document.createElement('div');
+  title.className = 'saved-card-title';
+  title.textContent = cardHeadline(record);
+  const agent = document.createElement('span');
+  agent.className = 'saved-card-agent';
+  agent.setAttribute('aria-hidden', 'true');
+  const platMeta = plat ? PLATFORM_META[plat] : null;
+  const iconHtml = platMeta?.icon
+    ? platMeta.icon()
+    : plat
+      ? providerIconHtml(plat)
+      : '';
+  if (iconHtml) agent.innerHTML = iconHtml;
+  if (plat) agent.title = platformLabel(plat);
+  row1.append(title, agent);
+  const row2 = document.createElement('div');
+  row2.className = 'saved-card-row is-meta';
+  const preview = document.createElement('p');
+  preview.className = 'saved-sum-quote';
+  preview.textContent = clipText(quoteFlat || questionFlat, 64);
+  const when = document.createElement('time');
+  when.className = 'saved-card-when';
+  when.textContent = recordWhen(record);
+  row2.append(preview, when);
+  face.append(row1, row2);
+  stage.append(face);
+
+  if (questionRaw) {
+    const lab = document.createElement('div');
+    lab.className = 'saved-card-section-lab';
+    lab.textContent = tr('question') || '对应问题';
+    const q = document.createElement('p');
+    q.className = 'saved-card-question';
+    q.textContent = questionFlat;
+    stage.append(lab, q);
+  }
+  if (record.url && /^https?:\/\//i.test(record.url)) {
+    const source = document.createElement('a');
+    source.className = 'saved-source';
+    source.href = record.url;
+    source.target = '_blank';
+    source.rel = 'noopener noreferrer';
+    source.textContent = clipText(record.url.replace(/^https?:\/\//, ''), 72);
+    stage.append(source);
+  }
+  if (answerRaw) {
+    const lab = document.createElement('div');
+    lab.className = 'saved-card-section-lab';
+    lab.textContent = tr('context') || '内容';
+    const answer = document.createElement('div');
+    answer.className = 'saved-answer md-lite';
+    answer.innerHTML = renderMarkdownLite(answerRaw);
+    stage.append(lab, answer);
+  }
+
+  const acts = document.createElement('div');
+  acts.className = 'saved-entry-acts';
+  const canJump = /^https?:\/\//i.test(String(record.url || ''));
+  if (canJump) {
+    acts.append(mkEntryActBtn('saved-jump', tr('back'), (btn) => jumpBack(record, btn)));
+  }
+  acts.append(
+    mkEntryActBtn('saved-copy', tr('copy'), async () => {
+      const text = [questionRaw, answerRaw].filter(Boolean).join('\n\n');
       try {
-        if (!body) throw Error('empty');
-        await navigator.clipboard.writeText(body);
+        if (!text) throw Error('empty');
+        await navigator.clipboard.writeText(text);
         status(tr('copied'));
       } catch {
         status(tr('copyFailed'));
       }
     }),
-    mkBtn('saved-export', tr('exportOne'), () => openExportPop(record)),
-    mkBtn('saved-move', tr('moveFolder'), () => paintMoveMenu(card, record)),
-    mkBtn('saved-remove', tr('remove'), async (btn) => {
+    mkEntryActBtn('saved-export', tr('exportOne'), () => openExportPop(record)),
+    mkEntryActBtn('saved-move', tr('moveFolder'), () => paintMoveMenu(stage, record)),
+    mkEntryActBtn('saved-remove', tr('remove'), async (btn) => {
       if (!confirm(tr('confirm'))) return;
       btn.disabled = true;
       try {
         await request('delete', { id: record.id });
         records = records.filter((r) => r.id !== record.id);
+        openBookmarkId = null;
         paintTabs();
+        paintLabels();
         paintResults();
       } catch (err) {
         status(tr(err.message in LookonSavedStrings.en ? err.message : 'failed'));
@@ -585,87 +3200,5346 @@ function paintRecordCard(list, record) {
       }
     }),
   );
-  const toggle = mkBtn('saved-toggle', tr('expandDetail'), () => {
-    body.hidden = !body.hidden;
-    toggle.setAttribute('aria-expanded', String(!body.hidden));
-    if (!body.hidden) focusId = record.id;
-  });
-  bar.append(toggle);
-  face.append(title, when, chips, preview, bar);
+  stage.append(acts);
+  list.append(stage);
+}
 
+/** Shared right-rail TOC for a scroll of .saved-item records. */
+function paintBookmarkRail(main, scroll, matches) {
+  const rail = document.createElement('nav');
+  rail.className = 'saved-folder-rail';
+  rail.setAttribute('aria-label', tr('logNavLabel') || '目录');
+  const tip = document.createElement('div');
+  tip.className = 'saved-folder-rail-tip';
+  tip.hidden = true;
+  matches.forEach((record, i) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'saved-folder-rail-dot' + (i === 0 ? ' is-on' : '');
+    btn.dataset.railI = String(i);
+    const preview = bookmarkRailPreview(record);
+    const aria = [preview.q, preview.a].filter(Boolean).join(' — ');
+    btn.setAttribute('aria-label', aria || `·${i + 1}`);
+    btn.innerHTML = '<i aria-hidden="true"></i>';
+    btn.addEventListener('pointerenter', () => showFolderRailTip(tip, btn, preview));
+    btn.addEventListener('pointerleave', () => hideFolderRailTip(tip));
+    btn.addEventListener('focus', () => showFolderRailTip(tip, btn, preview));
+    btn.addEventListener('blur', () => hideFolderRailTip(tip));
+    btn.addEventListener('click', () => {
+      hideFolderRailTip(tip);
+      openBookmarkId = record.id;
+      focusId = record.id;
+      paintLabels();
+      paintResults();
+    });
+    rail.append(btn);
+  });
+  rail.classList.toggle('is-mark-bar', catalogRailMark === 'bar');
+  rail.classList.toggle('is-mark-dot', catalogRailMark !== 'bar');
+  main.append(scroll, rail, tip);
+  bindAutoScrollbar(scroll);
+  bindFolderRailSpy(scroll, rail);
+}
+
+function conversationMatchesFilter(conv, filter = memoryAgentFilter) {
+  const f = normalizeMemoryFilter(filter);
+  if (f === 'all') return true;
+  const fam = MEMORY_AGENT_FAMILIES[f];
+  if (fam) return fam.platforms.includes(conv?.platform);
+  return conv?.platform === f;
+}
+
+/** Conversation ids matched by message-body search (null = no active content search). */
+let memorySearchHitIds = null;
+let memorySearchTimer = 0;
+let memorySearchGen = 0;
+
+function matchesSourceKindFilter(conv) {
+  if (!sourceKindFilter) return true;
+  return sourceKind(conv) === sourceKindFilter;
+}
+
+function filteredConversations() {
+  let rows = conversations.filter((c) => conversationMatchesFilter(c));
+  if (sourceKindFilter) {
+    rows = rows.filter((c) => matchesSourceKindFilter(c));
+  }
+  if (since || until) {
+    rows = rows.filter((c) => inDateRange(conversationFilterMs(c)));
+  }
+  const qRaw = query.trim();
+  if (qRaw) {
+    if (memorySearchHitIds) {
+      rows = rows.filter((c) => memorySearchHitIds.has(c.id));
+    } else {
+      const q = LookonSavedCore.normalize(qRaw);
+      rows = rows.filter((c) =>
+        LookonSavedCore.normalize(
+          `${displayTitle(c)}\n${c.title}\n${c.platform}\n${sourceLabel(c)}\n${c.externalId}`,
+        ).includes(q),
+      );
+    }
+  }
+  // Sort by source last activity — never syncedAt / scrape time.
+  return sortByTime(rows, (c) => conversationActivityMs(c));
+}
+
+/** Debounced: search titles + message bodies for memory mode. */
+async function scheduleMemorySearch() {
+  if (memorySearchTimer) clearTimeout(memorySearchTimer);
+  const qRaw = query.trim();
+  if (viewMode !== 'memory' || !qRaw) {
+    memorySearchHitIds = null;
+    memorySearchGen += 1;
+    return;
+  }
+  const gen = ++memorySearchGen;
+  memorySearchTimer = setTimeout(async () => {
+    memorySearchTimer = 0;
+    try {
+      const out = await request('memorySearch', { query: qRaw });
+      if (gen !== memorySearchGen || viewMode !== 'memory') return;
+      memorySearchHitIds = new Set((out.conversations || []).map((c) => c.id));
+      paintResults();
+    } catch {
+      if (gen !== memorySearchGen) return;
+      memorySearchHitIds = null;
+      paintResults();
+    }
+  }, 220);
+}
+
+function familyLabel(conv) {
+  for (const fam of Object.values(MEMORY_AGENT_FAMILIES)) {
+    if (fam.platforms.includes(conv?.platform)) return fam.label();
+  }
+  return platformLabel(conv?.platform) || conv?.platform || '';
+}
+
+function sourceKind(conv) {
+  if (conv?.source === 'web' || (conv?.platform === 'chatgpt' && conv?.source !== 'agent')) {
+    return 'web';
+  }
+  if (
+    conv?.source === 'agent' ||
+    conv?.platform === 'codex' ||
+    conv?.platform === 'dsh' ||
+    conv?.platform === 'doubao_agent' ||
+    conv?.platform === 'qwen' ||
+    conv?.platform === 'cursor' ||
+    conv?.platform === 'codebuddy' ||
+    // Local Claude Code / WorkBuddy / MiniMax; web upserts set source:'web' above.
+    ((conv?.platform === 'claude' ||
+      conv?.platform === 'workbuddy' ||
+      conv?.platform === 'minimax') &&
+      conv?.source !== 'web')
+  ) {
+    return 'local';
+  }
+  return '';
+}
+
+function sourceLabel(conv) {
+  const kind = sourceKind(conv);
+  if (kind === 'web') return tr('agentBadgeWeb') || tr('sourceWeb') || '网页';
+  if (kind === 'local') return tr('agentBadgeLocal') || tr('sourceAgent') || '电脑版';
+  return '';
+}
+
+function sourceIconHtml(conv) {
+  const kind = sourceKind(conv);
+  if (kind === 'web') return SVG.sourceWeb;
+  if (kind === 'local') return SVG.sourceLocal;
+  return '';
+}
+
+function sessionPlatformIconHtml(conv) {
+  const plat = String(conv?.platform || '');
+  const fam = Object.values(MEMORY_AGENT_FAMILIES).find((f) => f.platforms.includes(plat));
+  if (fam?.icon) return fam.icon();
+  return PLATFORM_META[plat]?.icon?.() || providerIconHtml(plat) || '';
+}
+
+function emptyMemoryHint() {
+  const f = normalizeMemoryFilter(memoryAgentFilter);
+  if (f === 'chatgpt') return tr('emptyMemoryChatgpt');
+  if (f === 'workbuddy') return tr('emptyMemoryWorkbuddy');
+  if (f === 'minimax') return tr('emptyMemoryMinimax');
+  if (f === 'claude') return tr('emptyMemoryClaude');
+  if (f === 'qwen') return tr('emptyMemoryQwen');
+  if (f === 'cursor') return tr('emptyMemoryCursor');
+  if (f === 'codebuddy') return tr('emptyMemoryCodebuddy');
+  if (f === 'perplexity') return tr('emptyMemoryPerplexity');
+  if (f === 'deepseek') return tr('emptyMemoryDeepseek');
+  if (f === 'dsh') return tr('emptyMemoryDsh');
+  if (f === 'doubao') return tr('emptyMemoryDoubao');
+  if (f === 'gemini') return tr('emptyMemoryGemini');
+  if (f === 'kimi') return tr('emptyMemoryKimi');
+  if (f === 'yuanbao') return tr('emptyMemoryYuanbao');
+  if (MEMORY_AGENT_FAMILIES[f]) {
+    return fillTpl(tr('emptyMemory') || '', {
+      name: MEMORY_AGENT_FAMILIES[f].label(),
+    });
+  }
+  return tr('emptyMemory');
+}
+
+function captureScroll(el) {
+  if (!el) return null;
+  return { top: el.scrollTop, height: el.scrollHeight };
+}
+
+function restoreScroll(el, snap) {
+  if (!el || !snap) return;
+  const max = Math.max(0, el.scrollHeight - el.clientHeight);
+  el.scrollTop = Math.max(0, Math.min(max, snap.top));
+}
+
+function scrollOpenSessionIntoView({ smooth = false } = {}) {
+  if (!openConversationId) return;
+  const list = document.getElementById('savedResults');
+  const btn = list?.querySelector(
+    `.saved-session-item[data-id="${CSS.escape(String(openConversationId))}"]`,
+  );
+  btn?.scrollIntoView({ block: 'nearest', behavior: smooth ? 'smooth' : 'auto' });
+}
+
+function paintSessionItem(list, conv) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'saved-session-item' + (conv.id === openConversationId ? ' is-on' : '');
+  btn.dataset.id = conv.id;
+
+  const row = document.createElement('span');
+  row.className = 'saved-session-item-row';
+  const ico = document.createElement('span');
+  ico.className = 'saved-session-item-ico';
+  ico.setAttribute('aria-hidden', 'true');
+  ico.innerHTML = sessionPlatformIconHtml(conv) || SVG.selection;
+
+  const body = document.createElement('span');
+  body.className = 'saved-session-item-body';
+  const title = document.createElement('span');
+  title.className = 'saved-session-item-title';
+  title.textContent = displayTitle(conv);
+
+  const meta = document.createElement('span');
+  meta.className = 'saved-session-item-meta';
+  const srcIco = sourceIconHtml(conv);
+  if (srcIco) {
+    const src = document.createElement('span');
+    src.className = 'saved-session-item-src';
+    src.setAttribute('aria-hidden', 'true');
+    src.title = sourceLabel(conv);
+    src.innerHTML = srcIco;
+    meta.append(src);
+  }
+  const bits = document.createElement('span');
+  bits.className = 'saved-session-item-bits';
+  // Waiting state is driven only by explicit importStatus — never messageCount===0.
+  const importBit =
+    conv.importStatus === 'pending'
+      ? tr('geminiAwaitImport') || '等待导入'
+      : conv.importStatus === 'awaiting_update' || conv.importStatus === 'stale'
+        ? tr('geminiAwaitUpdate') || '等待更新'
+        : conv.importStatus === 'failed'
+          ? tr('geminiImportFailed') || '导入失败'
+          : '';
+  bits.textContent = [
+    familyLabel(conv),
+    importBit || (conv.messageCount ? `${conv.messageCount}` : ''),
+    conversationWhenLabel(conv),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  meta.append(bits);
+
+  body.append(title, meta);
+  row.append(ico, body);
+  btn.append(row);
+  btn.onclick = () => openConversation(conv.id);
+  list.append(btn);
+}
+
+function isNoiseMemoryUserContent(content) {
+  return Boolean(
+    globalThis.LookonDshImport?.isNoiseUserContent?.(content) ||
+      globalThis.LookonCodexImport?.isNoiseUserContent?.(content) ||
+      globalThis.LookonMinimaxImport?.isNoiseUserContent?.(content),
+  );
+}
+
+function memoryAiLabel(conv) {
+  const platform = String(conv?.platform || '');
+  const fam = PLATFORM_META[platform];
+  const name = fam?.label || 'AI';
+  return fillTpl(tr('aiSaid'), { name });
+}
+
+function memoryRoleShort(conv, role) {
+  if (role === 'user') return tr('userLabel') || tr('youSaid') || '用户';
+  const platform = String(conv?.platform || '');
+  const fam = PLATFORM_META[platform];
+  return fam?.label || tr('aiLabel') || 'AI';
+}
+
+function formatMsgTime(ts) {
+  const t = Number(ts) || 0;
+  if (!t) return '';
+  try {
+    return new Date(t).toLocaleString();
+  } catch {
+    return '';
+  }
+}
+
+function formatRelativeShort(ts) {
+  const t = Number(ts) || 0;
+  if (!t) return '';
+  const sec = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  if (sec < 90) return tr('codexSyncJustNow') || '刚刚';
+  if (sec < 3600) return fillTpl(tr('codexSyncMinutesAgo') || '{n} 分钟前', { n: Math.floor(sec / 60) });
+  if (sec < 86400) return fillTpl(tr('codexSyncHoursAgo') || '{n} 小时前', { n: Math.floor(sec / 3600) });
+  return fillTpl(tr('codexSyncDaysAgo') || '{n} 天前', { n: Math.floor(sec / 86400) });
+}
+
+async function copyText(text) {
+  const value = String(text || '');
+  if (!value) throw Error('empty');
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = value;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
+}
+
+/** Build Q/A quote text for one transcript bubble (capped for sidepanel draft). */
+function messageQuoteText(msg) {
+  const content = String(msg?.content || '').trim();
+  if (!content) return '';
+  const qMark = tr('quoteQ') || '【问】';
+  const aMark = tr('quoteA') || '【答】';
+  const cleaned = (conversationMessages || []).filter(
+    (m) => !(m.role === 'user' && isNoiseMemoryUserContent(m.content)),
+  );
+  const idx = cleaned.findIndex((m) => m && msg && m.id && m.id === msg.id);
+  let q = '';
+  let a = '';
+  if (msg.role === 'user') {
+    q = content;
+    const next = idx >= 0 ? cleaned[idx + 1] : null;
+    if (next && next.role !== 'user') a = String(next.content || '').trim();
+  } else {
+    a = content;
+    const prev = idx > 0 ? cleaned[idx - 1] : null;
+    if (prev && prev.role === 'user') q = String(prev.content || '').trim();
+  }
+  const body = [q ? `${qMark}${q}` : '', a ? `${aMark}${a}` : !q ? content : '']
+    .filter(Boolean)
+    .join('\n\n');
+  return body.slice(0, 8000);
+}
+
+/** Quote a message card into the sidepanel chat input for a second look. */
+async function quoteMessageToLookon(msg, conv) {
+  const selection = messageQuoteText(msg);
+  if (!selection) throw Error('noAnswer');
+  const out = await chrome.runtime.sendMessage({
+    type: 'selection_ask',
+    payload: {
+      selection,
+      prompt: '',
+      label: tr('reviewQuote') || '过目',
+      draft: true,
+      quoteTitle: displayTitle(conv),
+    },
+  });
+  if (!out?.ok) throw Error(out?.error || 'failed');
+  // Close the library sheet so chat + quote card are visible.
+  // Already inside the sidepanel — ignore panelOpened (no sender.tab).
+  close();
+  status(tr('askQuoteDraft') || '已引用到侧栏输入框');
+  return out;
+}
+
+function paintTranscriptMeta(conv, visibleCount, hiddenCount) {
+  const meta = document.getElementById('savedTranscriptMeta');
+  if (!meta) return;
+  if (!conv) {
+    meta.hidden = true;
+    meta.replaceChildren();
+    return;
+  }
+  meta.hidden = false;
+  meta.replaceChildren();
+  const badge = document.createElement('span');
+  badge.className = 'saved-transcript-badge';
+  badge.textContent = PLATFORM_META[conv.platform]?.label || conv.platform || 'AI';
+  meta.append(badge);
+  const count = document.createElement('span');
+  count.className = 'saved-transcript-meta-item';
+  count.textContent = fillTpl(tr('msgCountShort') || '{n}', { n: visibleCount });
+  meta.append(count);
+  const when = conversationWhenLabel(conv);
+  if (when) {
+    const time = document.createElement('span');
+    time.className = 'saved-transcript-meta-item';
+    time.textContent = when;
+    meta.append(time);
+  }
+  if (hiddenCount > 0) {
+    const tog = document.createElement('button');
+    tog.type = 'button';
+    tog.className = 'saved-transcript-meta-btn' + (showHiddenMessages ? ' is-on' : '');
+    tog.textContent = showHiddenMessages
+      ? tr('hide') || '隐藏'
+      : `${tr('showHiddenMsgs') || '显示已隐藏'} (${hiddenCount})`;
+    tog.addEventListener('click', () => {
+      showHiddenMessages = !showHiddenMessages;
+      paintTranscript();
+    });
+    meta.append(tog);
+  }
+}
+
+function displayMemoryContent(msg) {
+  let text = String(msg?.content || '');
+  if (msg?.role === 'user' && typeof globalThis.LookonDshImport?.stripEmbeddedHarnessNoise === 'function') {
+    text = globalThis.LookonDshImport.stripEmbeddedHarnessNoise(text);
+  }
+  return text;
+}
+
+function paintMessageRow(list, msg, conv) {
+  const displayContent = displayMemoryContent(msg);
+  if (msg.role === 'user' && isNoiseMemoryUserContent(displayContent || msg.content)) {
+    return;
+  }
+  if (msg.role === 'user' && !String(displayContent || '').trim()) return;
+  const hidden = !!msg.hiddenAt;
+  const row = document.createElement('article');
+  row.className =
+    'saved-msg' +
+    (msg.role === 'user' ? ' is-user' : ' is-ai') +
+    (hidden ? ' is-hidden' : '');
+  row.dataset.msgId = msg.id || '';
+
+  const head = document.createElement('div');
+  head.className = 'saved-msg-hd';
+  const role = document.createElement('span');
+  role.className = 'saved-msg-role';
+  role.textContent = memoryRoleShort(conv, msg.role);
+  const time = document.createElement('time');
+  time.className = 'saved-msg-time';
+  time.textContent = formatMsgTime(msg.createdAt || conv?.updatedAt);
+  head.append(role, time);
+
+  const bodyWrap = document.createElement('div');
+  bodyWrap.className = 'saved-msg-body-wrap';
   const body = document.createElement('div');
-  body.className = 'saved-card-body';
-  body.hidden = focusId !== record.id;
-  toggle.setAttribute('aria-expanded', String(!body.hidden));
-  if (question) {
-    const q = document.createElement('p');
-    q.className = 'saved-card-question';
-    q.textContent = `${tr('question')} · ${question}`;
-    body.append(q);
+  body.className = 'saved-msg-body md-lite';
+  body.innerHTML = renderMarkdownLite(displayContent || '');
+  bodyWrap.append(body);
+
+  const acts = document.createElement('div');
+  acts.className = 'saved-msg-acts';
+  const mkBtn = (label, onClick) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'saved-msg-act';
+    b.textContent = label;
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onClick();
+    });
+    return b;
+  };
+  acts.append(
+    mkBtn(tr('copy') || '复制', async () => {
+      try {
+        await copyText(msg.content || '');
+        status(tr('copied') || '已复制');
+      } catch {
+        status(tr('copyFailed') || '复制失败');
+      }
+    }),
+  );
+  if (conv?.sourceUrl && /^https?:\/\//i.test(conv.sourceUrl)) {
+    acts.append(
+      mkBtn(tr('jumpHere') || tr('openOriginal') || '跳回', () => {
+        chrome.tabs.create({ url: conv.sourceUrl }).catch(() => status(tr('jumpFailed') || '打开失败'));
+      }),
+    );
   }
-  if (record.url) {
-    const source = document.createElement('a');
-    source.className = 'saved-source';
-    source.href = record.url;
-    source.target = '_blank';
-    source.rel = 'noopener noreferrer';
-    source.textContent = clipText(record.url.replace(/^https?:\/\//, ''), 72);
-    body.append(source);
+  acts.append(
+    mkBtn(tr('bookmark') || '收藏', () =>
+      bookmarkMemoryMessage(conv, msg).catch((err) => status(bookmarkErrorStatus(err))),
+    ),
+  );
+  acts.append(
+    mkBtn(tr('reviewQuote') || '过目', () => {
+      quoteMessageToLookon(msg, conv).catch((err) =>
+        status(tr(err?.message) || tr('failed')),
+      );
+    }),
+  );
+  acts.append(
+    mkBtn(hidden ? tr('restoreMessage') || '恢复' : tr('hideMessage') || '隐藏', () =>
+      toggleMessageHidden(msg).catch(() => status(tr('failed'))),
+    ),
+  );
+
+  row.append(head, bodyWrap, acts);
+  list.append(row);
+
+  // Collapse long bubbles after layout.
+  requestAnimationFrame(() => {
+    const LIMIT = 240;
+    if (body.scrollHeight <= LIMIT + 48) return;
+    bodyWrap.classList.add('is-collapsed');
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'saved-msg-expand';
+    toggle.textContent = tr('expandBubble') || '展开';
+    toggle.addEventListener('click', () => {
+      bodyWrap.classList.toggle('is-collapsed');
+      toggle.textContent = bodyWrap.classList.contains('is-collapsed')
+        ? tr('expandBubble') || '展开'
+        : tr('collapseDetail') || '收起';
+    });
+    bodyWrap.append(toggle);
+  });
+}
+
+function paintTranscript({ preserveScroll = false } = {}) {
+  const hd = document.getElementById('savedTranscriptHd');
+  const titleEl = document.getElementById('savedTranscriptTitle');
+  const empty = document.getElementById('savedTranscriptEmpty');
+  const msgs = document.getElementById('savedTranscriptMsgs');
+  const jumpBtn = document.getElementById('btnTranscriptJump');
+  if (!empty || !msgs) return;
+  const snap = preserveScroll ? captureScroll(msgs) : null;
+  if (!openConversationId) {
+    if (hd) hd.hidden = true;
+    paintTranscriptMeta(null, 0, 0);
+    empty.hidden = false;
+    empty.textContent = filteredConversations().length ? tr('pickSession') : emptyMemoryHint();
+    msgs.hidden = true;
+    msgs.replaceChildren();
+    if (jumpBtn) jumpBtn.hidden = true;
+    paintTranscriptManage();
+    return;
   }
-  if (quote) {
-    const answer = document.createElement('pre');
-    answer.className = 'saved-answer';
-    answer.textContent = quote;
-    body.append(answer);
+  const conv = conversations.find((c) => c.id === openConversationId);
+  if (hd) hd.hidden = false;
+  if (titleEl) titleEl.textContent = displayTitle(conv || { title: '' });
+  empty.hidden = true;
+  msgs.hidden = false;
+  msgs.replaceChildren();
+  paintTranscriptManage();
+  if (jumpBtn) {
+    const url = String(conv?.sourceUrl || '');
+    const canJump = /^https?:\/\//i.test(url);
+    jumpBtn.hidden = false;
+    jumpBtn.disabled = !canJump;
+    jumpBtn.title = canJump
+      ? tr('openOriginal') || '打开原文'
+      : tr('jumpFailed') || '本地会话无网页原链接，无法跳回';
+    jumpBtn.setAttribute(
+      'aria-label',
+      canJump ? tr('openOriginal') || '打开原文' : tr('jumpFailed') || '无法打开原文',
+    );
+    jumpBtn.classList.toggle('is-disabled', !canJump);
   }
-  card.append(face, body);
-  list.append(card);
+  const cleaned = (conversationMessages || []).filter(
+    (m) => !(m.role === 'user' && isNoiseMemoryUserContent(m.content)),
+  );
+  const hiddenCount = cleaned.filter((m) => m.hiddenAt).length;
+  const visible = cleaned.filter(
+    (m) =>
+      (showHiddenMessages || !m.hiddenAt) &&
+      matchesRoleFilter(m.role === 'user' ? 'user' : 'assistant'),
+  );
+  paintTranscriptMeta(conv, visible.length, hiddenCount);
+  if (!visible.length) {
+    const note = document.createElement('p');
+    note.className = 'saved-session-empty';
+    note.textContent = roleFilter ? tr('roleFilterEmpty') || tr('emptySession') : tr('emptySession');
+    msgs.append(note);
+    restoreScroll(msgs, snap);
+    return;
+  }
+  for (const msg of visible) paintMessageRow(msgs, msg, conv);
+  restoreScroll(msgs, snap);
+}
+
+async function toggleMessageHidden(msg) {
+  if (!msg?.id) return;
+  const nextHidden = msg.hiddenAt ? null : Date.now();
+  const out = await request('memoryPatchMessage', { id: msg.id, hiddenAt: nextHidden });
+  const updated = out?.message || { ...msg, hiddenAt: nextHidden };
+  conversationMessages = (conversationMessages || []).map((m) =>
+    m.id === msg.id ? { ...m, ...updated } : m,
+  );
+  status(nextHidden ? tr('messageHidden') || '已隐藏' : tr('messageRestored') || '已恢复');
+  paintTranscript();
+  persistPanelCache().catch(() => {});
+}
+
+async function renameOpenConversation() {
+  const conv = conversations.find((c) => c.id === openConversationId);
+  if (!conv) return;
+  const current = displayTitle(conv);
+  const next = window.prompt(tr('editTitle') || '修改标题', current);
+  if (next == null) return;
+  const title = String(next).trim();
+  if (!title || title === current) return;
+  try {
+    await request('memoryUpsert', {
+      conversation: {
+        source: conv.source,
+        platform: conv.platform,
+        externalId: conv.externalId,
+        title,
+        sourceUrl: conv.sourceUrl || null,
+      },
+      messages: [],
+    });
+    conv.title = title;
+    status(tr('titleUpdated') || '标题已更新');
+    paintTranscript();
+    paintMemoryResults();
+    persistPanelCache().catch(() => {});
+  } catch {
+    status(tr('failed'));
+  }
+}
+
+function bookmarkErrorStatus(err) {
+  const key = String(err?.message || 'failed');
+  if (key === 'quota') return tr('quota');
+  if (key === 'empty') return tr('empty') || tr('noAnswer') || tr('failed');
+  if (LookonSavedStrings?.en && key in LookonSavedStrings.en) return tr(key);
+  return tr('failed');
+}
+
+/** User-facing FS reauth copy — always names 电脑版 (and product when known). */
+function localReauthStatus(productLabel = '') {
+  const label = String(productLabel || '').trim();
+  if (label) {
+    return fillTpl(tr('agentSummaryNeedReauthNamed') || '{name} 电脑版需要重新授权', {
+      name: label,
+    });
+  }
+  return tr('agentSummaryNeedReauth') || tr('codexStatusNeedAuth') || '电脑版需要重新授权';
+}
+
+/**
+ * Show FS reauth only on 全部 / matching agent rail.
+ * Persist need_auth on the source separately; this only controls the status bar.
+ */
+function statusLocalReauth(productLabel, family = '') {
+  const fam = normalizeMemoryFilter(memoryAgentFilter);
+  const target = familyOfAgentId(family) || '';
+  if (fam !== 'all' && target && fam !== target) return;
+  status(localReauthStatus(productLabel), { force: true, family: target || fam || '' });
+}
+
+/** Product label for a local source type when restoring FS reauth copy. */
+function localReauthProductForType(type) {
+  if (type === 'codex') return 'Codex';
+  if (type === 'claude') return 'Claude Code';
+  if (type === 'workbuddy') return 'WorkBuddy';
+  if (type === 'dsh') return 'DeepSeek Harness';
+  if (type === 'minimax') return 'MiniMax';
+  if (type === 'qwen') return 'Qwen Code';
+  if (type === 'cursor') return 'Cursor';
+  if (type === 'codebuddy') return 'CodeBuddy';
+  return SOURCE_ADAPTERS[type]?.label || type || '';
+}
+
+/**
+ * After web sync / chip clears #savedStatus, restore local FS reauth from need_auth truth.
+ * Only paints when the active rail owns that local source.
+ */
+function restoreLocalReauthStatusForCurrentRail() {
+  const fam = normalizeMemoryFilter(memoryAgentFilter);
+  if (!fam || fam === 'all') return;
+  const types = localTypesForFamily(fam);
+  for (const type of types) {
+    const src = findSourceByType(memorySources, type);
+    if (
+      !src ||
+      !(
+        sourceNeedsHardReauth(src) ||
+        (src.status === 'need_auth' && src.permission === 'denied')
+      )
+    ) {
+      continue;
+    }
+    statusLocalReauth(localReauthProductForType(type), fam);
+    return;
+  }
+}
+
+/**
+ * Map sync/import failures — avoid labeling FS gesture loss as storage-full.
+ * Never use bare「需要重新授权」without naming 电脑版; Claude web permission ≠ FS reauth.
+ */
+function syncErrorStatus(err, { product = '' } = {}) {
+  const name = String(err?.name || '');
+  const key = String(err?.message || 'failed');
+  if (/QuotaExceeded/i.test(name) || /quota/i.test(key) || key === 'quota') return tr('quota');
+  if (
+    name === 'NotAllowedError' ||
+    name === 'SecurityError' ||
+    key === 'need_auth' ||
+    key === 'permission'
+  ) {
+    return localReauthStatus(product);
+  }
+  if (LookonSavedStrings?.en && key in LookonSavedStrings.en) return tr(key);
+  // Sync/import default — never the bookmark storage「操作失败」copy.
+  return tr('agentSyncFailed') || '同步失败，请确认已登录后重试';
+}
+
+/** Drop stale FS「需要重新授权」owned by another rail; keep own-rail / 全部. */
+function clearStaleFsReauthStatus() {
+  const fam = normalizeMemoryFilter(memoryAgentFilter);
+  if (fam === 'all') return;
+  // Owner matches current rail — keep (Codex on chatgpt, Claude Code on claude, …).
+  if (statusOwnerFamily && statusOwnerFamily === fam) return;
+  const s = document.getElementById('savedStatus');
+  if (!s || s.hidden) return;
+  const text = String(s.textContent || '').trim();
+  if (!text) return;
+  const dead = [
+    tr('codexStatusNeedAuth'),
+    tr('codexReauthBanner'),
+    tr('agentSummaryNeedReauth'),
+  ].filter(Boolean);
+  const namedTpl = tr('agentSummaryNeedReauthNamed') || '';
+  const looksNamed =
+    !!namedTpl &&
+    namedTpl.includes('{name}') &&
+    text.includes(namedTpl.split('{name}')[0] || '') &&
+    /电脑版需要重新授权|desktop needs reauth/i.test(text);
+  const looksFs =
+    dead.includes(text) ||
+    looksNamed ||
+    /需要重新授权|re-?auth|电脑版需要|desktop needs reauth/i.test(text);
+  if (looksFs) status('', { force: true });
+}
+
+async function loadDirHandleForSourceType(type) {
+  if (type === 'codex') return loadCodexDirHandle();
+  if (type === 'workbuddy') return loadWbDirHandle();
+  if (type === 'dsh') return loadDshDirHandle();
+  if (type === 'minimax') return loadMmDirHandle();
+  if (type === 'claude') return loadClaudeDirHandle();
+  if (type === 'qwen') return loadQwenDirHandle();
+  if (type === 'cursor') return loadCursorDirHandle();
+  if (type === 'codebuddy') return loadCodebuddyDirHandle();
+  return null;
+}
+
+/** Revive stored folder permission while a click gesture may still be valid. */
+async function revivePermissionForSourceType(type, source = null) {
+  try {
+    const handle =
+      type === 'custom' && source
+        ? await loadCustomDirHandle(source)
+        : await loadDirHandleForSourceType(type);
+    if (!handle || isLikelyDocumentsFolder(handle.name)) return false;
+    return ensureDirPermission(handle, {
+      interactive: true,
+      trackCodex: type === 'codex',
+    });
+  } catch {
+    return false;
+  }
+}
+
+function threadExportLines(conv, messages) {
+  const lines = [];
+  if (conv) lines.push(`# ${displayTitle(conv)}`, '');
+  for (const msg of messages || []) {
+    if (msg.hiddenAt && !showHiddenMessages) continue;
+    if (msg.role === 'user' && isNoiseMemoryUserContent(msg.content)) continue;
+    lines.push(`## ${memoryRoleShort(conv, msg.role)}`, String(msg.content || '').trim(), '');
+  }
+  return lines;
+}
+
+const POINTER_BOOKMARK_PLATS = new Set([
+  'kimi',
+  'chatgpt',
+  'gemini',
+  'deepseek',
+  'doubao',
+  'yuanbao',
+  'workbuddy',
+  'minimax',
+  'perplexity',
+]);
+
+function visibleThreadMessages(messages) {
+  return (messages || []).filter(
+    (m) => !(m.role === 'user' && isNoiseMemoryUserContent(m.content)) && !m.hiddenAt,
+  );
+}
+
+/** Split a thread into Q→A turn bookmarks (one record per assistant reply). */
+function buildTurnBookmarkRecords(conv, messages) {
+  if (!conv) return [];
+  const visible = visibleThreadMessages(messages);
+  if (!visible.length) return [];
+  const url = String(conv.sourceUrl || '').trim();
+  const hasWeb = /^https?:\/\//i.test(url);
+  const plat = String(conv.platform || '');
+  const pointerOk = hasWeb && POINTER_BOOKMARK_PLATS.has(plat);
+  const title = displayTitle(conv);
+  const turns = [];
+  let pendingQ = '';
+  let pendingQId = null;
+  for (const msg of visible) {
+    if (msg.role === 'user') {
+      pendingQ = String(msg.content || '');
+      pendingQId = msg.id || null;
+      continue;
+    }
+    if (msg.role !== 'assistant') continue;
+    const answer = String(msg.content || '').trim();
+    if (!answer) continue;
+    const question = String(pendingQ || title).trim();
+    turns.push({
+      platform: pointerOk ? plat : 'selection',
+      kind: pointerOk ? 'pointer' : 'text',
+      url: hasWeb ? url : '',
+      title,
+      conversationId: conv.id || null,
+      messageId: msg.id || pendingQId || null,
+      question: question.slice(0, 500),
+      answer: pointerOk ? answer.slice(0, 280) : answer.slice(0, 8000),
+      dims: { turn: turns.length + 1, chars: answer.length },
+    });
+    pendingQ = '';
+    pendingQId = null;
+  }
+  // User-only thread: still keep one bookmark so the folder is not empty.
+  if (!turns.length && pendingQ.trim()) {
+    turns.push({
+      platform: 'selection',
+      kind: 'text',
+      url: hasWeb ? url : '',
+      title,
+      conversationId: conv.id || null,
+      messageId: pendingQId,
+      question: pendingQ.slice(0, 500),
+      answer: pendingQ.slice(0, 8000),
+      dims: { turn: 1, chars: pendingQ.length },
+    });
+  }
+  return turns;
+}
+
+/** Find or create a folder named after the conversation title. */
+async function ensureConversationFolder(conv) {
+  const title = clipText(displayTitle(conv), 80) || tr('chatTitle') || '会话';
+  const url = String(conv?.sourceUrl || '').trim();
+  let folder = null;
+  if (url && typeof LookonSavedCore.sameChatUrl === 'function') {
+    folder = folders.find((f) => LookonSavedCore.sameChatUrl(f.sourceUrl, url)) || null;
+  }
+  if (!folder) {
+    const want = title.trim().toLowerCase();
+    folder =
+      folders.find((f) => String(f.title || '').trim().toLowerCase() === want) || null;
+  }
+  if (folder) return folder;
+  const out = await request('createFolder', {
+    folder: { title, sourceUrl: /^https?:\/\//i.test(url) ? url : null },
+  });
+  folder = out?.folder || null;
+  if (folder) folders = [folder, ...folders.filter((f) => f.id !== folder.id)];
+  return folder;
+}
+
+/** Bookmark one conversation into its own titled folder (one row per turn). */
+async function bookmarkConversationIntoFolder(conv, messages) {
+  const turns = buildTurnBookmarkRecords(conv, messages);
+  if (!turns.length) return { added: 0, skipped: 0, folder: null };
+  const folder = await ensureConversationFolder(conv);
+  if (!folder?.id) throw Error('failed');
+  const out = await request('saveBatch', { records: turns, folderId: folder.id });
+  return {
+    added: Number(out?.added) || 0,
+    skipped: Number(out?.skipped) || 0,
+    folder,
+    records: out?.records || [],
+  };
+}
+
+async function afterBookmarkSaved(out) {
+  status(out?.duplicate ? tr('duplicate') || '已收藏过' : tr('success') || '已收藏');
+  if (out?.record?.id) {
+    records = [out.record, ...records.filter((r) => r.id !== out.record.id)];
+  }
+  try {
+    const list = await request('list');
+    records = list.records || records;
+    folders = list.folders || folders;
+    listFingerprint = bookmarkListFingerprint(records, folders);
+    await persistPanelCache();
+  } catch {
+    /* ignore */
+  }
+  if (viewMode === 'bookmarks') {
+    paintLabels();
+    paintTabs();
+    paintResults();
+  }
+}
+
+async function copyOpenThread() {
+  const conv = conversations.find((c) => c.id === openConversationId);
+  const lines = threadExportLines(conv, conversationMessages);
+  try {
+    await copyText(lines.join('\n').trim());
+    status(tr('copied') || '已复制');
+  } catch {
+    status(tr('copyFailed') || '复制失败');
+  }
+}
+
+/** Title-bar bookmark: create titled folder + one「单条收藏」per turn. */
+async function bookmarkOpenThread() {
+  const conv = conversations.find((c) => c.id === openConversationId);
+  if (!conv) return;
+  const turns = buildTurnBookmarkRecords(conv, conversationMessages);
+  if (!turns.length) {
+    status(tr('noAnswer') || tr('failed'));
+    return;
+  }
+  try {
+    status(tr('saving') || '正在保存…');
+    const out = await bookmarkConversationIntoFolder(conv, conversationMessages);
+    try {
+      const list = await request('list');
+      records = list.records || records;
+      folders = list.folders || folders;
+      listFingerprint = bookmarkListFingerprint(records, folders);
+      await persistPanelCache();
+    } catch {
+      /* ignore */
+    }
+    const summary = fillTpl(tr('batchSaved') || '已收藏 {added} 条', {
+      added: out.added || 0,
+    });
+    status(
+      out.skipped
+        ? `${summary} · ${tr('duplicate') || '已收藏过'} ${out.skipped}`
+        : summary,
+    );
+    if (viewMode === 'bookmarks') {
+      openFolderId = out.folder?.id || openFolderId;
+      paintLabels();
+      paintTabs();
+      paintResults();
+    }
+  } catch (err) {
+    status(bookmarkErrorStatus(err));
+  }
+}
+
+/** One-click: each visible session → own folder, turns as rows. */
+async function bookmarkAllVisibleConversations() {
+  const rows = filteredConversations();
+  if (!rows.length) {
+    status(tr('emptyMemory') || tr('empty') || '暂无会话');
+    return;
+  }
+  const n = rows.length;
+  const tip = fillTpl(tr('saveAll') || '收藏全部', {}) + ` (${n})？`;
+  if (!window.confirm(tip)) return;
+  const btn = document.getElementById('btnSavedHeroBookmarkAll');
+  if (btn) btn.disabled = true;
+  status(tr('saving') || '正在保存…');
+  setImportChip({
+    text: `${tr('saving') || '正在保存…'} 0/${n}`,
+    ratio: 0.05,
+    forceShow: true,
+  });
+  let added = 0;
+  let skipped = 0;
+  let empty = 0;
+  let foldersMade = 0;
+  try {
+    for (let i = 0; i < rows.length; i++) {
+      const conv = rows[i];
+      try {
+        const msgs = await request('memoryMessages', { id: conv.id });
+        const before = folders.length;
+        const out = await bookmarkConversationIntoFolder(conv, msgs.messages || []);
+        if (!out.added && !out.skipped) empty += 1;
+        added += out.added;
+        skipped += out.skipped;
+        if (folders.length > before) foldersMade += 1;
+      } catch {
+        empty += 1;
+      }
+      if (i % 2 === 0 || i === rows.length - 1) {
+        setImportChip({
+          text: `${tr('saving') || '正在保存…'} ${i + 1}/${n}`,
+          ratio: (i + 1) / Math.max(1, n),
+        });
+      }
+    }
+    try {
+      const list = await request('list');
+      records = list.records || records;
+      folders = list.folders || folders;
+      listFingerprint = bookmarkListFingerprint(records, folders);
+      await persistPanelCache();
+    } catch {
+      /* ignore */
+    }
+    if (!added && !skipped) {
+      status(tr('noAnswer') || tr('failed'));
+      setImportChip({ text: tr('failed'), ratio: 1, done: true });
+      return;
+    }
+    const summary = fillTpl(tr('batchSaved') || '已收藏 {added} 条', { added });
+    const extra = [
+      foldersMade ? `文件夹 ${foldersMade}` : '',
+      skipped ? `${tr('duplicate') || '已收藏过'} ${skipped}` : '',
+      empty ? `空 ${empty}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    status(extra ? `${summary} · ${extra}` : summary);
+    setImportChip({ text: summary, ratio: 1, done: true, forceShow: true });
+  } catch (err) {
+    status(bookmarkErrorStatus(err));
+    setImportChip({ text: bookmarkErrorStatus(err), ratio: 1, done: true });
+  } finally {
+    if (btn) btn.disabled = false;
+    paintHeroSourceActions();
+  }
+}
+
+async function bookmarkMemoryMessage(conv, msg) {
+  if (!conv || !msg) return;
+  const siblings = conversationMessages || [];
+  let question = '';
+  if (msg.role === 'assistant') {
+    const idx = siblings.findIndex((m) => m.id === msg.id);
+    for (let i = idx - 1; i >= 0; i--) {
+      if (siblings[i].role === 'user' && !isNoiseMemoryUserContent(siblings[i].content)) {
+        question = siblings[i].content;
+        break;
+      }
+    }
+  } else {
+    question = msg.content;
+  }
+  const answer = msg.role === 'assistant' ? msg.content : '';
+  const url = String(conv.sourceUrl || '').trim();
+  const hasWeb = /^https?:\/\//i.test(url);
+  const plat = String(conv.platform || '');
+  const pointerOk = hasWeb && POINTER_BOOKMARK_PLATS.has(plat);
+  try {
+    status(tr('saving') || '正在保存…');
+    const folder = await ensureConversationFolder(conv);
+    const out = await request('save', {
+      record: {
+        platform: pointerOk ? plat : 'selection',
+        kind: pointerOk ? 'pointer' : 'text',
+        role: msg.role === 'user' ? 'user' : 'assistant',
+        url: hasWeb ? url : '',
+        title: displayTitle(conv),
+        conversationId: conv.id || null,
+        messageId: msg.id || null,
+        question: String(question || displayTitle(conv)).slice(0, 500),
+        answer: String(answer || msg.content || '').slice(0, pointerOk ? 280 : 8000),
+        quote: String(msg.content || '').slice(0, 280),
+        folderId: folder?.id || null,
+      },
+    });
+    await afterBookmarkSaved(out);
+  } catch (err) {
+    status(bookmarkErrorStatus(err));
+  }
+}
+
+async function jumpOpenTranscript() {
+  const conv = conversations.find((c) => c.id === openConversationId);
+  const url = String(conv?.sourceUrl || '');
+  if (!/^https?:\/\//i.test(url)) {
+    status(tr('missing') || tr('jumpFailed') || '本地会话无网页原链接');
+    return;
+  }
+  try {
+    await chrome.tabs.create({ url });
+  } catch {
+    status(tr('jumpFailed') || '打开失败');
+  }
+}
+
+function paintSessionList() {
+  const list = document.getElementById('savedSessionList');
+  if (!list) return;
+  const snap = captureScroll(list);
+  list.replaceChildren();
+  const rows = filteredConversations();
+  if (!rows.length) {
+    if (shouldShowMemoryOnboard()) {
+      // First-visit banner already guides; keep the rail quiet.
+    } else {
+      const note = document.createElement('p');
+      note.className = 'saved-session-empty';
+      note.textContent = emptyMemoryHint();
+      list.append(note);
+      {
+        const cta = document.createElement('button');
+        cta.type = 'button';
+        cta.className = 'saved-sources-btn is-agent is-primary saved-memory-empty-cta';
+        cta.textContent = tr('agentManageTitle') || tr('sourcesAdd');
+        cta.addEventListener('click', () => openManage({ openPicker: true }));
+        list.append(cta);
+      }
+    }
+  } else {
+    for (const conv of rows) paintSessionItem(list, conv);
+  }
+  restoreScroll(list, snap);
+}
+
+function paintMemoryResults({ preserveTranscript = false } = {}) {
+  paintSessionList();
+  if (!preserveTranscript) paintTranscript();
+  paintHeroSourceActions();
+}
+
+async function deleteOpenConversation() {
+  if (!openConversationId) return;
+  if (!confirm(tr('confirmDeleteSession'))) return;
+  try {
+    await request('memoryDelete', { id: openConversationId });
+    openConversationId = null;
+    conversationMessages = [];
+    await refresh();
+  } catch {
+    status(tr('failed'));
+  }
 }
 
 function paintResults() {
+  if (viewMode === 'memory') {
+    paintMemoryResults();
+    return;
+  }
   const list = document.getElementById('savedResults');
   if (!list) return;
   list.replaceChildren();
+  const openBm = openBookmarkId ? records.find((r) => r.id === openBookmarkId) : null;
+  if (openBookmarkId && !openBm) openBookmarkId = null;
   const openFolder = openFolderId ? folderById(openFolderId) : null;
-  if (openFolder) paintFolderChrome(list, openFolder);
+  const drillOpen = !!(openBm || openFolder);
+  document.getElementById('sheetSaved')?.classList.toggle('is-folder-open', drillOpen);
+  document.querySelector('#sheetSaved .saved-body')?.classList.toggle('is-folder-open', drillOpen);
+  if (openBm) {
+    paintBookmarkDetail(list, openBm);
+    return;
+  }
+  if (openFolder) {
+    paintFolderStage(list, openFolder);
+    return;
+  }
   const folderRows = filteredFolders();
   const matches = filteredRecords();
   if (!folderRows.length && !matches.length) {
     const note = document.createElement('p');
     note.className = 'sheet-note';
-    note.textContent = openFolderId ? tr('emptyFolder') : tr('empty');
+    note.textContent = tr('empty');
     list.append(note);
     return;
   }
-  for (const folder of folderRows) paintFolderRow(list, folder);
-  for (const record of matches) paintRecordCard(list, record);
+  // Root bookmarks: folders on top, then a reader column + right TOC for entries.
+  const stage = document.createElement('div');
+  stage.className = 'saved-reader-stage';
+  if (folderRows.length) {
+    const folderBlock = document.createElement('div');
+    folderBlock.className = 'saved-reader-folders';
+    for (const folder of folderRows) paintFolderRow(folderBlock, folder);
+    stage.append(folderBlock);
+  }
+  if (matches.length) {
+    const main = document.createElement('div');
+    main.className = 'saved-folder-main saved-reader-main';
+    const scroll = document.createElement('div');
+    scroll.className = 'saved-folder-scroll saved-scroll';
+    for (const record of matches) paintRecordCard(scroll, record);
+    paintBookmarkRail(main, scroll, matches);
+    stage.append(main);
+  }
+  list.append(stage);
 }
 
-async function refresh() {
+function memoryListFingerprint(rows) {
+  return (rows || [])
+    .map(
+      (c) =>
+        `${c.id}:${c.updatedAt || 0}:${c.messageCount ?? ''}:${c.importStatus || ''}:${c.title || ''}`,
+    )
+    .join('|');
+}
+
+function bookmarkListFingerprint(recs, folds) {
+  return `${(folds || []).map((f) => `${f.id}:${f.name || ''}`).join(',')}|${(recs || [])
+    .map((r) => `${r.id}:${r.savedAt || 0}:${r.folderId || ''}`)
+    .join('|')}`;
+}
+
+function convMessagesFingerprint(id, conv) {
+  return `${id || ''}:${conv?.updatedAt || 0}:${conv?.messageCount ?? ''}`;
+}
+
+async function hydrateFromCache() {
+  try {
+    const data = await chrome.storage.local.get([
+      PANEL_CACHE_KEY,
+      BOOKMARK_MIRROR_KEY,
+      MEMORY_MIRROR_KEY,
+    ]);
+    const cache = data[PANEL_CACHE_KEY];
+    if (viewMode === 'memory') {
+      const panelSnap = Array.isArray(cache?.memory?.conversations) ? cache.memory : null;
+      const mirrorSnap = Array.isArray(data[MEMORY_MIRROR_KEY]?.conversations)
+        ? { conversations: data[MEMORY_MIRROR_KEY].conversations }
+        : null;
+      const snap = panelSnap || mirrorSnap;
+      if (!snap) return false;
+      conversations = snap.conversations;
+      listFingerprint = memoryListFingerprint(conversations);
+      if (
+        panelSnap?.openConversationId &&
+        conversations.some((c) => c.id === panelSnap.openConversationId)
+      ) {
+        openConversationId = panelSnap.openConversationId;
+        conversationMessages = Array.isArray(panelSnap.messages) ? panelSnap.messages : [];
+        const conv = conversations.find((c) => c.id === openConversationId);
+        openConvMsgFp = convMessagesFingerprint(openConversationId, conv);
+      }
+      return true;
+    }
+    const mir = data[BOOKMARK_MIRROR_KEY];
+    const snap = Array.isArray(cache?.bookmarks?.records) ? cache.bookmarks : mir;
+    if (!Array.isArray(snap?.records)) return false;
+    records = snap.records;
+    folders = Array.isArray(snap.folders) ? snap.folders : [];
+    listFingerprint = bookmarkListFingerprint(records, folders);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function persistPanelCache() {
+  try {
+    const prev = (await chrome.storage.local.get(PANEL_CACHE_KEY))[PANEL_CACHE_KEY] || {};
+    const next = {
+      at: Date.now(),
+      memory: prev.memory || { conversations: [] },
+      bookmarks: prev.bookmarks || { records: [], folders: [] },
+    };
+    if (viewMode === 'memory') {
+      const msgs = openConversationId ? conversationMessages.slice(-MAX_CACHED_MESSAGES) : [];
+      next.memory = {
+        conversations,
+        openConversationId: openConversationId || null,
+        messages: msgs,
+      };
+    } else {
+      next.bookmarks = { records, folders };
+    }
+    await chrome.storage.local.set({ [PANEL_CACHE_KEY]: next });
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
+
+function schedulePanelSync({ focusBookmarkId = null, showProgress = false } = {}) {
+  if (panelSyncBusy) {
+    panelSyncQueued = true;
+    return;
+  }
+  panelSyncBusy = true;
+  void (async () => {
+    const showChip = showProgress && !importBusy;
+    let midTimer = 0;
+    try {
+      if (showChip) {
+        setImportChip({ text: tr('panelUpdating'), ratio: 0.18, forceShow: true });
+        midTimer = setTimeout(() => {
+          if (!importBusy) setImportChip({ text: tr('panelUpdating'), ratio: 0.55 });
+        }, 380);
+      }
+      await refresh({ soft: true });
+      if (focusBookmarkId && viewMode === 'bookmarks') {
+        const row = records.find((r) => r.id === focusBookmarkId);
+        if (row?.folderId && row.folderId !== openFolderId) {
+          openFolderId = row.folderId;
+          paintLabels();
+          paintResults();
+        }
+      }
+      if (showChip && !importBusy) {
+        setImportChip({ text: tr('panelUpdated'), ratio: 1, done: true });
+      }
+    } catch (e) {
+      const msg = syncErrorStatus(e);
+      if (showChip && !importBusy) {
+        setImportChip({ text: msg, ratio: 1, done: true });
+      } else {
+        status(msg, { force: true });
+      }
+    } finally {
+      clearTimeout(midTimer);
+      panelSyncBusy = false;
+      if (panelSyncQueued) {
+        panelSyncQueued = false;
+        schedulePanelSync({ showProgress: false });
+      }
+    }
+  })();
+}
+
+async function openConversation(id) {
+  const reuse = openConvMsgFp.startsWith(`${id}:`) && conversationMessages.length > 0;
+  if (openConversationId !== id) showHiddenMessages = false;
+  openConversationId = id;
+  focusId = null;
+  if (!reuse) conversationMessages = [];
+  paintLabels();
+  paintMemoryResults();
+  // Keep the selected row visible in long lists (selection paint alone is easy to lose).
+  requestAnimationFrame(() => scrollOpenSessionIntoView({ smooth: true }));
+  if (!reuse) status(tr('loading'));
+  try {
+    const out = await request('memoryMessages', { id });
+    conversationMessages = out.messages || [];
+    const conv = conversations.find((c) => c.id === id);
+    openConvMsgFp = convMessagesFingerprint(id, conv);
+    // Repair noisy titles from older imports (environment_context as title).
+    const pick = globalThis.LookonCodexImport?.pickSessionTitle;
+    if (conv && pick && /environment_context/i.test(String(conv.title || ''))) {
+      const nextTitle = pick(conversationMessages, conv.externalId || '');
+      if (nextTitle && nextTitle !== conv.title) {
+        try {
+          await request('memoryUpsert', {
+            conversation: {
+              source: conv.source,
+              platform: conv.platform,
+              externalId: conv.externalId,
+              title: nextTitle,
+              sourceUrl: conv.sourceUrl || null,
+            },
+            messages: [],
+          });
+          conv.title = nextTitle;
+        } catch {
+          /* keep old title */
+        }
+      }
+    }
+    status('');
+    paintMemoryResults();
+    void persistPanelCache();
+  } catch (err) {
+    // Keep cached transcript visible; don't scare with the storage-quota copy.
+    status(syncErrorStatus(err), { force: true });
+  }
+}
+
+async function refresh({ soft = false } = {}) {
   const version = ++renderVersion;
+  if (viewMode === 'memory') {
+    const [listOut, st] = await Promise.all([
+      request('memoryList', { query: '' }),
+      request('status').catch(() => ({})),
+    ]);
+    if (version !== renderVersion) return;
+    conversations = listOut.conversations || [];
+    if (typeof st.autoWebMemory === 'boolean') autoWebMemory = st.autoWebMemory;
+    if (openConversationId && !conversations.some((c) => c.id === openConversationId)) {
+      openConversationId = null;
+      conversationMessages = [];
+      openConvMsgFp = '';
+    }
+    if (
+      openConversationId &&
+      !conversations.some((c) => c.id === openConversationId && conversationMatchesFilter(c))
+    ) {
+      openConversationId = null;
+      conversationMessages = [];
+      openConvMsgFp = '';
+    }
+    const nextFp = memoryListFingerprint(conversations);
+    const listChanged = nextFp !== listFingerprint;
+    listFingerprint = nextFp;
+    let msgsChanged = false;
+    if (openConversationId) {
+      const conv = conversations.find((c) => c.id === openConversationId);
+      const msgFp = convMessagesFingerprint(openConversationId, conv);
+      const needMsgs = !soft || msgFp !== openConvMsgFp || !conversationMessages.length;
+      if (needMsgs) {
+        const msgs = await request('memoryMessages', { id: openConversationId });
+        if (version !== renderVersion) return;
+        conversationMessages = msgs.messages || [];
+        openConvMsgFp = msgFp;
+        msgsChanged = true;
+      }
+    }
+    // soft + unchanged → keep cached paint; only refresh when data actually moved.
+    // Soft list growth (import) must not rebuild the open transcript — that reset
+    // scrollTop and felt like a locked scrollbar while reading.
+    if (!soft || listChanged) {
+      await refreshSourceConversationCounts().catch(() => {});
+      paintLabels();
+      paintAgentTabs();
+      if (viewMode === 'memory' && soft && openConversationId && !msgsChanged) {
+        paintMemoryResults({ preserveTranscript: true });
+      } else {
+        paintResults();
+      }
+    } else if (msgsChanged) {
+      paintTranscript({ preserveScroll: soft });
+      paintHeroSourceActions();
+    }
+    if (!soft || listChanged) await paintStorageUsage();
+    await persistPanelCache();
+    return;
+  }
   const out = await request('list');
   if (version !== renderVersion) return;
   records = out.records || [];
   folders = out.folders || [];
   if (openFolderId && !folderById(openFolderId)) openFolderId = null;
-  paintLabels();
-  paintTabs();
-  paintResults();
-  await paintStorageUsage();
+  const nextFp = bookmarkListFingerprint(records, folders);
+  const listChanged = nextFp !== listFingerprint;
+  listFingerprint = nextFp;
+  if (!soft || listChanged) {
+    paintLabels();
+    paintTabs();
+    paintResults();
+    await paintStorageUsage();
+  }
+  await persistPanelCache();
 }
 
-async function open(id) {
+const CODEX_DIR_DB = 'lookon-fs-handles';
+/** Bump key/id whenever Documents gets sticky in Chrome's folder picker memory. */
+const CODEX_DIR_KEY = 'codex-sessions-v3';
+const CODEX_PICKER_ID = 'lookon-codex-sessions-v3';
+const WB_DIR_KEY = 'workbuddy-projects-v1';
+const WB_PICKER_ID = 'lookon-workbuddy-projects-v1';
+const DSH_DIR_KEY = 'dsh-sessions-v1';
+const DSH_PICKER_ID = 'lookon-dsh-sessions-v1';
+const MM_DIR_KEY = 'minimax-sessions-v1';
+const MM_PICKER_ID = 'lookon-minimax-sessions-v1';
+let codexDirName = '';
+let wbDirName = '';
+let dshDirName = '';
+let mmDirName = '';
+
+/** Path hint kept for advanced/debug only — not shown as primary UX. */
+function codexSessionsPathHint() {
+  return '%USERPROFILE%\\.codex\\sessions';
+}
+
+function formatCodexSyncAgo(ts) {
+  const t = Number(ts) || 0;
+  if (!t) return '';
+  const sec = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  if (sec < 90) return tr('codexSyncJustNow');
+  if (sec < 3600) return fillTpl(tr('codexSyncMinutesAgo'), { n: Math.floor(sec / 60) });
+  if (sec < 86400) return fillTpl(tr('codexSyncHoursAgo'), { n: Math.floor(sec / 3600) });
+  return fillTpl(tr('codexSyncDaysAgo'), { n: Math.floor(sec / 86400) });
+}
+
+function paintCodexSourceStatus() {
+  /* Unified summary lives in paintSourcesCenter. */
+}
+
+function paintCodexReauthBanner() {
+  const banner = document.getElementById('savedCodexReauth');
+  if (!banner) return;
+  const fam = normalizeMemoryFilter(memoryAgentFilter);
+  // Codex folder reauth only on 全部 / ChatGPT rails.
+  if (fam !== 'all' && fam !== 'chatgpt') {
+    banner.hidden = true;
+    paintClaudeSyncBanner();
+    return;
+  }
+  const codex = findSourceByType(memorySources, 'codex');
+  const linked = !!(codex?.displayName || codexDirName);
+  // Only hard deny / persisted needsReauth. Soft "awaiting click gesture" must NOT
+  // show the banner — that was the endless「又要重新授权」false alarm.
+  const hard =
+    !!codexSource.needsReauth ||
+    codexSource.permission === 'denied' ||
+    (!!codex?.needsReauth && codex?.permission === 'denied');
+  banner.hidden = !(viewMode === 'memory' && linked && hard);
+  paintClaudeSyncBanner();
+}
+
+/** Claude empty-state CTA (hero sync covers re-sync after sessions exist). */
+function paintClaudeSyncBanner({ forceShow = false } = {}) {
+  const banner = document.getElementById('savedClaudeSyncBanner');
+  const btn = document.getElementById('btnClaudeSyncBanner');
+  if (!banner) return;
+  const onClaude =
+    viewMode === 'memory' && normalizeMemoryFilter(memoryAgentFilter) === 'claude';
+  const hasClaudeSessions = (conversations || []).some(
+    (c) => familyOfAgentId(c?.platform) === 'claude',
+  );
+  const chip = document.getElementById('savedImportChip');
+  const chipBusy = !!(chip && !chip.hidden);
+  // Hide after sync / while progress chip is up — avoid stacked twin cards.
+  banner.hidden = !onClaude || chipBusy || (!forceShow && hasClaudeSessions);
+  if (btn) {
+    btn.textContent = tr('claudeSyncBanner') || tr('sourcesSyncNow') || '同步 Claude 会话';
+  }
+  // Drop foreign FS reauth; restore Claude Code need_auth truth for this rail.
+  if (onClaude) {
+    clearStaleFsReauthStatus();
+    restoreLocalReauthStatusForCurrentRail();
+  }
+}
+
+/** Gemini empty-state CTA for explicit RPC history import (not quiet DOM sync). */
+function paintGeminiImportBanner({ forceShow = false } = {}) {
+  const banner = document.getElementById('savedGeminiImportBanner');
+  const btn = document.getElementById('btnGeminiImportBanner');
+  if (!banner) return;
+  const onGemini =
+    viewMode === 'memory' && normalizeMemoryFilter(memoryAgentFilter) === 'gemini';
+  const hasGeminiSessions = (conversations || []).some(
+    (c) => familyOfAgentId(c?.platform) === 'gemini',
+  );
+  const chip = document.getElementById('savedImportChip');
+  const chipBusy = !!(chip && !chip.hidden);
+  banner.hidden = !onGemini || chipBusy || (!forceShow && hasGeminiSessions);
+  if (btn) {
+    btn.textContent =
+      tr('geminiImportBanner') || tr('geminiImportHistory') || '导入 Gemini 历史';
+  }
+  if (onGemini) clearStaleFsReauthStatus();
+}
+
+function countConversationsForSource(source) {
+  const adapter = getSourceAdapter(source?.type);
+  const platforms = new Set();
+  if (source?.platform) platforms.add(source.platform);
+  if (adapter?.platform) platforms.add(adapter.platform);
+  if (!platforms.size) return Number(source?.conversationCount) || 0;
+  let n = 0;
+  for (const c of conversations || []) {
+    // Local jsonl ingest only — web DOM upserts are not this source's count.
+    if (c?.source === 'web') continue;
+    if (platforms.has(c?.platform)) n += 1;
+  }
+  return n || Number(source?.conversationCount) || 0;
+}
+
+function sourceNeedsHardReauth(source) {
+  return !!(source?.needsReauth && source?.permission === 'denied');
+}
+
+function sourceStatusClass(source) {
+  if (source?.status === 'error' || source?.error) return 'is-err';
+  if (sourceNeedsHardReauth(source) || (source?.status === 'need_auth' && source?.permission === 'denied')) {
+    return 'is-warn';
+  }
+  if (source?.status === 'syncing' || (importBusy && source?.displayName)) return 'is-warn';
+  if (source?.displayName || source?.status === 'connected') return 'is-ok';
+  return '';
+}
+
+function sourceStatusLabel(source) {
+  if (sourceNeedsHardReauth(source) || (source?.status === 'need_auth' && source?.permission === 'denied')) {
+    const name =
+      String(source?.displayName || '').trim() ||
+      String(SOURCE_ADAPTERS[source?.type]?.label || source?.type || '').trim();
+    return localReauthStatus(name);
+  }
+  if (source?.status === 'syncing' || (importBusy && source?.displayName)) return tr('codexStatusSyncing');
+  if (source?.error || source?.status === 'error') {
+    return fillTpl(tr('codexStatusError'), { error: String(source.error || 'error') });
+  }
+  return tr('sourcesStatusConnected');
+}
+
+function currentFamilySourcesView() {
+  return buildFamilySourcesView({
+    memorySources,
+    conversations,
+    webRuntime: webAgentRuntime,
+    visitedAgents,
+    pinnedAgents,
+    autoWebMemory,
+    familyOf: (p) => familyOfPlatform(p, (id) => !!MEMORY_AGENT_FAMILIES[id]),
+  });
+}
+
+function agentRowToneClass(tone) {
+  if (tone === 'warn') return 'is-warn';
+  if (tone === 'err') return 'is-err';
+  if (tone === 'ok') return 'is-ok';
+  return '';
+}
+
+function renderAgentDetail(row) {
+  const parts = [];
+  if (row.web) {
+    const sub = fillTpl(tr('agentWebChannelSub') || '浏览 {name} 时自动保存', {
+      name: row.name,
+    });
+    const webActs = [
+      `<button type="button" class="saved-sources-btn is-agent" data-agent-open-web="${escapeHtml(row.family)}">${escapeHtml(tr('agentActionOpenSite') || '打开网站')}</button>`,
+    ];
+    if (row.family === 'gemini') {
+      webActs.push(
+        `<button type="button" class="saved-sources-btn is-agent is-primary" data-agent-gemini-import="1">${escapeHtml(tr('geminiImportHistory') || '导入历史')}</button>`,
+      );
+    }
+    parts.push(`<div class="saved-agent-channel" data-channel="web">
+      <div class="saved-agent-channel-main">
+        <p class="saved-agent-channel-title">${escapeHtml(tr('agentWebChannelTitle') || '网页会话')}</p>
+        <p class="saved-agent-channel-sub">${escapeHtml(sub)}</p>
+      </div>
+      <div class="saved-agent-channel-acts">${webActs.join('')}</div>
+    </div>`);
+  }
+  for (const local of row.locals || []) {
+    const src = local.source;
+    const ago = formatCodexSyncAgo(src?.lastSyncAt);
+    const customName = src?.name && src.name !== local.adapter?.defaultName ? src.name : '';
+    const title = customName || (
+      src?.type === 'codex'
+        ? tr('agentLocalCodexTitle') || 'Codex 会话'
+        : src?.type === 'claude'
+          ? tr('agentLocalClaudeTitle') || 'Claude Code'
+          : local.name || tr('agentLocalChannelTitle') || '电脑版会话'
+    );
+    const connectedMeta = local.connected
+      ? fillTpl(tr('agentLocalChannelConnected') || '已连接 · 最近更新 {ago}', {
+          ago: ago || '—',
+        })
+      : tr('agentSummaryCatalogConnect') || '';
+    const reauth = sourceNeedsHardReauth(src);
+    const path = sourcePath(src);
+    const auto = src?.autoSync !== false;
+    const command = (act, key, attrs = '') =>
+      `<button type="button" data-source-act-inline="${act}" ${attrs}>${escapeHtml(tr(key))}</button>`;
+    const controls = local.connected || reauth
+      ? `${path ? `<p class="saved-agent-path"><span title="${escapeHtml(path)}">${escapeHtml(path)}</span>${command('copyPath', 'copyCodexPath')}</p>` : ''}
+        <div class="saved-agent-cmd">
+          <div class="saved-agent-cmd-row is-sync">
+            ${command(reauth ? 'reauth' : 'sync', reauth ? 'agentActionReauth' : 'sourcesSyncNow', 'class="saved-sources-btn is-agent is-primary"')}
+            ${command('toggleAuto', auto ? 'sourcesPauseAuto' : 'sourcesResumeAuto', `class="saved-agent-switch" aria-label="${escapeHtml(tr('agentAutoSync'))}" aria-pressed="${auto}"`)}
+          </div>
+          <div class="saved-agent-cmd-row is-folder">${command('changeDir', 'codexChangeDir')}${command('importFiles', 'sourcesImportFiles')}</div>
+          <div class="saved-agent-cmd-row is-manage">
+            ${command('rename', 'sourcesRename')}
+            <button type="button" data-agent-view-chats="${escapeHtml(row.family)}">${escapeHtml(tr('agentViewChats'))}</button>
+            ${command('disconnect', 'sourcesDisconnect', 'class="is-danger"')}
+          </div>
+        </div>`
+      : `<button type="button" class="saved-sources-btn is-agent is-primary" data-agent-connect="${escapeHtml(row.family)}" data-source-type="${escapeHtml(local.type || '')}">${escapeHtml(tr('agentActionConnect'))}</button>`;
+    parts.push(`<div class="saved-agent-channel is-local" data-channel="local" data-source-id="${escapeHtml(local.sourceId)}">
+      <div class="saved-agent-channel-main">
+        <p class="saved-agent-channel-title">${escapeHtml(title)}</p>
+        <p class="saved-agent-channel-sub">${escapeHtml(reauth ? tr('agentActionReauth') : connectedMeta)}</p>
+      </div>
+      ${controls}
+    </div>`);
+  }
+  // Offer connect when family supports local but no local channel row yet.
+  // Cursor / CodeBuddy no longer advertise「连接电脑版」.
+  const localTypes = LOCAL_CONNECT_RETIRED.has(row.family)
+    ? []
+    : localTypesForFamily(row.family);
+  if (localTypes.length && !(row.locals || []).length) {
+    const type = localTypes[0];
+    const title =
+      type === 'codex'
+        ? tr('agentLocalCodexTitle') || 'Codex 会话'
+        : type === 'claude'
+          ? tr('agentLocalClaudeTitle') || 'Claude Code'
+          : tr('agentLocalChannelTitle') || '电脑版会话';
+    parts.push(`<div class="saved-agent-channel" data-channel="local-empty">
+      <div class="saved-agent-channel-main">
+        <p class="saved-agent-channel-title">${escapeHtml(title)}</p>
+        <p class="saved-agent-channel-sub">${escapeHtml(tr('agentConnectDedupHint') || '')}</p>
+      </div>
+      <button type="button" class="saved-sources-btn is-agent is-primary" data-agent-connect="${escapeHtml(row.family)}" data-source-type="${escapeHtml(type)}">${escapeHtml(tr('agentActionConnect') || '连接电脑版')}</button>
+    </div>`);
+  }
+  return parts.join('');
+}
+
+function geminiAgentImportMetaLine() {
+  const p = geminiLocalImportProgress(conversations);
+  if (p.discovered < 1) return '';
+  if (p.pending > 0) {
+    return fillTpl(
+      tr('geminiImportAgentPending') ||
+        '已保存 {imported}/{discovered} 个对话，还剩 {pending} 个（可关闭面板，后台会继续）',
+      p,
+    );
+  }
+  return fillTpl(tr('geminiImportAgentDone') || '已保存 {imported} 个对话', p);
+}
+
+function agentCardSummary(row) {
+  let summary = formatAgentSummaryText(row.summary, tr, {
+    formatAgo: formatCodexSyncAgo,
+  });
+  if (row.family === 'gemini') {
+    const gemLine = geminiAgentImportMetaLine();
+    if (gemLine) summary = summary ? `${summary} · ${gemLine}` : gemLine;
+  }
+  return summary;
+}
+
+/** Catalog rows stay as expandable cards. */
+function renderAgentCard(row) {
+  const summary = agentCardSummary(row);
+  const act = row.summary?.primaryAction || 'update';
+  const actLabel = primaryActionLabel(act, tr);
+  const ico = providerIconHtml(row.icon || row.family);
+  const expanded = expandedAgentFamily === row.family;
+  const tone = agentRowToneClass(row.summary?.tone);
+  const actBtn = actLabel
+    ? `<button type="button" class="saved-sources-btn is-agent saved-agent-primary" data-agent-primary="${escapeHtml(act)}" data-agent-family="${escapeHtml(row.family)}">${escapeHtml(actLabel)}</button>`
+    : '';
+  return `<article class="saved-agent-card saved-source-card ${tone}${expanded ? ' is-open' : ''}" role="listitem" data-agent-family="${escapeHtml(row.family)}">
+    <div class="saved-agent-row">
+      <button type="button" class="saved-agent-toggle" data-agent-toggle="${escapeHtml(row.family)}" aria-expanded="${expanded ? 'true' : 'false'}">
+        <span class="saved-source-ico-wrap" aria-hidden="true">${ico}</span>
+        <span class="saved-agent-copy">
+          <span class="saved-source-name">${escapeHtml(row.name)}</span>
+          <span class="saved-source-meta">${escapeHtml(summary)}</span>
+        </span>
+        <span class="saved-manage-chev" aria-hidden="true">${expanded ? '˅' : '›'}</span>
+      </button>
+      ${actBtn}
+    </div>
+    <div class="saved-agent-detail" ${expanded ? '' : 'hidden'}>${expanded ? renderAgentDetail(row) : ''}</div>
+  </article>`;
+}
+
+/** 「我的 Agent」: horizontal icon tabs + one detail pane. */
+function renderMineAgents(mine) {
+  if (!mine.length) {
+    return `<div class="saved-source-card is-empty">${escapeHtml(tr('agentMineEmpty') || tr('sourcesEmptyHint') || '')}</div>`;
+  }
+  const selectedId =
+    mine.some((r) => r.family === expandedAgentFamily) && expandedAgentFamily
+      ? expandedAgentFamily
+      : mine[0].family;
+  if (expandedAgentFamily !== selectedId) expandedAgentFamily = selectedId;
+  const selected = mine.find((r) => r.family === selectedId) || mine[0];
+  const summary = agentCardSummary(selected);
+  const act = selected.summary?.primaryAction || 'update';
+  const actLabel = primaryActionLabel(act, tr);
+  const tone = agentRowToneClass(selected.summary?.tone);
+  const tabs = mine
+    .map((row) => {
+      const on = row.family === selectedId;
+      return `<button type="button" class="saved-mine-tab${on ? ' is-on' : ''}" role="tab" aria-selected="${on ? 'true' : 'false'}" data-agent-mine-tab="${escapeHtml(row.family)}" title="${escapeHtml(row.name)}" aria-label="${escapeHtml(row.name)}"><span class="saved-source-ico-wrap" aria-hidden="true">${providerIconHtml(row.icon || row.family)}</span></button>`;
+    })
+    .join('');
+  const localOwnsAction = selected.locals?.some((local) =>
+    act === 'reauth' ? sourceNeedsHardReauth(local.source) : act === 'update' && local.connected,
+  );
+  const actBtn = actLabel && !localOwnsAction
+    ? `<button type="button" class="saved-sources-btn is-agent saved-agent-primary" data-agent-primary="${escapeHtml(act)}" data-agent-family="${escapeHtml(selected.family)}">${escapeHtml(actLabel)}</button>`
+    : '';
+  return `<div class="saved-mine-board">
+    <div class="saved-mine-tabs" role="tablist" aria-label="${escapeHtml(tr('agentMineSection') || '我的 Agent')}">${tabs}</div>
+    <article class="saved-agent-card saved-source-card saved-mine-panel ${tone} is-open" role="tabpanel" data-agent-family="${escapeHtml(selected.family)}">
+      <div class="saved-agent-row">
+        <div class="saved-agent-copy">
+          <span class="saved-source-name">${escapeHtml(selected.name)}</span>
+          <span class="saved-source-meta">${escapeHtml(summary)}</span>
+        </div>
+        ${actBtn}
+      </div>
+      <div class="saved-agent-detail">${renderAgentDetail(selected)}</div>
+    </article>
+  </div>`;
+}
+
+function paintSourcesCenter() {
+  const summary = document.getElementById('savedSourcesSummary');
+  const listEl = document.getElementById('savedSourcesList');
+  if (summary) {
+    summary.textContent = tr('agentManageLead') || tr('sourcesEmptyHint') || '';
+  }
+  if (!listEl) return;
+  const view = currentFamilySourcesView();
+  const chunks = [];
+  chunks.push(`<p class="saved-agent-section" id="lblAgentMine">${escapeHtml(tr('agentMineSection') || '我的 Agent')}</p>`);
+  chunks.push(renderMineAgents(view.mine));
+  chunks.push(`<p class="saved-agent-section" id="lblAgentAdd">${escapeHtml(tr('agentAddSection') || '添加 AI')}</p>`);
+  if (!view.catalog.length) {
+    chunks.push(
+      `<button type="button" class="saved-source-card is-empty is-action" data-open-source-picker="1">${escapeHtml(
+        tr('agentAddEmpty') || '选择要添加的 AI',
+      )}</button>`,
+    );
+  } else {
+    chunks.push(...view.catalog.map(renderAgentCard));
+  }
+  listEl.innerHTML = chunks.join('');
+}
+
+function escapeHtml(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function syncLegacyDirNamesFromSources() {
+  for (const type of BUILTIN_SOURCE_TYPES) {
+    const src = findSourceByType(memorySources, type);
+    const name = src?.displayName || '';
+    if (type === 'codex') codexDirName = name;
+    if (type === 'workbuddy') wbDirName = name;
+    if (type === 'dsh') dshDirName = name;
+    if (type === 'minimax') mmDirName = name;
+    if (type === 'claude') claudeDirName = name;
+    if (type === 'qwen') qwenDirName = name;
+    if (type === 'cursor') cursorDirName = name;
+    if (type === 'codebuddy') codebuddyDirName = name;
+    if (type === 'codex' && src) {
+      autoLocalJsonl = src.autoSync !== false;
+      // Only honor explicit deny — status==='need_auth' was often a false positive
+      // after side-panel reload (queryPermission 'prompt' without a click).
+      const hardReauth = !!src.needsReauth && src.permission === 'denied';
+      codexSource = {
+        ...codexSource,
+        connected: !!name,
+        displayName: name,
+        permission: hardReauth ? 'denied' : src.permission === 'denied' ? 'denied' : 'granted',
+        needsReauth: hardReauth,
+        lastSyncAt: src.lastSyncAt,
+        lastResult: src.lastResult,
+        autoEnabled: src.autoSync !== false,
+      };
+    }
+    if (type === 'workbuddy' && src) autoWbJsonl = src.autoSync !== false;
+    if (type === 'dsh' && src) autoDshJsonl = src.autoSync !== false;
+    if (type === 'minimax' && src) autoMmJsonl = src.autoSync !== false;
+    if (type === 'claude' && src) autoClaudeJsonl = src.autoSync !== false;
+    if (type === 'qwen' && src) autoQwenJsonl = src.autoSync !== false;
+    if (type === 'cursor' && src) autoCursorJsonl = src.autoSync !== false;
+    if (type === 'codebuddy' && src) autoCodebuddyJsonl = src.autoSync !== false;
+  }
+}
+
+async function refreshMemorySourcesUi() {
+  try {
+    memorySources = await loadMemorySources();
+  } catch {
+    memorySources = memorySources || [];
+  }
+  try {
+    webAgentRuntime = await loadWebAgentRuntime();
+  } catch {
+    webAgentRuntime = webAgentRuntime || {};
+  }
+  try {
+    pinnedAgents = await loadPinnedAgents();
+  } catch {
+    pinnedAgents = pinnedAgents || [];
+  }
+  memorySources = memorySources.filter((s) => !isRetiredSourceType(s.type));
+  syncLegacyDirNamesFromSources();
+  await refreshSourceConversationCounts();
+  paintSourcesCenter();
+  paintMemoryStats().catch(() => {});
+  paintCodexReauthBanner();
+  paintHeroSourceActions();
+  paintMemoryOnboard();
+}
+
+async function refreshSourceConversationCounts() {
+  let changed = false;
+  memorySources = memorySources.map((s) => {
+    const n = countConversationsForSource(s);
+    if (n !== s.conversationCount) {
+      changed = true;
+      return { ...s, conversationCount: n };
+    }
+    return s;
+  });
+  if (changed) {
+    try {
+      memorySources = await saveMemorySources(memorySources);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+async function persistSourcePatch(typeOrId, patch = {}) {
+  const byId = memorySources.find((s) => s.id === typeOrId);
+  const source = byId || findSourceByType(memorySources, typeOrId);
+  if (!source) return;
+  memorySources = await patchMemorySource(source.id, patch);
+  syncLegacyDirNamesFromSources();
+  paintSourcesCenter();
+  paintCodexReauthBanner();
+}
+
+async function ensureBuiltinSourceRecord(type, extra = {}) {
+  const adapter = getSourceAdapter(type);
+  if (!adapter) return null;
+  let source = findSourceByType(memorySources, type);
+  if (!source) {
+    source = normalizeSource({
+      id: defaultSourceId(type),
+      type,
+      name: adapter.defaultName,
+      rootPath: adapter.pathHintDisplay,
+      handleKey: adapter.handleKey,
+      autoSync: true,
+      ...extra,
+    });
+    memorySources = await upsertMemorySource(source);
+  } else if (Object.keys(extra).length) {
+    memorySources = await patchMemorySource(source.id, extra);
+  }
+  syncLegacyDirNamesFromSources();
+  return findSourceByType(memorySources, type);
+}
+
+function openSourcePicker() {
+  const host = document.getElementById('savedSourcePicker');
+  const list = document.getElementById('savedSourcePickerList');
+  if (!host || !list) return;
+  const rows = listAddableAdapters()
+    .map((adapter) => {
+      const existing = adapter.multi ? null : findSourceByType(memorySources, adapter.id);
+      const linked = !!(existing?.displayName);
+      const sub = linked
+        ? fillTpl(tr('sourcesAlreadyLinked'), { name: existing.displayName })
+        : tr(adapter.detectBlurbKey);
+      return `<button type="button" class="saved-manage-row" data-add-type="${adapter.id}">
+        <span class="saved-manage-ico" aria-hidden="true">${providerIconHtml(adapter.icon || adapter.id)}</span>
+        <span class="saved-manage-text">
+          <strong>${escapeHtml(adapter.label)}</strong>
+          <small>${escapeHtml(sub)}</small>
+        </span>
+        <span class="saved-manage-chev" aria-hidden="true">›</span>
+      </button>`;
+    })
+    .join('');
+  list.innerHTML = rows;
+  host.hidden = false;
+}
+
+function closeSourcePicker() {
+  const host = document.getElementById('savedSourcePicker');
+  if (host) host.hidden = true;
+}
+
+function openSourceMenu(sourceId) {
+  activeSourceMenuId = sourceId;
+  const source = memorySources.find((s) => s.id === sourceId);
+  const menu = document.getElementById('savedSourceMenu');
+  if (!menu || !source) return;
+  const autoLbl = document.getElementById('lblSrcActAuto');
+  if (autoLbl) {
+    autoLbl.textContent = source.autoSync === false ? tr('sourcesResumeAuto') : tr('sourcesPauseAuto');
+  }
+  menu.hidden = false;
+}
+
+function closeSourceMenu() {
+  activeSourceMenuId = '';
+  const menu = document.getElementById('savedSourceMenu');
+  if (menu) menu.hidden = true;
+}
+
+function sourcePath(source) {
+  const adapter = getSourceAdapter(source?.type);
+  return adapter?.pathHint || source?.rootPath || source?.displayName || '';
+}
+
+async function copySourcePath(source) {
+  const path = sourcePath(source);
+  if (!path) {
+    status(tr('sourcesNoPath'));
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(path);
+    status(tr('codexPathCopied'));
+  } catch {
+    status(path);
+  }
+}
+
+async function syncSourceById(sourceId, { forcePick = false, quiet = false, withWeb = false } = {}) {
+  const source = memorySources.find((s) => s.id === sourceId);
+  if (!source) return;
+  // FS Access: requestPermission / showDirectoryPicker need user activation.
+  // Revive the linked folder first — later awaits burn the click gesture and
+  // NotAllowedError was surfacing as the misleading storage「操作失败」copy.
+  if (!quiet && !forcePick) {
+    await revivePermissionForSourceType(source.type, source);
+  }
+  if (!quiet) await releaseMemoryClearHold();
+  else if (await isMemoryClearHoldActive()) return;
+  await persistSourcePatch(source.id, { status: 'syncing', error: null });
+  try {
+    if (source.type === 'codex') {
+      await importCodexDirectoryFlow({ forcePick, quiet });
+    } else if (source.type === 'workbuddy') {
+      await importWorkbuddyDirectoryFlow({ forcePick, quiet });
+    } else if (source.type === 'dsh') {
+      await importDshDirectoryFlow({ forcePick, quiet });
+    } else if (source.type === 'minimax') {
+      await importMinimaxDirectoryFlow({ forcePick, quiet });
+    } else if (source.type === 'claude') {
+      await importClaudeDirectoryFlow({ forcePick, quiet });
+    } else if (source.type === 'qwen') {
+      await importQwenDirectoryFlow({ forcePick, quiet });
+    } else if (source.type === 'cursor') {
+      await importCursorDirectoryFlow({ forcePick, quiet });
+    } else if (source.type === 'codebuddy') {
+      await importCodebuddyDirectoryFlow({ forcePick, quiet });
+    } else if (source.type === 'custom') {
+      await importCustomDirectoryFlow(source, { forcePick, quiet });
+    }
+  } finally {
+    // Pick cancel / resolve fail / quiet early-return must not leave status stuck on syncing.
+    // Never overwrite need_auth / hard reauth with connected.
+    try {
+      const cur = (await loadMemorySources()).find((s) => s.id === sourceId);
+      if (cur?.status === 'syncing') {
+        const hard =
+          sourceNeedsHardReauth(cur) ||
+          (cur.status === 'need_auth' && cur.permission === 'denied');
+        if (!hard) {
+          await patchMemorySource(sourceId, {
+            status: cur.error ? 'error' : cur.displayName ? 'connected' : 'disconnected',
+          });
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    try {
+      await refreshMemorySourcesUi();
+    } catch {
+      /* never block caller web steps */
+    }
+  }
+  // Menu / hero「更新」also pull open web chat DOM when this family has a web surface.
+  // LocalTruth families never fall back to DOM on update (avoids duplicate unstable ids).
+  if (withWeb) {
+    const family = familyForSourceType(source.type);
+    const webs = family ? webPlatformsForFamily(family) : null;
+    const localTruth = LOCAL_TRUTH_TYPES.has(source.type);
+    if (webs?.length && !localTruth) await syncWebDomForFamily(family);
+    await refresh().catch(() => {});
+  }
+}
+
+async function syncAllConnectedSources({ quiet = false, withWeb = false } = {}) {
+  // Paused sources stay out of Sync All (quiet or not); per-agent hero sync still hits them.
+  const linked = connectedSources(memorySources).filter((s) => s.autoSync !== false);
+  for (const source of linked) {
+    try {
+      await syncSourceById(source.id, { quiet, withWeb: false });
+    } catch {
+      /* isolate one local failure; withWeb / Claude API still run */
+    }
+  }
+  if (withWeb) {
+    await syncWebDomForFamily('');
+    await refresh().catch(() => {});
+  }
+}
+
+async function addSourceOfType(type) {
+  closeSourcePicker();
+  if (type === 'custom') {
+    await addCustomSource();
+    return;
+  }
+  // Cursor / CodeBuddy desktop connect retired from 添加 AI.
+  if (type === 'cursor' || type === 'codebuddy') return;
+  const adapter = getSourceAdapter(type);
+  if (!adapter) return;
+  // One-shot merge hint when connecting desktop alongside existing web sessions.
+  status(tr('agentConnectDedupHint') || '', { force: true });
+  await ensureBuiltinSourceRecord(type, {
+    status: 'disconnected',
+    displayName: '',
+  });
+  const fam = familyForSourceType(type) || type;
+  await pinAgent(fam).catch(() => {});
+  pinnedAgents = await loadPinnedAgents().catch(() => pinnedAgents);
+  if (type === 'codex') await importCodexDirectoryFlow({ forcePick: true });
+  else if (type === 'workbuddy') await importWorkbuddyDirectoryFlow({ forcePick: true });
+  else if (type === 'dsh') await importDshDirectoryFlow({ forcePick: true });
+  else if (type === 'minimax') await importMinimaxDirectoryFlow({ forcePick: true });
+  else if (type === 'claude') await importClaudeDirectoryFlow({ forcePick: true });
+  else if (type === 'qwen') await importQwenDirectoryFlow({ forcePick: true });
+  else if (type === 'cursor') await importCursorDirectoryFlow({ forcePick: true });
+  else if (type === 'codebuddy') await importCodebuddyDirectoryFlow({ forcePick: true });
+  await refreshMemorySourcesUi();
+}
+
+async function disconnectSource(source) {
+  if (!source) return;
+  if (source.type === 'codex') await clearCodexDirHandle();
+  else if (source.type === 'workbuddy') await clearWbDirHandle();
+  else if (source.type === 'dsh') await clearDshDirHandle();
+  else if (source.type === 'minimax') await clearMmDirHandle();
+  else if (source.type === 'claude') await clearClaudeDirHandle();
+  else if (source.type === 'qwen') await clearQwenDirHandle();
+  else if (source.type === 'cursor') await clearCursorDirHandle();
+  else if (source.type === 'codebuddy') await clearCodebuddyDirHandle();
+  else if (source.type === 'custom') {
+    await clearCustomDirHandle(source);
+    memorySources = await removeMemorySource(source.id);
+  }
+  // Builtin disconnect clears folder + need_auth flags via clear*DirHandle / migrate;
+  // ensure status bar does not keep a stale FS reauth for this family.
+  const fam = familyForSourceType(source.type);
+  if (fam && statusOwnerFamily === fam) status('', { force: true });
+  syncLegacyDirNamesFromSources();
+  paintSourcesCenter();
+  status(tr('sourcesDisconnected'));
+}
+
+async function toggleSourceAutoSync(source) {
+  if (!source) return;
+  const next = source.autoSync === false;
+  const adapter = getSourceAdapter(source.type);
+  memorySources = await patchMemorySource(source.id, { autoSync: next });
+  syncLegacyDirNamesFromSources();
+  if (adapter?.autoKey) {
+    await chrome.storage.local.set({ [adapter.autoKey]: next }).catch(() => {});
+  }
+  if (source.type === 'codex') {
+    autoLocalJsonl = next;
+    await saveCodexSource({ autoEnabled: next });
+  }
+  paintSourcesCenter();
+  if (next && viewMode === 'memory') syncSourceById(source.id, { quiet: true });
+}
+
+async function renameSource(source) {
+  if (!source) return;
+  const next = prompt(tr('sourcesRenamePrompt'), source.name || '');
+  if (next == null) return;
+  const name = String(next).trim().slice(0, 120);
+  if (!name) return;
+  memorySources = await patchMemorySource(source.id, { name });
+  paintSourcesCenter();
+}
+
+function pickManualImportInput(type) {
+  if (type === 'workbuddy') return document.getElementById('savedWbFiles');
+  if (type === 'dsh') return document.getElementById('savedDshFiles');
+  if (type === 'minimax') return document.getElementById('savedMmFiles');
+  if (type === 'claude') return document.getElementById('savedClaudeFiles');
+  if (type === 'qwen') return document.getElementById('savedQwenFiles');
+  if (type === 'cursor') return document.getElementById('savedCursorFiles');
+  if (type === 'codebuddy') return document.getElementById('savedCodebuddyFiles');
+  if (type === 'custom') return document.getElementById('savedCustomFiles');
+  return document.getElementById('savedCodexFiles');
+}
+
+async function handleSourceMenuAction(act) {
+  const source = memorySources.find((s) => s.id === activeSourceMenuId);
+  closeSourceMenu();
+  return runSourceAction(source, act);
+}
+
+async function runSourceAction(source, act) {
+  if (!source || !act) return;
+  if (act === 'sync') await syncSourceById(source.id, { forcePick: false, withWeb: true });
+  else if (act === 'toggleAuto') await toggleSourceAutoSync(source);
+  else if (act === 'changeDir' || act === 'reauth') await syncSourceById(source.id, { forcePick: true });
+  else if (act === 'copyPath') await copySourcePath(source);
+  else if (act === 'importFiles') pickManualImportInput(source.type)?.click();
+  else if (act === 'rename') await renameSource(source);
+  else if (act === 'disconnect') await disconnectSource(source);
+}
+
+async function loadCodexSource() {
+  try {
+    memorySources = await loadMemorySources();
+    syncLegacyDirNamesFromSources();
+    const data = await chrome.storage.local.get([CODEX_SOURCE_KEY, 'lookon_codex_dir_name']);
+    const raw = data?.[CODEX_SOURCE_KEY];
+    if (!codexSource?.displayName && raw && typeof raw === 'object') {
+      codexSource = { ...codexSource, ...raw };
+    }
+    if (!codexDirName && data?.lookon_codex_dir_name) {
+      codexDirName = String(data.lookon_codex_dir_name || '');
+    }
+    // Clear false-positive reauth from older builds (gesture miss → 'prompt' / need_auth).
+    const src = findSourceByType(memorySources, 'codex');
+    const stale =
+      (codexSource?.needsReauth && codexSource.permission !== 'denied') ||
+      codexSource?.permission === 'prompt' ||
+      (src && (src.status === 'need_auth' || src.needsReauth) && src.permission !== 'denied');
+    if (stale && (codexDirName || codexSource?.displayName || src?.displayName)) {
+      codexSource = {
+        ...codexSource,
+        needsReauth: false,
+        permission: 'granted',
+      };
+      try {
+        await chrome.storage.local.set({ [CODEX_SOURCE_KEY]: codexSource });
+      } catch {
+        /* ignore */
+      }
+      if (src) {
+        await ensureBuiltinSourceRecord('codex', {
+          needsReauth: false,
+          permission: 'granted',
+          status: 'connected',
+        });
+      }
+    }
+  } catch {
+    codexSource = codexSource || {};
+  }
+}
+
+async function saveCodexSource(patch = {}) {
+  codexSource = {
+    ...codexSource,
+    ...patch,
+    connected: !!(patch.connected ?? (codexDirName || codexSource.connected)),
+    displayName: patch.displayName ?? codexDirName ?? codexSource.displayName ?? '',
+    autoEnabled: patch.autoEnabled ?? autoLocalJsonl,
+  };
+  try {
+    await chrome.storage.local.set({ [CODEX_SOURCE_KEY]: codexSource });
+  } catch {
+    /* ignore */
+  }
+  const status =
+    codexSource.needsReauth || codexSource.permission === 'denied'
+      ? 'need_auth'
+      : codexSource.lastResult?.error
+        ? 'error'
+        : codexDirName
+          ? 'connected'
+          : 'disconnected';
+  await ensureBuiltinSourceRecord('codex', {
+    displayName: codexDirName || codexSource.displayName || '',
+    rootPath: SOURCE_ADAPTERS.codex.pathHintDisplay,
+    status,
+    autoSync: codexSource.autoEnabled !== false,
+    lastSyncAt: Number(codexSource.lastSyncAt) || 0,
+    permission: codexSource.permission,
+    needsReauth: !!codexSource.needsReauth,
+    lastResult: codexSource.lastResult || null,
+    error: codexSource.lastResult?.error ? String(codexSource.lastResult.error) : null,
+  });
+  paintSourcesCenter();
+  paintCodexReauthBanner();
+}
+
+function openCodexHandleDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(CODEX_DIR_DB, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('handles')) db.createObjectStore('handles');
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+/** Reject Windows/macOS "Documents" and other non-Codex folders we may have saved by mistake. */
+function isLikelyDocumentsFolder(name) {
+  const n = String(name || '').trim().toLowerCase();
+  return (
+    n === 'documents' ||
+    n === 'document' ||
+    n === '文档' ||
+    n === '我的文档' ||
+    n === 'docs'
+  );
+}
+
+function isLikelyCodexSessionsName(name) {
+  const n = String(name || '').trim().toLowerCase();
+  return n === 'sessions' || n === 'session' || n === '.codex' || n === 'codex';
+}
+
+async function clearCodexDirHandle() {
+  try {
+    const db = await openCodexHandleDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('handles', 'readwrite');
+      tx.objectStore('handles').delete(CODEX_DIR_KEY);
+      tx.objectStore('handles').delete('codex-sessions');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    /* ignore */
+  }
+  codexDirName = '';
+  await chrome.storage.local.remove(['lookon_codex_dir_name', CODEX_SOURCE_KEY]).catch(() => {});
+  try {
+    const data = await chrome.storage.local.get(JSONL_FP_KEY);
+    const all = { ...(data?.[JSONL_FP_KEY] || {}) };
+    delete all[AUTO_LOCAL_JSONL_AT_KEY];
+    await chrome.storage.local.set({ [JSONL_FP_KEY]: all });
+  } catch {
+    /* ignore */
+  }
+  codexSource = {};
+  const src = findSourceByType(memorySources, 'codex');
+  if (src) {
+    memorySources = await saveMemorySources(memorySources.filter((s) => s.id !== src.id));
+  }
+  paintLabels();
+}
+
+async function saveCodexDirHandle(handle) {
+  if (!handle || isLikelyDocumentsFolder(handle.name)) {
+    throw Error('codexDirWrong');
+  }
+  const db = await openCodexHandleDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction('handles', 'readwrite');
+    tx.objectStore('handles').put(handle, CODEX_DIR_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+  codexDirName = handle?.name || '';
+  await chrome.storage.local.set({ lookon_codex_dir_name: codexDirName }).catch(() => {});
+  await saveCodexSource({
+    connected: true,
+    displayName: codexDirName,
+    permission: 'granted',
+    needsReauth: false,
+    autoEnabled: autoLocalJsonl,
+  });
+  paintLabels();
+}
+
+async function loadCodexDirHandle() {
+  try {
+    const db = await openCodexHandleDb();
+    const handle = await new Promise((resolve, reject) => {
+      const tx = db.transaction('handles', 'readonly');
+      const req = tx.objectStore('handles').get(CODEX_DIR_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    if (handle && isLikelyDocumentsFolder(handle.name)) {
+      await clearCodexDirHandle();
+      return null;
+    }
+    return handle;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * File System Access permission helper.
+ * @param {{ interactive?: boolean, trackCodex?: boolean }} [opts]
+ * trackCodex: only Codex flows should flip lookon_memory_source_codex reauth flags.
+ *
+ * Important: a fresh side-panel document often reports queryPermission 'prompt'
+ * until requestPermission runs under a real click. Do NOT persist needsReauth
+ * for gesture-expired / still-prompt cases — that caused endless「重新授权」.
+ */
+async function ensureDirPermission(handle, { interactive = true, trackCodex = false } = {}) {
+  if (!handle) return false;
+  const opts = { mode: 'read' };
+  const markGranted = async () => {
+    if (!trackCodex) return;
+    codexAwaitingGesture = false;
+    if (codexSource.needsReauth || codexSource.permission !== 'granted') {
+      await saveCodexSource({ permission: 'granted', needsReauth: false });
+    } else {
+      paintCodexReauthBanner();
+    }
+  };
+  const markSoftPrompt = () => {
+    if (!trackCodex) return;
+    // In-document only — never write needsReauth for transient prompt.
+    codexAwaitingGesture = true;
+    paintCodexReauthBanner();
+  };
+  const markDenied = async () => {
+    if (!trackCodex) return;
+    codexAwaitingGesture = false;
+    await saveCodexSource({ permission: 'denied', needsReauth: true });
+  };
+  try {
+    const q = await handle.queryPermission?.(opts);
+    if (q === 'granted') {
+      await markGranted();
+      return true;
+    }
+    if (q === 'denied') {
+      await markDenied();
+      return false;
+    }
+    if (!interactive) {
+      markSoftPrompt();
+      return false;
+    }
+    let result = '';
+    try {
+      result = String((await handle.requestPermission?.(opts)) || '');
+    } catch {
+      // No user activation left — treat as soft prompt, not a hard deny.
+      markSoftPrompt();
+      return false;
+    }
+    if (result === 'granted') {
+      await markGranted();
+      return true;
+    }
+    if (result === 'denied') {
+      await markDenied();
+      return false;
+    }
+    markSoftPrompt();
+    return false;
+  } catch {
+    markSoftPrompt();
+    return false;
+  }
+}
+
+/** Re-request stored folder permission while the open-panel click gesture is still fresh. */
+async function reviveStoredDirPermission(loadHandle, { trackCodex = false } = {}) {
+  try {
+    const handle = await loadHandle();
+    if (!handle || isLikelyDocumentsFolder(handle.name)) return false;
+    return ensureDirPermission(handle, { interactive: true, trackCodex });
+  } catch {
+    return false;
+  }
+}
+
+async function reviveLocalJsonlPermissions() {
+  // Sequential: each requestPermission may consume transient user activation.
+  await reviveStoredDirPermission(loadCodexDirHandle, { trackCodex: true });
+  await reviveStoredDirPermission(loadWbDirHandle);
+  await reviveStoredDirPermission(loadDshDirHandle);
+  await reviveStoredDirPermission(loadMmDirHandle);
+  await reviveStoredDirPermission(loadClaudeDirHandle);
+  await reviveStoredDirPermission(loadQwenDirHandle);
+  await reviveStoredDirPermission(loadCursorDirHandle);
+  await reviveStoredDirPermission(loadCodebuddyDirHandle);
+}
+
+async function ensureCodexDirPermission(handle, { interactive = true } = {}) {
+  return ensureDirPermission(handle, { interactive, trackCodex: true });
+}
+
+function isDateFolderName(name) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(name || '')) || /^\d{4}$/.test(String(name || ''));
+}
+
+/** Documents\Codex uses YYYY-MM-DD folders; ~/.codex/sessions uses YYYY/MM/DD. */
+function isProjectDateFolderName(name) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(name || ''));
+}
+
+/** Plain .jsonl, Codex .jsonl.zst, or DSH .jsonl.zstd */
+function isSessionJsonlName(name) {
+  return /\.jsonl(\.zst|\.zstd)?$/i.test(String(name || ''));
+}
+
+/** Codex uses .zst; DeepSeek Harness uses .zstd */
+function isZstdCompressedName(name) {
+  return /\.zst(d)?$/i.test(String(name || ''));
+}
+
+function isRolloutJsonl(name) {
+  const n = String(name || '');
+  return /^rollout-.*\.jsonl(\.zst|\.zstd)?$/i.test(n) || isSessionJsonlName(n);
+}
+
+async function readSessionFileText(fileLike, nameHint = '') {
+  const name = String(nameHint || fileLike?.name || '');
+  if (isZstdCompressedName(name)) {
+    let bytes;
+    if (typeof fileLike.arrayBuffer === 'function') {
+      bytes = new Uint8Array(await fileLike.arrayBuffer());
+    } else if (fileLike instanceof Uint8Array) {
+      bytes = fileLike;
+    } else if (fileLike instanceof ArrayBuffer) {
+      bytes = new Uint8Array(fileLike);
+    } else {
+      throw Error('failed');
+    }
+    const raw = zstdDecompress(bytes);
+    return new TextDecoder('utf-8').decode(raw);
+  }
+  if (typeof fileLike.text === 'function') return fileLike.text();
+  return String(fileLike?.text || '');
+}
+
+/**
+ * Collect session jsonl. Prefer `sessions/` (real Codex home) over project folders
+ * like Documents/Codex/YYYY-MM-DD/new-chat which contain no rollouts.
+ */
+async function collectJsonlFromDir(dirHandle, out = [], depth = 0, pathPrefix = '') {
+  if (!dirHandle || depth > 10 || out.length >= 2000) return out;
+
+  // If this folder has a child named sessions, scan that first (correct Codex layout).
+  if (depth === 0) {
+    try {
+      const sessions = await dirHandle.getDirectoryHandle('sessions');
+      await collectJsonlFromDir(
+        sessions,
+        out,
+        depth + 1,
+        pathPrefix ? `${pathPrefix}/sessions` : 'sessions',
+      );
+      if (out.length) return out;
+    } catch {
+      /* no sessions child — scan whole tree */
+    }
+  }
+
+  const subdirs = [];
+  for await (const [name, handle] of dirHandle.entries()) {
+    if (out.length >= 2000) break;
+    if (handle.kind === 'file' && isRolloutJsonl(name)) {
+      // Prefer real session rollouts; skip history indexes at .codex root.
+      if (/^(history|session_index|transcription-history)\.jsonl(\.zst)?$/i.test(name) && depth <= 1) {
+        continue;
+      }
+      out.push({ name, handle, path: pathPrefix ? `${pathPrefix}/${name}` : name });
+    } else if (handle.kind === 'directory') {
+      if (name === 'sessions' && depth === 0) continue; // already tried
+      subdirs.push([name, handle]);
+    }
+  }
+  // Visit sessions-like / date / year folders before others.
+  subdirs.sort((a, b) => {
+    const score = (n) =>
+      n === 'sessions' ? 0 : isDateFolderName(n) ? 1 : n === '.tmp' || n === 'plugins' ? 9 : 2;
+    return score(a[0]) - score(b[0]);
+  });
+  for (const [name, handle] of subdirs) {
+    if (out.length >= 2000) break;
+    await collectJsonlFromDir(
+      handle,
+      out,
+      depth + 1,
+      pathPrefix ? `${pathPrefix}/${name}` : name,
+    );
+  }
+  return out;
+}
+
+/** True when folder looks like Documents/Codex project tree (date folders, no rollouts). */
+async function looksLikeCodexProjectDir(dirHandle) {
+  let dateDirs = 0;
+  let jsonl = 0;
+  try {
+    for await (const [name, handle] of dirHandle.entries()) {
+      // Only YYYY-MM-DD (Documents\Codex). Year folders under sessions are fine.
+      if (handle.kind === 'directory' && isProjectDateFolderName(name)) dateDirs += 1;
+      if (handle.kind === 'file' && isSessionJsonlName(name)) jsonl += 1;
+    }
+  } catch {
+    return false;
+  }
+  return dateDirs >= 1 && jsonl === 0;
+}
+
+async function pickCodexDirectory() {
+  if (typeof showDirectoryPicker !== 'function') {
+    const manual = document.getElementById('savedSourcesManual');
+    if (manual) manual.hidden = false;
+    document.getElementById('savedCodexFiles')?.click();
+    status(tr('codexDirUnsupported'));
+    return null;
+  }
+  // Never auto-copy path. User may pick home / .codex / sessions — we resolve.
+  status(tr('codexAutoLocateHint'));
+  const opts = {
+    id: CODEX_PICKER_ID,
+    mode: 'read',
+  };
+  const prev = await loadCodexDirHandle();
+  if (
+    prev &&
+    !isLikelyDocumentsFolder(prev.name) &&
+    (isLikelyCodexSessionsName(prev.name) || (await dirHasJsonlQuick(prev)))
+  ) {
+    opts.startIn = prev;
+  }
+  const picked = await showDirectoryPicker(opts);
+  const resolved = await resolveCodexSessionsRoot(picked);
+  if (!resolved.ok) {
+    const key =
+      resolved.reason === 'documents'
+        ? 'codexDirWrong'
+        : resolved.reason === 'project'
+          ? 'codexDirNotSessions'
+          : 'codexDirResolveFail';
+    status(tr(key));
+    return null;
+  }
+  await saveCodexDirHandle(resolved.handle);
+  return resolved.handle;
+}
+
+/**
+ * Cheap check: any .jsonl / .jsonl.zst|.zstd in this folder,
+ * one child folder (Claude: projects/<slug>/*.jsonl), or grandchild chats/
+ * (Qwen: projects/<slug>/chats/*.jsonl).
+ */
+async function dirHasJsonlQuick(dirHandle) {
+  try {
+    let n = 0;
+    for await (const [name, handle] of dirHandle.entries()) {
+      if (handle.kind === 'file' && isSessionJsonlName(name)) return true;
+      if (handle.kind === 'directory' && n < 12) {
+        n += 1;
+        let m = 0;
+        for await (const [n2, h2] of handle.entries()) {
+          if (h2.kind === 'file' && isSessionJsonlName(n2)) return true;
+          if (h2.kind === 'directory' && /^chats$/i.test(n2) && m < 1) {
+            m += 1;
+            for await (const [n3, h3] of h2.entries()) {
+              if (h3.kind === 'file' && isSessionJsonlName(n3)) return true;
+              break;
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
+async function importCodexFromDirectory(dirHandle, { quiet = false } = {}) {
+  const resolved = await resolveCodexSessionsRoot(dirHandle);
+  if (!resolved.ok) {
+    if (resolved.reason === 'documents' || resolved.reason === 'project') {
+      await clearCodexDirHandle();
+    }
+    if (!quiet) {
+      status(
+        tr(
+          resolved.reason === 'documents'
+            ? 'codexDirWrong'
+            : resolved.reason === 'project'
+              ? 'codexDirNotSessions'
+              : 'codexDirEmpty',
+        ),
+      );
+    }
+    await saveCodexSource({
+      lastResult: { error: resolved.reason || 'empty' },
+    });
+    return null;
+  }
+  // Persist resolved sessions root if the stored handle was a parent.
+  if (resolved.handle !== dirHandle) {
+    await saveCodexDirHandle(resolved.handle);
+  }
+  const entries = await collectJsonlFromDir(resolved.handle);
+  const rollouts = entries.filter((e) => /^rollout-/i.test(e.name));
+  const use = rollouts.length ? rollouts : entries;
+  if (!use.length) {
+    if (!quiet) status(tr('codexDirEmpty'));
+    await saveCodexSource({
+      permission: 'granted',
+      needsReauth: false,
+      lastSyncAt: Date.now(),
+      lastResult: { addedSessions: 0, updatedSessions: 0, scannedFiles: 0 },
+    });
+    return null;
+  }
+  return importCodexFiles(
+    use.map((entry) => wrapJsonlDirEntry(entry)),
+    { quiet },
+  );
+}
+
+async function importCodexDirectoryFlow({ forcePick = false, quiet = false } = {}) {
+  if (!quiet) status(tr('loading'));
+  try {
+    if (codexDirName && isLikelyDocumentsFolder(codexDirName)) {
+      await clearCodexDirHandle();
+      forcePick = true;
+    }
+    let handle = forcePick ? null : await loadCodexDirHandle();
+    if (handle && isLikelyDocumentsFolder(handle.name)) {
+      await clearCodexDirHandle();
+      handle = null;
+    }
+    if (handle && !(await ensureCodexDirPermission(handle, { interactive: !quiet }))) {
+      if (quiet) {
+        paintCodexReauthBanner();
+        return;
+      }
+      // Linked folder still present but permission/gesture failed — picker would
+      // throw NotAllowedError and show the storage「操作失败」copy. Ask re-auth.
+      if (!forcePick) {
+        statusLocalReauth('Codex', 'chatgpt');
+        return;
+      }
+      handle = null;
+    }
+    if (!handle) {
+      if (quiet) return;
+      handle = await pickCodexDirectory();
+      if (!handle) return;
+    }
+    await importCodexFromDirectory(handle, { quiet });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      if (!quiet) status('');
+      return;
+    }
+    await saveCodexSource({
+      lastResult: { error: String(err?.message || 'failed') },
+    }).catch(() => {});
+    if (quiet) return;
+    status(syncErrorStatus(err, { product: 'Codex' }));
+  }
+}
+
+function jsonlFileKey(file) {
+  return String(file?.fileKey || file?.sessionId || file?.name || '')
+    .trim()
+    .toLowerCase();
+}
+
+async function loadJsonlFpMap(bucket) {
+  if (!bucket) return {};
+  try {
+    const data = await chrome.storage.local.get(JSONL_FP_KEY);
+    const all = data?.[JSONL_FP_KEY];
+    const map = all && typeof all === 'object' ? all[bucket] : null;
+    return map && typeof map === 'object' ? { ...map } : {};
+  } catch {
+    return {};
+  }
+}
+
+async function saveJsonlFpMap(bucket, map) {
+  if (!bucket) return;
+  try {
+    const data = await chrome.storage.local.get(JSONL_FP_KEY);
+    const all = { ...(data?.[JSONL_FP_KEY] || {}), [bucket]: map };
+    await chrome.storage.local.set({ [JSONL_FP_KEY]: all });
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Platforms written by a local jsonl stamp bucket (agent source, not web). */
+function platformsForStampKey(stampKey) {
+  if (stampKey === AUTO_LOCAL_JSONL_AT_KEY) return ['codex'];
+  if (stampKey === AUTO_WB_JSONL_AT_KEY) return ['workbuddy'];
+  if (stampKey === AUTO_DSH_JSONL_AT_KEY) return ['dsh'];
+  if (stampKey === AUTO_MM_JSONL_AT_KEY) return ['minimax'];
+  if (stampKey === AUTO_CLAUDE_JSONL_AT_KEY) return ['claude'];
+  if (stampKey === AUTO_QWEN_JSONL_AT_KEY) return ['qwen'];
+  if (stampKey === AUTO_CURSOR_JSONL_AT_KEY) return ['cursor'];
+  if (stampKey === AUTO_CODEBUDDY_JSONL_AT_KEY) return ['codebuddy'];
+  return null;
+}
+
+/** Count local (non-web) rows for this stamp's platform. */
+function countLocalSessionsForStamp(stampKey) {
+  const plats = platformsForStampKey(stampKey);
+  if (!plats) return Number.POSITIVE_INFINITY;
+  let n = 0;
+  for (const c of conversations || []) {
+    if (c?.source === 'web') continue;
+    if (plats.includes(c?.platform)) n += 1;
+  }
+  return n;
+}
+
+/** True when the session library already has local rows for this stamp's platform. */
+function libraryHasLocalSessionsForStamp(stampKey) {
+  const plats = platformsForStampKey(stampKey);
+  if (!plats) return true;
+  return countLocalSessionsForStamp(stampKey) > 0;
+}
+
+async function clearJsonlFpMaps() {
+  try {
+    // Wipe fingerprints AND sync stamps — otherwise「清空会话记忆」leaves stamps and the
+    // next sync seeds fps from mtime≤stamp and skips every local jsonl (0 sessions).
+    await chrome.storage.local.remove([
+      JSONL_FP_KEY,
+      AUTO_LOCAL_JSONL_AT_KEY,
+      AUTO_WB_JSONL_AT_KEY,
+      AUTO_DSH_JSONL_AT_KEY,
+      AUTO_MM_JSONL_AT_KEY,
+      AUTO_CLAUDE_JSONL_AT_KEY,
+      AUTO_QWEN_JSONL_AT_KEY,
+      AUTO_CURSOR_JSONL_AT_KEY,
+      AUTO_CODEBUDDY_JSONL_AT_KEY,
+    ]);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Bump when jsonl parsers change shape so unchanged files re-import. */
+const JSONL_PARSE_REV = 'c3';
+
+async function resolveJsonlFingerprint(file) {
+  try {
+    if (typeof file?.meta === 'function') {
+      const m = await file.meta();
+      if (m && m.size != null) return `${m.size}:${m.lastModified || 0}:${JSONL_PARSE_REV}`;
+    }
+    if (file && file.size != null) return `${file.size}:${file.lastModified || 0}:${JSONL_PARSE_REV}`;
+  } catch {
+    /* fall through — treat as changed */
+  }
+  return null;
+}
+
+/** Wrap a directory entry so sync can skip unchanged files via size+mtime. */
+function wrapJsonlDirEntry(entry, extra = {}) {
+  let cached = null;
+  const ensureFile = async () => {
+    if (!cached) cached = await entry.handle.getFile();
+    return cached;
+  };
+  return {
+    name: entry.name,
+    fileKey: entry.path || entry.name,
+    sessionId: entry.sessionId || extra.sessionId || '',
+    assignmentText: entry.assignmentText || extra.assignmentText || '',
+    ...extra,
+    async meta() {
+      const file = await ensureFile();
+      return { size: file.size, lastModified: file.lastModified };
+    },
+    async readText() {
+      const file = await ensureFile();
+      return readSessionFileText(file, entry.name);
+    },
+  };
+}
+
+/**
+ * Parse session jsonl in the panel, then upsert compact messages.
+ * Sending raw rollout text via sendMessage fails on large files (10–40MB+).
+ * Unchanged files (same size+mtime as last successful import) are skipped.
+ * @param {object[]} fileList
+ * @param {{ quiet?: boolean, buildPayloads: Function, stampKey?: string }} opts
+ */
+async function importAgentJsonlFiles(
+  fileList,
+  { quiet = false, buildPayloads, stampKey, platformOverride = '', _rescanOnce = false } = {},
+) {
+  const files = [...(fileList || [])];
+  const emptyResult = {
+    sessions: 0,
+    added: 0,
+    updated: 0,
+    failedFiles: 0,
+    scannedFiles: files.length,
+    skippedUnchanged: 0,
+  };
+  if (!files.length) return emptyResult;
+  if (importBusy) {
+    // Quiet probes defer; explicit Sync Now waits so the click is not a silent no-op.
+    if (quiet) return emptyResult;
+    const idle = await waitForImportIdle();
+    if (!idle || importBusy) {
+      status(tr('loading'), { force: true });
+      return emptyResult;
+    }
+  }
+  if (typeof buildPayloads !== 'function') {
+    if (!quiet) status(tr('failed'), { force: true });
+    return emptyResult;
+  }
+  if (!quiet) await releaseMemoryClearHold();
+  else if (await isMemoryClearHoldActive()) return emptyResult;
+  const bucket = stampKey || 'default';
+  const fpMap = await loadJsonlFpMap(bucket);
+  const hasLocalSessions = libraryHasLocalSessionsForStamp(stampKey);
+  // Exact fingerprint hits are enough for incremental sync. Do not seed-skip from
+  // stamp alone: an interrupted first sync would permanently hide unread jsonl
+  // while a single local row keeps hasLocalSessions true.
+  const todo = [];
+  const seenKeys = new Set();
+  const seededFp = { ...fpMap };
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    const key = jsonlFileKey(file) || `anon-${i}`;
+    seenKeys.add(key);
+    const fp = await resolveJsonlFingerprint(file);
+    // Exact fp hit: skip only when library still has local sessions for this source.
+    if (key && fp && fpMap[key] === fp && hasLocalSessions) continue;
+    todo.push({ file, key, fp });
+  }
+  if (!todo.length) {
+    // Fingerprints claim up-to-date but library is empty (e.g. cleared memory while
+    // fps lingered) → wipe fps and re-import once. Do NOT use a "files >> sessions"
+    // heuristic: many jsonl on disk are empty/noise, so that check re-imported the
+    // whole tree on every Sync Now and looked like data was accumulating.
+    if (!_rescanOnce && files.length && !hasLocalSessions) {
+      await saveJsonlFpMap(bucket, {});
+      if (stampKey) {
+        try {
+          await chrome.storage.local.remove(stampKey);
+        } catch {
+          /* ignore */
+        }
+      }
+      return importAgentJsonlFiles(fileList, {
+        quiet,
+        buildPayloads,
+        stampKey,
+        platformOverride,
+        _rescanOnce: true,
+      });
+    }
+    const now = Date.now();
+    if (stampKey) {
+      try {
+        await chrome.storage.local.set({ [stampKey]: now });
+      } catch {
+        /* ignore */
+      }
+    }
+    const pruned = {};
+    for (const key of seenKeys) {
+      if (seededFp[key] || fpMap[key]) pruned[key] = seededFp[key] || fpMap[key];
+    }
+    await saveJsonlFpMap(bucket, pruned);
+    await markSourceSyncedFromStamp(stampKey, {
+      lastSyncAt: now,
+      lastResult: {
+        addedSessions: 0,
+        updatedSessions: 0,
+        scannedFiles: files.length,
+      },
+    });
+    return { ...emptyResult, skippedUnchanged: files.length };
+  }
+
+  viewMode = 'memory';
+  if (!quiet) closeManage();
+  importBusy = true;
+  importChipHidden = false;
+  setImportChip({
+    text: fillTpl(tr('importRunning'), { i: 0, n: todo.length }),
+    ratio: 0,
+    forceShow: true,
+  });
+  paintLabels();
+  let filesDone = 0;
+  let sessions = 0;
+  let createdSessions = 0;
+  let updatedSessions = 0;
+  let added = 0;
+  let updated = 0;
+  let failedFiles = 0;
+  const nextFp = { ...seededFp };
+  const MSG_CAP = 120_000;
+  try {
+    for (let i = 0; i < todo.length; i++) {
+      const { file, key, fp } = todo[i];
+      const name = file.name || file.handle?.name || `session-${i}.jsonl`;
+      setImportChip({
+        text: fillTpl(tr('importRunning'), { i: i + 1, n: todo.length }),
+        ratio: (i + 1) / todo.length,
+      });
+      let text = '';
+      try {
+        if (typeof file.readText === 'function') text = await file.readText();
+        else if (file instanceof Blob || typeof file.arrayBuffer === 'function') {
+          text = await readSessionFileText(file, name);
+        } else {
+          text = typeof file.text === 'function' ? await file.text() : String(file.text || '');
+        }
+      } catch {
+        failedFiles += 1;
+        continue;
+      }
+      if (!text.trim()) {
+        failedFiles += 1;
+        continue;
+      }
+      let built;
+      try {
+        built = buildPayloads([
+          {
+            name,
+            text,
+            sessionId: file.sessionId || '',
+            assignmentText: file.assignmentText || '',
+          },
+        ]);
+      } catch {
+        failedFiles += 1;
+        text = '';
+        continue;
+      }
+      text = '';
+      filesDone += 1;
+      let fileOk = true;
+      for (const payload of built.payloads || []) {
+        const messages = (payload.messages || []).map((m) => ({
+          ...m,
+          content:
+            String(m.content || '').length > MSG_CAP
+              ? `${String(m.content).slice(0, MSG_CAP)}\n…`
+              : m.content,
+        }));
+        try {
+          const out = await request('memoryUpsert', {
+            conversation: payload.conversation,
+            messages,
+            // Replace full thread so parser dedupe/coalesce drops orphaned dups.
+            // Same externalId → update in place (not a second conversation).
+            replaceMessages: true,
+          });
+          sessions += 1;
+          if (out.created) createdSessions += 1;
+          else updatedSessions += 1;
+          // replaceMessages clears then re-adds — out.added is not "new forever growth".
+          added += out.added || 0;
+          updated += out.updated || 0;
+        } catch {
+          failedFiles += 1;
+          fileOk = false;
+        }
+      }
+      if (fileOk && key && fp) nextFp[key] = fp;
+      if (filesDone % 10 === 0 || i === todo.length - 1) {
+        await refresh({ soft: true }).catch(() => {});
+      } else {
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+    const pruned = {};
+    for (const key of seenKeys) {
+      if (nextFp[key]) pruned[key] = nextFp[key];
+    }
+    await saveJsonlFpMap(bucket, pruned);
+    await refresh({ soft: true });
+    const summary = fillTpl(tr('importDoneShort'), {
+      sessions,
+      added: createdSessions,
+    });
+    setImportChip({ text: summary, ratio: 1, done: true, forceShow: true });
+    if (quiet && createdSessions === 0 && updatedSessions === 0) hideImportChip();
+    const now = Date.now();
+    if (stampKey) {
+      try {
+        await chrome.storage.local.set({ [stampKey]: now });
+      } catch {
+        /* ignore */
+      }
+    }
+    await markSourceSyncedFromStamp(stampKey, {
+      lastSyncAt: now,
+      lastResult: {
+        addedSessions: createdSessions,
+        updatedSessions,
+        scannedFiles: files.length,
+        failedFiles,
+      },
+    });
+    return {
+      sessions,
+      added: createdSessions,
+      updated: updatedSessions,
+      failedFiles,
+      scannedFiles: files.length,
+      skippedUnchanged: files.length - todo.length,
+      messageAdded: added,
+      messageUpdated: updated,
+    };
+  } catch (err) {
+    await markSourceSyncedFromStamp(stampKey, {
+      lastResult: { error: String(err?.message || 'failed') },
+      status: 'error',
+      error: String(err?.message || 'failed'),
+    }).catch(() => {});
+    if (!quiet) {
+      const msg = syncErrorStatus(err);
+      status(msg);
+      setImportChip({
+        text: msg,
+        done: true,
+        forceShow: true,
+      });
+    }
+    return { ...emptyResult, failedFiles: files.length };
+  } finally {
+    importBusy = false;
+    paintLabels();
+  }
+}
+
+async function markSourceSyncedFromStamp(stampKey, patch = {}) {
+  if (!stampKey) return;
+  const type =
+    stampKey === AUTO_LOCAL_JSONL_AT_KEY
+      ? 'codex'
+      : stampKey === AUTO_WB_JSONL_AT_KEY
+        ? 'workbuddy'
+        : stampKey === AUTO_DSH_JSONL_AT_KEY
+          ? 'dsh'
+          : stampKey === AUTO_MM_JSONL_AT_KEY
+            ? 'minimax'
+            : stampKey === AUTO_CLAUDE_JSONL_AT_KEY
+              ? 'claude'
+              : stampKey === AUTO_QWEN_JSONL_AT_KEY
+                ? 'qwen'
+                : stampKey === AUTO_CURSOR_JSONL_AT_KEY
+                  ? 'cursor'
+                  : stampKey === AUTO_CODEBUDDY_JSONL_AT_KEY
+                    ? 'codebuddy'
+                    : stampKey.startsWith('lookon_memory_auto_custom_')
+                      ? 'custom'
+                      : '';
+  if (type === 'codex') {
+    await saveCodexSource({
+      permission: 'granted',
+      needsReauth: false,
+      ...patch,
+      lastSyncAt: patch.lastSyncAt || Date.now(),
+    });
+    return;
+  }
+  if (type === 'custom' || stampKey.startsWith('lookon_memory_auto_source-')) {
+    const target = memorySources.find(
+      (s) => s.type === 'custom' && customStampKey(s.id) === stampKey,
+    );
+    if (target) {
+      memorySources = await patchMemorySource(target.id, {
+        status: patch.status || (patch.error ? 'error' : 'connected'),
+        lastSyncAt: patch.lastSyncAt || Date.now(),
+        lastResult: patch.lastResult || null,
+        error: patch.error || null,
+        needsReauth: false,
+      });
+      paintSourcesCenter();
+    }
+    return;
+  }
+  if (!type) return;
+  const adapter = getSourceAdapter(type);
+  const existing = findSourceByType(memorySources, type);
+  // Keep linked folder name for every builtin — previously only WB/DSH/MiniMax
+  // were mapped, so Claude/Qwen/Cursor/CodeBuddy sync wiped displayName and
+  // flipped status to disconnected right after a successful import.
+  const dirName =
+    type === 'workbuddy'
+      ? wbDirName
+      : type === 'dsh'
+        ? dshDirName
+        : type === 'minimax'
+          ? mmDirName
+          : type === 'claude'
+            ? claudeDirName
+            : type === 'qwen'
+              ? qwenDirName
+              : type === 'cursor'
+                ? cursorDirName
+                : type === 'codebuddy'
+                  ? codebuddyDirName
+                  : '';
+  const linkedName = dirName || existing?.displayName || '';
+  await ensureBuiltinSourceRecord(type, {
+    displayName: linkedName,
+    rootPath: adapter?.pathHintDisplay || linkedName || existing?.rootPath || '',
+    status: patch.status || (patch.error ? 'error' : linkedName ? 'connected' : 'disconnected'),
+    lastSyncAt: patch.lastSyncAt || Date.now(),
+    lastResult: patch.lastResult || null,
+    error: patch.error || null,
+    needsReauth: false,
+  });
+  paintSourcesCenter();
+}
+
+async function importCodexFiles(fileList, { quiet = false } = {}) {
+  const parseApi = globalThis.LookonCodexImport;
+  if (!parseApi?.buildCodexImportPayloads) {
+    if (!quiet) status(tr('failed'));
+    return;
+  }
+  return importAgentJsonlFiles(fileList, {
+    quiet,
+    buildPayloads: (files) => parseApi.buildCodexImportPayloads(files),
+    stampKey: AUTO_LOCAL_JSONL_AT_KEY,
+  });
+}
+
+async function importWorkbuddyFiles(fileList, { quiet = false } = {}) {
+  const parseApi = globalThis.LookonWorkbuddyImport;
+  if (!parseApi?.buildWorkbuddyImportPayloads) {
+    if (!quiet) status(tr('failed'));
+    return;
+  }
+  return importAgentJsonlFiles(fileList, {
+    quiet,
+    buildPayloads: (files) => parseApi.buildWorkbuddyImportPayloads(files),
+    stampKey: AUTO_WB_JSONL_AT_KEY,
+  });
+}
+
+async function importDshFiles(fileList, { quiet = false } = {}) {
+  const parseApi = globalThis.LookonDshImport;
+  if (!parseApi?.buildDshImportPayloads) {
+    if (!quiet) status(tr('failed'));
+    return;
+  }
+  return importAgentJsonlFiles(fileList, {
+    quiet,
+    buildPayloads: (files) => parseApi.buildDshImportPayloads(files),
+    stampKey: AUTO_DSH_JSONL_AT_KEY,
+  });
+}
+
+async function importMinimaxFiles(fileList, { quiet = false } = {}) {
+  const parseApi = globalThis.LookonMinimaxImport;
+  if (!parseApi?.buildMinimaxImportPayloads) {
+    if (!quiet) status(tr('failed'));
+    return;
+  }
+  return importAgentJsonlFiles(fileList, {
+    quiet,
+    buildPayloads: (files) => parseApi.buildMinimaxImportPayloads(files),
+    stampKey: AUTO_MM_JSONL_AT_KEY,
+  });
+}
+
+async function loadAutoLocalJsonlPref() {
+  try {
+    const data = await chrome.storage.local.get([
+      AUTO_LOCAL_JSONL_KEY,
+      AUTO_WB_JSONL_KEY,
+      AUTO_DSH_JSONL_KEY,
+      AUTO_MM_JSONL_KEY,
+      AUTO_CLAUDE_JSONL_KEY,
+      AUTO_QWEN_JSONL_KEY,
+      AUTO_CURSOR_JSONL_KEY,
+      AUTO_CODEBUDDY_JSONL_KEY,
+    ]);
+    autoLocalJsonl = data?.[AUTO_LOCAL_JSONL_KEY] !== false;
+    autoWbJsonl = data?.[AUTO_WB_JSONL_KEY] !== false;
+    autoDshJsonl = data?.[AUTO_DSH_JSONL_KEY] !== false;
+    autoMmJsonl = data?.[AUTO_MM_JSONL_KEY] !== false;
+    autoClaudeJsonl = data?.[AUTO_CLAUDE_JSONL_KEY] !== false;
+    autoQwenJsonl = data?.[AUTO_QWEN_JSONL_KEY] !== false;
+    autoCursorJsonl = data?.[AUTO_CURSOR_JSONL_KEY] !== false;
+    autoCodebuddyJsonl = data?.[AUTO_CODEBUDDY_JSONL_KEY] !== false;
+    // Prefer per-source autoSync once memorySources is loaded.
+    const codex = findSourceByType(memorySources, 'codex');
+    const wb = findSourceByType(memorySources, 'workbuddy');
+    const dsh = findSourceByType(memorySources, 'dsh');
+    const mm = findSourceByType(memorySources, 'minimax');
+    const claude = findSourceByType(memorySources, 'claude');
+    const qwen = findSourceByType(memorySources, 'qwen');
+    const cursor = findSourceByType(memorySources, 'cursor');
+    const codebuddy = findSourceByType(memorySources, 'codebuddy');
+    if (codex) autoLocalJsonl = codex.autoSync !== false;
+    if (wb) autoWbJsonl = wb.autoSync !== false;
+    if (dsh) autoDshJsonl = dsh.autoSync !== false;
+    if (mm) autoMmJsonl = mm.autoSync !== false;
+    if (claude) autoClaudeJsonl = claude.autoSync !== false;
+    if (qwen) autoQwenJsonl = qwen.autoSync !== false;
+    if (cursor) autoCursorJsonl = cursor.autoSync !== false;
+    if (codebuddy) autoCodebuddyJsonl = codebuddy.autoSync !== false;
+  } catch {
+    autoLocalJsonl = true;
+    autoWbJsonl = true;
+    autoDshJsonl = true;
+    autoMmJsonl = true;
+    autoClaudeJsonl = true;
+    autoQwenJsonl = true;
+    autoCursorJsonl = true;
+    autoCodebuddyJsonl = true;
+  }
+}
+
+/** Silent rescan of authorized ChatGPT local jsonl folder into Lookon. */
+async function maybeAutoSyncLocalJsonl() {
+  if (!autoLocalJsonl || viewMode !== 'memory') return;
+  try {
+    const stamp = await chrome.storage.local.get(AUTO_LOCAL_JSONL_AT_KEY);
+    const last = Number(stamp?.[AUTO_LOCAL_JSONL_AT_KEY]) || 0;
+    if (Date.now() - last < AUTO_LOCAL_JSONL_MIN_MS) return;
+  } catch {
+    /* continue */
+  }
+  let handle = await loadCodexDirHandle();
+  if (!handle || isLikelyDocumentsFolder(handle.name)) return;
+  // Quiet path must not prompt; surface reauth banner instead.
+  if (!(await ensureCodexDirPermission(handle, { interactive: false }))) {
+    paintCodexReauthBanner();
+    return;
+  }
+  await importCodexDirectoryFlow({ forcePick: false, quiet: true }).catch(() => {});
+}
+
+function wbProjectsPathHint() {
+  return '%USERPROFILE%\\.workbuddy\\projects';
+}
+
+async function copyWbProjectsPath() {
+  const path = wbProjectsPathHint();
+  try {
+    await navigator.clipboard.writeText(path);
+    status(tr('codexPathCopied'));
+  } catch {
+    status(path);
+  }
+}
+
+function isLikelyWorkbuddyName(name) {
+  const n = String(name || '')
+    .trim()
+    .toLowerCase();
+  return n === 'projects' || n === 'project' || n === '.workbuddy' || n === 'workbuddy';
+}
+
+async function clearWbDirHandle() {
+  try {
+    const db = await openCodexHandleDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('handles', 'readwrite');
+      tx.objectStore('handles').delete(WB_DIR_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    /* ignore */
+  }
+  wbDirName = '';
+  await chrome.storage.local.remove('lookon_wb_dir_name').catch(() => {});
+  const src = findSourceByType(memorySources, 'workbuddy');
+  if (src) {
+    memorySources = await saveMemorySources(memorySources.filter((s) => s.id !== src.id));
+  }
+  paintLabels();
+}
+
+async function saveWbDirHandle(handle) {
+  if (!handle || isLikelyDocumentsFolder(handle.name)) {
+    throw Error('codexDirWrong');
+  }
+  const db = await openCodexHandleDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction('handles', 'readwrite');
+    tx.objectStore('handles').put(handle, WB_DIR_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+  wbDirName = handle?.name || '';
+  await chrome.storage.local.set({ lookon_wb_dir_name: wbDirName }).catch(() => {});
+  await ensureBuiltinSourceRecord('workbuddy', {
+    displayName: wbDirName,
+    rootPath: SOURCE_ADAPTERS.workbuddy.pathHintDisplay,
+    status: 'connected',
+    needsReauth: false,
+    error: null,
+  });
+  paintLabels();
+}
+
+async function loadWbDirHandle() {
+  try {
+    const db = await openCodexHandleDb();
+    const handle = await new Promise((resolve, reject) => {
+      const tx = db.transaction('handles', 'readonly');
+      const req = tx.objectStore('handles').get(WB_DIR_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return handle;
+  } catch {
+    return null;
+  }
+}
+
+/** Prefer projects/ under .workbuddy; else recursive uuid.jsonl. */
+async function collectWorkbuddyJsonlFromDir(dirHandle, out = [], depth = 0, pathPrefix = '') {
+  if (!dirHandle || depth > 8 || out.length >= 2000) return out;
+  if (depth === 0) {
+    try {
+      const projects = await dirHandle.getDirectoryHandle('projects');
+      await collectWorkbuddyJsonlFromDir(
+        projects,
+        out,
+        depth + 1,
+        pathPrefix ? `${pathPrefix}/projects` : 'projects',
+      );
+      if (out.length) return out;
+    } catch {
+      /* no projects child */
+    }
+  }
+  const subdirs = [];
+  for await (const [name, handle] of dirHandle.entries()) {
+    if (out.length >= 2000) break;
+    if (handle.kind === 'file' && /\.jsonl$/i.test(name) && !/\.zst$/i.test(name)) {
+      if (/^(history|session_index)/i.test(name)) continue;
+      const rel = pathPrefix ? `${pathPrefix}/${name}` : name;
+      const sessionId =
+        globalThis.LookonWorkbuddyImport?.sessionIdFromFileName?.(rel) ||
+        globalThis.LookonWorkbuddyImport?.sessionIdFromFileName?.(name) ||
+        '';
+      out.push({
+        name: rel,
+        handle,
+        path: rel,
+        sessionId,
+      });
+    } else if (handle.kind === 'directory') {
+      if (name === 'projects' && depth === 0) continue;
+      if (name === 'tool-results' || name === 'blobs' || name === 'binaries') continue;
+      subdirs.push([name, handle]);
+    }
+  }
+  for (const [name, handle] of subdirs) {
+    if (out.length >= 2000) break;
+    await collectWorkbuddyJsonlFromDir(
+      handle,
+      out,
+      depth + 1,
+      pathPrefix ? `${pathPrefix}/${name}` : name,
+    );
+  }
+  return out;
+}
+
+async function pickWbDirectory() {
+  if (typeof showDirectoryPicker !== 'function') {
+    const manual = document.getElementById('savedSourcesManual');
+    if (manual) manual.hidden = false;
+    document.getElementById('savedWbFiles')?.click();
+    status(tr('codexDirUnsupported'));
+    return null;
+  }
+  // Never auto-copy path — paste hints are optional via overflow「复制路径」.
+  status(tr('wbDirPasteHint') || tr('codexAutoLocateHint'));
+  const opts = { id: WB_PICKER_ID, mode: 'read' };
+  const prev = await loadWbDirHandle();
+  if (
+    prev &&
+    !isLikelyDocumentsFolder(prev.name) &&
+    (isLikelyWorkbuddyName(prev.name) || (await dirHasJsonlQuick(prev)))
+  ) {
+    opts.startIn = prev;
+  }
+  const handle = await showDirectoryPicker(opts);
+  // Wrong pick must not wipe an existing WorkBuddy connection; name alone insufficient.
+  const verdict = await acceptPickedSessionDir(handle, {
+    hasSessionFiles: dirHasJsonlQuick,
+    isDocuments: isLikelyDocumentsFolder,
+  });
+  if (!verdict.ok) {
+    status(tr(pickedDirStatusKey(verdict.reason)) || tr('codexDirWrong'));
+    return null;
+  }
+  await saveWbDirHandle(handle);
+  return handle;
+}
+
+async function importWorkbuddyFromDirectory(dirHandle, { quiet = false } = {}) {
+  if (isLikelyDocumentsFolder(dirHandle?.name)) {
+    await clearWbDirHandle();
+    if (!quiet) status(tr('codexDirWrong'));
+    return;
+  }
+  const entries = await collectWorkbuddyJsonlFromDir(dirHandle);
+  if (!entries.length) {
+    if (!quiet) status(tr('wbDirEmpty'));
+    return;
+  }
+  await importWorkbuddyFiles(
+    entries.map((entry) => wrapJsonlDirEntry(entry)),
+    { quiet },
+  );
+}
+
+async function importWorkbuddyDirectoryFlow({ forcePick = false, quiet = false } = {}) {
+  if (!quiet) status(tr('loading'));
+  try {
+    let handle = forcePick ? null : await loadWbDirHandle();
+    if (handle && isLikelyDocumentsFolder(handle.name)) {
+      await clearWbDirHandle();
+      handle = null;
+    }
+    if (handle && !(await ensureDirPermission(handle, { interactive: !quiet }))) {
+      if (quiet) return;
+      if (!forcePick) {
+        statusLocalReauth('WorkBuddy', 'workbuddy');
+        await ensureBuiltinSourceRecord('workbuddy', {
+          status: 'need_auth',
+          error: 'need_auth',
+        }).catch(() => {});
+        return;
+      }
+      handle = null;
+    }
+    if (!handle) {
+      if (quiet) return;
+      handle = await pickWbDirectory();
+      if (!handle) return;
+    }
+    await importWorkbuddyFromDirectory(handle, { quiet });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      if (!quiet) status('');
+      return;
+    }
+    if (quiet) return;
+    status(syncErrorStatus(err, { product: 'WorkBuddy' }));
+  }
+}
+
+/** Silent rescan of authorized WorkBuddy projects jsonl into Lookon. */
+async function maybeAutoSyncWorkbuddy() {
+  if (!autoWbJsonl || viewMode !== 'memory') return;
+  try {
+    const stamp = await chrome.storage.local.get(AUTO_WB_JSONL_AT_KEY);
+    const last = Number(stamp?.[AUTO_WB_JSONL_AT_KEY]) || 0;
+    if (Date.now() - last < AUTO_LOCAL_JSONL_MIN_MS) return;
+  } catch {
+    /* continue */
+  }
+  const handle = await loadWbDirHandle();
+  if (!handle || isLikelyDocumentsFolder(handle.name)) return;
+  if (!(await ensureDirPermission(handle, { interactive: false }))) return;
+  await importWorkbuddyDirectoryFlow({ forcePick: false, quiet: true }).catch(() => {});
+}
+
+function dshSessionsPathHint() {
+  return '%USERPROFILE%\\.dsh\\sessions';
+}
+
+async function copyDshSessionsPath() {
+  const path = dshSessionsPathHint();
+  try {
+    await navigator.clipboard.writeText(path);
+    status(tr('codexPathCopied'));
+  } catch {
+    status(path);
+  }
+}
+
+function isLikelyDshName(name) {
+  const n = String(name || '')
+    .trim()
+    .toLowerCase();
+  return n === 'sessions' || n === 'session' || n === '.dsh' || n === 'dsh';
+}
+
+function dshLogVersion(name) {
+  const m = String(name || '').match(/session(?:\.v(\d+))?\.jsonl(?:\.zstd)?$/i);
+  if (!m) return -1;
+  return m[1] != null ? Number(m[1]) : 0;
+}
+
+function isDshSessionLogName(name) {
+  return /session(?:\.v\d+)?\.jsonl(?:\.zstd)?$/i.test(String(name || ''));
+}
+
+async function clearDshDirHandle() {
+  try {
+    const db = await openCodexHandleDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('handles', 'readwrite');
+      tx.objectStore('handles').delete(DSH_DIR_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    /* ignore */
+  }
+  dshDirName = '';
+  await chrome.storage.local.remove('lookon_dsh_dir_name').catch(() => {});
+  const src = findSourceByType(memorySources, 'dsh');
+  if (src) {
+    memorySources = await saveMemorySources(memorySources.filter((s) => s.id !== src.id));
+  }
+  paintLabels();
+}
+
+async function saveDshDirHandle(handle) {
+  if (!handle || isLikelyDocumentsFolder(handle.name)) {
+    throw Error('codexDirWrong');
+  }
+  const db = await openCodexHandleDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction('handles', 'readwrite');
+    tx.objectStore('handles').put(handle, DSH_DIR_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+  dshDirName = handle?.name || '';
+  await chrome.storage.local.set({ lookon_dsh_dir_name: dshDirName }).catch(() => {});
+  await ensureBuiltinSourceRecord('dsh', {
+    displayName: dshDirName,
+    rootPath: SOURCE_ADAPTERS.dsh.pathHintDisplay,
+    status: 'connected',
+    needsReauth: false,
+    error: null,
+  });
+  paintLabels();
+}
+
+async function loadDshDirHandle() {
+  try {
+    const db = await openCodexHandleDb();
+    const handle = await new Promise((resolve, reject) => {
+      const tx = db.transaction('handles', 'readonly');
+      const req = tx.objectStore('handles').get(DSH_DIR_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return handle;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Collect one log per session dir — prefer highest session.vN.jsonl[.zstd].
+ * Path hint: ~/.dsh/sessions/--cwd--/<id>/session.v4.jsonl.zstd
+ */
+async function collectDshSessionFiles(dirHandle, out = [], depth = 0, pathPrefix = '') {
+  if (!dirHandle || depth > 8 || out.length >= 2000) return out;
+  if (depth === 0) {
+    try {
+      const sessions = await dirHandle.getDirectoryHandle('sessions');
+      await collectDshSessionFiles(
+        sessions,
+        out,
+        depth + 1,
+        pathPrefix ? `${pathPrefix}/sessions` : 'sessions',
+      );
+      if (out.length) return out;
+    } catch {
+      /* no sessions child */
+    }
+  }
+
+  const filesHere = [];
+  const subdirs = [];
+  for await (const [name, handle] of dirHandle.entries()) {
+    if (handle.kind === 'file' && isDshSessionLogName(name)) {
+      filesHere.push({ name, handle, ver: dshLogVersion(name) });
+    } else if (handle.kind === 'directory') {
+      if (name === 'sessions' && depth === 0) continue;
+      if (
+        name === 'attachments' ||
+        name === 'storages' ||
+        name === 'cache' ||
+        name === 'logs' ||
+        name === 'profiles'
+      ) {
+        continue;
+      }
+      subdirs.push([name, handle]);
+    }
+  }
+  if (filesHere.length) {
+    filesHere.sort((a, b) => b.ver - a.ver);
+    const best = filesHere[0];
+    // Prefer path that includes parent folder name for stable session id sniff.
+    const rel = `${dirHandle.name}/${best.name}`;
+    // Fingerprint key must NOT include session.vN — version bumps would look like a
+    // new file every upgrade and force full re-import. size+mtime still catch edits.
+    const stableKey = pathPrefix ? `${pathPrefix}/__session__` : `${dirHandle.name}/__session__`;
+    const folderId = String(dirHandle.name || '').replace(/^session-/i, '').trim();
+    out.push({
+      name: rel,
+      handle: best.handle,
+      path: stableKey,
+      sessionId:
+        folderId &&
+        folderId !== 'sessions' &&
+        folderId !== 'session' &&
+        folderId !== '.dsh' &&
+        folderId !== 'dsh'
+          ? folderId
+          : '',
+    });
+  }
+  for (const [name, handle] of subdirs) {
+    if (out.length >= 2000) break;
+    await collectDshSessionFiles(
+      handle,
+      out,
+      depth + 1,
+      pathPrefix ? `${pathPrefix}/${name}` : name,
+    );
+  }
+  return out;
+}
+
+async function pickDshDirectory() {
+  if (typeof showDirectoryPicker !== 'function') {
+    const manual = document.getElementById('savedSourcesManual');
+    if (manual) manual.hidden = false;
+    document.getElementById('savedDshFiles')?.click();
+    status(tr('codexDirUnsupported'));
+    return null;
+  }
+  // Never auto-copy path — paste hints are optional via overflow「复制路径」.
+  status(tr('dshDirPasteHint') || tr('codexAutoLocateHint'));
+  const opts = { id: DSH_PICKER_ID, mode: 'read' };
+  const prev = await loadDshDirHandle();
+  if (
+    prev &&
+    !isLikelyDocumentsFolder(prev.name) &&
+    (isLikelyDshName(prev.name) || (await dirHasJsonlQuick(prev)))
+  ) {
+    opts.startIn = prev;
+  }
+  const handle = await showDirectoryPicker(opts);
+  // Wrong pick must not wipe an existing DSH connection; name alone insufficient.
+  const verdict = await acceptPickedSessionDir(handle, {
+    hasSessionFiles: dirHasJsonlQuick,
+    isDocuments: isLikelyDocumentsFolder,
+  });
+  if (!verdict.ok) {
+    status(tr(pickedDirStatusKey(verdict.reason)) || tr('codexDirWrong'));
+    return null;
+  }
+  await saveDshDirHandle(handle);
+  return handle;
+}
+
+async function importDshFromDirectory(dirHandle, { quiet = false } = {}) {
+  if (isLikelyDocumentsFolder(dirHandle?.name)) {
+    await clearDshDirHandle();
+    if (!quiet) status(tr('codexDirWrong'));
+    return;
+  }
+  const entries = await collectDshSessionFiles(dirHandle);
+  if (!entries.length) {
+    if (!quiet) status(tr('dshDirEmpty'));
+    return;
+  }
+  await importDshFiles(
+    entries.map((entry) => wrapJsonlDirEntry(entry)),
+    { quiet },
+  );
+}
+
+async function importDshDirectoryFlow({ forcePick = false, quiet = false } = {}) {
+  if (!quiet) status(tr('loading'));
+  try {
+    let handle = forcePick ? null : await loadDshDirHandle();
+    if (handle && isLikelyDocumentsFolder(handle.name)) {
+      await clearDshDirHandle();
+      handle = null;
+    }
+    if (handle && !(await ensureDirPermission(handle, { interactive: !quiet }))) {
+      if (quiet) return;
+      if (!forcePick) {
+        statusLocalReauth('DeepSeek Harness', 'dsh');
+        await ensureBuiltinSourceRecord('dsh', {
+          status: 'need_auth',
+          error: 'need_auth',
+        }).catch(() => {});
+        return;
+      }
+      handle = null;
+    }
+    if (!handle) {
+      if (quiet) return;
+      handle = await pickDshDirectory();
+      if (!handle) return;
+    }
+    await importDshFromDirectory(handle, { quiet });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      if (!quiet) status('');
+      return;
+    }
+    if (quiet) return;
+    status(syncErrorStatus(err, { product: 'DeepSeek Harness' }));
+  }
+}
+
+/** Silent rescan of authorized DeepSeek Harness sessions into Lookon. */
+async function maybeAutoSyncDsh() {
+  if (!autoDshJsonl || viewMode !== 'memory') return;
+  try {
+    const stamp = await chrome.storage.local.get(AUTO_DSH_JSONL_AT_KEY);
+    const last = Number(stamp?.[AUTO_DSH_JSONL_AT_KEY]) || 0;
+    if (Date.now() - last < AUTO_LOCAL_JSONL_MIN_MS) return;
+  } catch {
+    /* continue */
+  }
+  const handle = await loadDshDirHandle();
+  if (!handle || isLikelyDocumentsFolder(handle.name)) return;
+  if (!(await ensureDirPermission(handle, { interactive: false }))) return;
+  await importDshDirectoryFlow({ forcePick: false, quiet: true }).catch(() => {});
+}
+
+function mmSessionsPathHint() {
+  // Mavis is the legacy MiniMax Code home; on this machine ~/.mavis → ~/.minimax.
+  return '%USERPROFILE%\\.minimax\\v2\\sessions';
+}
+
+async function copyMmSessionsPath() {
+  const path = mmSessionsPathHint();
+  try {
+    await navigator.clipboard.writeText(path);
+    status(tr('codexPathCopied'));
+  } catch {
+    status(path);
+  }
+}
+
+function isLikelyMinimaxName(name) {
+  const n = String(name || '')
+    .trim()
+    .toLowerCase();
+  return (
+    n === 'sessions' ||
+    n === 'session' ||
+    n === 'v2' ||
+    n === '.minimax' ||
+    n === 'minimax' ||
+    n === '.mavis' ||
+    n === 'mavis' ||
+    n === '.minimax-agent-cn'
+  );
+}
+
+async function clearMmDirHandle() {
+  try {
+    const db = await openCodexHandleDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('handles', 'readwrite');
+      tx.objectStore('handles').delete(MM_DIR_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    /* ignore */
+  }
+  mmDirName = '';
+  await chrome.storage.local.remove('lookon_mm_dir_name').catch(() => {});
+  const src = findSourceByType(memorySources, 'minimax');
+  if (src) {
+    memorySources = await saveMemorySources(memorySources.filter((s) => s.id !== src.id));
+  }
+  paintLabels();
+}
+
+async function saveMmDirHandle(handle) {
+  if (!handle || isLikelyDocumentsFolder(handle.name)) {
+    throw Error('codexDirWrong');
+  }
+  const db = await openCodexHandleDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction('handles', 'readwrite');
+    tx.objectStore('handles').put(handle, MM_DIR_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+  mmDirName = handle?.name || '';
+  await chrome.storage.local.set({ lookon_mm_dir_name: mmDirName }).catch(() => {});
+  await ensureBuiltinSourceRecord('minimax', {
+    displayName: mmDirName,
+    rootPath: SOURCE_ADAPTERS.minimax.pathHintDisplay,
+    status: 'connected',
+    needsReauth: false,
+    error: null,
+  });
+  paintLabels();
+}
+
+async function loadMmDirHandle() {
+  try {
+    const db = await openCodexHandleDb();
+    const handle = await new Promise((resolve, reject) => {
+      const tx = db.transaction('handles', 'readonly');
+      const req = tx.objectStore('handles').get(MM_DIR_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return handle;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Collect MiniMax Code messages.jsonl under v2/sessions/YYYY/MM/DD/<dir>/.
+ * Embeds manifest.sessionId when available.
+ */
+async function collectMinimaxSessionFiles(dirHandle, out = [], depth = 0, pathPrefix = '') {
+  if (!dirHandle || depth > 10 || out.length >= 2000) return out;
+  if (depth === 0) {
+    try {
+      const v2 = await dirHandle.getDirectoryHandle('v2');
+      const sessions = await v2.getDirectoryHandle('sessions');
+      await collectMinimaxSessionFiles(sessions, out, depth + 1, 'v2/sessions');
+      if (out.length) return out;
+    } catch {
+      /* no v2/sessions */
+    }
+    try {
+      const sessions = await dirHandle.getDirectoryHandle('sessions');
+      await collectMinimaxSessionFiles(sessions, out, depth + 1, 'sessions');
+      if (out.length) return out;
+    } catch {
+      /* continue */
+    }
+  }
+
+  let messagesHandle = null;
+  let manifestHandle = null;
+  const subdirs = [];
+  for await (const [name, handle] of dirHandle.entries()) {
+    if (handle.kind === 'file') {
+      if (/^messages\.jsonl$/i.test(name)) messagesHandle = handle;
+      if (/^manifest\.json$/i.test(name)) manifestHandle = handle;
+    } else if (handle.kind === 'directory') {
+      if (name === 'v2' || name === 'sessions') {
+        if (depth === 0) continue;
+      }
+      if (
+        name === 'sqlite' ||
+        name === 'snapshots' ||
+        name === 'plugin-cache' ||
+        name === 'bin' ||
+        name === 'cache' ||
+        name === 'assets'
+      ) {
+        continue;
+      }
+      subdirs.push([name, handle]);
+    }
+  }
+  if (messagesHandle) {
+    let sessionId = '';
+    if (manifestHandle) {
+      try {
+        const file = await manifestHandle.getFile();
+        const man = JSON.parse(await file.text());
+        sessionId = String(man.sessionId || '').trim();
+      } catch {
+        /* ignore */
+      }
+    }
+    const folderPath = pathPrefix ? `${pathPrefix}/${dirHandle.name}` : dirHandle.name;
+    if (!sessionId) {
+      sessionId =
+        globalThis.LookonMinimaxImport?.sessionIdFromName?.(dirHandle.name) ||
+        globalThis.LookonMinimaxImport?.sessionIdFromName?.(folderPath) ||
+        globalThis.LookonMinimaxImport?.sessionIdFromFolderPath?.(folderPath) ||
+        '';
+    }
+    // Fingerprint by folder path (not sessionId) so manifest discovery order cannot
+    // split one session into two keys; size+mtime still detect message growth.
+    const stablePath = `${folderPath}/__session__`;
+    out.push({
+      name: `${sessionId || dirHandle.name}/messages.jsonl`,
+      handle: messagesHandle,
+      sessionId,
+      path: stablePath,
+    });
+  }
+  for (const [name, handle] of subdirs) {
+    if (out.length >= 2000) break;
+    await collectMinimaxSessionFiles(
+      handle,
+      out,
+      depth + 1,
+      pathPrefix ? `${pathPrefix}/${name}` : name,
+    );
+  }
+  return out;
+}
+
+async function pickMmDirectory() {
+  if (typeof showDirectoryPicker !== 'function') {
+    const manual = document.getElementById('savedSourcesManual');
+    if (manual) manual.hidden = false;
+    document.getElementById('savedMmFiles')?.click();
+    status(tr('codexDirUnsupported'));
+    return null;
+  }
+  // Never auto-copy path — paste hints are optional via overflow「复制路径」.
+  status(tr('mmDirPasteHint') || tr('codexAutoLocateHint'));
+  const opts = { id: MM_PICKER_ID, mode: 'read' };
+  const prev = await loadMmDirHandle();
+  if (
+    prev &&
+    !isLikelyDocumentsFolder(prev.name) &&
+    (isLikelyMinimaxName(prev.name) || (await dirHasJsonlQuick(prev)))
+  ) {
+    opts.startIn = prev;
+  }
+  const handle = await showDirectoryPicker(opts);
+  // Wrong pick must not wipe an existing MiniMax connection; name alone insufficient.
+  const verdict = await acceptPickedSessionDir(handle, {
+    hasSessionFiles: dirHasJsonlQuick,
+    isDocuments: isLikelyDocumentsFolder,
+  });
+  if (!verdict.ok) {
+    status(tr(pickedDirStatusKey(verdict.reason)) || tr('codexDirWrong'));
+    return null;
+  }
+  await saveMmDirHandle(handle);
+  return handle;
+}
+
+async function importMinimaxFromDirectory(dirHandle, { quiet = false } = {}) {
+  if (isLikelyDocumentsFolder(dirHandle?.name)) {
+    await clearMmDirHandle();
+    if (!quiet) status(tr('codexDirWrong'));
+    return;
+  }
+  const entries = await collectMinimaxSessionFiles(dirHandle);
+  if (!entries.length) {
+    if (!quiet) status(tr('mmDirEmpty'));
+    return;
+  }
+  await importMinimaxFiles(
+    entries.map((entry) => wrapJsonlDirEntry(entry)),
+    { quiet },
+  );
+}
+
+async function importMinimaxDirectoryFlow({ forcePick = false, quiet = false } = {}) {
+  if (!quiet) status(tr('loading'));
+  try {
+    let handle = forcePick ? null : await loadMmDirHandle();
+    if (handle && isLikelyDocumentsFolder(handle.name)) {
+      await clearMmDirHandle();
+      handle = null;
+    }
+    if (handle && !(await ensureDirPermission(handle, { interactive: !quiet }))) {
+      if (quiet) return;
+      if (!forcePick) {
+        statusLocalReauth('MiniMax', 'minimax');
+        await ensureBuiltinSourceRecord('minimax', {
+          status: 'need_auth',
+          error: 'need_auth',
+        }).catch(() => {});
+        return;
+      }
+      handle = null;
+    }
+    if (!handle) {
+      if (quiet) return;
+      handle = await pickMmDirectory();
+      if (!handle) return;
+    }
+    await importMinimaxFromDirectory(handle, { quiet });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      if (!quiet) status('');
+      return;
+    }
+    if (quiet) return;
+    status(syncErrorStatus(err, { product: 'MiniMax' }));
+  }
+}
+
+/** Silent rescan of authorized MiniMax Code sessions into Lookon. */
+
+const CLAUDE_DIR_KEY = 'claude-projects-v1';
+const CLAUDE_PICKER_ID = 'lookon-claude-projects-v1';
+let claudeDirName = '';
+const QWEN_DIR_KEY = 'qwen-projects-v1';
+const QWEN_PICKER_ID = 'lookon-qwen-projects-v1';
+let qwenDirName = '';
+const CURSOR_DIR_KEY = 'cursor-projects-v1';
+const CURSOR_PICKER_ID = 'lookon-cursor-projects-v1';
+let cursorDirName = '';
+const CODEBUDDY_DIR_KEY = 'codebuddy-projects-v1';
+const CODEBUDDY_PICKER_ID = 'lookon-codebuddy-projects-v1';
+let codebuddyDirName = '';
+
+function claudeProjectsPathHint() {
+  return '%USERPROFILE%\\.claude\\projects';
+}
+function qwenProjectsPathHint() {
+  // Parent of per-project chats/; jsonl lives at projects/<slug>/chats/*.jsonl
+  return '%USERPROFILE%\\.qwen\\projects';
+}
+
+function cursorProjectsPathHint() {
+  return '%USERPROFILE%\\.cursor\\projects';
+}
+function codebuddyProjectsPathHint() {
+  return '%USERPROFILE%\\.codebuddy\\projects';
+}
+
+function isLikelyClaudeName(name) {
+  const n = String(name || '').trim().toLowerCase();
+  // Encoded project slugs: C--Users-… / E--repo / -Users-… / -home-…
+  return (
+    n === 'projects' ||
+    n === '.claude' ||
+    n === 'claude' ||
+    /^[a-z]--/i.test(n) ||
+    /^-[a-z0-9]/i.test(n)
+  );
+}
+function isLikelyQwenName(name) {
+  const n = String(name || '').trim().toLowerCase();
+  return n === 'projects' || n === '.qwen' || n === 'qwen' || n === 'chats';
+}
+function isLikelyCursorName(name) {
+  const n = String(name || '').trim().toLowerCase();
+  return n === 'projects' || n === '.cursor' || n === 'cursor' || n === 'agent-transcripts';
+}
+function isLikelyCodebuddyName(name) {
+  const n = String(name || '').trim().toLowerCase();
+  return n === 'projects' || n === '.codebuddy' || n === 'codebuddy';
+}
+
+async function clearNamedDirHandle(dirKey, type, nameKey, nameRef) {
+  try {
+    const db = await openCodexHandleDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('handles', 'readwrite');
+      tx.objectStore('handles').delete(dirKey);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    /* ignore */
+  }
+  nameRef.value = '';
+  await chrome.storage.local.remove(nameKey).catch(() => {});
+  const src = findSourceByType(memorySources, type);
+  if (src) {
+    memorySources = await saveMemorySources(memorySources.filter((s) => s.id !== src.id));
+  }
+  paintLabels();
+}
+
+async function saveNamedDirHandle(dirKey, type, nameKey, nameRef, handle, pathHintDisplay) {
+  if (!handle || isLikelyDocumentsFolder(handle.name)) throw Error('codexDirWrong');
+  const db = await openCodexHandleDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction('handles', 'readwrite');
+    tx.objectStore('handles').put(handle, dirKey);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+  nameRef.value = handle?.name || '';
+  await chrome.storage.local.set({ [nameKey]: nameRef.value }).catch(() => {});
+  await ensureBuiltinSourceRecord(type, {
+    displayName: nameRef.value,
+    rootPath: pathHintDisplay,
+    status: 'connected',
+    needsReauth: false,
+    permission: 'granted',
+    error: null,
+  });
+  const fam = familyForSourceType(type) || familyOfAgentId(type);
+  if (fam) await markAgentVisited(fam).catch(() => {});
+  paintLabels();
+}
+
+async function loadNamedDirHandle(dirKey) {
+  try {
+    const db = await openCodexHandleDb();
+    const handle = await new Promise((resolve, reject) => {
+      const tx = db.transaction('handles', 'readonly');
+      const req = tx.objectStore('handles').get(dirKey);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return handle;
+  } catch {
+    return null;
+  }
+}
+
+const claudeNameRef = { get value() { return claudeDirName; }, set value(v) { claudeDirName = v; } };
+const qwenNameRef = { get value() { return qwenDirName; }, set value(v) { qwenDirName = v; } };
+const cursorNameRef = { get value() { return cursorDirName; }, set value(v) { cursorDirName = v; } };
+const codebuddyNameRef = { get value() { return codebuddyDirName; }, set value(v) { codebuddyDirName = v; } };
+
+async function clearClaudeDirHandle() {
+  return clearNamedDirHandle(CLAUDE_DIR_KEY, 'claude', 'lookon_claude_dir_name', claudeNameRef);
+}
+async function clearQwenDirHandle() {
+  return clearNamedDirHandle(QWEN_DIR_KEY, 'qwen', 'lookon_qwen_dir_name', qwenNameRef);
+}
+async function clearCursorDirHandle() {
+  return clearNamedDirHandle(CURSOR_DIR_KEY, 'cursor', 'lookon_cursor_dir_name', cursorNameRef);
+}
+async function clearCodebuddyDirHandle() {
+  return clearNamedDirHandle(CODEBUDDY_DIR_KEY, 'codebuddy', 'lookon_codebuddy_dir_name', codebuddyNameRef);
+}
+async function saveClaudeDirHandle(handle) {
+  return saveNamedDirHandle(
+    CLAUDE_DIR_KEY,
+    'claude',
+    'lookon_claude_dir_name',
+    claudeNameRef,
+    handle,
+    '~/.claude/projects',
+  );
+}
+async function saveQwenDirHandle(handle) {
+  return saveNamedDirHandle(
+    QWEN_DIR_KEY,
+    'qwen',
+    'lookon_qwen_dir_name',
+    qwenNameRef,
+    handle,
+    SOURCE_ADAPTERS.qwen.pathHintDisplay,
+  );
+}
+async function saveCursorDirHandle(handle) {
+  return saveNamedDirHandle(
+    CURSOR_DIR_KEY,
+    'cursor',
+    'lookon_cursor_dir_name',
+    cursorNameRef,
+    handle,
+    SOURCE_ADAPTERS.cursor.pathHintDisplay,
+  );
+}
+async function saveCodebuddyDirHandle(handle) {
+  return saveNamedDirHandle(
+    CODEBUDDY_DIR_KEY,
+    'codebuddy',
+    'lookon_codebuddy_dir_name',
+    codebuddyNameRef,
+    handle,
+    SOURCE_ADAPTERS.codebuddy.pathHintDisplay,
+  );
+}
+async function loadClaudeDirHandle() {
+  return loadNamedDirHandle(CLAUDE_DIR_KEY);
+}
+async function loadQwenDirHandle() {
+  return loadNamedDirHandle(QWEN_DIR_KEY);
+}
+async function loadCursorDirHandle() {
+  return loadNamedDirHandle(CURSOR_DIR_KEY);
+}
+async function loadCodebuddyDirHandle() {
+  return loadNamedDirHandle(CODEBUDDY_DIR_KEY);
+}
+
+/** Claude / CodeBuddy: projects/<slug>/<uuid>.jsonl (skip subagents). */
+async function collectProjectsUuidJsonl(dirHandle, out = [], depth = 0, pathPrefix = '', sessionIdFromName) {
+  if (!dirHandle || depth > 8 || out.length >= 2000) return out;
+  if (depth === 0) {
+    try {
+      const projects = await dirHandle.getDirectoryHandle('projects');
+      await collectProjectsUuidJsonl(
+        projects,
+        out,
+        depth + 1,
+        pathPrefix ? `${pathPrefix}/projects` : 'projects',
+        sessionIdFromName,
+      );
+      if (out.length) return out;
+    } catch {
+      /* no projects child */
+    }
+  }
+  const subdirs = [];
+  for await (const [name, handle] of dirHandle.entries()) {
+    if (out.length >= 2000) break;
+    if (handle.kind === 'file' && /\.jsonl$/i.test(name) && !/\.zst/i.test(name)) {
+      if (/^(history|session_index)/i.test(name)) continue;
+      // Claude may keep superseded/orphaned copies beside the live transcript.
+      if (/\.orphaned-/i.test(name) || /\.superseded/i.test(name)) continue;
+      const rel = pathPrefix ? `${pathPrefix}/${name}` : name;
+      if (/\/subagents\//i.test(rel.replace(/\\/g, '/'))) continue;
+      const sessionId = sessionIdFromName?.(rel) || sessionIdFromName?.(name) || '';
+      out.push({ name: rel, handle, path: rel, sessionId });
+    } else if (handle.kind === 'directory') {
+      if (name === 'projects' && depth === 0) continue;
+      // memory/ is Claude auto-memory, not session transcripts; skip noise dirs.
+      if (
+        name === 'subagents' ||
+        name === 'tool-results' ||
+        name === 'blobs' ||
+        name === 'binaries' ||
+        name === 'memory'
+      ) {
+        continue;
+      }
+      subdirs.push([name, handle]);
+    }
+  }
+  for (const [name, handle] of subdirs) {
+    if (out.length >= 2000) break;
+    await collectProjectsUuidJsonl(
+      handle,
+      out,
+      depth + 1,
+      pathPrefix ? `${pathPrefix}/${name}` : name,
+      sessionIdFromName,
+    );
+  }
+  return out;
+}
+
+/** Qwen Code: projects/<slug>/chats/<uuid>.jsonl (incl. archive/; skip ledger, tool-results). */
+/**
+ * Qwen Code: ~/.qwen/projects/<slug>/chats/<uuid>.jsonl
+ * (legacy comment still says tmp/<hash>/chats — scan both).
+ * Accept picking `.qwen`, `projects`, a project slug, or the `chats` folder itself.
+ */
+async function collectQwenChatsJsonl(dirHandle, out = [], depth = 0, pathPrefix = '', inChats = false) {
+  if (!dirHandle || depth > 10 || out.length >= 2000) return out;
+  if (depth === 0) {
+    let seeded = false;
+    for (const child of ['projects', 'tmp']) {
+      try {
+        const next = await dirHandle.getDirectoryHandle(child);
+        await collectQwenChatsJsonl(
+          next,
+          out,
+          depth + 1,
+          pathPrefix ? `${pathPrefix}/${child}` : child,
+          false,
+        );
+        seeded = true;
+      } catch {
+        /* missing child */
+      }
+    }
+    if (out.length) return out;
+    if (seeded) return out;
+    if (/^chats$/i.test(String(dirHandle.name || ''))) inChats = true;
+  }
+  const subdirs = [];
+  for await (const [name, handle] of dirHandle.entries()) {
+    if (out.length >= 2000) break;
+    if (handle.kind === 'file' && /\.jsonl$/i.test(name) && !/\.zst/i.test(name)) {
+      if (/^ledger\.jsonl$/i.test(name)) continue;
+      if (/^(history|session_index)/i.test(name)) continue;
+      const rel = pathPrefix ? `${pathPrefix}/${name}` : name;
+      const norm = rel.replace(/\\/g, '/');
+      const chatsOk =
+        inChats ||
+        /(^|\/)chats$/i.test(pathPrefix) ||
+        /(^|\/)chats\//i.test(norm);
+      if (!chatsOk) continue;
+      if (!/^[0-9a-fA-F-]{32,36}\.jsonl$/i.test(name)) continue;
+      const sessionId =
+        globalThis.LookonQwenImport?.sessionIdFromFileName?.(rel) ||
+        globalThis.LookonQwenImport?.sessionIdFromFileName?.(name) ||
+        name.replace(/\.jsonl$/i, '');
+      out.push({ name: rel, handle, path: rel, sessionId });
+    } else if (handle.kind === 'directory') {
+      if ((name === 'projects' || name === 'tmp') && depth === 0) continue;
+      if (name === 'tool-results' || name === 'blobs' || name === 'binaries' || name === 'subagents') {
+        continue;
+      }
+      subdirs.push([name, handle, inChats || /^chats$/i.test(name)]);
+    }
+  }
+  for (const [name, handle, nextIn] of subdirs) {
+    if (out.length >= 2000) break;
+    await collectQwenChatsJsonl(
+      handle,
+      out,
+      depth + 1,
+      pathPrefix ? `${pathPrefix}/${name}` : name,
+      nextIn,
+    );
+  }
+  return out;
+}
+
+/** Cursor: prefer agent-transcripts nested jsonl under projects/. */
+async function collectCursorTranscriptJsonl(dirHandle, out = [], depth = 0, pathPrefix = '', inTranscripts = false) {
+  if (!dirHandle || depth > 10 || out.length >= 2000) return out;
+  if (depth === 0) {
+    try {
+      const projects = await dirHandle.getDirectoryHandle('projects');
+      await collectCursorTranscriptJsonl(projects, out, depth + 1, 'projects', false);
+      if (out.length) return out;
+    } catch {
+      /* continue */
+    }
+  }
+  const subdirs = [];
+  for await (const [name, handle] of dirHandle.entries()) {
+    if (out.length >= 2000) break;
+    if (handle.kind === 'file' && /\.jsonl$/i.test(name)) {
+      if (!inTranscripts && !/agent-transcripts/i.test(pathPrefix)) continue;
+      const rel = pathPrefix ? `${pathPrefix}/${name}` : name;
+      const sessionId =
+        globalThis.LookonCursorImport?.sessionIdFromFileName?.(rel) ||
+        globalThis.LookonCursorImport?.sessionIdFromFileName?.(name) ||
+        '';
+      out.push({ name: rel, handle, path: rel, sessionId });
+    } else if (handle.kind === 'directory') {
+      if (name === 'projects' && depth === 0) continue;
+      if (
+        name === 'chats' ||
+        name === 'extensions' ||
+        name === 'ai-tracking' ||
+        name === 'rules' ||
+        name === 'skills'
+      ) {
+        continue;
+      }
+      subdirs.push([name, handle, inTranscripts || name === 'agent-transcripts']);
+    }
+  }
+  for (const [name, handle, nextIn] of subdirs) {
+    if (out.length >= 2000) break;
+    await collectCursorTranscriptJsonl(
+      handle,
+      out,
+      depth + 1,
+      pathPrefix ? `${pathPrefix}/${name}` : name,
+      nextIn,
+    );
+  }
+  return out;
+}
+
+/**
+ * Shared directory picker. Rejects Documents / empty trees without wiping the
+ * previously connected handle (cancel / wrong pick must keep the connection).
+ */
+async function pickNamedDirectory({
+  pickerId,
+  pathHint,
+  pasteKey,
+  loadPrev,
+  saveHandle,
+  clearHandle,
+  likelyName,
+  validate,
+}) {
+  if (typeof showDirectoryPicker !== 'function') {
+    const manual = document.getElementById('savedSourcesManual');
+    if (manual) manual.hidden = false;
+    status(tr('codexDirUnsupported'));
+    return null;
+  }
+  // Never auto-copy path — resolvers + optional overflow copy only.
+  status(tr(pasteKey) || tr('codexAutoLocateHint'));
+  const opts = { id: pickerId, mode: 'read' };
+  const prev = await loadPrev();
+  if (
+    prev &&
+    !isLikelyDocumentsFolder(prev.name) &&
+    ((typeof likelyName === 'function' && likelyName(prev.name)) || (await dirHasJsonlQuick(prev)))
+  ) {
+    opts.startIn = prev;
+  }
+  const handle = await showDirectoryPicker(opts);
+  // Name alone is never enough — session files (or product validate) required.
+  // Reject without clearHandle so a wrong pick keeps the previous connection.
+  const verdict = await acceptPickedSessionDir(handle, {
+    hasSessionFiles: dirHasJsonlQuick,
+    validate,
+    isDocuments: isLikelyDocumentsFolder,
+  });
+  if (!verdict.ok) {
+    status(tr(pickedDirStatusKey(verdict.reason)) || tr('codexDirWrong'));
+    return null;
+  }
+  await saveHandle(handle);
+  return handle;
+}
+
+async function importClaudeFiles(fileList, { quiet = false } = {}) {
+  const parseApi = globalThis.LookonClaudeImport;
+  if (!parseApi?.buildClaudeImportPayloads) {
+    if (!quiet) status(tr('failed'));
+    return;
+  }
+  return importAgentJsonlFiles(fileList, {
+    quiet,
+    buildPayloads: (files) => parseApi.buildClaudeImportPayloads(files),
+    stampKey: AUTO_CLAUDE_JSONL_AT_KEY,
+  });
+}
+async function importQwenFiles(fileList, { quiet = false } = {}) {
+  const parseApi = globalThis.LookonQwenImport;
+  if (!parseApi?.buildQwenImportPayloads) {
+    if (!quiet) status(tr('failed'));
+    return;
+  }
+  return importAgentJsonlFiles(fileList, {
+    quiet,
+    buildPayloads: (files) => parseApi.buildQwenImportPayloads(files),
+    stampKey: AUTO_QWEN_JSONL_AT_KEY,
+  });
+}
+async function importCursorFiles(fileList, { quiet = false } = {}) {
+  const parseApi = globalThis.LookonCursorImport;
+  if (!parseApi?.buildCursorImportPayloads) {
+    if (!quiet) status(tr('failed'));
+    return;
+  }
+  return importAgentJsonlFiles(fileList, {
+    quiet,
+    buildPayloads: (files) => parseApi.buildCursorImportPayloads(files),
+    stampKey: AUTO_CURSOR_JSONL_AT_KEY,
+  });
+}
+async function importCodebuddyFiles(fileList, { quiet = false } = {}) {
+  const parseApi = globalThis.LookonCodebuddyImport;
+  if (!parseApi?.buildCodebuddyImportPayloads) {
+    if (!quiet) status(tr('failed'));
+    return;
+  }
+  return importAgentJsonlFiles(fileList, {
+    quiet,
+    buildPayloads: (files) => parseApi.buildCodebuddyImportPayloads(files),
+    stampKey: AUTO_CODEBUDDY_JSONL_AT_KEY,
+  });
+}
+
+async function importClaudeFromDirectory(dirHandle, { quiet = false } = {}) {
+  if (isLikelyDocumentsFolder(dirHandle?.name)) {
+    await clearClaudeDirHandle();
+    if (!quiet) status(tr('codexDirWrong'));
+    return;
+  }
+  const entries = await collectProjectsUuidJsonl(
+    dirHandle,
+    [],
+    0,
+    '',
+    (n) => globalThis.LookonClaudeImport?.sessionIdFromFileName?.(n) || '',
+  );
+  if (!entries.length) {
+    await markSourceSyncedFromStamp(AUTO_CLAUDE_JSONL_AT_KEY, {
+      lastSyncAt: Date.now(),
+      lastResult: { scannedFiles: 0, addedSessions: 0, error: 'empty' },
+      error: 'empty',
+    }).catch(() => {});
+    if (!quiet) status(tr('claudeDirEmpty'));
+    return;
+  }
+  await importClaudeFiles(entries.map((entry) => wrapJsonlDirEntry(entry)), { quiet });
+}
+async function importQwenFromDirectory(dirHandle, { quiet = false } = {}) {
+  if (isLikelyDocumentsFolder(dirHandle?.name)) {
+    await clearQwenDirHandle();
+    if (!quiet) status(tr('codexDirWrong'));
+    return;
+  }
+  const entries = await collectQwenChatsJsonl(dirHandle);
+  if (!entries.length) {
+    if (!quiet) status(tr('qwenDirEmpty'));
+    return;
+  }
+  await importQwenFiles(entries.map((entry) => wrapJsonlDirEntry(entry)), { quiet });
+}
+async function importCursorFromDirectory(dirHandle, { quiet = false } = {}) {
+  if (isLikelyDocumentsFolder(dirHandle?.name)) {
+    await clearCursorDirHandle();
+    if (!quiet) status(tr('codexDirWrong'));
+    return;
+  }
+  const entries = await collectCursorTranscriptJsonl(dirHandle);
+  if (!entries.length) {
+    if (!quiet) status(tr('cursorDirEmpty'));
+    return;
+  }
+  await importCursorFiles(entries.map((entry) => wrapJsonlDirEntry(entry)), { quiet });
+}
+async function importCodebuddyFromDirectory(dirHandle, { quiet = false } = {}) {
+  if (isLikelyDocumentsFolder(dirHandle?.name)) {
+    await clearCodebuddyDirHandle();
+    if (!quiet) status(tr('codexDirWrong'));
+    return;
+  }
+  const entries = await collectProjectsUuidJsonl(
+    dirHandle,
+    [],
+    0,
+    '',
+    (n) => globalThis.LookonCodebuddyImport?.sessionIdFromFileName?.(n) || '',
+  );
+  if (!entries.length) {
+    if (!quiet) status(tr('codebuddyDirEmpty'));
+    return;
+  }
+  await importCodebuddyFiles(entries.map((entry) => wrapJsonlDirEntry(entry)), { quiet });
+}
+
+async function markClaudeLocalNeedAuth() {
+  await ensureBuiltinSourceRecord('claude', {
+    status: 'need_auth',
+    error: 'need_auth',
+    needsReauth: true,
+    permission: 'denied',
+  }).catch(() => {});
+}
+
+async function importClaudeDirectoryFlow({ forcePick = false, quiet = false } = {}) {
+  if (!quiet) status(tr('loading'));
+  try {
+    let handle = forcePick ? null : await loadClaudeDirHandle();
+    if (handle && isLikelyDocumentsFolder(handle.name)) {
+      await clearClaudeDirHandle();
+      handle = null;
+    }
+    if (handle && !(await ensureDirPermission(handle, { interactive: !quiet }))) {
+      // Persist need_auth before return so syncSourceById finally won't write connected.
+      await markClaudeLocalNeedAuth();
+      if (quiet) return;
+      if (!forcePick) {
+        statusLocalReauth('Claude Code', 'claude');
+        return;
+      }
+      handle = null;
+    }
+    if (!handle) {
+      if (quiet) return;
+      handle = await pickNamedDirectory({
+        pickerId: CLAUDE_PICKER_ID,
+        pathHint: claudeProjectsPathHint,
+        pasteKey: 'claudeDirPasteHint',
+        loadPrev: loadClaudeDirHandle,
+        saveHandle: saveClaudeDirHandle,
+        clearHandle: clearClaudeDirHandle,
+        likelyName: isLikelyClaudeName,
+      });
+      if (!handle) return;
+    }
+    await importClaudeFromDirectory(handle, { quiet });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      if (!quiet) status('');
+      return;
+    }
+    if (quiet) return;
+    const msg = syncErrorStatus(err, { product: 'Claude Code' });
+    const isPerm =
+      err?.name === 'NotAllowedError' ||
+      err?.name === 'SecurityError' ||
+      err?.message === 'need_auth' ||
+      err?.message === 'permission';
+    if (isPerm) {
+      await markClaudeLocalNeedAuth();
+      status(msg, { force: true, family: 'claude' });
+      return;
+    }
+    status(msg, { force: true });
+  }
+}
+async function importQwenDirectoryFlow({ forcePick = false, quiet = false } = {}) {
+  if (!quiet) status(tr('loading'));
+  try {
+    let handle = forcePick ? null : await loadQwenDirHandle();
+    if (handle && isLikelyDocumentsFolder(handle.name)) {
+      await clearQwenDirHandle();
+      handle = null;
+    }
+    if (handle && !(await ensureDirPermission(handle, { interactive: !quiet }))) {
+      if (quiet) return;
+      if (!forcePick) {
+        statusLocalReauth('Qwen Code', 'qwen');
+        await ensureBuiltinSourceRecord('qwen', { status: 'need_auth', error: 'need_auth' }).catch(() => {});
+        return;
+      }
+      handle = null;
+    }
+    if (!handle) {
+      if (quiet) return;
+      handle = await pickNamedDirectory({
+        pickerId: QWEN_PICKER_ID,
+        pathHint: qwenProjectsPathHint,
+        pasteKey: 'qwenDirPasteHint',
+        loadPrev: loadQwenDirHandle,
+        saveHandle: saveQwenDirHandle,
+        clearHandle: clearQwenDirHandle,
+        likelyName: isLikelyQwenName,
+        // Product root: must resolve to real chats/*.jsonl, not just a named empty folder.
+        validate: async (h) => (await collectQwenChatsJsonl(h)).length > 0,
+      });
+      if (!handle) return;
+    }
+    await importQwenFromDirectory(handle, { quiet });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      if (!quiet) status('');
+      return;
+    }
+    if (quiet) return;
+    status(syncErrorStatus(err, { product: 'Qwen Code' }));
+  }
+}
+async function importCursorDirectoryFlow({ forcePick = false, quiet = false } = {}) {
+  if (!quiet) status(tr('loading'));
+  try {
+    let handle = forcePick ? null : await loadCursorDirHandle();
+    if (handle && isLikelyDocumentsFolder(handle.name)) {
+      await clearCursorDirHandle();
+      handle = null;
+    }
+    if (handle && !(await ensureDirPermission(handle, { interactive: !quiet }))) {
+      if (quiet) return;
+      if (!forcePick) {
+        statusLocalReauth('Cursor', 'cursor');
+        await ensureBuiltinSourceRecord('cursor', { status: 'need_auth', error: 'need_auth' }).catch(() => {});
+        return;
+      }
+      handle = null;
+    }
+    if (!handle) {
+      if (quiet) return;
+      handle = await pickNamedDirectory({
+        pickerId: CURSOR_PICKER_ID,
+        pathHint: cursorProjectsPathHint,
+        pasteKey: 'cursorDirPasteHint',
+        loadPrev: loadCursorDirHandle,
+        saveHandle: saveCursorDirHandle,
+        clearHandle: clearCursorDirHandle,
+        likelyName: isLikelyCursorName,
+        validate: async (h) => (await collectCursorTranscriptJsonl(h)).length > 0,
+      });
+      if (!handle) return;
+    }
+    await importCursorFromDirectory(handle, { quiet });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      if (!quiet) status('');
+      return;
+    }
+    if (quiet) return;
+    status(syncErrorStatus(err, { product: 'Cursor' }));
+  }
+}
+async function importCodebuddyDirectoryFlow({ forcePick = false, quiet = false } = {}) {
+  if (!quiet) status(tr('loading'));
+  try {
+    let handle = forcePick ? null : await loadCodebuddyDirHandle();
+    if (handle && isLikelyDocumentsFolder(handle.name)) {
+      await clearCodebuddyDirHandle();
+      handle = null;
+    }
+    if (handle && !(await ensureDirPermission(handle, { interactive: !quiet }))) {
+      if (quiet) return;
+      if (!forcePick) {
+        statusLocalReauth('CodeBuddy', 'codebuddy');
+        await ensureBuiltinSourceRecord('codebuddy', { status: 'need_auth', error: 'need_auth' }).catch(() => {});
+        return;
+      }
+      handle = null;
+    }
+    if (!handle) {
+      if (quiet) return;
+      handle = await pickNamedDirectory({
+        pickerId: CODEBUDDY_PICKER_ID,
+        pathHint: codebuddyProjectsPathHint,
+        pasteKey: 'codebuddyDirPasteHint',
+        loadPrev: loadCodebuddyDirHandle,
+        saveHandle: saveCodebuddyDirHandle,
+        clearHandle: clearCodebuddyDirHandle,
+        likelyName: isLikelyCodebuddyName,
+        validate: async (h) =>
+          (
+            await collectProjectsUuidJsonl(
+              h,
+              [],
+              0,
+              '',
+              (n) => globalThis.LookonCodebuddyImport?.sessionIdFromFileName?.(n) || '',
+            )
+          ).length > 0,
+      });
+      if (!handle) return;
+    }
+    await importCodebuddyFromDirectory(handle, { quiet });
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      if (!quiet) status('');
+      return;
+    }
+    if (quiet) return;
+    status(syncErrorStatus(err, { product: 'CodeBuddy' }));
+  }
+}
+
+async function maybeAutoSyncClaude() {
+  if (!autoClaudeJsonl || viewMode !== 'memory') return;
+  try {
+    const stamp = await chrome.storage.local.get(AUTO_CLAUDE_JSONL_AT_KEY);
+    const last = Number(stamp?.[AUTO_CLAUDE_JSONL_AT_KEY]) || 0;
+    if (Date.now() - last < AUTO_LOCAL_JSONL_MIN_MS) return;
+  } catch {
+    /* continue */
+  }
+  let handle = await loadClaudeDirHandle();
+  if (!handle || isLikelyDocumentsFolder(handle.name)) return;
+  if (!(await ensureDirPermission(handle, { interactive: false }))) return;
+  await importClaudeDirectoryFlow({ forcePick: false, quiet: true }).catch(() => {});
+}
+async function maybeAutoSyncQwen() {
+  if (!autoQwenJsonl || viewMode !== 'memory') return;
+  try {
+    const stamp = await chrome.storage.local.get(AUTO_QWEN_JSONL_AT_KEY);
+    const last = Number(stamp?.[AUTO_QWEN_JSONL_AT_KEY]) || 0;
+    if (Date.now() - last < AUTO_LOCAL_JSONL_MIN_MS) return;
+  } catch {
+    /* continue */
+  }
+  const handle = await loadQwenDirHandle();
+  if (!handle || isLikelyDocumentsFolder(handle.name)) return;
+  if (!(await ensureDirPermission(handle, { interactive: false }))) return;
+  await importQwenDirectoryFlow({ forcePick: false, quiet: true }).catch(() => {});
+}
+async function maybeAutoSyncCursor() {
+  if (!autoCursorJsonl || viewMode !== 'memory') return;
+  try {
+    const stamp = await chrome.storage.local.get(AUTO_CURSOR_JSONL_AT_KEY);
+    const last = Number(stamp?.[AUTO_CURSOR_JSONL_AT_KEY]) || 0;
+    if (Date.now() - last < AUTO_LOCAL_JSONL_MIN_MS) return;
+  } catch {
+    /* continue */
+  }
+  const handle = await loadCursorDirHandle();
+  if (!handle || isLikelyDocumentsFolder(handle.name)) return;
+  if (!(await ensureDirPermission(handle, { interactive: false }))) return;
+  await importCursorDirectoryFlow({ forcePick: false, quiet: true }).catch(() => {});
+}
+async function maybeAutoSyncCodebuddy() {
+  if (!autoCodebuddyJsonl || viewMode !== 'memory') return;
+  try {
+    const stamp = await chrome.storage.local.get(AUTO_CODEBUDDY_JSONL_AT_KEY);
+    const last = Number(stamp?.[AUTO_CODEBUDDY_JSONL_AT_KEY]) || 0;
+    if (Date.now() - last < AUTO_LOCAL_JSONL_MIN_MS) return;
+  } catch {
+    /* continue */
+  }
+  const handle = await loadCodebuddyDirHandle();
+  if (!handle || isLikelyDocumentsFolder(handle.name)) return;
+  if (!(await ensureDirPermission(handle, { interactive: false }))) return;
+  await importCodebuddyDirectoryFlow({ forcePick: false, quiet: true }).catch(() => {});
+}
+
+
+async function maybeAutoSyncMinimax() {
+  if (!autoMmJsonl || viewMode !== 'memory') return;
+  try {
+    const stamp = await chrome.storage.local.get(AUTO_MM_JSONL_AT_KEY);
+    const last = Number(stamp?.[AUTO_MM_JSONL_AT_KEY]) || 0;
+    if (Date.now() - last < AUTO_LOCAL_JSONL_MIN_MS) return;
+  } catch {
+    /* continue */
+  }
+  const handle = await loadMmDirHandle();
+  if (!handle || isLikelyDocumentsFolder(handle.name)) return;
+  if (!(await ensureDirPermission(handle, { interactive: false }))) return;
+  await importMinimaxDirectoryFlow({ forcePick: false, quiet: true }).catch(() => {});
+}
+
+async function saveCustomDirHandle(source, handle) {
+  if (!source?.handleKey || !handle) return;
+  const db = await openCodexHandleDb();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction('handles', 'readwrite');
+    tx.objectStore('handles').put(handle, source.handleKey);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+}
+
+async function loadCustomDirHandle(source) {
+  if (!source?.handleKey) return null;
+  try {
+    const db = await openCodexHandleDb();
+    const handle = await new Promise((resolve, reject) => {
+      const tx = db.transaction('handles', 'readonly');
+      const req = tx.objectStore('handles').get(source.handleKey);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return handle;
+  } catch {
+    return null;
+  }
+}
+
+async function clearCustomDirHandle(source) {
+  if (!source?.handleKey) return;
+  try {
+    const db = await openCodexHandleDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('handles', 'readwrite');
+      tx.objectStore('handles').delete(source.handleKey);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    /* ignore */
+  }
+}
+
+function customStampKey(sourceId) {
+  return `lookon_memory_auto_${String(sourceId || '').replace(/[^a-z0-9_-]/gi, '_')}_at`;
+}
+
+function wrapPayloadsWithPlatform(buildPayloads, platformOverride) {
+  return (rows) => {
+    const out = buildPayloads(rows);
+    if (!platformOverride || !out?.payloads) return out;
+    return {
+      ...out,
+      payloads: out.payloads.map((p) => ({
+        ...p,
+        conversation: { ...(p.conversation || {}), platform: platformOverride },
+      })),
+    };
+  };
+}
+
+async function importCustomFiles(fileList, source, { quiet = false } = {}) {
+  const files = [...(fileList || [])];
+  if (!files.length) return;
+  const platformOverride = String(source?.platform || '').trim();
+  // Prefer detector order: workbuddy → dsh → minimax → codex fallback.
+  const sample = files[0];
+  let text = '';
+  try {
+    if (typeof sample.readText === 'function') text = await sample.readText();
+    else if (sample instanceof Blob) text = await readSessionFileText(sample, sample.name);
+  } catch {
+    text = '';
+  }
+  const name = sample?.name || '';
+  const stampKey = customStampKey(source?.id || 'custom');
+  let buildPayloads = null;
+  if (globalThis.LookonCursorImport?.looksLikeCursorJsonl?.(text, name)) {
+    buildPayloads = (rows) => globalThis.LookonCursorImport.buildCursorImportPayloads(rows);
+  } else if (globalThis.LookonClaudeImport?.looksLikeClaudeJsonl?.(text, name)) {
+    buildPayloads = (rows) => globalThis.LookonClaudeImport.buildClaudeImportPayloads(rows);
+  } else if (globalThis.LookonCodebuddyImport?.looksLikeCodebuddyJsonl?.(text, name)) {
+    buildPayloads = (rows) => globalThis.LookonCodebuddyImport.buildCodebuddyImportPayloads(rows);
+  } else if (globalThis.LookonWorkbuddyImport?.looksLikeWorkbuddyJsonl?.(text, name)) {
+    buildPayloads = (rows) => globalThis.LookonWorkbuddyImport.buildWorkbuddyImportPayloads(rows);
+  } else if (globalThis.LookonDshImport?.looksLikeDshJsonl?.(text, name)) {
+    buildPayloads = (rows) => globalThis.LookonDshImport.buildDshImportPayloads(rows);
+  } else if (globalThis.LookonMinimaxImport?.looksLikeMinimaxJsonl?.(text, name)) {
+    buildPayloads = (rows) => globalThis.LookonMinimaxImport.buildMinimaxImportPayloads(rows);
+  } else if (globalThis.LookonCodexImport?.buildCodexImportPayloads) {
+    buildPayloads = (rows) => globalThis.LookonCodexImport.buildCodexImportPayloads(rows);
+  }
+  if (!buildPayloads) {
+    if (!quiet) status(tr('failed'));
+    return;
+  }
+  const result = await importAgentJsonlFiles(files, {
+    quiet,
+    buildPayloads: wrapPayloadsWithPlatform(buildPayloads, platformOverride),
+    stampKey,
+    platformOverride,
+  });
+  const fam = familyForCustomSource(source);
+  if (fam) await markAgentVisited(fam).catch(() => {});
+  return result;
+}
+
+async function importCustomFromDirectory(dirHandle, source, { quiet = false } = {}) {
+  const entries = await collectJsonlFromDir(dirHandle);
+  if (!entries.length) {
+    if (!quiet) status(tr('codexDirEmpty'));
+    await patchMemorySource(source.id, {
+      lastSyncAt: Date.now(),
+      lastResult: { scannedFiles: 0, addedSessions: 0 },
+      status: 'connected',
+    });
+    return null;
+  }
+  return importCustomFiles(
+    entries.map((entry) => wrapJsonlDirEntry(entry)),
+    source,
+    { quiet },
+  );
+}
+
+async function importCustomDirectoryFlow(source, { forcePick = false, quiet = false } = {}) {
+  if (!source) return;
+  try {
+    let handle = forcePick ? null : await loadCustomDirHandle(source);
+    if (handle && !(await ensureDirPermission(handle, { interactive: !quiet }))) {
+      if (quiet) return;
+      if (!forcePick) {
+        statusLocalReauth(
+          String(source.displayName || source.name || 'Custom').trim() || 'Custom',
+          familyOfAgentId(source.platform) || 'custom',
+        );
+        memorySources = await patchMemorySource(source.id, {
+          status: 'need_auth',
+          error: 'need_auth',
+        }).catch(() => memorySources);
+        return;
+      }
+      handle = null;
+    }
+    if (!handle) {
+      if (quiet) return;
+      if (typeof showDirectoryPicker !== 'function') {
+        pickManualImportInput('custom')?.click();
+        return;
+      }
+      handle = await showDirectoryPicker({
+        id: SOURCE_ADAPTERS.custom.pickerId,
+        mode: 'read',
+      });
+      // Wrong pick / Documents must not wipe a previously linked custom folder.
+      {
+        const verdict = await acceptPickedSessionDir(handle, {
+          hasSessionFiles: dirHasJsonlQuick,
+          isDocuments: isLikelyDocumentsFolder,
+        });
+        if (!verdict.ok) {
+          if (!quiet) status(tr(pickedDirStatusKey(verdict.reason)) || tr('codexDirWrong'));
+          return;
+        }
+      }
+      await saveCustomDirHandle(source, handle);
+      memorySources = await patchMemorySource(source.id, {
+        displayName: handle.name || source.displayName,
+        rootPath: handle.name || source.rootPath,
+        status: 'connected',
+        needsReauth: false,
+      });
+    }
+    await importCustomFromDirectory(handle, source, { quiet });
+  } catch (err) {
+    if (err?.name === 'AbortError') return;
+    if (!quiet) {
+      status(
+        syncErrorStatus(err, {
+          product: String(source.displayName || source.name || 'Custom').trim() || 'Custom',
+        }),
+      );
+    }
+  }
+}
+
+function closeCustomSetup() {
+  const host = document.getElementById('savedCustomSetup');
+  if (host) host.hidden = true;
+}
+
+function paintCustomSetup() {
+  const agentsEl = document.getElementById('customSetupAgents');
+  const iconsEl = document.getElementById('customSetupIcons');
+  const iconBlock = document.getElementById('customSetupIconBlock');
+  const nameInp = document.getElementById('customSetupName');
+  if (nameInp && nameInp.value !== customSetupDraft.name) {
+    nameInp.value = customSetupDraft.name;
+    nameInp.placeholder = tr('customSetupNamePh');
+  }
+  setText('savedCustomSetupTitle', tr('customSetupTitle'));
+  setText('savedCustomSetupLead', tr('customSetupLead'));
+  setText('lblCustomSetupName', tr('customSetupName'));
+  setText('lblCustomSetupAgent', tr('customSetupAgent'));
+  setText('lblCustomSetupIcon', tr('customSetupIcon'));
+  setText('lblCustomSetupDir', tr('customSetupDir'));
+  setText('lblCustomSetupFiles', tr('customSetupFiles'));
+  setText('btnCustomSetupBack', tr('folderBack'));
+  if (agentsEl) {
+    agentsEl.innerHTML = CUSTOM_AGENT_BINDINGS.map((row) => {
+      const on = row.id === customSetupDraft.agentId;
+      const label = row.labelKey ? tr(row.labelKey) : row.label;
+      const sub = row.subKey ? tr(row.subKey) : row.platform;
+      return `<button type="button" class="saved-manage-row${on ? ' is-on' : ''}" data-custom-agent="${row.id}" role="option" aria-selected="${on}">
+        <span class="saved-manage-ico" aria-hidden="true">${providerIconHtml(row.icon)}</span>
+        <span class="saved-manage-text"><strong>${escapeHtml(label)}</strong><small>${escapeHtml(sub || '')}</small></span>
+        <span class="saved-manage-chev" aria-hidden="true">${on ? '✓' : ''}</span>
+      </button>`;
+    }).join('');
+  }
+  const showIcons = customSetupDraft.agentId === 'custom';
+  if (iconBlock) iconBlock.hidden = !showIcons;
+  if (iconsEl && showIcons) {
+    iconsEl.innerHTML = CUSTOM_ICON_CANDIDATES.map((id) => {
+      const on = id === customSetupDraft.icon;
+      return `<button type="button" class="custom-setup-icon${on ? ' is-on' : ''}" data-custom-icon="${id}" title="${escapeHtml(id)}" aria-label="${escapeHtml(id)}" aria-pressed="${on}">${providerIconHtml(id)}</button>`;
+    }).join('');
+  }
+}
+
+function openCustomSetup() {
+  closeSourcePicker();
+  customSetupDraft = {
+    agentId: customSetupDraft.agentId || 'custom',
+    icon: customSetupDraft.icon || 'codex',
+    name: customSetupDraft.name || '',
+  };
+  paintCustomSetup();
+  const host = document.getElementById('savedCustomSetup');
+  if (host) host.hidden = false;
+}
+
+function readCustomSetupDraft() {
+  const nameInp = document.getElementById('customSetupName');
+  const binding =
+    CUSTOM_AGENT_BINDINGS.find((r) => r.id === customSetupDraft.agentId) ||
+    CUSTOM_AGENT_BINDINGS.find((r) => r.id === 'custom');
+  const name =
+    String(nameInp?.value || customSetupDraft.name || '').trim().slice(0, 120) ||
+    (binding?.labelKey ? tr(binding.labelKey) : binding?.label) ||
+    tr('customAgentCustom');
+  const platform = binding?.platform || 'custom';
+  const icon =
+    platform === 'custom'
+      ? customSetupDraft.icon || 'codex'
+      : binding?.icon || platform || 'codex';
+  return { name, platform, icon, family: binding?.family || 'custom', binding };
+}
+
+async function addCustomSourceFromSetup({ mode = 'dir' } = {}) {
+  const draft = readCustomSetupDraft();
+  if (!draft.platform) {
+    status(tr('customNeedAgent'));
+    return;
+  }
+  closeCustomSetup();
+  if (mode === 'files') {
+    const id = defaultSourceId('custom');
+    const source = normalizeSource({
+      id,
+      type: 'custom',
+      name: draft.name,
+      platform: draft.platform,
+      icon: draft.icon,
+      status: 'disconnected',
+      autoSync: false,
+    });
+    // Remember binding for this one-shot import without requiring a folder.
+    memorySources = await upsertMemorySource(source);
+    paintSourcesCenter();
+    const input = document.getElementById('savedCustomFiles');
+    if (input) {
+      input.dataset.customSourceId = source.id;
+      input.click();
+    }
+    return;
+  }
+  if (typeof showDirectoryPicker !== 'function') {
+    const manual = document.getElementById('savedSourcesManual');
+    if (manual) manual.hidden = false;
+    await addCustomSourceFromSetup({ mode: 'files' });
+    status(tr('codexDirUnsupported'));
+    return;
+  }
+  try {
+    const handle = await showDirectoryPicker({
+      id: SOURCE_ADAPTERS.custom.pickerId,
+      mode: 'read',
+    });
+    {
+      const verdict = await acceptPickedSessionDir(handle, {
+        hasSessionFiles: dirHasJsonlQuick,
+        isDocuments: isLikelyDocumentsFolder,
+      });
+      if (!verdict.ok) {
+        status(tr(pickedDirStatusKey(verdict.reason)) || tr('codexDirWrong'));
+        return;
+      }
+    }
+    const id = defaultSourceId('custom');
+    const source = normalizeSource({
+      id,
+      type: 'custom',
+      name: draft.name || handle.name || SOURCE_ADAPTERS.custom.defaultName,
+      displayName: handle.name || '',
+      rootPath: handle.name || '',
+      handleKey: `custom-${id}`,
+      status: 'connected',
+      autoSync: true,
+      platform: draft.platform,
+      icon: draft.icon,
+    });
+    await saveCustomDirHandle(source, handle);
+    memorySources = await upsertMemorySource(source);
+    paintSourcesCenter();
+    await importCustomFromDirectory(handle, source, { quiet: false });
+    await markAgentVisited(draft.family).catch(() => {});
+    await refreshMemorySourcesUi();
+  } catch (err) {
+    if (err?.name === 'AbortError') return;
+    status(tr('failed'));
+  }
+}
+
+async function addCustomSource() {
+  openCustomSetup();
+}
+
+/**
+ * Run all authorized local jsonl agents one-by-one (shared importBusy).
+ * Keeps the panel interactive — caller should not await on open().
+ */
+async function runQuietLocalJsonlSyncs() {
+  if (viewMode !== 'memory') return;
+  // User just cleared memory — don't silently re-import Codex/ChatGPT family.
+  if (await isMemoryClearHoldActive()) return;
+  for (let i = 0; i < 120 && importBusy; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  await maybeAutoSyncLocalJsonl();
+  await maybeAutoSyncWorkbuddy();
+  await maybeAutoSyncDsh();
+  await maybeAutoSyncMinimax();
+  await maybeAutoSyncClaude();
+  await maybeAutoSyncQwen();
+  await maybeAutoSyncCursor();
+  await maybeAutoSyncCodebuddy();
+  for (const source of memorySources.filter((s) => s.type === 'custom' && s.displayName && s.autoSync !== false)) {
+    await importCustomDirectoryFlow(source, { quiet: true }).catch(() => {});
+  }
+}
+
+/**
+ * After browser restart, sync linked folders once into the DB.
+ * Later opens in the same session skip — everyday browsing stays quiet.
+ */
+async function maybeRunStartupQuietSyncs() {
+  if (viewMode !== 'memory') return;
+  try {
+    if (!chrome?.storage?.session?.get) return;
+    const data = await chrome.storage.session.get(STARTUP_SYNC_DONE_KEY);
+    if (data?.[STARTUP_SYNC_DONE_KEY]) return;
+    // Claim the slot first so concurrent open/setViewMode don't double-scan.
+    await chrome.storage.session.set({ [STARTUP_SYNC_DONE_KEY]: Date.now() });
+  } catch {
+    // No session store (or private mode) — don't casually re-sync every open.
+    return;
+  }
+  await runQuietLocalJsonlSyncs();
+}
+
+async function consumeOpenManageFlag() {
+  try {
+    const data = await chrome.storage.local.get(MEMORY_OPEN_MANAGE_KEY);
+    if (!data?.[MEMORY_OPEN_MANAGE_KEY]) return false;
+    await chrome.storage.local.remove(MEMORY_OPEN_MANAGE_KEY);
+    viewMode = 'memory';
+    openManage();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function open(id, family = null) {
   if (!panel) return;
   focusId = id || null;
   // Fresh open shows root so newly bookmarked agent items aren't hidden in a stale folder.
-  if (!id) openFolderId = null;
+  if (!id) {
+    openFolderId = null;
+    openBookmarkId = null;
+  }
   panel.hidden = false;
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-modal', 'true');
   paintLabels();
+  // Start FS permission revive immediately — open() is driven by a click; waiting
+  // on hydrate/prefs first often burns the transient user activation.
+  const revivePerms =
+    viewMode === 'memory' ? reviveLocalJsonlPermissions().catch(() => {}) : Promise.resolve();
+  // Prefs + cache in parallel; never block the sheet on IDB.
+  const prefsReady = Promise.all([
+    loadMemoryAgentFilter().catch(() => {}),
+    loadAutoLocalJsonlPref().catch(() => {}),
+    loadCodexSource().catch(() => {}),
+    refreshMemorySourcesUi().catch(() => {}),
+    loadMemoryOnboarded().catch(() => {}),
+  ]);
+  let hadCache = false;
   try {
-    await refresh();
-    if (id) {
+    hadCache = await hydrateFromCache();
+  } catch {
+    hadCache = false;
+  }
+  await prefsReady;
+  // Match toolbar dynamic icon: open on the agent page the user is viewing.
+  if (family) {
+    openConversationId = null;
+    conversationMessages = [];
+    openConvMsgFp = '';
+    await setMemoryAgentFilter(family, { refreshList: false });
+  } else if (viewMode === 'memory') await preferActiveTabAgentFilter().catch(() => {});
+  paintLabels();
+  if (viewMode === 'memory') paintAgentTabs();
+  else paintTabs();
+  if (hadCache) {
+    paintResults();
+    if (id && viewMode === 'bookmarks') {
       const row = records.find((r) => r.id === id);
       if (row?.folderId && row.folderId !== openFolderId) {
         openFolderId = row.folderId;
@@ -673,10 +8547,17 @@ async function open(id) {
         paintResults();
       }
     }
-  } catch (e) {
-    status(tr(e.message in LookonSavedStrings.en ? e.message : 'failed'));
   }
   document.getElementById('savedSearch')?.focus();
+  schedulePanelSync({ focusBookmarkId: id || null, showProgress: true });
+  // Re-attach chip watcher if SW alarms are still draining Gemini history.
+  if (viewMode === 'memory') maybeAttachGeminiImportWatcher().catch(() => {});
+  // Startup-only quiet sync (once per browser session). Everyday re-opens stay quiet.
+  void revivePerms
+    .then(() => consumeOpenManageFlag())
+    .then((opened) => {
+      if (!opened && viewMode === 'memory') maybeRunStartupQuietSyncs();
+    });
 }
 
 async function importDroppedFile(file) {
@@ -700,32 +8581,379 @@ function bind() {
   if (!panel) return;
   document.getElementById('btnSavedClose')?.addEventListener('click', close);
   document.getElementById('btnSavedBack')?.addEventListener('click', leaveFolder);
-  bindAutoScrollbar(document.getElementById('savedResults'));
-  document.getElementById('btnSavedSince')?.addEventListener('click', () => {
-    const date = document.getElementById('savedSince');
-    if (!date) return;
-    try {
-      date.showPicker?.();
-    } catch {
-      date.click();
+  document.getElementById('btnSavedModeMemory')?.addEventListener('click', () => setViewMode('memory'));
+  document.getElementById('btnSavedModeBookmarks')?.addEventListener('click', () => setViewMode('bookmarks'));
+  document.getElementById('btnCodexReauthBanner')?.addEventListener('click', () => {
+    importCodexDirectoryFlow({ forcePick: false });
+  });
+  document.getElementById('btnClaudeSyncBanner')?.addEventListener('click', () => {
+    syncClaudeSessionApi({ quiet: false, fallbackDom: true })
+      .then(() => refresh().catch(() => {}))
+      .catch((err) => status(tr('emptyMemoryClaude') || syncErrorStatus(err), { force: true }));
+  });
+  document.getElementById('btnGeminiImportBanner')?.addEventListener('click', () => {
+    importGeminiHistory({ resume: true }).catch((err) =>
+      status(syncErrorStatus(err), { force: true }),
+    );
+  });
+  document.getElementById('btnSourcesSyncAll')?.addEventListener('click', () => {
+    syncAgentFamily('', { quiet: false }).catch(() => {});
+  });
+  document.getElementById('btnSourcesAdd')?.addEventListener('click', () => {
+    // Always open the desktop/custom source picker — scrolling to「添加 AI」
+    // catalog is a no-op when every family already sits in「我的 Agent」.
+    openSourcePicker();
+  });
+  document.getElementById('btnSourcePickerBack')?.addEventListener('click', () => {
+    closeSourcePicker();
+  });
+  document.getElementById('btnSourcePickerManual')?.addEventListener('click', () => {
+    openCustomSetup();
+  });
+  document.getElementById('btnSourcesImportFiles')?.addEventListener('click', () => {
+    openCustomSetup();
+  });
+  document.getElementById('btnCustomSetupBack')?.addEventListener('click', () => {
+    closeCustomSetup();
+    openSourcePicker();
+  });
+  document.getElementById('customSetupAgents')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-custom-agent]');
+    if (!btn) return;
+    customSetupDraft.agentId = btn.getAttribute('data-custom-agent') || 'custom';
+    const binding = CUSTOM_AGENT_BINDINGS.find((r) => r.id === customSetupDraft.agentId);
+    if (binding && customSetupDraft.agentId !== 'custom') {
+      customSetupDraft.icon = binding.icon;
+    }
+    paintCustomSetup();
+  });
+  document.getElementById('customSetupIcons')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-custom-icon]');
+    if (!btn) return;
+    customSetupDraft.icon = btn.getAttribute('data-custom-icon') || 'codex';
+    paintCustomSetup();
+  });
+  document.getElementById('customSetupName')?.addEventListener('input', (e) => {
+    customSetupDraft.name = String(e.target.value || '');
+  });
+  document.getElementById('btnCustomSetupDir')?.addEventListener('click', () => {
+    addCustomSourceFromSetup({ mode: 'dir' });
+  });
+  document.getElementById('btnCustomSetupFiles')?.addEventListener('click', () => {
+    addCustomSourceFromSetup({ mode: 'files' });
+  });
+  document.getElementById('savedSourcePickerList')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-add-type]');
+    if (!btn) return;
+    addSourceOfType(btn.getAttribute('data-add-type'));
+  });
+  document.getElementById('savedSourcesList')?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-open-source-picker]')) {
+      openSourcePicker();
+      return;
+    }
+    const chats = e.target.closest('[data-agent-view-chats]');
+    if (chats) {
+      document.getElementById('btnPrefsClose')?.click();
+      viewMode = 'memory';
+      open(null, chats.dataset.agentViewChats);
+      return;
+    }
+    const inline = e.target.closest('[data-source-act-inline]');
+    if (inline) {
+      const id = inline.closest('[data-source-id]')?.dataset.sourceId;
+      runSourceAction(memorySources.find((s) => s.id === id), inline.dataset.sourceActInline);
+      return;
+    }
+    const openWeb = e.target.closest('[data-agent-open-web]');
+    if (openWeb) {
+      const fam = openWeb.getAttribute('data-agent-open-web');
+      const url = WEB_AGENT_REGISTRY[fam]?.openUrl;
+      if (url) chrome.tabs.create({ url, active: true }).catch(() => {});
+      return;
+    }
+    const connect = e.target.closest('[data-agent-connect]');
+    if (connect) {
+      const fam = connect.getAttribute('data-agent-family') || connect.getAttribute('data-agent-connect');
+      const type = connect.getAttribute('data-source-type') || sourceTypeForFamily(fam);
+      if (type) addSourceOfType(type);
+      else if (fam) {
+        pinAgent(fam).then(() => refreshMemorySourcesUi()).catch(() => {});
+      }
+      return;
+    }
+    const geminiImport = e.target.closest('[data-agent-gemini-import]');
+    if (geminiImport) {
+      importGeminiHistory({ resume: true }).catch((err) =>
+        status(syncErrorStatus(err), { force: true }),
+      );
+      return;
+    }
+    const primary = e.target.closest('[data-agent-primary]');
+    if (primary) {
+      const fam = primary.getAttribute('data-agent-family');
+      const act = primary.getAttribute('data-agent-primary');
+      handleAgentPrimaryAction(fam, act).catch((err) =>
+        status(syncErrorStatus(err) || tr('agentSyncFailed'), { force: true }),
+      );
+      return;
+    }
+    const mineTab = e.target.closest('[data-agent-mine-tab]');
+    if (mineTab) {
+      const fam = mineTab.getAttribute('data-agent-mine-tab') || '';
+      if (fam && fam !== expandedAgentFamily) {
+        expandedAgentFamily = fam;
+        paintSourcesCenter();
+      }
+      return;
+    }
+    const toggle = e.target.closest('[data-agent-toggle]');
+    if (toggle) {
+      const fam = toggle.getAttribute('data-agent-toggle') || '';
+      expandedAgentFamily = expandedAgentFamily === fam ? '' : fam;
+      paintSourcesCenter();
+      return;
     }
   });
-  document.getElementById('savedSince')?.addEventListener('change', (e) => {
-    since = e.target.value;
-    const cal = document.getElementById('btnSavedSince');
-    cal?.classList.toggle('is-on', !!since);
+  document.getElementById('savedSourceMenu')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) {
+      closeSourceMenu();
+      return;
+    }
+    const row = e.target.closest('[data-source-act]');
+    if (row) handleSourceMenuAction(row.getAttribute('data-source-act'));
+  });
+  document.getElementById('savedCodexFiles')?.addEventListener('change', (e) => {
+    const input = e.target;
+    importCodexFiles(input.files).finally(() => {
+      input.value = '';
+    });
+  });
+  document.getElementById('savedWbFiles')?.addEventListener('change', (e) => {
+    const input = e.target;
+    importWorkbuddyFiles(input.files).finally(() => {
+      input.value = '';
+    });
+  });
+  document.getElementById('savedDshFiles')?.addEventListener('change', (e) => {
+    const input = e.target;
+    importDshFiles(input.files).finally(() => {
+      input.value = '';
+    });
+  });
+  document.getElementById('savedMmFiles')?.addEventListener('change', (e) => {
+    const input = e.target;
+    importMinimaxFiles(input.files).finally(() => {
+      input.value = '';
+    });
+  });
+  document.getElementById('savedClaudeFiles')?.addEventListener('change', (e) => {
+    const input = e.target;
+    importClaudeFiles(input.files).finally(() => {
+      input.value = '';
+    });
+  });
+  document.getElementById('savedQwenFiles')?.addEventListener('change', (e) => {
+    const input = e.target;
+    importQwenFiles(input.files).finally(() => {
+      input.value = '';
+    });
+  });
+  document.getElementById('savedCursorFiles')?.addEventListener('change', (e) => {
+    const input = e.target;
+    importCursorFiles(input.files).finally(() => {
+      input.value = '';
+    });
+  });
+  document.getElementById('savedCodebuddyFiles')?.addEventListener('change', (e) => {
+    const input = e.target;
+    importCodebuddyFiles(input.files).finally(() => {
+      input.value = '';
+    });
+  });
+  document.getElementById('savedCustomFiles')?.addEventListener('change', (e) => {
+    const input = e.target;
+    const sid = input.dataset.customSourceId || '';
+    const custom =
+      (sid && memorySources.find((s) => s.id === sid)) ||
+      memorySources.find((s) => s.type === 'custom' && s.platform) ||
+      normalizeSource({ type: 'custom', platform: 'custom', icon: 'codex' });
+    importCustomFiles(input.files, custom).finally(() => {
+      input.value = '';
+      delete input.dataset.customSourceId;
+    });
+  });
+  document.getElementById('chkMemoryAutoWeb')?.addEventListener('change', async (e) => {
+    const enabled = !!e.target.checked;
+    try {
+      const out = await request('memoryAutoSet', { enabled });
+      autoWebMemory = out.enabled !== false;
+      status(autoWebMemory ? tr('autoWebOn') : tr('autoWebOff'));
+    } catch {
+      e.target.checked = autoWebMemory;
+      status(tr('failed'));
+    }
+  });
+  document.getElementById('btnMemoryClearAll')?.addEventListener('click', async () => {
+    if (!window.confirm(tr('confirmClearMemory'))) return;
+    try {
+      await request('memoryClearAll');
+      await clearJsonlFpMaps();
+      await armMemoryClearHold();
+      await wipeMemoryUiCaches();
+      // Always refresh the memory list even if the user opened manage from bookmarks.
+      const prevMode = viewMode;
+      viewMode = 'memory';
+      await refresh();
+      viewMode = prevMode;
+      paintLabels();
+      paintAgentTabs();
+      if (panel && !panel.hidden && viewMode === 'memory') paintResults();
+      status(tr('memoryCleared'));
+    } catch {
+      status(tr('failed'));
+    }
+  });
+  bindAutoScrollbar(document.getElementById('savedResults'));
+  bindAutoScrollbar(document.getElementById('savedSessionList'));
+  bindAutoScrollbar(document.getElementById('savedTranscriptMsgs'));
+  document.getElementById('btnSavedSince')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleDatePop();
+  });
+  document.getElementById('savedDatePresets')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-preset]');
+    if (!chip) return;
+    applyDatePreset(chip.dataset.preset);
+    syncDatePopFields();
+    paintLabels();
+  });
+  document.getElementById('savedRoleFilter')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-role]');
+    if (!chip) return;
+    roleFilter = chip.getAttribute('data-role') || '';
+    paintRoleFilterChips();
+  });
+  document.getElementById('savedSourceKindFilter')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-source-kind]');
+    if (!chip) return;
+    sourceKindFilter = chip.getAttribute('data-source-kind') || '';
+    paintSourceKindFilterChips();
+  });
+  document.getElementById('savedDateFrom')?.addEventListener('change', (e) => {
+    since = e.target.value || '';
+    datePreset = '';
+    syncDatePopFields();
+  });
+  document.getElementById('savedDateTo')?.addEventListener('change', (e) => {
+    until = e.target.value || '';
+    datePreset = '';
+    syncDatePopFields();
+  });
+  document.getElementById('chkSavedSortDesc')?.addEventListener('change', (e) => {
+    sortNewestFirst = !!e.target.checked;
+  });
+  document.getElementById('btnSavedDateApply')?.addEventListener('click', () => {
+    const fromEl = document.getElementById('savedDateFrom');
+    const toEl = document.getElementById('savedDateTo');
+    const sortEl = document.getElementById('chkSavedSortDesc');
+    since = fromEl?.value || '';
+    until = toEl?.value || '';
+    sortNewestFirst = sortEl ? !!sortEl.checked : true;
+    if (since && until && since > until) {
+      const tmp = since;
+      since = until;
+      until = tmp;
+    }
+    datePreset = matchDatePreset(since, until);
+    closeDatePop();
+    paintLabels();
     paintResults();
   });
+  document.getElementById('btnSavedDateClear')?.addEventListener('click', () => {
+    since = '';
+    until = '';
+    datePreset = '';
+    sortNewestFirst = true;
+    roleFilter = '';
+    sourceKindFilter = '';
+    syncDatePopFields();
+    closeDatePop();
+    paintLabels();
+    paintResults();
+  });
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      const pop = document.getElementById('savedDatePop');
+      const wrap = document.querySelector('#sheetSaved .saved-date-wrap');
+      if (!pop || pop.hidden) return;
+      if (wrap?.contains(e.target)) return;
+      closeDatePop();
+    },
+    true,
+  );
   document.getElementById('savedSearch')?.addEventListener('input', (e) => {
     query = e.target.value;
     focusId = null;
+    if (viewMode === 'memory') {
+      scheduleMemorySearch().then(() => paintResults()).catch(() => paintResults());
+      return;
+    }
     paintResults();
   });
-  document.getElementById('btnSavedStorageManage')?.addEventListener('click', () => {
-    const list = document.getElementById('savedResults');
-    list?.scrollTo({ top: 0, behavior: 'smooth' });
-    status('可先导出收藏，再逐条删除不需要的记录；清理本地记录不会删除过目网页版数据。');
-    document.getElementById('savedSearch')?.focus();
+  document.getElementById('btnSavedHeroBookmarkAll')?.addEventListener('click', () => {
+    bookmarkAllVisibleConversations().catch((err) => status(bookmarkErrorStatus(err)));
+  });
+  document.getElementById('btnSavedHeroSync')?.addEventListener('click', () => {
+    onHeroSyncClick().catch((err) => {
+      if (normalizeMemoryFilter(memoryAgentFilter) === 'claude') {
+        status(syncErrorStatus(err, { product: 'Claude' }), { force: true });
+        paintClaudeSyncBanner();
+        return;
+      }
+      status(syncErrorStatus(err));
+    });
+  });
+  document.getElementById('btnSavedHeroManage')?.addEventListener('click', () => {
+    onHeroManageClick();
+  });
+  // Open chat tabs → hero「更新」dot (all agents share this flow).
+  try {
+    const bumpHint = () => scheduleHeroSyncHintRefresh();
+    chrome.tabs.onActivated?.addListener(bumpHint);
+    chrome.tabs.onRemoved?.addListener(bumpHint);
+    chrome.tabs.onUpdated?.addListener((_id, info) => {
+      if (info.status === 'complete' || info.url) bumpHint();
+    });
+  } catch {
+    /* ignore */
+  }
+  document.getElementById('btnMemoryOnboardAdd')?.addEventListener('click', () => {
+    markMemoryOnboarded().catch(() => {});
+    openManage({ openPicker: true });
+  });
+  document.getElementById('btnMemoryOnboardDismiss')?.addEventListener('click', () => {
+    markMemoryOnboarded().catch(() => {});
+  });
+  document.getElementById('btnImportChipHide')?.addEventListener('click', () => hideImportChip());
+  document.getElementById('btnTranscriptManage')?.addEventListener('click', () => {
+    openAgentSourceMenu();
+  });
+  document.getElementById('btnTranscriptDelete')?.addEventListener('click', () => {
+    deleteOpenConversation();
+  });
+  document.getElementById('btnTranscriptRename')?.addEventListener('click', () => {
+    renameOpenConversation().catch(() => {});
+  });
+  document.getElementById('btnTranscriptJump')?.addEventListener('click', () => {
+    jumpOpenTranscript().catch(() => {});
+  });
+  document.getElementById('btnTranscriptCopy')?.addEventListener('click', () => {
+    copyOpenThread().catch(() => {});
+  });
+  document.getElementById('btnTranscriptBookmark')?.addEventListener('click', () => {
+    bookmarkOpenThread().catch((err) => status(bookmarkErrorStatus(err)));
   });
   document.getElementById('btnSavedExportCancel')?.addEventListener('click', closeExportPop);
   document.getElementById('btnSavedExportSave')?.addEventListener('click', () => runExportSave());
@@ -733,39 +8961,134 @@ function bind() {
     if (e.target.id === 'savedExportPop') closeExportPop();
   });
 
-  // Import recovery: drop JSON onto the panel body.
+  // Import recovery: drop JSON onto the panel body; .jsonl → WorkBuddy/Codex by sniff.
   const body = panel.querySelector('.saved-body');
   body?.addEventListener('dragover', (e) => {
     if ([...e.dataTransfer.items].some((i) => i.kind === 'file')) e.preventDefault();
   });
-  body?.addEventListener('drop', (e) => {
+  body?.addEventListener('drop', async (e) => {
     const file = e.dataTransfer?.files?.[0];
-    if (!file || !/\.json$/i.test(file.name)) return;
+    if (!file) return;
+    if (isSessionJsonlName(file.name) || isDshSessionLogName(file.name)) {
+      e.preventDefault();
+      try {
+        if (isZstdCompressedName(file.name) || isDshSessionLogName(file.name)) {
+          const text = await readSessionFileText(file, file.name);
+          if (globalThis.LookonDshImport?.looksLikeDshJsonl?.(text, file.name)) {
+            importDshFiles([{ name: file.name, readText: async () => text }]);
+            return;
+          }
+          if (globalThis.LookonMinimaxImport?.looksLikeMinimaxJsonl?.(text, file.name)) {
+            importMinimaxFiles([{ name: file.name, readText: async () => text }]);
+            return;
+          }
+          if (globalThis.LookonWorkbuddyImport?.looksLikeWorkbuddyJsonl?.(text, file.name)) {
+            importWorkbuddyFiles([{ name: file.name, readText: async () => text }]);
+            return;
+          }
+          importCodexFiles([{ name: file.name, readText: async () => text }]);
+          return;
+        }
+        const head = await file.slice(0, 8000).text();
+        if (globalThis.LookonDshImport?.looksLikeDshJsonl?.(head, file.name)) {
+          importDshFiles([file]);
+        } else if (globalThis.LookonMinimaxImport?.looksLikeMinimaxJsonl?.(head, file.name)) {
+          importMinimaxFiles([file]);
+        } else if (globalThis.LookonWorkbuddyImport?.looksLikeWorkbuddyJsonl?.(head, file.name)) {
+          importWorkbuddyFiles([file]);
+        } else {
+          importCodexFiles([file]);
+        }
+      } catch {
+        importCodexFiles([file]);
+      }
+      return;
+    }
+    if (!/\.json$/i.test(file.name)) return;
     e.preventDefault();
     importDroppedFile(file);
   });
 }
 
 bind();
+loadMemoryAgentFilter().then(() => paintAgentTabs()).catch(() => {});
 if (entry) entry.onclick = () => open();
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!document.getElementById('savedSourceMenu')?.hidden) {
+    e.stopPropagation();
+    closeSourceMenu();
+  }
+});
 panel?.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   e.stopPropagation();
+  if (!document.getElementById('savedSourceMenu')?.hidden) {
+    closeSourceMenu();
+    return;
+  }
+  if (!document.getElementById('savedSourcePicker')?.hidden) {
+    closeSourcePicker();
+    return;
+  }
   if (!document.getElementById('savedExportPop')?.hidden) {
     closeExportPop();
     return;
   }
+  if (!document.getElementById('savedDatePop')?.hidden) {
+    closeDatePop();
+    return;
+  }
   close();
 });
-globalThis.LookonSavedPanel = { open, close, refresh };
+globalThis.LookonSavedPanel = {
+  open,
+  close,
+  refresh,
+  openManage,
+  closeManage,
+  paintSourcesCenter,
+  paintLabels,
+  paintMemoryStats: () => paintMemoryStats(),
+  refreshMemorySourcesUi: () => refreshMemorySourcesUi(),
+};
 
 chrome.storage.onChanged.addListener(async (changes, area) => {
   if (area !== 'local') return;
+  if (changes[CATALOG_STYLE_KEY]) {
+    catalogRailMark = normalizeCatalogStyle(changes[CATALOG_STYLE_KEY].newValue).railMark;
+    applySavedRailMark();
+  }
+  if (changes[MEMORY_AGENT_FILTER_KEY]) {
+    memoryAgentFilter = normalizeMemoryFilter(changes[MEMORY_AGENT_FILTER_KEY].newValue);
+    if (memoryAgentFilter !== 'all') await markAgentVisited(memoryAgentFilter);
+    paintAgentTabs();
+    paintHeroSourceActions();
+    if (panel && !panel.hidden && viewMode === 'memory') paintResults();
+  }
+  if (changes[MEMORY_VISITED_AGENTS_KEY]) {
+    await loadVisitedAgents();
+    paintAgentTabs();
+  }
+  if (changes[MEMORY_OPEN_MANAGE_KEY]?.newValue) {
+    viewMode = 'memory';
+    let focusFamily = '';
+    try {
+      const focusBag = await chrome.storage.local.get(MEMORY_MANAGE_FOCUS_KEY);
+      focusFamily = String(focusBag?.[MEMORY_MANAGE_FOCUS_KEY] || '');
+      await chrome.storage.local.remove(MEMORY_MANAGE_FOCUS_KEY);
+      await chrome.storage.local.remove(MEMORY_OPEN_MANAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+    openManage({ focusFamily });
+  }
   if (changes.lookon_ui_lang) {
     await loadUiLang();
     paintLabels();
     if (panel && !panel.hidden) {
-      paintTabs();
+      if (viewMode === 'memory') paintAgentTabs();
+      else paintTabs();
       paintResults();
     }
   }
@@ -773,18 +9096,66 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
     query = '';
     platform = '';
     since = '';
+    until = '';
+    datePreset = '';
+    sortNewestFirst = true;
+    roleFilter = '';
+    sourceKindFilter = '';
     openFolderId = null;
     await open(changes.lookon_saved_view.newValue.id);
   } else if (changes.lookon_saved_changed && panel && !panel.hidden) {
-    try {
-      await refresh();
-    } catch {
-      status(tr('failed'));
+    schedulePanelSync({ showProgress: false });
+  }
+  if (changes.lookon_gemini_rpc_import_meta_v1 && panel && !panel.hidden && viewMode === 'memory') {
+    const st = await fetchGeminiImportMetaStatus();
+    if (st) {
+      const waitSec = Math.max(0, Math.ceil((Number(st.waitMs) || 0) / 1000));
+      paintGeminiImportProgressChip(st, {
+        paused: !!st.autoRun && (st.phase === 'paused' || waitSec > 0),
+        backoffSec: st.autoRun ? waitSec : 0,
+        done: st.phase === 'done' && !st.autoRun,
+      });
     }
+    if (st?.autoRun && !geminiImportRunning) {
+      maybeAttachGeminiImportWatcher().catch(() => {});
+    }
+    await refresh({ soft: true }).catch(() => {});
   }
 });
 
 await loadUiLang();
+await refreshCatalogRailMark();
+try {
+  memorySources = await loadMemorySources();
+  syncLegacyDirNamesFromSources();
+  const stored = await chrome.storage.local.get([
+    'lookon_codex_dir_name',
+    'lookon_wb_dir_name',
+    'lookon_dsh_dir_name',
+    'lookon_mm_dir_name',
+    CODEX_SOURCE_KEY,
+  ]);
+  if (!codexDirName) codexDirName = stored.lookon_codex_dir_name || '';
+  if (!wbDirName) wbDirName = stored.lookon_wb_dir_name || '';
+  if (!dshDirName) dshDirName = stored.lookon_dsh_dir_name || '';
+  if (!mmDirName) mmDirName = stored.lookon_mm_dir_name || '';
+  const src = stored[CODEX_SOURCE_KEY];
+  if (src && typeof src === 'object') codexSource = { ...codexSource, ...src };
+  if (isLikelyDocumentsFolder(codexDirName)) {
+    await clearCodexDirHandle();
+  }
+  if (isLikelyDocumentsFolder(wbDirName)) {
+    await clearWbDirHandle();
+  }
+  if (isLikelyDocumentsFolder(dshDirName)) {
+    await clearDshDirHandle();
+  }
+  if (isLikelyDocumentsFolder(mmDirName)) {
+    await clearMmDirHandle();
+  }
+} catch {
+  /* ignore */
+}
 paintLabels();
 const pending = await chrome.storage.local.get('lookon_saved_view');
 if (pending.lookon_saved_view && Date.now() - pending.lookon_saved_view.at < 15000) {

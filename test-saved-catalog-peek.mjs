@@ -9,6 +9,11 @@ const fab = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'page-fab
 const bg = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'background.js'), 'utf8');
 
 assert.match(page, /function showCatalogPeek/);
+assert.match(page, /function openCatalogPeek/);
+assert.match(page, /function focusCatalogPeek/);
+assert.match(page, /function pointerInRailOrTip/);
+assert.match(page, /function cancelTipHide/);
+assert.match(page, /function catalogIsOpen/);
 assert.match(page, /function firstSentence/);
 assert.match(page, /function answerPreview/);
 assert.match(page, /function fillCatalogRowBody/);
@@ -32,12 +37,17 @@ assert.ok(page.includes('lookon_fab_shortcuts'), 'agent fab reads shared shortcu
 assert.ok(page.includes("L.askQuote || '提问'"), 'panel rows expose quote-ask');
 assert.ok(!/showTipFor\(i, 'browse'\)/.test(page), 'rail hover must not open browse tip');
 assert.ok(page.includes('showCatalogPeek(i)'), 'linger/focus still opens catalog list');
+assert.doesNotMatch(page, /全部会话|管理全部/);
+assert.match(page, /lookon_fab_pos/);
+assert.match(page, /wireSavedFabDrag/);
+assert.match(page, /runtimeFab\('configure'\)/);
 assert.ok(page.includes('tip-detail'), 'catalog opens a left detail pane for full Q&A');
 assert.ok(page.includes('tip-side'), 'directory list sits in tip-side next to detail');
-assert.ok(page.includes('tip-save-all'), 'catalog has 全部收藏');
-assert.ok(page.includes('saved:saveBatch'), 'batch save uses saveBatch');
+assert.ok(!page.includes('tip-save-all'), 'catalog no longer has 全部收藏');
+assert.ok(!page.includes("type: 'saved:saveBatch'"), 'no auto/batch save into bookmarks tab');
+assert.ok(page.includes('Per-reply bookmarks only'), 'bookmarks are per-reply');
 assert.ok(page.includes('function wireRecord'), 'save strips DOM before messaging');
-assert.ok(page.includes('wireRecord(adapter'), 'batch save uses wireRecord');
+assert.ok(page.includes('saveCandidate'), 'row bookmark saves one reply');
 assert.ok(!page.includes('tip-tabs'), 'no AI目录/常用命令 tabs');
 assert.ok(page.includes("runtimeFab('summarize')"), 'commands live on tip-acts');
 assert.ok(page.includes('bindLightScroll'), 'light scrollbars share one helper');
@@ -47,6 +57,34 @@ assert.ok(
   'catalog rows must not set native title tooltips',
 );
 assert.ok(!/fab\.textContent\s*=\s*['"]☰['"]/.test(page), '☰ timeline button replaced by 过目 fab');
+
+// Hover stability: no auto-open from bootRail; shared rail+tip leave zone; soft silent paint.
+assert.ok(
+  !/autoCatalogShown/.test(page),
+  'bootRail must not auto-open catalog without hover',
+);
+assert.ok(
+  /Paint dots only|never auto-open catalog/i.test(page),
+  'bootRail documents no auto catalog open',
+);
+assert.ok(
+  !/live\?\.id === 'dsh' && opts\.silent[\s\S]{0,120}showCatalogPeek/.test(page),
+  'dsh silent boot must not force-open catalog preview',
+);
+assert.ok(
+  /Silent boot paints rail dots only|catalog preview opens on rail hover/i.test(page),
+  'openTimeline documents hover-only catalog preview',
+);
+assert.ok(page.includes('pointerInRailOrTip(e.relatedTarget)'), 'leave uses combined rail+tip zone');
+assert.ok(page.includes('focusCatalogPeek(index)'), 'click switch refocuses open catalog');
+assert.ok(
+  /silent && railRows\.length > 0/.test(page),
+  'silent empty paintRail keeps last good rail',
+);
+assert.ok(
+  /tipWasOpen/.test(page) && /focusCatalogPeek\(idx\)/.test(page),
+  'soft paintRail preserves open catalog',
+);
 
 assert.ok(fab.includes("data-act=\"ask\"") || fab.includes("'ask'"), 'page fab menu has 提问');
 assert.ok(fab.includes('width:40px') || fab.includes('width: 40px'), 'page fab is 40px');

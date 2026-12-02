@@ -15,6 +15,9 @@ import {
   pageTipShouldShow,
   providerVisionMode,
   providerVisionNote,
+  providerFileAccept,
+  providerFileAcceptHint,
+  modelLikelyVision,
   buildScreenshotAskText,
   SCREENSHOT_DEFAULT_QUESTION,
   normalizeCropRect,
@@ -32,6 +35,11 @@ assert.equal(FAB_SHORTCUTS_KEY, 'lookon_fab_shortcuts');
 assert.equal(NEW_PAGE_ACTION_KEY, 'lookon_newpage_action');
 assert.ok(FAB_BUILTIN_IDS.includes('timeline'));
 assert.ok(FAB_BUILTIN_IDS.includes('prompts'));
+assert.ok(FAB_BUILTIN_IDS.includes('import_tpl'));
+assert.equal(
+  normalizeFabShortcuts(null).find((x) => x.id === 'import_tpl')?.visible,
+  false,
+);
 assert.equal(isFabTplId('tpl:c_1'), true);
 assert.equal(isFabTplId('ask'), false);
 assert.equal(fabTplTemplateId('tpl:c_1'), 'c_1');
@@ -106,9 +114,35 @@ assert.equal(
 assert.equal(pageTipShouldShow({ key: '' }), false);
 
 assert.equal(providerVisionMode('kilo'), 'text_only');
+assert.equal(providerVisionMode('pollinations'), 'text_only');
+assert.equal(providerVisionMode('chrome_ai'), 'text_only');
+assert.equal(providerVisionMode('kimi_web'), 'vision_model');
+assert.equal(providerVisionMode('workbuddy'), 'vision_model');
+assert.equal(providerVisionMode('workbuddy', 'gemini-2.5-pro'), 'vision_model');
+assert.equal(providerVisionMode('workbuddy', 'deepseek-v4-flash'), 'text_only');
+assert.equal(providerVisionMode('opencode_zen', 'big-pickle'), 'text_only');
+assert.equal(providerVisionMode('opencode_zen', 'claude-sonnet-4'), 'vision_model');
 assert.equal(providerVisionMode('kimi_vision'), 'vision');
+assert.equal(modelLikelyVision('gemini-2.0-flash'), true);
+assert.equal(modelLikelyVision('gpt-4o'), true);
+assert.equal(modelLikelyVision('gpt-oss-20b'), false);
+assert.equal(modelLikelyVision('big-pickle'), false);
 assert.match(providerVisionNote('kilo'), /文字/);
+assert.match(providerVisionNote('kimi_web'), /可识图/);
+assert.match(providerVisionNote('chrome_ai'), /Nano/);
 assert.match(providerVisionNote('kimi_vision'), /看图/);
+assert.equal(providerFileAccept('kilo').text, true);
+assert.equal(providerFileAccept('kilo').image, false);
+assert.equal(providerFileAccept('kilo').pdf, false);
+assert.equal(providerFileAccept('kimi_web').image, false); // wired=false until outbound sends images
+assert.equal(providerFileAccept('kimi_web').mode, 'vision_model');
+assert.equal(providerFileAccept('kimi_vision').image, true);
+assert.match(providerFileAcceptHint('kilo'), /不识图/);
+assert.match(providerFileAcceptHint('kimi_web'), /模型可识图/);
+assert.match(providerFileAcceptHint('chrome_ai'), /Nano/);
+assert.match(providerFileAcceptHint('workbuddy', {}, 'gemini-2.5-pro'), /模型可识图/);
+assert.match(providerFileAcceptHint('workbuddy', {}, 'deepseek-v4-flash'), /不识图/);
+assert.match(providerFileAcceptHint('kimi_vision'), /图片/);
 
 const body = buildScreenshotAskText({
   title: 'IT之家',

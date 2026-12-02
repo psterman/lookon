@@ -361,6 +361,21 @@
           // Preview: answer when present; else question (pending). UI avoids duplicating.
           const body = pendingRow ? question : answerText;
           const turnIndex = turnIndexOf(questionNode) ?? turnIndexOf(jumpNode) ?? turnIndexOf(answerNode);
+          const domTime = (() => {
+            try {
+              const el =
+                questionNode?.querySelector?.('time[datetime]') ||
+                jumpNode?.querySelector?.('time[datetime]') ||
+                answerNode?.querySelector?.('time[datetime]') ||
+                null;
+              const raw = el?.getAttribute?.('datetime') || el?.dateTime || '';
+              if (!raw) return 0;
+              const t = Date.parse(raw);
+              return Number.isFinite(t) && t > 0 ? t : 0;
+            } catch {
+              return 0;
+            }
+          })();
           out.push({
             // Always jump to the user prompt — Voyager rail target.
             node: jumpNode,
@@ -374,6 +389,7 @@
             before: question.slice(-240),
             after: null,
             pending: pendingRow || undefined,
+            ...(domTime ? { createdAt: domTime, userCreatedAt: domTime } : {}),
             attachments: {
               detected: Boolean(
                 answerNode?.querySelector?.('img,video,audio,[download]') ||
@@ -447,6 +463,37 @@
         attachments: c.attachments,
         dims: c.dims || null,
       };
+    },
+    /** Full visible transcript for memory upsert (user + assistant turns). */
+    transcriptMessages(doc = document) {
+      const rows = this.candidates(doc) || [];
+      const out = [];
+      rows.forEach((c, i) => {
+        // Absolute conversation turn when DOM exposes it — not window-relative index.
+        const base = Number.isInteger(c.turnIndex) ? c.turnIndex * 2 : out.length;
+        const q = String(c.question || '').trim();
+        if (q && q !== '[attachment]') {
+          out.push({
+            role: 'user',
+            content: q,
+            externalId: c.messageId ? `${c.messageId}:user` : null,
+            turnIndex: base,
+          });
+        }
+        if (!c.pending) {
+          const a = String(c.text || '').trim();
+          if (a && a !== q) {
+            out.push({
+              role: 'assistant',
+              content: a,
+              externalId: c.messageId ? `${c.messageId}:assistant` : null,
+              turnIndex: base + 1,
+            });
+          }
+        }
+        void i;
+      });
+      return out;
     },
     state(doc = document) {
       if (doc.querySelector('input[type="password"], [data-testid="login-button"]')) {

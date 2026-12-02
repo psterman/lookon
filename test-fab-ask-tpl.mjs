@@ -1,4 +1,4 @@
-/** FAB float-ask, + → tpl_new, template list de-carded. */
+/** FAB float-ask, + → configure/settings, template list de-carded. */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -15,9 +15,11 @@ assert.match(fab, /configure:\s*'\+'/);
 assert.match(fab, /showFloatAsk/);
 assert.match(fab, /ask_submit/);
 assert.match(fab, /float-ask/);
-assert.match(fab, /action:\s*'tpl_new'/);
+assert.match(fab, /action:\s*'configure'/);
 
 assert.match(bg, /action === 'ask_submit'/);
+assert.match(bg, /lookon_fab_open_settings/);
+assert.match(bg, /action === 'configure'/);
 assert.match(bg, /lookon_fab_open_tpl_new/);
 assert.match(bg, /action === 'tpl_new'/);
 assert.doesNotMatch(
@@ -26,6 +28,8 @@ assert.doesNotMatch(
   'bare ask must not open a draft pending anymore',
 );
 
+assert.match(side, /lookon_fab_open_settings/);
+assert.match(side, /openFabShortcutSettings/);
 assert.match(side, /lookon_fab_open_tpl_new/);
 assert.match(side, /openFabTplNew/);
 assert.match(side, /maybeOpenFabTplNew/);
@@ -56,7 +60,7 @@ assert.match(html, /\.tpl-row\.is-open \.acts/);
 
 assert.match(saved, /ask_submit/);
 assert.match(saved, /showFabFloatAsk/);
-assert.match(saved, /tpl_new/);
+assert.match(saved, /runtimeFab\('configure'\)/);
 assert.match(saved, /return '\+'/);
 assert.match(saved, /tip-detail/);
 assert.match(saved, /tip-side/);

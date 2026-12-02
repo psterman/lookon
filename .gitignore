@@ -1,0 +1,30 @@
+# Dependencies & local tooling
+node_modules/
+.codegraph/
+.cursor/
+.vscode/
+*.local
+
+# Build / store packaging output
+artifacts/
+*.zip
+
+# Temp probes & scratch
+.tmp-*/
+.tmp-*
+*.db
+*.db-wal
+*.db-shm
+
+# OS junk
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Agent / internal drafts (keep product docs)
+docs/superpowers/
+
+# Optional local env
+.env
+.env.*
+!.env.example

@@ -31,7 +31,20 @@ export const PROVIDERS = [
     models: [{ id: 'gpt-oss-20b', label: 'GPT-OSS 20B' }],
     defaultModel: 'gpt-oss-20b',
   },
-  // chrome_ai / Gemini 本机：开通链路不稳（超时/需扩展页手势），暂不下发
+  {
+    id: 'chrome_ai',
+    label: 'Gemini 本机（谷歌）',
+    shortLabel: '谷歌本机',
+    group: 'instant',
+    connectKind: 'chrome_ai',
+    connectLabel: '检测并启用',
+    hint: 'Chrome 内置 Gemini Nano，本机推理不上传；需较新桌面版 Chrome',
+    models: [
+      { id: 'nano-auto', label: 'Gemini 本机自动' },
+      { id: 'nano-summarize', label: 'Gemini 本机摘要' },
+    ],
+    defaultModel: 'nano-auto',
+  },
   {
     id: 'raccoon',
     label: '商汤（微信扫码）',

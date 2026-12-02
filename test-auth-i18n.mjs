@@ -9,6 +9,10 @@ const keys = [
   'kimiLoginTitle',
   'laneErrBusy',
   'authChromeAiFail',
+  'errRestrictedPage',
+  'errNoActiveTab',
+  'errRestrictedPageHead',
+  'errRestrictedClip',
 ];
 
 setUiLang('en');
@@ -43,6 +47,19 @@ setUiLang('en');
 const tip = t('laneErrQuota', { lane: 'Kilo' });
 if (!tip.includes('Kilo') || /额度/.test(tip)) {
   console.error('fail en laneErrQuota', tip);
+  process.exit(1);
+}
+
+setUiLang('zh');
+const zhRestricted = t('errRestrictedPage');
+if (!/扩展商店|普通网页|页面解读/.test(zhRestricted) || /cannot be scripted/i.test(zhRestricted)) {
+  console.error('fail zh errRestrictedPage', zhRestricted);
+  process.exit(1);
+}
+setUiLang('en');
+const enRestricted = t('errRestrictedPage');
+if (!/extension store|Page interpret/i.test(enRestricted) || /[\u4e00-\u9fff]/.test(enRestricted)) {
+  console.error('fail en errRestrictedPage', enRestricted);
   process.exit(1);
 }
 

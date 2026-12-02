@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <title>Local Qwen chat.qwen.ai structure sample</title>
+  <style>
+    body {
+      font: 16px system-ui;
+      max-width: 720px;
+      margin: 30px auto;
+      padding: 16px;
+    }
+    .chat-user-message,
+    .qwen-chat-message-assistant {
+      padding: 12px;
+      border-bottom: 1px solid #ddd;
+    }
+  </style>
+  <main>
+    <div class="chat-user-message">
+      <div class="user-message-content">Qwen 如何保存关键词 123？</div>
+    </div>
+    <div class="qwen-chat-message-assistant chat-response-message">
+      <div class="response-message-content phase-answer">
+        <div class="qwen-markdown"><p>Qwen keeps Hello WORLD 123 on the rail.</p></div>
+      </div>
+      <button class="copy-response-button" type="button">Copy</button>
+    </div>
+    <div class="chat-user-message">
+      <div class="user-message-content">第二轮：如何跳回？</div>
+    </div>
+    <div class="chat-response-message">
+      <div class="response-message-content phase-answer custom-qwen-markdown">
+        <p>Use the glowing rail to jump turns.</p>
+      </div>
+    </div>
+  </main>
+</html>

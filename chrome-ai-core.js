@@ -179,14 +179,15 @@ export async function chromeAiWarmup(onProgress) {
   throw Object.assign(new Error('chrome_ai_unavailable'), { code: 'chrome_ai_unavailable' });
 }
 
-export async function chromeAiChatOnce({ title, text, question, lang, onProgress }) {
+export async function chromeAiChatOnce({ title, text, question, lang, freeAsk = false, onProgress }) {
   const q = String(question || '').trim();
   const en = lang === 'en';
   const isSummarize =
-    !q ||
-    q === '__summarize__' ||
-    q === '__keypoints__' ||
-    q === '__page_interpret__';
+    !freeAsk &&
+    (!q ||
+      q === '__summarize__' ||
+      q === '__keypoints__' ||
+      q === '__page_interpret__');
   const Sum = getSummarizer();
   const LM = getLanguageModel();
   const notify = typeof onProgress === 'function' ? onProgress : () => {};
@@ -268,9 +269,13 @@ export async function chromeAiChatOnce({ title, text, question, lang, onProgress
       initialPrompts: [
         {
           role: 'system',
-          content: en
-            ? 'You are a web reading assistant. Reply in concise English, structured and grounded in the article. Do not invent facts.'
-            : 'You are a web reading assistant. Reply in concise Chinese (简体中文), structured and grounded in the article. Do not invent facts.',
+          content: freeAsk
+            ? en
+              ? 'You are a helpful assistant. Reply in concise English. Be clear and direct.'
+              : 'You are a helpful assistant. Reply in concise Chinese (简体中文). Be clear and direct.'
+            : en
+              ? 'You are a web reading assistant. Reply in concise English, structured and grounded in the article. Do not invent facts.'
+              : 'You are a web reading assistant. Reply in concise Chinese (简体中文), structured and grounded in the article. Do not invent facts.',
         },
       ],
       monitor(m) {
@@ -280,7 +285,7 @@ export async function chromeAiChatOnce({ title, text, question, lang, onProgress
   );
   stopStall();
   try {
-    const prompt = buildPrompt({ title, text, question, lang });
+    const prompt = buildPrompt({ title, text, question, lang, freeAsk });
     const answer = await session.prompt(prompt);
     if (!answer) throw new Error('chrome_ai_empty');
     return { answer: String(answer) };
