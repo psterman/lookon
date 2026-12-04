@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>Chrome / Edge 扩展</strong> · 侧栏读当前页 · 本机会话可搜 · 可选划词与悬浮球 · B 站 / YouTube / TED / Khan 字幕学习轨
+  <strong>Chrome / Edge 扩展</strong> · 记住你和 AI 一起读过的内容 · 侧栏读当前页 · 会话记忆可搜 · 可选划词与悬浮球 · B 站 / YouTube / TED / Khan 字幕学习轨
 </p>
 
 <p align="center">
@@ -37,8 +37,8 @@
 
 ### About / Topics
 
-过目：侧栏读当前页，本机会话可搜，可选划词与悬浮球；B站 / YouTube / TED / Khan 字幕学习轨。  
-Chrome / Edge side panel for the current page — local AI session search, optional selection tools, Bilibili / YouTube / TED / Khan subtitle study.
+过目：记住你和 AI 一起读过的内容；侧栏读当前页，会话记忆可搜，可选划词与悬浮球；B站 / YouTube / TED / Khan 字幕学习轨。  
+Lookon: remember what you read and asked with AI — side panel, searchable session memory, optional selection tools, Bilibili / YouTube / TED / Khan subtitle study.
 
 `chrome-extension` · `edge-addon` · `browser-extension` · `manifest-v3` · `side-panel` · `chatgpt` · `gemini` · `kimi` · `bilibili` · `youtube` · `ted` · `productivity` · `local-first` · `ai`
 
@@ -62,7 +62,7 @@ Chrome / Edge side panel for the current page — local AI session search, optio
 
 ---
 
-**过目**帮你在浏览器里读网页、找以前问过 AI 的话。总结 / 要点 / 通俗讲 / 翻译 / 追问；对话页有 AI 目录；会话与收藏默认在本机。
+**过目**帮你记住在网页、AI 对话和本机 Agent 中读过、问过的内容，并继续用起来。总结 / 要点 / 通俗讲 / 翻译 / 追问；对话页有 AI 目录；**会话记忆**可跨 AI 搜索、回看、继续追问；会话与收藏默认保存在本机（不同步到过目服务器；使用云端 AI 时内容仍会发往你所选服务）。
 
 <p align="center">
   <img src="docs/readme/manage-ai.gif" alt="过目 · 管理 AI" width="720" />
@@ -77,7 +77,7 @@ Chrome / Edge side panel for the current page — local AI session search, optio
    侧栏选 **Kilo** 或 **波利公共** → 一键启用（免 API Key）；或登录 Kimi / WorkBuddy / 小浣熊 / OpenCode Zen；Google Chrome 可选本机 Gemini Nano。需要汇总本机 Agent 会话时，到「管理 AI」连接文件夹。
 
 3. **开始用**  
-   打开任意网页，点 **总结**（`Alt+S`）或 **翻译**（`Alt+T`）；在支持的对话站搜本机会话、收藏单条；B 站 / YouTube / TED / Khan 可用字幕轨检索与记笔记。
+   打开任意网页，点 **总结**（`Alt+S`）或 **翻译**（`Alt+T`）；侧栏打开 **会话记忆**，搜索「我问过 AI 的内容」、回看本机全文或打开原对话、继续追问；B 站 / YouTube / TED / Khan 可用字幕轨检索与记笔记。
 
 不必装 Node，公共通道不用填 API Key。已从 Chrome / Edge 商店安装的也可以继续用商店版；本仓库方便看源码、提 Issue、试未上架改动。
 
@@ -87,7 +87,7 @@ Chrome / Edge side panel for the current page — local AI session search, optio
 |---|---|
 | 侧栏解读当前页 | 开（先开通通道） |
 | 划词工具栏 / 页面悬浮球 | 关 |
-| 对话页 AI 目录、本机会话记忆与收藏 | 随「已保存」；网页自动同步可关 |
+| 对话页 AI 目录、会话记忆与收藏 | 侧栏「会话记忆」；网页自动入库可关 |
 | 本机 Agent 文件夹（Codex / Claude Code / WorkBuddy / DSH / MiniMax / Qwen 等） | 你主动连接 |
 | B 站 / YouTube / TED / Khan 字幕学习轨 | 在支持的视频页可用 |
 | 跟随解读、过目站联动、Jina 抽文、公共通道备用 | 关 |
@@ -105,7 +105,7 @@ Chrome / Edge side panel for the current page — local AI session search, optio
 ### 隐私要点
 
 - **无自建解读服务器、无统计埋点**：扩展不把 AI 解读用的页面正文发给开发者做广告或画像。
-- **会话 / 收藏默认本机**：IndexedDB 与你授权的本机 Agent 目录；卸载或清站点数据可能丢失，请先导出。
+- **会话记忆 / 收藏默认本机保存**：IndexedDB 与你授权的本机 Agent 目录，不同步到过目服务器；卸载或清站点数据可能丢失，请先导出。「本机保存」指过目侧存储位置，不等于内容从未离开设备。
 - **你主动才出站**：总结、追问、跟随解读（默认关）时，正文与提示只发往**你选定的**第三方通道；本机 Gemini 在设备上推理。
 - **增强项默认关**：划词工具栏、悬浮球、跟随解读、Jina、公共备用、过目站联动等需你手动开启并确认。
 - **完整政策**：[lookon-privacy.html](https://www.onetone.app/lookon-privacy.html) · [docs/lookon-privacy.md](./docs/lookon-privacy.md)

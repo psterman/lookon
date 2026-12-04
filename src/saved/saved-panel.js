@@ -1,5 +1,6 @@
 import './saved-core.js';
 import './saved-i18n.js';
+import '../shared/lookon-export.js';
 import './saved-import-codex.js';
 import './saved-import-workbuddy.js';
 import './saved-import-dsh.js';
@@ -8,6 +9,7 @@ import './saved-import-claude.js';
 import './saved-import-qwen.js';
 import './saved-import-cursor.js';
 import './saved-import-codebuddy.js';
+import './saved-import-marvis.js';
 import { renderMarkdownLite } from '../shared/md-lite.js';
 import { resolveCodexSessionsRoot } from './saved-codex-resolve.js';
 import { acceptPickedSessionDir, pickedDirStatusKey } from './saved-dir-pick.js';
@@ -53,6 +55,11 @@ import {
   conversationActivityMs,
   conversationFilterMs,
 } from './saved-memory-time.js';
+import {
+  canJumpSourceUrl,
+  resolveStorageBadge,
+  STORAGE_BADGE,
+} from './saved-memory-ux.js';
 import {
   geminiImportChipRatio,
   geminiLocalImportProgress,
@@ -128,6 +135,8 @@ const AUTO_CURSOR_JSONL_KEY = 'lookon_memory_auto_cursor_jsonl';
 const AUTO_CURSOR_JSONL_AT_KEY = 'lookon_memory_auto_cursor_jsonl_at';
 const AUTO_CODEBUDDY_JSONL_KEY = 'lookon_memory_auto_codebuddy_jsonl';
 const AUTO_CODEBUDDY_JSONL_AT_KEY = 'lookon_memory_auto_codebuddy_jsonl_at';
+const AUTO_MARVIS_JSONL_KEY = 'lookon_memory_auto_marvis_jsonl';
+const AUTO_MARVIS_JSONL_AT_KEY = 'lookon_memory_auto_marvis_jsonl_at';
 /** Per-file size:mtime map so quiet/manual jsonl sync only re-reads changed sessions. */
 const JSONL_FP_KEY = 'lookon_jsonl_import_fp_v1';
 /** Lightweight Codex connection summary (not a full memorySources store). */
@@ -162,6 +171,7 @@ let statusOwnerFamily = '';
 let autoQwenJsonl = true;
 let autoCursorJsonl = true;
 let autoCodebuddyJsonl = true;
+let autoMarvisJsonl = true;
 /** @type {{ connected?: boolean, displayName?: string, permission?: string, lastSyncAt?: number, lastResult?: object, autoEnabled?: boolean, needsReauth?: boolean }} */
 let codexSource = {};
 /**
@@ -181,7 +191,7 @@ let pinnedAgents = [];
 /** Expanded agent family id in 「管理 AI」. */
 let expandedAgentFamily = '';
 /** Families whose local folder is the sync source of truth (skip web DOM on update). */
-const LOCAL_TRUTH_TYPES = new Set(['dsh', 'minimax', 'workbuddy']);
+const LOCAL_TRUTH_TYPES = new Set(['dsh', 'minimax', 'workbuddy', 'marvis']);
 
 const tr = (key) => {
   const raw = String(getUiLang() || 'en');
@@ -239,6 +249,7 @@ const PROVIDER_ICON_FILE = {
   qwen: 'Qwen.png',
   cursor: 'Cursor.png',
   codebuddy: 'workbuddy.png',
+  marvis: 'Marvis.png',
 };
 
 function providerIconHtml(id) {
@@ -274,6 +285,7 @@ const PLATFORM_META = {
   },
   codex: { label: 'Codex', icon: () => providerIconHtml('codex') },
   workbuddy: { label: 'WorkBuddy', icon: () => providerIconHtml('workbuddy') },
+  marvis: { label: 'Marvis', icon: () => providerIconHtml('marvis') },
   minimax: { label: 'MiniMax', icon: () => providerIconHtml('minimax') },
   claude: { label: 'Claude', icon: () => providerIconHtml('claude') },
   qwen: { label: 'Qwen Code', icon: () => providerIconHtml('qwen') },
@@ -654,8 +666,32 @@ function paintLabels() {
   document
     .getElementById('btnSavedModeBookmarks')
     ?.setAttribute('aria-selected', String(viewMode === 'bookmarks'));
-  setText('btnSavedModeMemory', tr('memorySessions'));
+  setText('btnSavedModeMemory', tr('memorySessionsTab') || tr('memorySessions'));
   setText('btnSavedModeBookmarks', tr('memoryBookmarks'));
+  {
+    const memTab = document.getElementById('btnSavedModeMemory');
+    if (memTab) {
+      memTab.setAttribute('aria-label', tr('memorySessions') || '会话记忆');
+      memTab.title = tr('memorySessions') || '会话记忆';
+    }
+  }
+  {
+    const modeRow = document.getElementById('savedModeRow');
+    if (modeRow) {
+      modeRow.setAttribute(
+        'aria-label',
+        `${tr('memorySessions') || '会话记忆'} / ${tr('memoryBookmarks') || '收藏'}`,
+      );
+    }
+  }
+  {
+    const hint = document.getElementById('savedStorageHint');
+    if (hint) {
+      const show = viewMode === 'memory' && !drillOpen;
+      hint.hidden = !show;
+      if (show) hint.textContent = tr('storageHint') || '';
+    }
+  }
   setText('lblManageAiTitle', tr('agentManageTitle') || tr('manageSectionSources'));
   setText('lblManageSources', tr('agentMineSection') || tr('manageSectionSources'));
   setText('btnSourcesSyncAll', tr('agentActionUpdate') || tr('sourcesSyncAll'));
@@ -692,7 +728,13 @@ function paintLabels() {
     setIco('btnTranscriptDelete', tr('remove'));
     setIco('btnTranscriptManage', tr('agentHeroManage'));
     setIco('btnTranscriptRename', tr('editTitle'));
-    setIco('btnTranscriptJump', tr('openOriginal'));
+    setIco(
+      'btnTranscriptJump',
+      openConversationId &&
+        canJumpSourceUrl(conversations.find((c) => c.id === openConversationId)?.sourceUrl)
+        ? tr('openOriginal')
+        : tr('viewLocalFull') || tr('openOriginal'),
+    );
     setIco('btnTranscriptCopy', tr('copyThread'));
     setIco('btnTranscriptBookmark', tr('bookmark'));
   }
@@ -710,7 +752,12 @@ function paintLabels() {
   if (chk) chk.checked = autoWebMemory;
   const manualRow = document.getElementById('savedSourcesManual');
   if (manualRow) manualRow.hidden = typeof showDirectoryPicker === 'function';
-  if (entry) entry.title = entry.ariaLabel = tr('saved');
+  // Entry affordance: always full "会话记忆" for title / aria (icon-only button).
+  if (entry) {
+    const lab = tr('memorySessions') || '会话记忆';
+    entry.title = lab;
+    entry.setAttribute('aria-label', lab);
+  }
   setText('savedExportTitle', tr('exportOne'));
   setText('savedExportFmtLabel', tr('exportFormat'));
   setText('savedExportNameLabel', tr('exportName'));
@@ -755,6 +802,7 @@ const STATS_BAR_COLORS = {
   codex: '#2563eb',
   chatgpt: '#10a37f',
   workbuddy: '#7c3aed',
+  marvis: '#e11d48',
   dsh: '#0d9488',
   deepseek: '#4f46e5',
   minimax: '#111827',
@@ -796,10 +844,11 @@ async function paintMemoryStats() {
 
   const sessions = Number(stats.sessions) || 0;
   const msgTotal = Number(stats.messages) || 0;
-  const platformCount = Number(stats.platforms) || 0;
   const bookmarks = Number(stats.bookmarks) || 0;
   const bytes = Number(stats.bytes) || 0;
   const byRows = Array.isArray(stats.byPlatform) ? stats.byPlatform : [];
+  // Prefer listed platforms length so summary never drifts from the distribution rows.
+  const platformCount = byRows.length || Number(stats.platforms) || 0;
 
   if (summaryEl) {
     const cells = [
@@ -842,22 +891,25 @@ async function paintMemoryStats() {
       pct,
     };
   });
+  const sumSessions = rows.reduce((n, r) => n + r.sessions, 0);
+  const sumMessages = rows.reduce((n, r) => n + r.messages, 0);
 
-  distEl.innerHTML = rows
-    .map((row) => {
-      const ico = PLATFORM_META[row.plat]?.icon?.() || providerIconHtml(row.plat);
-      const name = platformStatsLabel(row.plat);
-      const meta = fillTpl(tr('statsSessionsMsgs'), {
-        sessions: row.sessions,
-        messages: row.messages.toLocaleString(),
-      });
-      const share = fillTpl(tr('statsMsgShare') || '消息占比 {pct}%', { pct: row.pct });
-      const web = row.web
-        ? `<span class="saved-stats-web">${escapeHtml(tr('statsWebBadge'))}</span>`
-        : '';
-      const color = STATS_BAR_COLORS[row.plat] || '#64748b';
-      const barPct = Math.max(row.pct > 0 ? row.pct : row.sessions ? 1 : 0, 0);
-      return `<div class="saved-stats-row">
+  distEl.innerHTML =
+    rows
+      .map((row) => {
+        const ico = PLATFORM_META[row.plat]?.icon?.() || providerIconHtml(row.plat);
+        const name = platformStatsLabel(row.plat);
+        const meta = fillTpl(tr('statsSessionsMsgs'), {
+          sessions: row.sessions,
+          messages: row.messages.toLocaleString(),
+        });
+        const share = fillTpl(tr('statsMsgShare') || '消息占比 {pct}%', { pct: row.pct });
+        const web = row.web
+          ? `<span class="saved-stats-web">${escapeHtml(tr('statsWebBadge'))}</span>`
+          : '';
+        const color = STATS_BAR_COLORS[row.plat] || '#64748b';
+        const barPct = Math.max(row.pct > 0 ? row.pct : row.sessions ? 1 : 0, 0);
+        return `<div class="saved-stats-row">
         <span class="saved-stats-ico" aria-hidden="true">${ico}</span>
         <div class="saved-stats-main">
           <div class="saved-stats-top">
@@ -868,8 +920,15 @@ async function paintMemoryStats() {
           <div class="saved-stats-bar" aria-hidden="true"><i style="width:${barPct}%;background:${color}"></i></div>
         </div>
       </div>`;
-    })
-    .join('');
+      })
+      .join('') +
+    `<p class="saved-stats-empty">${escapeHtml(
+      fillTpl(tr('statsDistTotal') || '以上合计 {platforms} 个平台 · {sessions} 会话 · {messages} 消息', {
+        platforms: rows.length,
+        sessions: sumSessions,
+        messages: sumMessages.toLocaleString(),
+      }),
+    )}</p>`;
 }
 
 /** Top-level product families (not web/local). Sources stay as row badges. */
@@ -885,6 +944,12 @@ const MEMORY_AGENT_FAMILIES = {
     platforms: ['workbuddy'],
     icon: () => providerIconHtml('workbuddy'),
     label: () => PLATFORM_META.workbuddy.label,
+  },
+  marvis: {
+    id: 'marvis',
+    platforms: ['marvis'],
+    icon: () => providerIconHtml('marvis'),
+    label: () => PLATFORM_META.marvis.label,
   },
   minimax: {
     id: 'minimax',
@@ -994,6 +1059,7 @@ const CUSTOM_AGENT_BINDINGS = [
   { id: 'qwen', platform: 'qwen', family: 'qwen', label: 'Qwen Code', icon: 'qwen' },
   { id: 'cursor', platform: 'cursor', family: 'cursor', label: 'Cursor', icon: 'cursor' },
   { id: 'codebuddy', platform: 'codebuddy', family: 'codebuddy', label: 'CodeBuddy', icon: 'codebuddy' },
+  { id: 'marvis', platform: 'marvis', family: 'marvis', label: 'Marvis', icon: 'marvis' },
   { id: 'kimi', platform: 'kimi', family: 'kimi', label: 'Kimi', icon: 'kimi' },
   { id: 'chatgpt', platform: 'chatgpt', family: 'chatgpt', label: 'ChatGPT', icon: 'chatgpt' },
   { id: 'gemini', platform: 'gemini', family: 'gemini', label: 'Gemini', icon: 'gemini' },
@@ -1028,6 +1094,7 @@ const CUSTOM_ICON_CANDIDATES = [
   'qwen',
   'cursor',
   'codebuddy',
+  'marvis',
   'kimi',
   'gemini',
   'deepseek',
@@ -1092,6 +1159,7 @@ function sourceTypeForFamily(family) {
   if (family === 'qwen') return 'qwen';
   if (family === 'cursor') return 'cursor';
   if (family === 'codebuddy') return 'codebuddy';
+  if (family === 'marvis') return 'marvis';
   if (family === 'custom') return 'custom';
   return '';
 }
@@ -1106,6 +1174,7 @@ function familyForSourceType(type) {
   if (type === 'qwen') return 'qwen';
   if (type === 'cursor') return 'cursor';
   if (type === 'codebuddy') return 'codebuddy';
+  if (type === 'marvis') return 'marvis';
   if (type === 'custom') return 'custom';
   return '';
 }
@@ -2387,6 +2456,8 @@ function setViewMode(mode) {
   }
   focusId = null;
   memorySearchHitIds = null;
+  memorySearchHits = null;
+  focusMessageId = null;
   memorySearchGen += 1;
   if (memorySearchTimer) {
     clearTimeout(memorySearchTimer);
@@ -2769,6 +2840,47 @@ async function writeExportBlob(filename, blob) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+async function pushBookmarkToPortal(record) {
+  if (!record) return;
+  const title = String(record.question || record.title || 'saved').slice(0, 200);
+  const url = String(record.url || '').trim();
+  if (!canJumpSourceUrl(url)) {
+    status(tr('failed') || '无可用链接');
+    return;
+  }
+  const answer = String(record.answer || record.locator?.quote || '').trim();
+  try {
+    const res = await chrome.runtime.sendMessage({
+      type: 'clip_page',
+      payload: {
+        kind: 'bookmark',
+        mode: 'summary',
+        title,
+        url,
+        summary: answer.replace(/\s+/g, ' ').slice(0, 200),
+        body: answer.slice(0, 12000),
+        sourceMeta: {
+          platform: LookonSavedCore.resolvePlatform(record) || record.platform || '',
+          messageId: record.messageId || '',
+          savedAt: record.savedAt || null,
+        },
+        openPortal: false,
+      },
+    });
+    if (!res || !res.ok) {
+      status(
+        res && (res.code === 'portal_integration_off' || /联动/.test(String(res.error || '')))
+          ? '请先开启过目站联动'
+          : tr('failed'),
+      );
+      return;
+    }
+    status(`已入队（待同步 ${res.pending || 1}）`);
+  } catch {
+    status(tr('failed'));
+  }
+}
+
 async function runExportSave() {
   if (!exportRecord) return;
   const fmt = panel.querySelector('input[name="savedExportFmt"]:checked')?.value || 'json';
@@ -2779,12 +2891,11 @@ async function runExportSave() {
   try {
     if (fmt === 'md') {
       if (!name.endsWith('.md')) name += '.md';
-      await writeExportBlob(
-        name,
-        new Blob([LookonSavedCore.formatExportMarkdown([exportRecord])], {
-          type: 'text/markdown;charset=utf-8',
-        }),
-      );
+      const Exp = globalThis.LookonExport;
+      const md = Exp
+        ? Exp.formatSavedMarkdown([exportRecord])
+        : LookonSavedCore.formatExportMarkdown([exportRecord]);
+      await writeExportBlob(name, new Blob([md], { type: 'text/markdown;charset=utf-8' }));
     } else if (fmt === 'txt') {
       if (!name.endsWith('.txt')) name += '.txt';
       await writeExportBlob(
@@ -2795,8 +2906,16 @@ async function runExportSave() {
       );
     } else {
       if (!name.endsWith('.json')) name += '.json';
-      const data = LookonSavedCore.buildExportBundle([exportRecord], []);
-      await writeExportBlob(name, new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const Exp = globalThis.LookonExport;
+      const data = Exp
+        ? Exp.formatSavedJson([exportRecord])
+        : JSON.stringify(LookonSavedCore.buildExportBundle([exportRecord], []), null, 2);
+      await writeExportBlob(
+        name,
+        new Blob([typeof data === 'string' ? data : JSON.stringify(data, null, 2)], {
+          type: 'application/json',
+        }),
+      );
     }
     status(tr('success'));
     closeExportPop();
@@ -3208,7 +3327,7 @@ function paintBookmarkDetail(list, record) {
     q.textContent = questionFlat;
     stage.append(lab, q);
   }
-  if (record.url && /^https?:\/\//i.test(record.url)) {
+  if (canJumpSourceUrl(record.url)) {
     const source = document.createElement('a');
     source.className = 'saved-source';
     source.href = record.url;
@@ -3229,7 +3348,7 @@ function paintBookmarkDetail(list, record) {
 
   const acts = document.createElement('div');
   acts.className = 'saved-entry-acts';
-  const canJump = /^https?:\/\//i.test(String(record.url || ''));
+  const canJump = canJumpSourceUrl(record.url);
   if (canJump) {
     acts.append(mkEntryActBtn('saved-jump', tr('back'), (btn) => jumpBack(record, btn)));
   }
@@ -3245,6 +3364,7 @@ function paintBookmarkDetail(list, record) {
       }
     }),
     mkEntryActBtn('saved-export', tr('exportOne'), () => openExportPop(record)),
+    mkEntryActBtn('saved-clip-portal', '推送到过目', () => pushBookmarkToPortal(record)),
     mkEntryActBtn('saved-move', tr('moveFolder'), () => paintMoveMenu(stage, record)),
     mkEntryActBtn('saved-remove', tr('remove'), async (btn) => {
       if (!confirm(tr('confirm'))) return;
@@ -3314,8 +3434,12 @@ function conversationMatchesFilter(conv, filter = memoryAgentFilter) {
 
 /** Conversation ids matched by message-body search (null = no active content search). */
 let memorySearchHitIds = null;
+/** @type {Array<{ conversationId: string, messageId?: string|null, snippet?: string, kind?: string, role?: string, platform?: string, title?: string, sourceUrl?: string }> | null} */
+let memorySearchHits = null;
 let memorySearchTimer = 0;
 let memorySearchGen = 0;
+/** Scroll/highlight target after opening a search hit. */
+let focusMessageId = null;
 
 function matchesSourceKindFilter(conv) {
   if (!sourceKindFilter) return true;
@@ -3347,12 +3471,79 @@ function filteredConversations() {
   return sortByTime(rows, (c) => conversationActivityMs(c));
 }
 
+function hitsForConversation(conversationId) {
+  if (!memorySearchHits || !conversationId) return [];
+  return memorySearchHits.filter((h) => h && h.conversationId === conversationId);
+}
+
+function highlightSnippetHtml(snippet, qRaw) {
+  const text = String(snippet || '');
+  if (!text) return '';
+  const terms = LookonSavedCore.normalize(qRaw)
+    .split(' ')
+    .filter((t) => t && t.length >= 1)
+    .sort((a, b) => b.length - a.length);
+  if (!terms.length) return escapeHtml(text);
+  const lower = text.toLowerCase();
+  /** @type {Array<{ start: number, end: number }>} */
+  const ranges = [];
+  for (const term of terms) {
+    let from = 0;
+    while (from < lower.length) {
+      const i = lower.indexOf(term, from);
+      if (i < 0) break;
+      ranges.push({ start: i, end: i + term.length });
+      from = i + Math.max(1, term.length);
+    }
+  }
+  if (!ranges.length) return escapeHtml(text);
+  ranges.sort((a, b) => a.start - b.start || b.end - a.end);
+  /** @type {Array<{ start: number, end: number }>} */
+  const merged = [];
+  for (const r of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && r.start <= last.end) last.end = Math.max(last.end, r.end);
+    else merged.push({ ...r });
+  }
+  let html = '';
+  let cursor = 0;
+  for (const r of merged) {
+    if (r.start > cursor) html += escapeHtml(text.slice(cursor, r.start));
+    html += `<mark>${escapeHtml(text.slice(r.start, r.end))}</mark>`;
+    cursor = r.end;
+  }
+  if (cursor < text.length) html += escapeHtml(text.slice(cursor));
+  return html;
+}
+
+async function openConversationToMessage(conversationId, messageId) {
+  focusMessageId = messageId || null;
+  await openConversation(conversationId, { keepFocusMessage: true });
+  if (!focusMessageId) return;
+  requestAnimationFrame(() => {
+    const root = document.getElementById('savedTranscriptMsgs');
+    const row = root?.querySelector(
+      `.saved-msg[data-msg-id="${CSS.escape(String(focusMessageId))}"]`,
+    );
+    if (!row) return;
+    row.classList.add('is-search-hit');
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const wrap = row.querySelector('.saved-msg-body-wrap');
+    if (wrap?.classList.contains('is-collapsed')) {
+      wrap.classList.remove('is-collapsed');
+      const toggle = wrap.querySelector('.saved-msg-expand');
+      if (toggle) toggle.textContent = tr('collapseDetail') || '收起';
+    }
+  });
+}
+
 /** Debounced: search titles + message bodies for memory mode. */
 async function scheduleMemorySearch() {
   if (memorySearchTimer) clearTimeout(memorySearchTimer);
   const qRaw = query.trim();
   if (viewMode !== 'memory' || !qRaw) {
     memorySearchHitIds = null;
+    memorySearchHits = null;
     memorySearchGen += 1;
     return;
   }
@@ -3360,16 +3551,18 @@ async function scheduleMemorySearch() {
   memorySearchTimer = setTimeout(async () => {
     memorySearchTimer = 0;
     try {
-      const out = await request('memorySearch', { query: qRaw });
+      const out = await request('memorySearch', { query: qRaw, limit: 100 });
       if (gen !== memorySearchGen || viewMode !== 'memory') return;
       memorySearchHitIds = new Set((out.conversations || []).map((c) => c.id));
+      memorySearchHits = Array.isArray(out.hits) ? out.hits : [];
       paintResults();
     } catch {
       if (gen !== memorySearchGen) return;
       memorySearchHitIds = null;
+      memorySearchHits = null;
       paintResults();
     }
-  }, 220);
+  }, 180);
 }
 
 function familyLabel(conv) {
@@ -3416,6 +3609,54 @@ function sourceIconHtml(conv) {
   return '';
 }
 
+/** Lookon-side storage badge — not "content never left the device". */
+function storageBadgeKind(conv) {
+  return resolveStorageBadge({
+    vaultSyncStatus: conv?.vaultSyncStatus,
+    vaultSyncProbeFailed: !!conv?.vaultSyncProbeFailed,
+  });
+}
+
+function storageBadgeLabel(kind) {
+  if (kind === STORAGE_BADGE.SYNCED) return tr('storageSynced') || '已开启同步';
+  if (kind === STORAGE_BADGE.UNCONFIRMED) {
+    return tr('storageUnconfirmed') || '本机保存，未确认同步';
+  }
+  return tr('storageLocal') || '本机保存';
+}
+
+function appendStorageBadge(parent, conv, className = 'saved-storage-badge') {
+  if (!parent) return null;
+  const kind = storageBadgeKind(conv);
+  const el = document.createElement('span');
+  el.className = `${className} is-${kind}`;
+  el.textContent = storageBadgeLabel(kind);
+  el.title = tr('storageHint') || storageBadgeLabel(kind);
+  parent.append(el);
+  return el;
+}
+
+function localSourceExplain(conv) {
+  const name =
+    familyLabel(conv) ||
+    platformLabel(conv?.platform) ||
+    String(conv?.displayName || conv?.sourceName || '').trim();
+  if (name) {
+    return fillTpl(tr('localSourceExplainWithName') || '本机来源：{name}', { name });
+  }
+  return tr('localSourceExplain') || '本机会话，无网页原链接';
+}
+
+function focusLocalTranscript() {
+  const msgs = document.getElementById('savedTranscriptMsgs');
+  if (msgs && !msgs.hidden) {
+    msgs.scrollTop = 0;
+    msgs.focus?.();
+  }
+  const conv = conversations.find((c) => c.id === openConversationId);
+  status(localSourceExplain(conv) || tr('viewLocalFull') || '查看本机全文');
+}
+
 function sessionPlatformIconHtml(conv) {
   const plat = String(conv?.platform || '');
   const fam = Object.values(MEMORY_AGENT_FAMILIES).find((f) => f.platforms.includes(plat));
@@ -3432,6 +3673,7 @@ function emptyMemoryHint() {
   if (f === 'qwen') return tr('emptyMemoryQwen');
   if (f === 'cursor') return tr('emptyMemoryCursor');
   if (f === 'codebuddy') return tr('emptyMemoryCodebuddy');
+  if (f === 'marvis') return tr('emptyMemoryMarvis');
   if (f === 'perplexity') return tr('emptyMemoryPerplexity');
   if (f === 'deepseek') return tr('emptyMemoryDeepseek');
   if (f === 'dsh') return tr('emptyMemoryDsh');
@@ -3489,14 +3731,16 @@ function paintSessionItem(list, conv) {
   const meta = document.createElement('span');
   meta.className = 'saved-session-item-meta';
   const srcIco = sourceIconHtml(conv);
+  const srcLab = sourceLabel(conv);
   if (srcIco) {
     const src = document.createElement('span');
     src.className = 'saved-session-item-src';
     src.setAttribute('aria-hidden', 'true');
-    src.title = sourceLabel(conv);
+    src.title = srcLab;
     src.innerHTML = srcIco;
     meta.append(src);
   }
+  appendStorageBadge(meta, conv, 'saved-storage-badge');
   const bits = document.createElement('span');
   bits.className = 'saved-session-item-bits';
   // Waiting state is driven only by explicit importStatus — never messageCount===0.
@@ -3508,9 +3752,20 @@ function paintSessionItem(list, conv) {
         : conv.importStatus === 'failed'
           ? tr('geminiImportFailed') || '导入失败'
           : '';
+  // Explainable row: AI · source channel · time (+ import state).
   bits.textContent = [
     familyLabel(conv),
+    srcLab,
     importBit || (conv.messageCount ? `${conv.messageCount}` : ''),
+    conversationWhenLabel(conv),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  bits.title = [
+    familyLabel(conv),
+    displayTitle(conv),
+    srcLab,
+    storageBadgeLabel(storageBadgeKind(conv)),
     conversationWhenLabel(conv),
   ]
     .filter(Boolean)
@@ -3518,9 +3773,55 @@ function paintSessionItem(list, conv) {
   meta.append(bits);
 
   body.append(title, meta);
+
+  const convHits = query.trim() ? hitsForConversation(conv.id) : [];
+  const snipHits = convHits
+    .filter((h) => h.kind !== 'title' && h.snippet)
+    .slice(0, 2);
+  if (snipHits.length) {
+    const snips = document.createElement('span');
+    snips.className = 'saved-session-hits';
+    for (const hit of snipHits) {
+      const line = document.createElement('span');
+      line.className = 'saved-session-hit';
+      line.innerHTML = highlightSnippetHtml(hit.snippet, query);
+      const roleLab =
+        hit.role === 'user'
+          ? tr('userLabel') || '用户'
+          : memoryRoleShort(conv, hit.role || 'assistant');
+      line.title = `${roleLab} · ${displayTitle(conv)}`;
+      line.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void openConversationToMessage(conv.id, hit.messageId || null);
+      });
+      snips.append(line);
+    }
+    const more = Math.max(0, convHits.filter((h) => h.kind !== 'title').length - snipHits.length);
+    if (more > 0) {
+      const rest = document.createElement('span');
+      rest.className = 'saved-session-hit-more';
+      rest.textContent = fillTpl(tr('searchHitsMore') || '另有 {n} 处', { n: more });
+      snips.append(rest);
+    }
+    body.append(snips);
+  } else if (convHits.some((h) => h.kind === 'title')) {
+    const snips = document.createElement('span');
+    snips.className = 'saved-session-hits';
+    const line = document.createElement('span');
+    line.className = 'saved-session-hit is-title-hit';
+    line.textContent = tr('searchHitTitle') || '标题匹配';
+    snips.append(line);
+    body.append(snips);
+  }
+
   row.append(ico, body);
   btn.append(row);
-  btn.onclick = () => openConversation(conv.id);
+  btn.onclick = () => {
+    const firstMsg = snipHits.find((h) => h.messageId);
+    if (firstMsg?.messageId) void openConversationToMessage(conv.id, firstMsg.messageId);
+    else void openConversation(conv.id);
+  };
   list.append(btn);
 }
 
@@ -3610,25 +3911,35 @@ function messageQuoteText(msg) {
   return body.slice(0, 8000);
 }
 
-/** Quote a message card into the sidepanel chat input for a second look. */
+/** Quote a message card into the sidepanel chat input for a second look (no auto prefix). */
 async function quoteMessageToLookon(msg, conv) {
   const selection = messageQuoteText(msg);
   if (!selection) throw Error('noAnswer');
+  const aiName =
+    PLATFORM_META[conv?.platform]?.label || familyLabel(conv) || conv?.platform || 'AI';
+  const quoteTitle = [
+    aiName,
+    displayTitle(conv),
+    storageBadgeLabel(storageBadgeKind(conv)),
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const out = await chrome.runtime.sendMessage({
     type: 'selection_ask',
     payload: {
       selection,
       prompt: '',
-      label: tr('reviewQuote') || '过目',
+      label: tr('reviewQuote') || '继续追问',
       draft: true,
-      quoteTitle: displayTitle(conv),
+      quoteTitle,
+      fromMemory: true,
     },
   });
   if (!out?.ok) throw Error(out?.error || 'failed');
   // Close the library sheet so chat + quote card are visible.
   // Already inside the sidepanel — ignore panelOpened (no sender.tab).
   close();
-  status(tr('askQuoteDraft') || '已引用到侧栏输入框');
+  status(tr('askQuoteDraft') || '已引用历史回答，可直接编辑后追问。');
   return out;
 }
 
@@ -3646,6 +3957,14 @@ function paintTranscriptMeta(conv, visibleCount, hiddenCount) {
   badge.className = 'saved-transcript-badge';
   badge.textContent = PLATFORM_META[conv.platform]?.label || conv.platform || 'AI';
   meta.append(badge);
+  const srcLab = sourceLabel(conv);
+  if (srcLab) {
+    const src = document.createElement('span');
+    src.className = 'saved-transcript-meta-item';
+    src.textContent = srcLab;
+    meta.append(src);
+  }
+  appendStorageBadge(meta, conv, 'saved-storage-badge');
   const count = document.createElement('span');
   count.className = 'saved-transcript-meta-item';
   count.textContent = fillTpl(tr('msgCountShort') || '{n}', { n: visibleCount });
@@ -3656,6 +3975,12 @@ function paintTranscriptMeta(conv, visibleCount, hiddenCount) {
     time.className = 'saved-transcript-meta-item';
     time.textContent = when;
     meta.append(time);
+  }
+  if (!canJumpSourceUrl(conv?.sourceUrl)) {
+    const local = document.createElement('span');
+    local.className = 'saved-transcript-meta-item is-local-source';
+    local.textContent = localSourceExplain(conv);
+    meta.append(local);
   }
   if (hiddenCount > 0) {
     const tog = document.createElement('button');
@@ -3691,7 +4016,8 @@ function paintMessageRow(list, msg, conv) {
   row.className =
     'saved-msg' +
     (msg.role === 'user' ? ' is-user' : ' is-ai') +
-    (hidden ? ' is-hidden' : '');
+    (hidden ? ' is-hidden' : '') +
+    (focusMessageId && msg.id === focusMessageId ? ' is-search-hit' : '');
   row.dataset.msgId = msg.id || '';
 
   const head = document.createElement('div');
@@ -3734,10 +4060,12 @@ function paintMessageRow(list, msg, conv) {
       }
     }),
   );
-  if (conv?.sourceUrl && /^https?:\/\//i.test(conv.sourceUrl)) {
+  if (canJumpSourceUrl(conv?.sourceUrl)) {
     acts.append(
-      mkBtn(tr('jumpHere') || tr('openOriginal') || '跳回', () => {
-        chrome.tabs.create({ url: conv.sourceUrl }).catch(() => status(tr('jumpFailed') || '打开失败'));
+      mkBtn(tr('openOriginal') || '打开原对话', () => {
+        chrome.tabs
+          .create({ url: String(conv.sourceUrl) })
+          .catch(() => status(tr('jumpFailed') || '打开失败'));
       }),
     );
   }
@@ -3747,7 +4075,7 @@ function paintMessageRow(list, msg, conv) {
     ),
   );
   acts.append(
-    mkBtn(tr('reviewQuote') || '过目', () => {
+    mkBtn(tr('reviewQuote') || '继续追问', () => {
       quoteMessageToLookon(msg, conv).catch((err) =>
         status(tr(err?.message) || tr('failed')),
       );
@@ -3808,18 +4136,17 @@ function paintTranscript({ preserveScroll = false } = {}) {
   msgs.replaceChildren();
   paintTranscriptManage();
   if (jumpBtn) {
-    const url = String(conv?.sourceUrl || '');
-    const canJump = /^https?:\/\//i.test(url);
+    const canJump = canJumpSourceUrl(conv?.sourceUrl);
     jumpBtn.hidden = false;
-    jumpBtn.disabled = !canJump;
-    jumpBtn.title = canJump
-      ? tr('openOriginal') || '打开原文'
-      : tr('jumpFailed') || '本地会话无网页原链接，无法跳回';
-    jumpBtn.setAttribute(
-      'aria-label',
-      canJump ? tr('openOriginal') || '打开原文' : tr('jumpFailed') || '无法打开原文',
-    );
-    jumpBtn.classList.toggle('is-disabled', !canJump);
+    jumpBtn.disabled = false;
+    const lab = canJump
+      ? tr('openOriginal') || '打开原对话'
+      : tr('viewLocalFull') || '查看本机全文';
+    jumpBtn.title = canJump ? lab : localSourceExplain(conv) || lab;
+    jumpBtn.setAttribute('aria-label', lab);
+    jumpBtn.dataset.jumpMode = canJump ? 'web' : 'local';
+    jumpBtn.classList.toggle('is-disabled', false);
+    jumpBtn.classList.toggle('is-local-view', !canJump);
   }
   const cleaned = (conversationMessages || []).filter(
     (m) => !(m.role === 'user' && isNoiseMemoryUserContent(m.content)),
@@ -3925,6 +4252,7 @@ function localReauthProductForType(type) {
   if (type === 'qwen') return 'Qwen Code';
   if (type === 'cursor') return 'Cursor';
   if (type === 'codebuddy') return 'CodeBuddy';
+  if (type === 'marvis') return 'Marvis';
   return SOURCE_ADAPTERS[type]?.label || type || '';
 }
 
@@ -4010,6 +4338,7 @@ async function loadDirHandleForSourceType(type) {
   if (type === 'qwen') return loadQwenDirHandle();
   if (type === 'cursor') return loadCursorDirHandle();
   if (type === 'codebuddy') return loadCodebuddyDirHandle();
+  if (type === 'marvis') return loadMarvisDirHandle();
   return null;
 }
 
@@ -4065,7 +4394,7 @@ function buildTurnBookmarkRecords(conv, messages) {
   const visible = visibleThreadMessages(messages);
   if (!visible.length) return [];
   const url = String(conv.sourceUrl || '').trim();
-  const hasWeb = /^https?:\/\//i.test(url);
+  const hasWeb = canJumpSourceUrl(url);
   const plat = String(conv.platform || '');
   const pointerOk = hasWeb && POINTER_BOOKMARK_PLATS.has(plat);
   const title = displayTitle(conv);
@@ -4128,7 +4457,7 @@ async function ensureConversationFolder(conv) {
   }
   if (folder) return folder;
   const out = await request('createFolder', {
-    folder: { title, sourceUrl: /^https?:\/\//i.test(url) ? url : null },
+    folder: { title, sourceUrl: canJumpSourceUrl(url) ? url : null },
   });
   folder = out?.folder || null;
   if (folder) folders = [folder, ...folders.filter((f) => f.id !== folder.id)];
@@ -4315,7 +4644,7 @@ async function bookmarkMemoryMessage(conv, msg) {
   }
   const answer = msg.role === 'assistant' ? msg.content : '';
   const url = String(conv.sourceUrl || '').trim();
-  const hasWeb = /^https?:\/\//i.test(url);
+  const hasWeb = canJumpSourceUrl(url);
   const plat = String(conv.platform || '');
   const pointerOk = hasWeb && POINTER_BOOKMARK_PLATS.has(plat);
   try {
@@ -4345,8 +4674,8 @@ async function bookmarkMemoryMessage(conv, msg) {
 async function jumpOpenTranscript() {
   const conv = conversations.find((c) => c.id === openConversationId);
   const url = String(conv?.sourceUrl || '');
-  if (!/^https?:\/\//i.test(url)) {
-    status(tr('missing') || tr('jumpFailed') || '本地会话无网页原链接');
+  if (!canJumpSourceUrl(url)) {
+    focusLocalTranscript();
     return;
   }
   try {
@@ -4585,11 +4914,12 @@ function schedulePanelSync({ focusBookmarkId = null, showProgress = false } = {}
   })();
 }
 
-async function openConversation(id) {
+async function openConversation(id, { keepFocusMessage = false } = {}) {
   const reuse = openConvMsgFp.startsWith(`${id}:`) && conversationMessages.length > 0;
   if (openConversationId !== id) showHiddenMessages = false;
   openConversationId = id;
   focusId = null;
+  if (!keepFocusMessage) focusMessageId = null;
   if (!reuse) conversationMessages = [];
   paintLabels();
   paintMemoryResults();
@@ -4937,7 +5267,7 @@ function renderAgentDetail(row) {
     </div>`);
   }
   // Offer connect when family supports local but no local channel row yet.
-  // Cursor / CodeBuddy no longer advertise「连接电脑版」.
+  // Cursor / CodeBuddy / Marvis no longer advertise「连接电脑版」.
   const localTypes = LOCAL_CONNECT_RETIRED.has(row.family)
     ? []
     : localTypesForFamily(row.family);
@@ -5097,6 +5427,7 @@ function syncLegacyDirNamesFromSources() {
     if (type === 'qwen') qwenDirName = name;
     if (type === 'cursor') cursorDirName = name;
     if (type === 'codebuddy') codebuddyDirName = name;
+    if (type === 'marvis') marvisDirName = name;
     if (type === 'codex' && src) {
       autoLocalJsonl = src.autoSync !== false;
       // Only honor explicit deny — status==='need_auth' was often a false positive
@@ -5120,6 +5451,7 @@ function syncLegacyDirNamesFromSources() {
     if (type === 'qwen' && src) autoQwenJsonl = src.autoSync !== false;
     if (type === 'cursor' && src) autoCursorJsonl = src.autoSync !== false;
     if (type === 'codebuddy' && src) autoCodebuddyJsonl = src.autoSync !== false;
+    if (type === 'marvis' && src) autoMarvisJsonl = src.autoSync !== false;
   }
 }
 
@@ -5296,6 +5628,8 @@ async function syncSourceById(sourceId, { forcePick = false, quiet = false, with
       await importCursorDirectoryFlow({ forcePick, quiet });
     } else if (source.type === 'codebuddy') {
       await importCodebuddyDirectoryFlow({ forcePick, quiet });
+    } else if (source.type === 'marvis') {
+      await importMarvisDirectoryFlow({ forcePick, quiet });
     } else if (source.type === 'custom') {
       await importCustomDirectoryFlow(source, { forcePick, quiet });
     }
@@ -5356,8 +5690,8 @@ async function addSourceOfType(type) {
     await addCustomSource();
     return;
   }
-  // Cursor / CodeBuddy desktop connect retired from 添加 AI.
-  if (type === 'cursor' || type === 'codebuddy') return;
+  // Cursor / CodeBuddy / Marvis desktop connect retired from 添加 AI.
+  if (type === 'cursor' || type === 'codebuddy' || type === 'marvis') return;
   const adapter = getSourceAdapter(type);
   if (!adapter) return;
   // One-shot merge hint when connecting desktop alongside existing web sessions.
@@ -5377,6 +5711,7 @@ async function addSourceOfType(type) {
   else if (type === 'qwen') await importQwenDirectoryFlow({ forcePick: true });
   else if (type === 'cursor') await importCursorDirectoryFlow({ forcePick: true });
   else if (type === 'codebuddy') await importCodebuddyDirectoryFlow({ forcePick: true });
+  else if (type === 'marvis') await importMarvisConnectFlow();
   await refreshMemorySourcesUi();
 }
 
@@ -5390,6 +5725,7 @@ async function disconnectSource(source) {
   else if (source.type === 'qwen') await clearQwenDirHandle();
   else if (source.type === 'cursor') await clearCursorDirHandle();
   else if (source.type === 'codebuddy') await clearCodebuddyDirHandle();
+  else if (source.type === 'marvis') await clearMarvisDirHandle();
   else if (source.type === 'custom') {
     await clearCustomDirHandle(source);
     memorySources = await removeMemorySource(source.id);
@@ -5438,6 +5774,7 @@ function pickManualImportInput(type) {
   if (type === 'qwen') return document.getElementById('savedQwenFiles');
   if (type === 'cursor') return document.getElementById('savedCursorFiles');
   if (type === 'codebuddy') return document.getElementById('savedCodebuddyFiles');
+  if (type === 'marvis') return document.getElementById('savedMarvisFiles');
   if (type === 'custom') return document.getElementById('savedCustomFiles');
   return document.getElementById('savedCodexFiles');
 }
@@ -5733,6 +6070,7 @@ async function reviveLocalJsonlPermissions() {
   await reviveStoredDirPermission(loadQwenDirHandle);
   await reviveStoredDirPermission(loadCursorDirHandle);
   await reviveStoredDirPermission(loadCodebuddyDirHandle);
+  await reviveStoredDirPermission(loadMarvisDirHandle);
 }
 
 async function ensureCodexDirPermission(handle, { interactive = true } = {}) {
@@ -6051,6 +6389,7 @@ function platformsForStampKey(stampKey) {
   if (stampKey === AUTO_QWEN_JSONL_AT_KEY) return ['qwen'];
   if (stampKey === AUTO_CURSOR_JSONL_AT_KEY) return ['cursor'];
   if (stampKey === AUTO_CODEBUDDY_JSONL_AT_KEY) return ['codebuddy'];
+  if (stampKey === AUTO_MARVIS_JSONL_AT_KEY) return ['marvis'];
   return null;
 }
 
@@ -6087,6 +6426,7 @@ async function clearJsonlFpMaps() {
       AUTO_QWEN_JSONL_AT_KEY,
       AUTO_CURSOR_JSONL_AT_KEY,
       AUTO_CODEBUDDY_JSONL_AT_KEY,
+      AUTO_MARVIS_JSONL_AT_KEY,
     ]);
   } catch {
     /* ignore */
@@ -6408,9 +6748,11 @@ async function markSourceSyncedFromStamp(stampKey, patch = {}) {
                   ? 'cursor'
                   : stampKey === AUTO_CODEBUDDY_JSONL_AT_KEY
                     ? 'codebuddy'
-                    : stampKey.startsWith('lookon_memory_auto_custom_')
-                      ? 'custom'
-                      : '';
+                    : stampKey === AUTO_MARVIS_JSONL_AT_KEY
+                      ? 'marvis'
+                      : stampKey.startsWith('lookon_memory_auto_custom_')
+                        ? 'custom'
+                        : '';
   if (type === 'codex') {
     await saveCodexSource({
       permission: 'granted',
@@ -6455,8 +6797,10 @@ async function markSourceSyncedFromStamp(stampKey, patch = {}) {
               ? qwenDirName
               : type === 'cursor'
                 ? cursorDirName
-                : type === 'codebuddy'
-                  ? codebuddyDirName
+              : type === 'codebuddy'
+                ? codebuddyDirName
+                : type === 'marvis'
+                  ? marvisDirName
                   : '';
   const linkedName = dirName || existing?.displayName || '';
   await ensureBuiltinSourceRecord(type, {
@@ -6523,6 +6867,244 @@ async function importMinimaxFiles(fileList, { quiet = false } = {}) {
   });
 }
 
+let sqlJsLoaderPromise = null;
+
+async function ensureSqlJs() {
+  if (typeof globalThis.initSqlJs === 'function') return globalThis.initSqlJs;
+  if (sqlJsLoaderPromise) return sqlJsLoaderPromise;
+  sqlJsLoaderPromise = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = chrome.runtime.getURL('src/vendor/sqljs/sql-wasm.js');
+    s.async = true;
+    s.onload = () => {
+      if (typeof globalThis.initSqlJs === 'function') resolve(globalThis.initSqlJs);
+      else reject(new Error('sqljs_load'));
+    };
+    s.onerror = () => reject(new Error('sqljs_load'));
+    (document.documentElement || document.head).appendChild(s);
+  }).catch((err) => {
+    sqlJsLoaderPromise = null;
+    throw err;
+  });
+  return sqlJsLoaderPromise;
+}
+
+async function markMarvisLinked(displayName) {
+  const name = String(displayName || marvisDirName || 'data.db').trim() || 'data.db';
+  marvisDirName = name;
+  await chrome.storage.local.set({ lookon_marvis_dir_name: name }).catch(() => {});
+  await ensureBuiltinSourceRecord('marvis', {
+    displayName: name,
+    rootPath: SOURCE_ADAPTERS.marvis.pathHintDisplay,
+    status: 'connected',
+    needsReauth: false,
+    permission: 'granted',
+    error: null,
+    lastSyncAt: Date.now(),
+  }).catch(() => {});
+  await markAgentVisited('marvis').catch(() => {});
+  paintSourcesCenter();
+}
+
+/**
+ * Import one Marvis SQLite data.db via sql.js (file picker can open AppData files).
+ * Soft-cap ~1.4GB — larger profiles may OOM; surface a clear error.
+ */
+async function importMarvisDbFile(file, { quiet = false } = {}) {
+  const parseApi = globalThis.LookonMarvisImport;
+  if (!parseApi?.buildMarvisDbImportPayloads) {
+    if (!quiet) status(tr('failed'));
+    return { sessions: 0 };
+  }
+  const name = file?.name || file?.handle?.name || 'data.db';
+  const size = Number(file?.size) || 0;
+  const mb = Math.round(size / (1024 * 1024));
+  // Soft cap: ~1.1GB+ profiles often OOM in sql.js; refuse above 1.0GB with clear copy.
+  if (size > 1024 * 1024 * 1024) {
+    if (!quiet) {
+      status(
+        fillTpl(tr('marvisDbTooLarge') || 'data.db 过大（{mb} MB），请先复制到桌面并用导出脚本，或选较小用户目录的库', {
+          mb: String(mb),
+        }),
+        { force: true },
+      );
+    }
+    return { sessions: 0, failedFiles: 1 };
+  }
+  if (!quiet) {
+    status(
+      fillTpl(tr('marvisDbReading') || '正在读取 Marvis data.db（约 {mb} MB）…', {
+        mb: String(mb || '?'),
+      }),
+      { force: true },
+    );
+  }
+  if (importBusy) {
+    if (quiet) return { sessions: 0 };
+    const idle = await waitForImportIdle();
+    if (!idle || importBusy) {
+      status(tr('loading'), { force: true });
+      return { sessions: 0 };
+    }
+  }
+  if (!quiet) await releaseMemoryClearHold();
+  else if (await isMemoryClearHoldActive()) return { sessions: 0 };
+
+  importBusy = true;
+  importChipHidden = false;
+  setImportChip({
+    text: fillTpl(tr('marvisDbReading') || '正在读取 Marvis data.db（约 {mb} MB）…', {
+      mb: String(mb || '?'),
+    }),
+    ratio: 0.05,
+    forceShow: true,
+  });
+  let createdSessions = 0;
+  let updatedSessions = 0;
+  let sessions = 0;
+  try {
+    const initSqlJs = await ensureSqlJs();
+    setImportChip({
+      text: fillTpl(tr('marvisDbParsing') || '正在解析 Marvis 会话…', {}),
+      ratio: 0.35,
+    });
+    let bytes;
+    if (typeof file.arrayBuffer === 'function') bytes = await file.arrayBuffer();
+    else if (typeof file.readBuffer === 'function') bytes = await file.readBuffer();
+    else throw new Error('no_buffer');
+    const built = await parseApi.buildMarvisDbImportPayloads(bytes, {
+      initSqlJs,
+      wasmUrl: chrome.runtime.getURL('src/vendor/sqljs/sql-wasm.wasm'),
+      fileName: name,
+    });
+    bytes = null;
+    const payloads = built.payloads || [];
+    const MSG_CAP = 120_000;
+    viewMode = 'memory';
+    if (!quiet) closeManage();
+    for (let i = 0; i < payloads.length; i++) {
+      setImportChip({
+        text: fillTpl(tr('importRunning'), { i: i + 1, n: payloads.length }),
+        ratio: 0.4 + (0.55 * (i + 1)) / Math.max(1, payloads.length),
+      });
+      const payload = payloads[i];
+      const messages = (payload.messages || []).map((m) => ({
+        ...m,
+        content:
+          String(m.content || '').length > MSG_CAP
+            ? `${String(m.content).slice(0, MSG_CAP)}\n…`
+            : m.content,
+      }));
+      try {
+        const out = await request('memoryUpsert', {
+          conversation: payload.conversation,
+          messages,
+          replaceMessages: true,
+        });
+        sessions += 1;
+        if (out.created) createdSessions += 1;
+        else updatedSessions += 1;
+      } catch {
+        /* continue */
+      }
+    }
+    const now = Date.now();
+    try {
+      await chrome.storage.local.set({ [AUTO_MARVIS_JSONL_AT_KEY]: now });
+    } catch {
+      /* ignore */
+    }
+    await markMarvisLinked(name);
+    await markSourceSyncedFromStamp(AUTO_MARVIS_JSONL_AT_KEY, {
+      lastSyncAt: now,
+      lastResult: {
+        addedSessions: createdSessions,
+        updatedSessions: updatedSessions,
+        scannedFiles: 1,
+      },
+    });
+    if (!quiet) {
+      status(
+        fillTpl(tr('importDoneShort') || '已同步 {sessions} 个会话', {
+          sessions: String(sessions),
+        }),
+        { force: true },
+      );
+    }
+    await refresh().catch(() => {});
+    return { sessions, added: createdSessions, updated: updatedSessions, scannedFiles: 1 };
+  } catch (err) {
+    if (!quiet) {
+      const msg = String(err?.message || err || '');
+      if (/sqljs|wasm|WebAssembly/i.test(msg)) {
+        status(tr('marvisDbSqlFail') || '无法加载 SQLite 解析器', { force: true });
+      } else if (/memory|array buffer|allocation|oom/i.test(msg)) {
+        status(
+          fillTpl(tr('marvisDbTooLarge') || 'data.db 过大（{mb} MB），浏览器无法直接解析', {
+            mb: String(mb),
+          }),
+          { force: true },
+        );
+      } else {
+        status(syncErrorStatus(err, { product: 'Marvis' }), { force: true });
+      }
+    }
+    return { sessions: 0, failedFiles: 1 };
+  } finally {
+    importBusy = false;
+    setImportChip({ text: '', ratio: 0 });
+  }
+}
+
+async function importMarvisFiles(fileList, { quiet = false } = {}) {
+  const parseApi = globalThis.LookonMarvisImport;
+  if (!parseApi?.buildMarvisImportPayloads) {
+    if (!quiet) status(tr('failed'));
+    return;
+  }
+  const files = [...(fileList || [])];
+  if (!files.length) return { sessions: 0 };
+
+  const dbFiles = [];
+  const jsonlFiles = [];
+  for (const file of files) {
+    const name = file?.name || file?.handle?.name || '';
+    if (parseApi.looksLikeMarvisDbName?.(name) || /\.(db|sqlite3?)$/i.test(name)) {
+      dbFiles.push(file);
+    } else {
+      jsonlFiles.push(file);
+    }
+  }
+
+  let totalSessions = 0;
+  let added = 0;
+  let updated = 0;
+  for (const dbFile of dbFiles) {
+    const out = await importMarvisDbFile(dbFile, { quiet });
+    totalSessions += out?.sessions || 0;
+    added += out?.added || 0;
+    updated += out?.updated || 0;
+  }
+  if (jsonlFiles.length) {
+    const result = await importAgentJsonlFiles(jsonlFiles, {
+      quiet,
+      buildPayloads: (rows) => parseApi.buildMarvisImportPayloads(rows),
+      stampKey: AUTO_MARVIS_JSONL_AT_KEY,
+    });
+    totalSessions += result?.sessions || 0;
+    added += result?.added || 0;
+    updated += result?.updated || 0;
+    const touched =
+      (result?.sessions || 0) +
+        (result?.added || 0) +
+        (result?.updated || 0) +
+        (result?.skippedUnchanged || 0) >
+      0;
+    if (touched) await markMarvisLinked(marvisDirName || 'marvis_qa.jsonl');
+  }
+  return { sessions: totalSessions, added, updated, scannedFiles: files.length };
+}
+
 async function loadAutoLocalJsonlPref() {
   try {
     const data = await chrome.storage.local.get([
@@ -6534,6 +7116,7 @@ async function loadAutoLocalJsonlPref() {
       AUTO_QWEN_JSONL_KEY,
       AUTO_CURSOR_JSONL_KEY,
       AUTO_CODEBUDDY_JSONL_KEY,
+      AUTO_MARVIS_JSONL_KEY,
     ]);
     autoLocalJsonl = data?.[AUTO_LOCAL_JSONL_KEY] !== false;
     autoWbJsonl = data?.[AUTO_WB_JSONL_KEY] !== false;
@@ -6543,6 +7126,7 @@ async function loadAutoLocalJsonlPref() {
     autoQwenJsonl = data?.[AUTO_QWEN_JSONL_KEY] !== false;
     autoCursorJsonl = data?.[AUTO_CURSOR_JSONL_KEY] !== false;
     autoCodebuddyJsonl = data?.[AUTO_CODEBUDDY_JSONL_KEY] !== false;
+    autoMarvisJsonl = data?.[AUTO_MARVIS_JSONL_KEY] !== false;
     // Prefer per-source autoSync once memorySources is loaded.
     const codex = findSourceByType(memorySources, 'codex');
     const wb = findSourceByType(memorySources, 'workbuddy');
@@ -6552,6 +7136,7 @@ async function loadAutoLocalJsonlPref() {
     const qwen = findSourceByType(memorySources, 'qwen');
     const cursor = findSourceByType(memorySources, 'cursor');
     const codebuddy = findSourceByType(memorySources, 'codebuddy');
+    const marvis = findSourceByType(memorySources, 'marvis');
     if (codex) autoLocalJsonl = codex.autoSync !== false;
     if (wb) autoWbJsonl = wb.autoSync !== false;
     if (dsh) autoDshJsonl = dsh.autoSync !== false;
@@ -6560,6 +7145,7 @@ async function loadAutoLocalJsonlPref() {
     if (qwen) autoQwenJsonl = qwen.autoSync !== false;
     if (cursor) autoCursorJsonl = cursor.autoSync !== false;
     if (codebuddy) autoCodebuddyJsonl = codebuddy.autoSync !== false;
+    if (marvis) autoMarvisJsonl = marvis.autoSync !== false;
   } catch {
     autoLocalJsonl = true;
     autoWbJsonl = true;
@@ -6569,6 +7155,7 @@ async function loadAutoLocalJsonlPref() {
     autoQwenJsonl = true;
     autoCursorJsonl = true;
     autoCodebuddyJsonl = true;
+    autoMarvisJsonl = true;
   }
 }
 
@@ -7380,6 +7967,8 @@ let cursorDirName = '';
 const CODEBUDDY_DIR_KEY = 'codebuddy-projects-v1';
 const CODEBUDDY_PICKER_ID = 'lookon-codebuddy-projects-v1';
 let codebuddyDirName = '';
+const MARVIS_DIR_KEY = 'marvis-export-v1';
+let marvisDirName = '';
 
 function claudeProjectsPathHint() {
   return '%USERPROFILE%\\.claude\\projects';
@@ -7394,6 +7983,21 @@ function cursorProjectsPathHint() {
 }
 function codebuddyProjectsPathHint() {
   return '%USERPROFILE%\\.codebuddy\\projects';
+}
+function marvisExportPathHint() {
+  // AppData is blocked by Chrome pickers. Paste a Desktop path instead:
+  // jsonl from scripts/export-marvis-qa.py, or a copied data.db.
+  return '%USERPROFILE%\\Desktop\\marvis_qa_export';
+}
+
+async function copyMarvisExportPath() {
+  const path = marvisExportPathHint();
+  try {
+    await navigator.clipboard.writeText(path);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function isLikelyClaudeName(name) {
@@ -7418,6 +8022,17 @@ function isLikelyCursorName(name) {
 function isLikelyCodebuddyName(name) {
   const n = String(name || '').trim().toLowerCase();
   return n === 'projects' || n === '.codebuddy' || n === 'codebuddy';
+}
+function isLikelyMarvisName(name) {
+  const n = String(name || '').trim().toLowerCase();
+  return (
+    n === 'marvis' ||
+    n === 'marvis_qa_export' ||
+    n === 'marvis-qa-export' ||
+    n.includes('marvis') ||
+    n === 'user' ||
+    n === 'database'
+  );
 }
 
 async function clearNamedDirHandle(dirKey, type, nameKey, nameRef) {
@@ -7487,6 +8102,7 @@ const claudeNameRef = { get value() { return claudeDirName; }, set value(v) { cl
 const qwenNameRef = { get value() { return qwenDirName; }, set value(v) { qwenDirName = v; } };
 const cursorNameRef = { get value() { return cursorDirName; }, set value(v) { cursorDirName = v; } };
 const codebuddyNameRef = { get value() { return codebuddyDirName; }, set value(v) { codebuddyDirName = v; } };
+const marvisNameRef = { get value() { return marvisDirName; }, set value(v) { marvisDirName = v; } };
 
 async function clearClaudeDirHandle() {
   return clearNamedDirHandle(CLAUDE_DIR_KEY, 'claude', 'lookon_claude_dir_name', claudeNameRef);
@@ -7499,6 +8115,9 @@ async function clearCursorDirHandle() {
 }
 async function clearCodebuddyDirHandle() {
   return clearNamedDirHandle(CODEBUDDY_DIR_KEY, 'codebuddy', 'lookon_codebuddy_dir_name', codebuddyNameRef);
+}
+async function clearMarvisDirHandle() {
+  return clearNamedDirHandle(MARVIS_DIR_KEY, 'marvis', 'lookon_marvis_dir_name', marvisNameRef);
 }
 async function saveClaudeDirHandle(handle) {
   return saveNamedDirHandle(
@@ -7540,6 +8159,16 @@ async function saveCodebuddyDirHandle(handle) {
     SOURCE_ADAPTERS.codebuddy.pathHintDisplay,
   );
 }
+async function saveMarvisDirHandle(handle) {
+  return saveNamedDirHandle(
+    MARVIS_DIR_KEY,
+    'marvis',
+    'lookon_marvis_dir_name',
+    marvisNameRef,
+    handle,
+    SOURCE_ADAPTERS.marvis.pathHintDisplay,
+  );
+}
 async function loadClaudeDirHandle() {
   return loadNamedDirHandle(CLAUDE_DIR_KEY);
 }
@@ -7551,6 +8180,9 @@ async function loadCursorDirHandle() {
 }
 async function loadCodebuddyDirHandle() {
   return loadNamedDirHandle(CODEBUDDY_DIR_KEY);
+}
+async function loadMarvisDirHandle() {
+  return loadNamedDirHandle(MARVIS_DIR_KEY);
 }
 
 /** Claude / CodeBuddy: projects/<slug>/<uuid>.jsonl (skip subagents). */
@@ -8147,6 +8779,180 @@ async function maybeAutoSyncCodebuddy() {
   await importCodebuddyDirectoryFlow({ forcePick: false, quiet: true }).catch(() => {});
 }
 
+/**
+ * Collect Marvis data.db (preferred) and optional marvis_qa.jsonl under a folder.
+ * @returns {Promise<{ db: object[], jsonl: object[] }>}
+ */
+async function collectMarvisLocalFiles(dirHandle, out = { db: [], jsonl: [] }, depth = 0, pathPrefix = '') {
+  if (!dirHandle || depth > 8) return out;
+  if (out.db.length >= 8 && out.jsonl.length >= 40) return out;
+  const subdirs = [];
+  for await (const [name, handle] of dirHandle.entries()) {
+    if (handle.kind === 'file') {
+      const rel = pathPrefix ? `${pathPrefix}/${name}` : name;
+      if (/^data\.db$/i.test(name) || /\.(db|sqlite3?)$/i.test(name)) {
+        out.db.push({
+          name: rel,
+          handle,
+          path: rel,
+          prefer: /^data\.db$/i.test(name) ? 2 : 1,
+        });
+      } else if (/\.jsonl$/i.test(name)) {
+        out.jsonl.push({
+          name: rel,
+          handle,
+          path: rel,
+          prefer: /marvis[_-]?qa/i.test(name),
+        });
+      }
+    } else if (handle.kind === 'directory') {
+      if (
+        name === 'node_modules' ||
+        name === '.git' ||
+        name === 'Cache' ||
+        name === 'GPUCache' ||
+        name === 'Code Cache' ||
+        name === 'blob_storage'
+      ) {
+        continue;
+      }
+      subdirs.push([name, handle]);
+    }
+  }
+  out.db.sort((a, b) => (b.prefer || 0) - (a.prefer || 0));
+  out.jsonl.sort((a, b) => Number(!!b.prefer) - Number(!!a.prefer));
+  for (const [name, handle] of subdirs) {
+    if (out.db.length >= 8 && out.jsonl.length >= 40) break;
+    await collectMarvisLocalFiles(
+      handle,
+      out,
+      depth + 1,
+      pathPrefix ? `${pathPrefix}/${name}` : name,
+    );
+  }
+  return out;
+}
+
+async function collectMarvisQaJsonl(dirHandle) {
+  const found = await collectMarvisLocalFiles(dirHandle);
+  return [...found.db, ...found.jsonl];
+}
+
+async function importMarvisFromDirectory(dirHandle, { quiet = false } = {}) {
+  if (isLikelyDocumentsFolder(dirHandle?.name)) {
+    await clearMarvisDirHandle();
+    if (!quiet) status(tr('codexDirWrong'));
+    return;
+  }
+  const found = await collectMarvisLocalFiles(dirHandle);
+  if (!found.db.length && !found.jsonl.length) {
+    if (!quiet) status(tr('marvisDirEmpty'));
+    return;
+  }
+  // Prefer data.db; fall back to marvis_qa.jsonl only if no db.
+  if (found.db.length) {
+    const dbEntry = found.db[0];
+    const file = await dbEntry.handle.getFile();
+    await importMarvisDbFile(file, { quiet });
+    return;
+  }
+  const preferred = found.jsonl.filter((e) => e.prefer);
+  const todo = preferred.length ? preferred : found.jsonl.slice(0, 8);
+  await importMarvisFiles(
+    todo.map((entry) => wrapJsonlDirEntry(entry)),
+    { quiet },
+  );
+}
+
+/**
+ * Interactive Marvis import via classic <input type=file> only.
+ *
+ * Do NOT use showOpenFilePicker / showDirectoryPicker: Chromium blocks both on
+ * AppData ("含有系统文件" / "无法打开此文件夹内的文件"). The classic file input
+ * and drag-drop from Explorer can still reach data.db; if even that fails, the
+ * user must copy data.db out of AppData (e.g. Desktop) first.
+ */
+async function importMarvisFilePickFlow() {
+  const copied = await copyMarvisExportPath();
+  status(
+    copied
+      ? tr('marvisDirPasteHint')
+      : tr('sourceDetectMarvis') || tr('marvisDirPasteHint'),
+    { force: true },
+  );
+
+  const input = pickManualImportInput('marvis');
+  if (input) {
+    // Reset so picking the same path again still fires change.
+    try {
+      input.value = '';
+    } catch {
+      /* ignore */
+    }
+    input.click();
+    return;
+  }
+  const manual = document.getElementById('savedSourcesManual');
+  if (manual) manual.hidden = false;
+  status(tr('codexDirUnsupported') || tr('marvisDirPasteHint'), { force: true });
+}
+
+async function importMarvisConnectFlow() {
+  await importMarvisFilePickFlow();
+}
+
+/**
+ * Sync / change-dir for Marvis.
+ * Interactive: file-pick data.db only (no folder picker — AppData is blocked).
+ * Quiet auto-sync: only if a non-AppData directory handle was previously granted.
+ */
+async function importMarvisDirectoryFlow({ forcePick = false, quiet = false } = {}) {
+  try {
+    if (quiet) {
+      const handle = await loadMarvisDirHandle();
+      if (!handle || isLikelyDocumentsFolder(handle.name)) return;
+      if (!(await ensureDirPermission(handle, { interactive: false }))) return;
+      await importMarvisFromDirectory(handle, { quiet: true });
+      return;
+    }
+
+    if (!forcePick) {
+      const handle = await loadMarvisDirHandle();
+      if (handle && !isLikelyDocumentsFolder(handle.name)) {
+        if (await ensureDirPermission(handle, { interactive: true })) {
+          await importMarvisFromDirectory(handle, { quiet: false });
+          return;
+        }
+      }
+    }
+
+    // Connect / sync / 换目录：一律文件选择器，禁止目录选择器。
+    await importMarvisFilePickFlow();
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      if (!quiet) status('');
+      return;
+    }
+    if (quiet) return;
+    status(syncErrorStatus(err, { product: 'Marvis' }));
+  }
+}
+
+async function maybeAutoSyncMarvis() {
+  if (!autoMarvisJsonl || viewMode !== 'memory') return;
+  try {
+    const stamp = await chrome.storage.local.get(AUTO_MARVIS_JSONL_AT_KEY);
+    const last = Number(stamp?.[AUTO_MARVIS_JSONL_AT_KEY]) || 0;
+    if (Date.now() - last < AUTO_LOCAL_JSONL_MIN_MS) return;
+  } catch {
+    /* continue */
+  }
+  const handle = await loadMarvisDirHandle();
+  if (!handle || isLikelyDocumentsFolder(handle.name)) return;
+  if (!(await ensureDirPermission(handle, { interactive: false }))) return;
+  await importMarvisDirectoryFlow({ forcePick: false, quiet: true }).catch(() => {});
+}
+
 
 async function maybeAutoSyncMinimax() {
   if (!autoMmJsonl || viewMode !== 'memory') return;
@@ -8242,7 +9048,9 @@ async function importCustomFiles(fileList, source, { quiet = false } = {}) {
   const name = sample?.name || '';
   const stampKey = customStampKey(source?.id || 'custom');
   let buildPayloads = null;
-  if (globalThis.LookonCursorImport?.looksLikeCursorJsonl?.(text, name)) {
+  if (globalThis.LookonMarvisImport?.looksLikeMarvisJsonl?.(text, name)) {
+    buildPayloads = (rows) => globalThis.LookonMarvisImport.buildMarvisImportPayloads(rows);
+  } else if (globalThis.LookonCursorImport?.looksLikeCursorJsonl?.(text, name)) {
     buildPayloads = (rows) => globalThis.LookonCursorImport.buildCursorImportPayloads(rows);
   } else if (globalThis.LookonClaudeImport?.looksLikeClaudeJsonl?.(text, name)) {
     buildPayloads = (rows) => globalThis.LookonClaudeImport.buildClaudeImportPayloads(rows);
@@ -8522,6 +9330,7 @@ async function runQuietLocalJsonlSyncs() {
   await maybeAutoSyncQwen();
   await maybeAutoSyncCursor();
   await maybeAutoSyncCodebuddy();
+  await maybeAutoSyncMarvis();
   for (const source of memorySources.filter((s) => s.type === 'custom' && s.displayName && s.autoSync !== false)) {
     await importCustomDirectoryFlow(source, { quiet: true }).catch(() => {});
   }
@@ -8834,6 +9643,12 @@ function bind() {
       input.value = '';
     });
   });
+  document.getElementById('savedMarvisFiles')?.addEventListener('change', (e) => {
+    const input = e.target;
+    importMarvisFiles(input.files).finally(() => {
+      input.value = '';
+    });
+  });
   document.getElementById('savedCustomFiles')?.addEventListener('change', (e) => {
     const input = e.target;
     const sid = input.dataset.customSourceId || '';
@@ -9032,6 +9847,11 @@ function bind() {
   body?.addEventListener('drop', async (e) => {
     const file = e.dataTransfer?.files?.[0];
     if (!file) return;
+    if (globalThis.LookonMarvisImport?.looksLikeMarvisDbName?.(file.name)) {
+      e.preventDefault();
+      importMarvisFiles([file]);
+      return;
+    }
     if (isSessionJsonlName(file.name) || isDshSessionLogName(file.name)) {
       e.preventDefault();
       try {
@@ -9045,6 +9865,10 @@ function bind() {
             importMinimaxFiles([{ name: file.name, readText: async () => text }]);
             return;
           }
+          if (globalThis.LookonMarvisImport?.looksLikeMarvisJsonl?.(text, file.name)) {
+            importMarvisFiles([{ name: file.name, readText: async () => text }]);
+            return;
+          }
           if (globalThis.LookonWorkbuddyImport?.looksLikeWorkbuddyJsonl?.(text, file.name)) {
             importWorkbuddyFiles([{ name: file.name, readText: async () => text }]);
             return;
@@ -9053,7 +9877,9 @@ function bind() {
           return;
         }
         const head = await file.slice(0, 8000).text();
-        if (globalThis.LookonDshImport?.looksLikeDshJsonl?.(head, file.name)) {
+        if (globalThis.LookonMarvisImport?.looksLikeMarvisJsonl?.(head, file.name)) {
+          importMarvisFiles([file]);
+        } else if (globalThis.LookonDshImport?.looksLikeDshJsonl?.(head, file.name)) {
           importDshFiles([file]);
         } else if (globalThis.LookonMinimaxImport?.looksLikeMinimaxJsonl?.(head, file.name)) {
           importMinimaxFiles([file]);

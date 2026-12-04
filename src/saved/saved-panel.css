@@ -1151,6 +1151,41 @@ html[data-theme="dark"] #sheetSaved .saved-date-input {
   gap: 6px;
   margin: 0 0 10px;
 }
+#sheetSaved .saved-storage-hint {
+  margin: -4px 0 10px;
+  padding: 0 2px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+#sheetSaved .saved-storage-hint[hidden] {
+  display: none !important;
+}
+#sheetSaved .saved-storage-badge {
+  flex: 0 0 auto;
+  max-width: 9.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: color-mix(in srgb, var(--ink) 72%, var(--muted));
+  background: color-mix(in srgb, var(--muted) 12%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--muted) 22%, var(--line));
+}
+#sheetSaved .saved-storage-badge.is-synced {
+  color: color-mix(in srgb, var(--primary) 70%, var(--ink));
+  background: color-mix(in srgb, var(--primary) 12%, var(--card));
+  border-color: color-mix(in srgb, var(--primary) 28%, var(--line));
+}
+#sheetSaved .saved-storage-badge.is-unconfirmed {
+  color: color-mix(in srgb, #b45309 55%, var(--ink));
+  background: color-mix(in srgb, #b45309 10%, var(--card));
+  border-color: color-mix(in srgb, #b45309 25%, var(--line));
+}
 #sheetSaved .saved-mode {
   flex: 1;
   min-height: 32px;
@@ -1291,6 +1326,53 @@ html[data-theme="dark"] #sheetSaved .saved-date-input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+#sheetSaved .saved-session-hits {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+#sheetSaved .saved-session-hit {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--primary) 8%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--primary) 18%, var(--line));
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+#sheetSaved .saved-session-hit:hover {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--primary) 40%, var(--line));
+}
+#sheetSaved .saved-session-hit mark {
+  background: color-mix(in srgb, #fbbf24 55%, transparent);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+#sheetSaved .saved-session-hit.is-title-hit {
+  font-style: italic;
+  opacity: 0.9;
+}
+#sheetSaved .saved-session-hit-more {
+  font-size: 10.5px;
+  color: var(--muted);
+  padding: 0 2px;
+}
+#sheetSaved .saved-msg.is-search-hit {
+  box-shadow:
+    inset 3px 0 0 var(--primary),
+    inset 0 0 0 1px color-mix(in srgb, var(--primary) 35%, var(--line));
+  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+  border-radius: 8px;
+}
 #sheetSaved .saved-transcript {
   min-width: 0;
   min-height: 0;
@@ -1359,6 +1441,14 @@ html[data-theme="dark"] #sheetSaved .saved-date-input {
 #sheetSaved .saved-transcript-meta-item {
   font-size: 11px;
   color: var(--muted);
+}
+#sheetSaved .saved-transcript-meta-item.is-local-source {
+  flex: 1 1 100%;
+  font-size: 10.5px;
+  opacity: 0.92;
+}
+#sheetSaved .saved-transcript-ico.is-local-view {
+  opacity: 0.85;
 }
 #sheetSaved .saved-transcript-meta-btn {
   appearance: none;

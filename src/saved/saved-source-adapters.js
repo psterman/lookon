@@ -125,6 +125,23 @@ export const SOURCE_ADAPTERS = {
     stampKey: 'lookon_memory_auto_qwen_jsonl_at',
     icon: 'qwen',
   },
+  marvis: {
+    id: 'marvis',
+    label: 'Marvis',
+    defaultName: 'Marvis',
+    // Paste into the *file* picker address bar, then open …/database/data.db.
+    // Directory picker cannot open AppData (Chrome: "contains system files").
+    pathHint: '%USERPROFILE%\\Desktop\\marvis_qa_export',
+    pathHintDisplay: 'Desktop\\marvis_qa_export\\marvis_qa.jsonl（或复制出的 data.db）',
+    detectBlurbKey: 'sourceDetectMarvis',
+    platform: 'marvis',
+    handleKey: 'marvis-export-v1',
+    pickerId: 'lookon-marvis-export-v1',
+    dirNameKey: 'lookon_marvis_dir_name',
+    autoKey: 'lookon_memory_auto_marvis_jsonl',
+    stampKey: 'lookon_memory_auto_marvis_jsonl_at',
+    icon: 'marvis',
+  },
   custom: {
     id: 'custom',
     label: 'Custom JSONL',
@@ -152,10 +169,11 @@ export const BUILTIN_SOURCE_TYPES = [
   'cursor',
   'codebuddy',
   'qwen',
+  'marvis',
 ];
 
 /** Types still parseable for existing folders, but not offered in 添加 AI. */
-export const RETIRED_ADDABLE_SOURCE_TYPES = new Set(['cursor', 'codebuddy']);
+export const RETIRED_ADDABLE_SOURCE_TYPES = new Set(['cursor', 'codebuddy', 'marvis']);
 
 export function getSourceAdapter(type) {
   return SOURCE_ADAPTERS[String(type || '')] || null;

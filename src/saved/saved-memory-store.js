@@ -17,9 +17,102 @@ import {
   timesFromMessages,
   conversationActivityMs,
 } from './saved-memory-time.js';
+import {
+  MemoryTextIndex,
+  normalizeTerms,
+  titleDocId,
+} from './saved-memory-index.js';
 
 export { MEMORY_SCHEMA_VERSION, MEMORY_MIGRATION_VERSION };
 export { conversationActivityMs, parseSourceTimeMs } from './saved-memory-time.js';
+export { normalizeTerms, tokenize, makeSnippet, MemoryTextIndex } from './saved-memory-index.js';
+
+/** @type {MemoryTextIndex | null} */
+let memoryTextIndex = null;
+/** @type {Promise<MemoryTextIndex> | null} */
+let memoryIndexBuild = null;
+
+function indexMessageDoc(index, msg) {
+  if (!msg?.id || !msg.conversationId) return;
+  if (msg.hiddenAt) {
+    index.remove(String(msg.id));
+    return;
+  }
+  index.upsert({
+    id: String(msg.id),
+    conversationId: String(msg.conversationId),
+    role: String(msg.role || 'assistant'),
+    turnIndex: Number.isInteger(msg.turnIndex) ? msg.turnIndex : 0,
+    createdAt: Number(msg.createdAt) || 0,
+    kind: 'message',
+    text: String(msg.content || ''),
+  });
+}
+
+function indexConversationTitle(index, conv) {
+  if (!conv?.id) return;
+  const title = String(conv.title || '').trim();
+  const id = titleDocId(conv.id);
+  if (!title) {
+    index.remove(id);
+    return;
+  }
+  index.upsert({
+    id,
+    conversationId: String(conv.id),
+    role: 'title',
+    turnIndex: -1,
+    createdAt: Number(conv.lastActivityAt || conv.updatedAt || conv.createdAt) || 0,
+    kind: 'title',
+    text: title,
+  });
+}
+
+async function loadAllMessages() {
+  return transaction(['messages'], 'readonly', (bag, done, fail) => {
+    const req = bag.messages.getAll();
+    req.onerror = () => fail(req.error);
+    req.onsuccess = () => done(req.result || []);
+  });
+}
+
+/** Build / return the process-local inverted index (SW lifetime). */
+export async function ensureMemoryIndex() {
+  if (memoryTextIndex) return memoryTextIndex;
+  if (memoryIndexBuild) return memoryIndexBuild;
+  memoryIndexBuild = (async () => {
+    const index = new MemoryTextIndex();
+    const [conversations, messages] = await Promise.all([
+      listConversations(),
+      loadAllMessages(),
+    ]);
+    for (const c of conversations) indexConversationTitle(index, c);
+    for (const m of messages) indexMessageDoc(index, m);
+    memoryTextIndex = index;
+    return index;
+  })();
+  try {
+    return await memoryIndexBuild;
+  } finally {
+    memoryIndexBuild = null;
+  }
+}
+
+/** Drop cached index (next search rebuilds). */
+export function invalidateMemoryIndex() {
+  memoryTextIndex = null;
+  memoryIndexBuild = null;
+}
+
+async function reindexConversationLocal(conversationId) {
+  if (!conversationId) return;
+  if (!memoryTextIndex) return;
+  memoryTextIndex.removeConversation(conversationId);
+  const conv = await getConversation(conversationId);
+  if (conv) indexConversationTitle(memoryTextIndex, conv);
+  const msgs = await listMessages(conversationId);
+  for (const m of msgs) indexMessageDoc(memoryTextIndex, m);
+}
 
 export function conversationDedupeKey(source, platform, externalId) {
   return `${String(source || '')}:${String(platform || '')}:${String(externalId || '')}`;
@@ -39,16 +132,6 @@ export async function sha256Hex(text) {
 
 function str(value, max = 2000) {
   return typeof value === 'string' ? value.slice(0, max) : null;
-}
-
-function normalizeTerms(query) {
-  return String(query || '')
-    .normalize('NFKC')
-    .replace(/\s+/gu, ' ')
-    .trim()
-    .toLowerCase()
-    .split(' ')
-    .filter(Boolean);
 }
 
 /**
@@ -340,6 +423,16 @@ export async function memoryUpsert({ conversation, messages, replaceMessages = f
     await clearConversationMessages(conv.id);
   }
   const msgOut = await upsertMessages(conv.id, msgs);
+  try {
+    if (memoryTextIndex) {
+      indexConversationTitle(memoryTextIndex, msgOut.conversation || conv);
+      if (msgs.length || replaceMessages) {
+        await reindexConversationLocal(conv.id);
+      }
+    }
+  } catch {
+    invalidateMemoryIndex();
+  }
   return {
     conversation: msgOut.conversation,
     created,
@@ -387,39 +480,75 @@ export async function getConversation(id) {
   });
 }
 
-export async function searchMemory(query, { platform = '', source = '' } = {}) {
+/**
+ * Keyword search with inverted index + provenance hits.
+ * @returns {{ conversations: any[], messages: any[], hits: any[] }}
+ */
+export async function searchMemory(query, { platform = '', source = '', limit = 80 } = {}) {
   const terms = normalizeTerms(query);
   const conversations = await listConversations({ platform, source });
-  if (!terms.length) return { conversations, messages: [] };
+  if (!terms.length) return { conversations, messages: [], hits: [] };
 
-  const allMessages = await transaction(['messages'], 'readonly', (bag, done, fail) => {
-    const req = bag.messages.getAll();
-    req.onerror = () => fail(req.error);
-    req.onsuccess = () => done(req.result || []);
-  });
+  const index = await ensureMemoryIndex();
+  const rawHits = index.search(query, { limit: Math.max(40, Number(limit) || 80) });
+  const allowed = new Set(conversations.map((c) => c.id));
   const byId = new Map(conversations.map((c) => [c.id, c]));
-  const messages = allMessages
-    .filter((m) => {
-      const conv = byId.get(m.conversationId);
-      if (!conv) return false;
-      const hay = `${m.content || ''}\n${m.role}\n${conv.title || ''}`.toLowerCase();
-      return terms.every((t) => hay.includes(t));
-    })
-    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-  const hitConvIds = new Set(messages.map((m) => m.conversationId));
+
+  const hits = [];
+  const hitConvIds = new Set();
+  /** @type {Map<string, any>} */
+  const messageById = new Map();
+
+  for (const h of rawHits) {
+    if (!allowed.has(h.conversationId)) continue;
+    const conv = byId.get(h.conversationId);
+    if (!conv) continue;
+    hitConvIds.add(h.conversationId);
+    const messageId = h.kind === 'title' ? null : h.id;
+    const hit = {
+      conversationId: h.conversationId,
+      messageId,
+      kind: h.kind,
+      role: h.role,
+      turnIndex: h.turnIndex,
+      createdAt: h.createdAt,
+      snippet: h.snippet,
+      score: h.score,
+      platform: conv.platform || '',
+      source: conv.source || '',
+      title: conv.title || '',
+      sourceUrl: conv.sourceUrl || '',
+    };
+    hits.push(hit);
+    if (messageId) {
+      messageById.set(messageId, {
+        id: messageId,
+        conversationId: h.conversationId,
+        role: h.role,
+        turnIndex: h.turnIndex,
+        createdAt: h.createdAt,
+        content: h.snippet,
+      });
+    }
+  }
+
+  // Title-only matches still surface the conversation even with no message hit.
   for (const c of conversations) {
+    if (hitConvIds.has(c.id)) continue;
     const hay = `${c.title || ''}`.toLowerCase();
     if (terms.every((t) => hay.includes(t))) hitConvIds.add(c.id);
   }
+
   return {
     conversations: conversations.filter((c) => hitConvIds.has(c.id)),
-    messages,
+    messages: [...messageById.values()],
+    hits,
   };
 }
 
 export async function deleteConversation(id) {
   if (!id) return false;
-  return transaction(['conversations', 'messages'], 'readwrite', (bag, done, fail) => {
+  const ok = await transaction(['conversations', 'messages'], 'readwrite', (bag, done, fail) => {
     const req = bag.messages.index('conversationId').getAll(id);
     req.onerror = () => fail(req.error);
     req.onsuccess = () => {
@@ -432,27 +561,33 @@ export async function deleteConversation(id) {
       }
     };
   });
+  try {
+    if (memoryTextIndex) memoryTextIndex.removeConversation(id);
+  } catch {
+    invalidateMemoryIndex();
+  }
+  return ok;
 }
 
 /** Soft-hide / restore a single memory message (hiddenAt timestamp or null). */
 export async function patchMemoryMessage(id, patch = {}) {
   if (!id) throw Error('invalid');
-  return transaction(['messages', 'conversations'], 'readwrite', (bag, done, fail) => {
+  const row = await transaction(['messages', 'conversations'], 'readwrite', (bag, done, fail) => {
     const req = bag.messages.get(id);
     req.onerror = () => fail(req.error);
     req.onsuccess = () => {
       try {
-        const row = req.result;
-        if (!row) {
+        const cur = req.result;
+        if (!cur) {
           fail(Error('missing'));
           return;
         }
         if ('hiddenAt' in patch) {
           const v = patch.hiddenAt;
-          row.hiddenAt = v == null || v === false ? null : Number(v) || Date.now();
+          cur.hiddenAt = v == null || v === false ? null : Number(v) || Date.now();
         }
-        bag.messages.put(row);
-        const cReq = bag.conversations.get(row.conversationId);
+        bag.messages.put(cur);
+        const cReq = bag.conversations.get(cur.conversationId);
         cReq.onerror = () => fail(cReq.error);
         cReq.onsuccess = () => {
           try {
@@ -462,7 +597,7 @@ export async function patchMemoryMessage(id, patch = {}) {
               conv.syncedAt = Date.now();
               bag.conversations.put(conv);
             }
-            done(row);
+            done(cur);
           } catch (error) {
             fail(error);
           }
@@ -472,11 +607,17 @@ export async function patchMemoryMessage(id, patch = {}) {
       }
     };
   });
+  try {
+    if (memoryTextIndex && row) indexMessageDoc(memoryTextIndex, row);
+  } catch {
+    invalidateMemoryIndex();
+  }
+  return row;
 }
 
 export async function clearConversationMessages(conversationId) {
   if (!conversationId) return 0;
-  return transaction(['conversations', 'messages'], 'readwrite', (bag, done, fail) => {
+  const removed = await transaction(['conversations', 'messages'], 'readwrite', (bag, done, fail) => {
     const req = bag.messages.index('conversationId').getAll(conversationId);
     req.onerror = () => fail(req.error);
     req.onsuccess = () => {
@@ -503,10 +644,16 @@ export async function clearConversationMessages(conversationId) {
       }
     };
   });
+  try {
+    if (memoryTextIndex) await reindexConversationLocal(conversationId);
+  } catch {
+    invalidateMemoryIndex();
+  }
+  return removed;
 }
 
 export async function clearAllMemory() {
-  return transaction(['conversations', 'messages', 'meta'], 'readwrite', (bag, done, fail) => {
+  const out = await transaction(['conversations', 'messages', 'meta'], 'readwrite', (bag, done, fail) => {
     const cReq = bag.conversations.count();
     cReq.onerror = () => fail(cReq.error);
     cReq.onsuccess = () => {
@@ -532,6 +679,8 @@ export async function clearAllMemory() {
       };
     };
   });
+  invalidateMemoryIndex();
+  return out;
 }
 
 export async function exportMemoryBundle() {

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>Chrome / Edge 拡張機能</strong> · サイドパネルで今のページを読む · ローカルに残した AI 会話を検索 · 任意の選択バー／FAB · Bilibili / YouTube / TED / Khan の字幕レール
+  <strong>Chrome / Edge 拡張機能</strong> · AIと一緒に読んだ内容を覚えておく · セッション記憶を検索 · サイドパネル · 任意の選択バー／FAB · Bilibili / YouTube / TED / Khan の字幕レール
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@
 
 ---
 
-**Lookon（过目）** は、今見ているページの要約・翻訳・質問と、対応する AI チャットサイトでのローカル会話検索をまとめた拡張機能です。
+**Lookon（过目）** は、ウェブ・AI会話・ローカル Agent で読んだ／聞いた内容を端末に残し、検索・回覧・続けて質問できる拡張機能です。ページの要約・翻訳もそのまま使えます。
 
 <p align="center">
   <img src="docs/readme/manage-ai.gif" alt="Lookon · manage AI" width="720" />

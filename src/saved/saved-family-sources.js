@@ -14,6 +14,7 @@ export const PINNED_AGENTS_KEY = 'lookon_pinned_agents_v1';
 export const FAMILY_ORDER = [
   'chatgpt',
   'workbuddy',
+  'marvis',
   'minimax',
   'claude',
   'qwen',
@@ -185,6 +186,7 @@ export const WEB_AGENT_REGISTRY = {
 export const FAMILY_LOCAL_SOURCE_TYPES = {
   chatgpt: ['codex'],
   workbuddy: ['workbuddy'],
+  marvis: ['marvis'],
   minimax: ['minimax'],
   dsh: ['dsh'],
   claude: ['claude'],
@@ -195,13 +197,13 @@ export const FAMILY_LOCAL_SOURCE_TYPES = {
 };
 
 /** Families that are local-only (no web auto-save surface). */
-export const LOCAL_ONLY_FAMILIES = new Set(['cursor', 'codebuddy']);
+export const LOCAL_ONLY_FAMILIES = new Set(['cursor', 'codebuddy', 'marvis']);
 
 /**
- * Local-only families that no longer offer「连接电脑版」in 添加 AI.
+ * Local-only families that no longer offer「连接电脑版」/ catalog entry in 添加 AI.
  * Existing linked folders still appear under「我的 Agent」and can sync/update.
  */
-export const LOCAL_CONNECT_RETIRED = new Set(['cursor', 'codebuddy']);
+export const LOCAL_CONNECT_RETIRED = new Set(['cursor', 'codebuddy', 'marvis']);
 
 /**
  * Normalize a web-runtime status row.
@@ -507,11 +509,22 @@ export function buildFamilySourcesView(input = {}) {
   for (const id of Object.keys(WEB_AGENT_REGISTRY)) ensure(id);
   for (const id of Object.keys(FAMILY_LOCAL_SOURCE_TYPES)) {
     if (LOCAL_CONNECT_RETIRED.has(id)) continue;
-    ensure(id);
+    const localType = FAMILY_LOCAL_SOURCE_TYPES[id]?.[0];
+    const adapter = localType ? getSourceAdapter(localType) : null;
+    ensure(id, {
+      name: adapter?.label || id,
+      icon: adapter?.icon || id,
+    });
   }
   for (const id of LOCAL_ONLY_FAMILIES) {
     if (LOCAL_CONNECT_RETIRED.has(id)) continue;
-    ensure(id);
+    if (byFamily.has(id)) continue;
+    const localType = FAMILY_LOCAL_SOURCE_TYPES[id]?.[0] || id;
+    const adapter = getSourceAdapter(localType);
+    ensure(id, {
+      name: adapter?.label || id,
+      icon: adapter?.icon || id,
+    });
   }
 
   // Attach local sources (including multiple custom).

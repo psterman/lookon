@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>Extensión para Chrome / Edge</strong> · panel lateral de la página actual · búsqueda local de chats de IA · barra de selección / FAB opcionales · subtítulos en Bilibili / YouTube / TED / Khan
+  <strong>Extensión para Chrome / Edge</strong> · recuerda lo que leíste y preguntaste con la IA · memoria de sesión buscable · panel lateral · barra de selección / FAB opcionales · subtítulos en Bilibili / YouTube / TED / Khan
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@
 
 ---
 
-**Lookon** es una extensión para Chrome / Edge: panel lateral, búsqueda local en chats de IA compatibles, y barra de subtítulos en Bilibili / YouTube / TED / Khan.
+**Lookon** guarda lo que leíste y preguntaste en la web, chats de IA y Agents locales, para buscarlo, revisarlo y seguir preguntando. También resume y traduce la página actual.
 
 <p align="center">
   <img src="docs/readme/manage-ai.gif" alt="Lookon · manage AI" width="720" />

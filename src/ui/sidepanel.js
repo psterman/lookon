@@ -1,4 +1,5 @@
 import '../saved/saved-core.js';
+import '../shared/lookon-export.js';
 import {
   chromeAiAvailability,
   chromeAiChatOnce,
@@ -2039,20 +2040,29 @@ async function maybeOpenReopenPage() {
 /** Last quote the user dismissed with × — ignore re-publishes of the same text. */
 let quoteDismissed = '';
 
+/** Optional source line for the selection quote card (e.g. AI · title · 本机保存). */
+let quotedSelectionSource = '';
+
 function paintSelQuote() {
   const box = document.getElementById('selQuote');
   const body = document.getElementById('selQuoteText');
+  const src = document.getElementById('selQuoteSrc');
   if (!box) return;
   const text = String(quotedSelection || '').trim();
   if (!text) {
     box.hidden = true;
     box.classList.remove('is-on');
     if (body) body.textContent = '';
+    quotedSelectionSource = '';
+    if (src) src.textContent = t('selQuoteTitle') || '来自选区';
     return;
   }
   box.hidden = false;
   box.classList.add('is-on');
   if (body) body.textContent = text.length > 600 ? text.slice(0, 600) + '…' : text;
+  if (src) {
+    src.textContent = quotedSelectionSource || t('selQuoteTitle') || '来自选区';
+  }
 }
 
 function clearSelQuote(opts) {
@@ -2062,6 +2072,7 @@ function clearSelQuote(opts) {
     if (cur) quoteDismissed = cur;
   }
   quotedSelection = '';
+  quotedSelectionSource = '';
   paintSelQuote();
   if (opts.persist === false) return;
   try {
@@ -2071,12 +2082,14 @@ function clearSelQuote(opts) {
   }
 }
 
-function setSelQuote(text) {
+function setSelQuote(text, opts) {
+  opts = opts || {};
   const next = String(text || '')
     .replace(/\s+/g, ' ')
     .trim();
   if (next.length < 2) {
     quotedSelection = '';
+    quotedSelectionSource = '';
     paintSelQuote();
     return;
   }
@@ -2084,6 +2097,7 @@ function setSelQuote(text) {
   if (next === quoteDismissed) return;
   quoteDismissed = '';
   quotedSelection = next;
+  quotedSelectionSource = String(opts.sourceLabel || '').trim();
   ensureChatViewForAsk();
   paintSelQuote();
 }
@@ -4065,12 +4079,126 @@ function paintBoostMaster() {
   if (subs) subs.hidden = false;
 }
 
+function paintPortalAccountChip(identity) {
+  const chip = document.getElementById('portalAccountChip');
+  const av = document.getElementById('portalAccountAvatar');
+  const nameEl = document.getElementById('portalAccountName');
+  const emailEl = document.getElementById('portalAccountEmail');
+  if (!chip || !av || !nameEl || !emailEl) return;
+  const id = identity && typeof identity === 'object' ? identity : null;
+  const name = String((id && (id.displayName || id.email)) || '').trim();
+  const email = String((id && id.email) || '').trim();
+  const avatarUrl = String((id && id.avatarUrl) || '').trim();
+  const loggedIn = !!(portalIntegration && id && (id.userId || name || email));
+  chip.hidden = !loggedIn;
+  if (!loggedIn) {
+    av.textContent = '过';
+    nameEl.textContent = '—';
+    emailEl.textContent = '';
+    return;
+  }
+  const letter = (name || email || '过').charAt(0).toUpperCase();
+  av.textContent = '';
+  if (/^(https?:|data:image\/)/i.test(avatarUrl)) {
+    const img = document.createElement('img');
+    img.alt = '';
+    img.src = avatarUrl;
+    img.referrerPolicy = 'no-referrer';
+    img.onerror = () => {
+      av.textContent = letter;
+    };
+    av.appendChild(img);
+  } else {
+    av.textContent = letter;
+  }
+  nameEl.textContent = name || email || '过目站账号';
+  emailEl.textContent = email && email !== name ? email : '';
+}
+
+async function refreshPortalAccountChip() {
+  if (!portalIntegration) {
+    paintPortalAccountChip(null);
+    return;
+  }
+  try {
+    const r = await send('portal_identity');
+    paintPortalAccountChip(r && r.ok ? r.identity : null);
+  } catch {
+    paintPortalAccountChip(null);
+  }
+}
+
 function paintPortalIntegration() {
   const chk = document.getElementById('chkPortalIntegration');
   if (chk) chk.checked = !!portalIntegration;
   const hint = document.getElementById('portalIntegrationHint');
   if (hint) {
     hint.textContent = portalIntegration ? t('portalHintOn') : t('portalHint');
+  }
+  const acctHint = document.getElementById('portalAccountHint');
+  if (acctHint) {
+    acctHint.textContent =
+      t('portalAccountHint') ||
+      '过目站网络账号在官网注册登录；开启联动后，已登录官网的数据写入该账号。';
+  }
+  const btnAcct = document.getElementById('btnPortalAccount');
+  const btnSync = document.getElementById('btnPortalSync');
+  if (btnAcct) {
+    const chipEl = document.getElementById('portalAccountChip');
+    const hasAcct = !!(chipEl && !chipEl.hidden);
+    btnAcct.textContent = hasAcct
+      ? t('portalAccountManageBtn') || '管理过目站账号'
+      : t('portalAccountBtn') || '登录 / 注册过目站账号';
+    btnAcct.disabled = false;
+  }
+  if (btnSync) {
+    btnSync.textContent = t('portalSyncBtn') || '打开同步页';
+    btnSync.disabled = !portalIntegration;
+  }
+  void refreshPortalAccountChip().then(() => {
+    // 有身份后再改登录按钮文案
+    const chip = document.getElementById('portalAccountChip');
+    const btn = document.getElementById('btnPortalAccount');
+    if (btn) {
+      btn.textContent =
+        chip && !chip.hidden
+          ? t('portalAccountManageBtn') || '管理过目站账号'
+          : t('portalAccountBtn') || '登录 / 注册过目站账号';
+    }
+  });
+  // Refresh queue hint when linkage state changes
+  send('clips_pending')
+    .then((r) => {
+      if (r && r.ok) paintPortalQueueHint(r.pending || 0);
+      else paintPortalQueueHint(0);
+    })
+    .catch(() => paintPortalQueueHint(0));
+}
+
+/** 确保联动开启后打开过目站（登录或同步页）。 */
+async function openPortalSite(opts = {}) {
+  const view = opts.view || '';
+  if (!portalIntegration) {
+    const ok = window.confirm(t('confirmPortal'));
+    if (!ok) return false;
+    const linked = await applyPortalIntegration(true);
+    if (!linked) return false;
+  }
+  toast(t('portalAccountOpening') || '正在打开过目站…');
+  try {
+    const r = await send('open_portal', {
+      path: '/portal',
+      view: view || undefined,
+      forceNavigate: !!view,
+    });
+    if (!r || !r.ok) {
+      toast((r && (r.error || r.code)) || t('portalAccountNeedLink') || '打开失败');
+      return false;
+    }
+    return true;
+  } catch (e) {
+    toast((e && e.message) || '打开失败');
+    return false;
   }
 }
 
@@ -4333,7 +4461,9 @@ async function maybeRunPendingAsk() {
           selection,
         });
       } else if (selection) {
-        setSelQuote(selection);
+        setSelQuote(selection, {
+          sourceLabel: quoteTitle || (pending.fromMemory ? label : ''),
+        });
       }
       quotedTabs = quoteTabsPending.slice(0, 6);
       quotedFiles = quoteFilesPending.slice(0, MENTION_FILE_MAX_COUNT).map((f, i) => ({
@@ -4349,7 +4479,13 @@ async function maybeRunPendingAsk() {
       } catch {
         /* ignore */
       }
-      toast(shotUrl ? t('shotDraftReady') : t('selDraftReady'));
+      toast(
+        shotUrl
+          ? t('shotDraftReady')
+          : pending.fromMemory || quoteTitle
+            ? t('memoryAskDraftReady') || t('selDraftReady')
+            : t('selDraftReady'),
+      );
       return;
     }
     if (shotUrl || (pending.label === '截图提问' && visionNote)) {
@@ -9537,28 +9673,111 @@ async function loadClipPrefs() {
   return null;
 }
 
+function lastAssistantAnswer() {
+  const nodes = [...logEl.querySelectorAll('.msg-wrap .msg.assistant, .msg-wrap .msg.is-assistant')];
+  for (let i = nodes.length - 1; i >= 0; i -= 1) {
+    const raw = nodes[i].getAttribute('data-raw');
+    const text = String(raw != null ? raw : nodes[i].textContent || '').trim();
+    if (text && !/^(思考中|生成中|正在)/.test(text)) return text.slice(0, 12000);
+  }
+  // Fallback: last bubble with data-raw that looks like assistant output
+  const all = [...logEl.querySelectorAll('.msg-wrap .msg[data-raw]')];
+  for (let i = all.length - 1; i >= 0; i -= 1) {
+    if (all[i].classList.contains('user') || all[i].classList.contains('is-user')) continue;
+    const text = String(all[i].getAttribute('data-raw') || '').trim();
+    if (text.length >= 8) return text.slice(0, 12000);
+  }
+  return '';
+}
+
 async function doClip(mode, columnKey) {
   if (busy) return;
   cancelAutoInterpret();
   setBusy(true);
   try {
+    const answer = mode === 'link' ? '' : lastAssistantAnswer();
     const res = await send('clip_page', {
       mode: mode === 'link' ? 'link' : 'summary',
+      kind: mode === 'link' ? 'link' : answer ? 'page_interpret' : 'page_summary',
       columnKey: columnKey != null ? columnKey : '',
       openPortal: false,
+      body: answer || undefined,
+      answer: answer || undefined,
     });
     if (!res || !res.ok) throw new Error((res && res.error) || 'clip_failed');
-    toast(`已收藏（待同步 ${res.pending || 1}）`);
+    const pending = res.pending || 1;
+    toast(`已收藏（待同步 ${pending}）· 打开过目站登录后自动入库`);
+    paintPortalQueueHint(pending);
     closeSheet(sheetClip);
   } catch (e) {
     const msg = String(e && e.message ? e.message : e);
     if (msg === 'no_active_tab') note(t('errNoActiveTab'), 'err');
     else if (isRestrictedPageFail(msg)) note(t('errRestrictedClip'), 'err');
     else if (msg === 'empty_article') note('正文过短，可改用「仅链接」', 'err');
-    else note('收藏失败：' + msg, 'err');
+    else if (msg === 'portal_integration_off' || /过目站联动/.test(msg)) {
+      note(t('confirmPortalClip') || '请先开启过目站联动', 'err');
+    } else note('收藏失败：' + msg, 'err');
   } finally {
     setBusy(false);
   }
+}
+
+function paintPortalQueueHint(pending) {
+  const hint = document.getElementById('clipLoginHint');
+  if (!hint) return;
+  const n = Number(pending);
+  if (Number.isFinite(n) && n > 0) {
+    hint.textContent = `本机队列 ${n} 条待入库 · 设置里点「登录/注册过目站账号」登录后同步（过目站账号 ≠ 扩展 AI 通道）`;
+  } else {
+    hint.textContent =
+      '未登录过目时先存本地队列；设置 → 过目站联动 →「登录/注册过目站账号」后入库';
+  }
+}
+
+function exportClipDoc(kind) {
+  const Exp = globalThis.LookonExport;
+  if (!Exp) {
+    toast(t('failed') || '导出失败');
+    return;
+  }
+  const answer = lastAssistantAnswer();
+  const chat = collectChatText();
+  const title = (pageSnap && pageSnap.title) || document.title || 'Lookon';
+  const url = (pageSnap && pageSnap.url) || '';
+  const doc = {
+    title,
+    url,
+    kind: answer ? 'page_interpret' : 'page_summary',
+    summary: String((pageSnap && pageSnap.text) || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 200),
+    body: chat.slice(0, 12000),
+    answer: answer || '',
+  };
+  if (kind === 'json') {
+    Exp.downloadText(
+      `${Exp.safeFilename(title, 'lookon')}.json`,
+      Exp.formatClipJson(doc),
+      'application/json;charset=utf-8',
+    );
+    toast(t('exportedMd') || '已导出');
+    return;
+  }
+  if (kind === 'obsidian') {
+    Exp.pushToObsidian(title, Exp.formatClipMarkdown(doc)).then((r) => {
+      if (r && r.ok && r.via === 'clipboard') toast('已复制 Markdown（可粘贴到 Obsidian）');
+      else if (r && r.ok) toast('已尝试打开 Obsidian');
+      else toast(t('failed') || '导出失败');
+    });
+    return;
+  }
+  Exp.downloadText(
+    `${Exp.safeFilename(title, 'lookon')}.md`,
+    Exp.formatClipMarkdown(doc),
+    'text/markdown;charset=utf-8',
+  );
+  toast(t('exportedMd'));
 }
 
 function bindClick(idOrEl, fn) {
@@ -10016,6 +10235,9 @@ bindClick('btnClipConfirm', async () => {
   await send('clip_prefs', { columnKey: clipPick.columnKey });
   await doClip(clipPick.mode, clipPick.columnKey);
 });
+bindClick('btnClipExportMd', () => exportClipDoc('md'));
+bindClick('btnClipExportJson', () => exportClipDoc('json'));
+bindClick('btnClipExportObsidian', () => exportClipDoc('obsidian'));
 
 bindClick('btnShareClose', () => closeSheet(sheetShare));
 bindClick('btnExportClose', () => closeSheet(sheetExport));
@@ -10025,7 +10247,20 @@ bindClick('btnExportTxt', () => {
   toast(t('exportedTxt'));
 });
 bindClick('btnExportMd', () => {
-  downloadText('lookon.md', `# Lookon\n\n${exportTargetText || ''}\n`);
+  const Exp = globalThis.LookonExport;
+  if (Exp) {
+    Exp.downloadText(
+      'lookon.md',
+      Exp.formatClipMarkdown({
+        title: 'Lookon',
+        kind: 'page_summary',
+        body: exportTargetText || '',
+      }),
+      'text/markdown;charset=utf-8',
+    );
+  } else {
+    downloadText('lookon.md', `# Lookon\n\n${exportTargetText || ''}\n`);
+  }
   closeSheet(sheetExport);
   toast(t('exportedMd'));
 });
@@ -10058,6 +10293,18 @@ if (chkPortalIntegration) {
       return;
     }
     await applyPortalIntegration(false);
+  });
+}
+const btnPortalAccount = document.getElementById('btnPortalAccount');
+if (btnPortalAccount) {
+  btnPortalAccount.addEventListener('click', () => {
+    void openPortalSite({});
+  });
+}
+const btnPortalSync = document.getElementById('btnPortalSync');
+if (btnPortalSync) {
+  btnPortalSync.addEventListener('click', () => {
+    void openPortalSite({ view: 'extsync' });
   });
 }
 const chkReadingBoost = document.getElementById('chkReadingBoost');
@@ -10456,6 +10703,17 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.lookon_prefs_open_memory?.newValue) {
     chrome.storage.local.remove('lookon_prefs_open_memory').catch(() => {});
     openPrefsPage('memory');
+  }
+  if (changes.lookon_portal_identity) {
+    paintPortalAccountChip(changes.lookon_portal_identity.newValue || null);
+    const chip = document.getElementById('portalAccountChip');
+    const btn = document.getElementById('btnPortalAccount');
+    if (btn) {
+      btn.textContent =
+        chip && !chip.hidden
+          ? t('portalAccountManageBtn') || '管理过目站账号'
+          : t('portalAccountBtn') || '登录 / 注册过目站账号';
+    }
   }
 });
 async function syncQuotedSelectionFromStorage() {

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>Chrome / Edge 확장 프로그램</strong> · 사이드 패널로 현재 페이지 읽기 · 로컬 AI 대화 검색 · 선택 도구줄/FAB(선택) · Bilibili / YouTube / TED / Khan 자막 레일
+  <strong>Chrome / Edge 확장 프로그램</strong> · AI와 함께 읽은 내용을 기억 · 세션 기억 검색 · 사이드 패널 · 선택 도구줄/FAB(선택) · Bilibili / YouTube / TED / Khan 자막 레일
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@
 
 ---
 
-**Lookon（过目）** 은 현재 페이지를 요약·번역·질문하고, 지원되는 AI 채팅 사이트에서는 대화를 기기에 남겨 검색할 수 있는 확장 프로그램입니다.
+**Lookon（过目）** 은 웹·AI 대화·로컬 Agent에서 읽고 물은 내용을 기기에 남겨 검색·회고·이어서 질문할 수 있는 확장 프로그램입니다. 페이지 요약·번역도 그대로 쓸 수 있습니다.
 
 <p align="center">
   <img src="docs/readme/manage-ai.gif" alt="Lookon · manage AI" width="720" />

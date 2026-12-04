@@ -34,7 +34,21 @@ import {
   categoryFolderTitle as openvidCategoryFolderTitle,
   OPENVID_HOST_ORIGINS,
 } from './src/video/openvid-fetch.js';
-import { createFolder, listFolders, saveRecord } from './src/saved/saved-store.js';
+import { createFolder, listFolders, listRecords, saveRecord } from './src/saved/saved-store.js';
+import {
+  listConversations,
+  listMessages,
+  conversationActivityMs,
+  summarizeMemoryStats,
+  MEMORY_SCHEMA_VERSION,
+  MEMORY_MIGRATION_VERSION,
+} from './src/saved/saved-memory-store.js';
+import {
+  buildDomainsInventory,
+  getDomain,
+  EXPORTABLE_DOMAINS,
+  stripSecrets,
+} from './src/sync/lookon-data-domains.js';
 import { normalizeOverview } from './src/video/bili-core.js';
 
 async function resolveUiLang(payload) {
@@ -165,11 +179,12 @@ const CLIP_PREFS_KEY = 'guomu_clip_prefs';
 const GUOMU_PORTAL_URL = 'https://my.onetone.app/';
 const MAX_CLIPS = 40;
 /** 过目站联动总开关：默认关；开启后才申请官网权限 / 注入桥 / 剪藏菜单 */
-const PORTAL_INTEGRATION_KEY = 'lookon_portal_integration';
-const PORTAL_INTEGRATION_MIGRATED_KEY = 'lookon_portal_integration_migrated_v1';
-const PORTAL_ORIGINS = ['https://my.onetone.app/*', 'https://onetone.pages.dev/*'];
-const PORTAL_BRIDGE_SCRIPT_ID = 'lookon-portal-bridge';
-const PENDING_PAGE_INTERPRET_KEY = 'lookon_pending_page_interpret';
+  const PORTAL_INTEGRATION_KEY = 'lookon_portal_integration';
+  const PORTAL_INTEGRATION_MIGRATED_KEY = 'lookon_portal_integration_migrated_v1';
+  const PORTAL_IDENTITY_KEY = 'lookon_portal_identity';
+  const PORTAL_ORIGINS = ['https://my.onetone.app/*', 'https://onetone.pages.dev/*'];
+  const PORTAL_BRIDGE_SCRIPT_ID = 'lookon-portal-bridge';
+  const PENDING_PAGE_INTERPRET_KEY = 'lookon_pending_page_interpret';
 
 async function hasPortalIntegration() {
   try {
@@ -178,6 +193,48 @@ async function hasPortalIntegration() {
   } catch {
     return false;
   }
+}
+
+async function readPortalIdentity() {
+  try {
+    const data = await chrome.storage.local.get(PORTAL_IDENTITY_KEY);
+    const raw = data[PORTAL_IDENTITY_KEY];
+    if (!raw || typeof raw !== 'object') return null;
+    return {
+      userId: String(raw.userId || '').trim(),
+      email: String(raw.email || '').trim(),
+      displayName: String(raw.displayName || '').trim(),
+      avatarUrl: String(raw.avatarUrl || '').trim(),
+      updatedAt: Number(raw.updatedAt) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function savePortalIdentity(payload = {}) {
+  if (!(await hasPortalIntegration())) {
+    return { ok: false, code: 'portal_integration_off' };
+  }
+  const next = {
+    userId: String(payload.userId || '').trim().slice(0, 80),
+    email: String(payload.email || '').trim().slice(0, 160),
+    displayName: String(payload.displayName || '').trim().slice(0, 40),
+    avatarUrl: String(payload.avatarUrl || '').trim().slice(0, 220000),
+    updatedAt: Date.now(),
+  };
+  if (!next.userId && !next.email && !next.displayName) {
+    return { ok: false, error: 'empty_identity' };
+  }
+  // 仅允许 http(s) 或 data:image 头像，避免任意脚本串
+  if (
+    next.avatarUrl &&
+    !/^(https?:\/\/|data:image\/(jpeg|jpg|png|webp|gif);base64,)/i.test(next.avatarUrl)
+  ) {
+    next.avatarUrl = '';
+  }
+  await chrome.storage.local.set({ [PORTAL_IDENTITY_KEY]: next });
+  return { ok: true, identity: next };
 }
 
 async function hasPortalOriginsGranted() {
@@ -260,6 +317,11 @@ async function reloadOpenPortalTabs() {
 async function setPortalIntegration(enable) {
   if (!enable) {
     await chrome.storage.local.set({ [PORTAL_INTEGRATION_KEY]: false });
+    try {
+      await chrome.storage.local.remove(PORTAL_IDENTITY_KEY);
+    } catch {
+      /* ignore */
+    }
     await unregisterPortalContentScript();
     try {
       await chrome.permissions.remove({ origins: PORTAL_ORIGINS });
@@ -330,6 +392,8 @@ async function readGuomuSyncPref() {
     return {
       preferExtension: !!p.preferExtension,
       providerId: typeof p.providerId === 'string' ? p.providerId : '',
+      columnKey: typeof p.columnKey === 'string' ? p.columnKey : '',
+      openPortalOnClip: p.openPortalOnClip === true,
       updatedAt: typeof p.updatedAt === 'string' ? p.updatedAt : '',
     };
   } catch {
@@ -337,20 +401,28 @@ async function readGuomuSyncPref() {
   }
 }
 
-async function writeGuomuSyncPref({ providerId, preferExtension = true } = {}) {
-  if (!(await hasPortalIntegration())) {
-    return {
-      preferExtension: preferExtension !== false,
-      providerId: providerId || (await getActiveProviderId()),
-      updatedAt: new Date().toISOString(),
-      skipped: true,
-    };
-  }
+async function writeGuomuSyncPref({
+  providerId,
+  preferExtension = true,
+  columnKey,
+  openPortalOnClip,
+} = {}) {
+  const clipPrefs = await getClipPrefs().catch(() => ({
+    columnKey: '',
+    openPortalOnClip: false,
+  }));
   const next = {
     preferExtension: preferExtension !== false,
     providerId: providerId || (await getActiveProviderId()),
+    columnKey:
+      columnKey != null ? String(columnKey) : String(clipPrefs.columnKey || ''),
+    openPortalOnClip:
+      openPortalOnClip != null ? !!openPortalOnClip : !!clipPrefs.openPortalOnClip,
     updatedAt: new Date().toISOString(),
   };
+  if (!(await hasPortalIntegration())) {
+    return { ...next, skipped: true };
+  }
   try {
     await chrome.storage.sync.set({ [GUOMU_PREF_KEY]: next });
   } catch {
@@ -1563,6 +1635,15 @@ async function setClipPrefs(patch) {
     columns: Array.isArray(patch && patch.columns) ? patch.columns : prev.columns,
   };
   await chrome.storage.local.set({ [CLIP_PREFS_KEY]: next });
+  // Mirror non-sensitive clip prefs into chrome.storage.sync when portal linkage is on.
+  try {
+    await writeGuomuSyncPref({
+      columnKey: next.columnKey,
+      openPortalOnClip: next.openPortalOnClip,
+    });
+  } catch {
+    /* ignore */
+  }
   return { ok: true, prefs: next };
 }
 
@@ -1593,7 +1674,22 @@ async function refreshClipBadge(n) {
   }
 }
 
-/** 把标题+短摘要+链接加入本地队列（待过目站拉取入库）。mode: summary|link */
+/** Normalize clip kind for portal / export. */
+function normalizeClipKind(raw, mode) {
+  const k = String(raw || '').trim().toLowerCase();
+  if (
+    k === 'page_summary' ||
+    k === 'link' ||
+    k === 'subtitle_note' ||
+    k === 'bookmark' ||
+    k === 'page_interpret'
+  ) {
+    return k;
+  }
+  return mode === 'link' ? 'link' : 'page_summary';
+}
+
+/** 把标题+短摘要+链接加入本地队列（待过目站拉取入库）。mode: summary|link；可附带 kind/body/notes */
 async function clipActivePage(payload) {
   if (!(await hasPortalIntegration())) {
     throw Object.assign(new Error('请先开启「过目站联动」'), {
@@ -1602,6 +1698,7 @@ async function clipActivePage(payload) {
   }
   const prefs = await getClipPrefs();
   const mode = payload && payload.mode === 'link' ? 'link' : 'summary';
+  const kind = normalizeClipKind(payload && payload.kind, mode);
   const columnKey =
     (payload && payload.columnKey != null ? String(payload.columnKey) : '') ||
     prefs.columnKey ||
@@ -1613,7 +1710,7 @@ async function clipActivePage(payload) {
       url: payload.url,
       text: payload.text || payload.summary || '',
     };
-  } else if (mode === 'link') {
+  } else if (mode === 'link' || kind === 'link') {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab) {
       throw Object.assign(new Error('restricted_page'), { code: 'restricted_page' });
@@ -1626,16 +1723,38 @@ async function clipActivePage(payload) {
   const url = String(page.url || '').trim();
   assertReadableTabUrl(url);
   const title = String(page.title || '').trim() || '（无标题）';
-  const summary =
-    mode === 'link'
+  const bodyRaw = String(
+    (payload && (payload.body || payload.answer)) || '',
+  ).trim();
+  const summarySeed =
+    mode === 'link' || kind === 'link'
       ? ''
-      : String(page.text || page.summary || '')
+      : String(payload && payload.summary != null ? payload.summary : page.text || page.summary || '')
           .replace(/\s+/g, ' ')
-          .trim()
-          .slice(0, 200);
+          .trim();
+  const summary = summarySeed.slice(0, 200);
+  const body = bodyRaw.slice(0, 12000);
+  const notes = Array.isArray(payload && payload.notes)
+    ? payload.notes
+        .filter((n) => n && String(n.text || '').trim())
+        .slice(0, 40)
+        .map((n) => ({
+          t: Number(n.t) || 0,
+          text: String(n.text || '').trim().slice(0, 2000),
+          createdAt: Number(n.createdAt) || Date.now(),
+        }))
+    : [];
+  const sourceMeta =
+    payload && payload.sourceMeta && typeof payload.sourceMeta === 'object'
+      ? payload.sourceMeta
+      : undefined;
   const list = await listClips();
-  const key = normalizeClipUrl(url);
-  const existing = list.findIndex((c) => normalizeClipUrl(c.url) === key);
+  const key = normalizeClipUrl(url) + (kind === 'subtitle_note' ? `#notes` : '');
+  const existing = list.findIndex((c) => {
+    const ck =
+      normalizeClipUrl(c.url) + (c.kind === 'subtitle_note' ? `#notes` : '');
+    return ck === key;
+  });
   const clip = {
     id:
       existing >= 0
@@ -1644,10 +1763,14 @@ async function clipActivePage(payload) {
     title,
     url,
     summary,
-    mode,
+    mode: kind === 'link' ? 'link' : 'summary',
+    kind,
     columnKey,
     at: new Date().toISOString(),
   };
+  if (body) clip.body = body;
+  if (notes.length) clip.notes = notes;
+  if (sourceMeta) clip.sourceMeta = sourceMeta;
   if (existing >= 0) list.splice(existing, 1);
   list.unshift(clip);
   await saveClips(list);
@@ -1701,6 +1824,470 @@ async function clipsAck(payload) {
   });
   await saveClips(list);
   return { ok: true, pending: list.length, removed: before - list.length };
+}
+
+const BOOKMARKS_SYNCED_KEY = 'guomu_bookmarks_synced';
+const BOOKMARKS_EXPORT_MAX = 200;
+
+async function readSyncedBookmarkIds() {
+  try {
+    const data = await chrome.storage.local.get(BOOKMARKS_SYNCED_KEY);
+    const list = data[BOOKMARKS_SYNCED_KEY];
+    return Array.isArray(list) ? list.map((x) => String(x)).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function bookmarksExport(payload = {}) {
+  if (!(await hasPortalIntegration())) {
+    return {
+      ok: false,
+      code: 'portal_integration_off',
+      bookmarks: [],
+      folders: [],
+      total: 0,
+      totalAll: 0,
+      pending: 0,
+      syncedCount: 0,
+    };
+  }
+  const excludeSynced = payload && payload.excludeSynced !== false;
+  const syncedIds = await readSyncedBookmarkIds();
+  const synced = new Set(syncedIds);
+  let records = [];
+  let folders = [];
+  try {
+    [records, folders] = await Promise.all([listRecords(), listFolders()]);
+  } catch (e) {
+    return {
+      ok: false,
+      error: (e && e.message) || String(e) || 'idb_failed',
+      bookmarks: [],
+      folders: [],
+      total: 0,
+      totalAll: 0,
+      pending: 0,
+      syncedCount: 0,
+    };
+  }
+  const folderTitle = new Map(
+    (Array.isArray(folders) ? folders : []).map((f) => [String(f.id), String(f.title || '')])
+  );
+  const all = (Array.isArray(records) ? records : []).filter((r) => r && r.id);
+  const totalAll = all.length;
+  const syncedCount = all.filter((r) => synced.has(String(r.id))).length;
+  const pendingRows = all.filter((r) => !synced.has(String(r.id)));
+  const pending = pendingRows.length;
+  const sourceRows = excludeSynced ? pendingRows : all;
+  const rows = sourceRows
+    .sort((a, b) => Number(b.savedAt || 0) - Number(a.savedAt || 0))
+    .slice(0, BOOKMARKS_EXPORT_MAX)
+    .map((r) => {
+      const title = String(r.question || r.title || '').trim().slice(0, 200);
+      const answer = String(r.answer || r.locator?.quote || r.quote || '')
+        .trim()
+        .slice(0, 4000);
+      const quote = String(r.quote || r.locator?.quote || '')
+        .trim()
+        .slice(0, 280);
+      const id = String(r.id);
+      return {
+        id,
+        title,
+        question: title,
+        url: String(r.url || '').trim().slice(0, 2000),
+        answer,
+        quote,
+        summary: (quote || answer).replace(/\s+/g, ' ').slice(0, 200),
+        folderId: r.folderId ? String(r.folderId) : '',
+        folderTitle: r.folderId ? folderTitle.get(String(r.folderId)) || '' : '',
+        platform: String(r.platform || ''),
+        kind: String(r.kind || ''),
+        role: String(r.role || ''),
+        messageId: r.messageId ? String(r.messageId) : '',
+        savedAt: r.savedAt || null,
+        synced: synced.has(id),
+      };
+    });
+  return {
+    ok: true,
+    bookmarks: rows,
+    folders: (Array.isArray(folders) ? folders : []).map((f) => ({
+      id: String(f.id),
+      title: String(f.title || '').slice(0, 200),
+    })),
+    /** @deprecated use pending; kept as pending length for older portals */
+    total: pending,
+    totalAll,
+    pending,
+    syncedCount,
+  };
+}
+
+/** 过目站加密保险库：导出会话记忆子集（明文仅经本机桥交接，站端加密后再入库）。 */
+const MEMORY_EXPORT_MAX_CONV = 30;
+const MEMORY_EXPORT_MAX_MSG = 1500;
+const MEMORY_EXPORT_MAX_CHARS = 750000;
+const MEMORY_EXPORT_MSG_CHARS = 12000;
+
+async function memoryExport(payload = {}) {
+  if (!(await hasPortalIntegration())) {
+    return {
+      ok: false,
+      code: 'portal_integration_off',
+      bundle: null,
+      totalConversations: 0,
+      totalMessages: 0,
+      exportedConversations: 0,
+      exportedMessages: 0,
+    };
+  }
+  const maxConv = Math.min(
+    MEMORY_EXPORT_MAX_CONV,
+    Math.max(1, Number(payload.maxConversations) || MEMORY_EXPORT_MAX_CONV),
+  );
+  const maxMsg = Math.min(
+    MEMORY_EXPORT_MAX_MSG,
+    Math.max(1, Number(payload.maxMessages) || MEMORY_EXPORT_MAX_MSG),
+  );
+  const maxChars = Math.min(
+    MEMORY_EXPORT_MAX_CHARS,
+    Math.max(50_000, Number(payload.maxChars) || MEMORY_EXPORT_MAX_CHARS),
+  );
+  let conversations = [];
+  try {
+    conversations = await listConversations();
+  } catch (e) {
+    return {
+      ok: false,
+      error: (e && e.message) || String(e) || 'idb_failed',
+      bundle: null,
+      totalConversations: 0,
+      totalMessages: 0,
+      exportedConversations: 0,
+      exportedMessages: 0,
+    };
+  }
+  const sorted = (Array.isArray(conversations) ? conversations : [])
+    .filter((c) => c && c.id)
+    .sort((a, b) => conversationActivityMs(b) - conversationActivityMs(a));
+  const totalConversations = sorted.length;
+  const picked = sorted.slice(0, maxConv);
+  const outConvs = [];
+  const outMsgs = [];
+  let chars = 0;
+  let truncated = false;
+  let totalMessagesApprox = 0;
+  for (const conv of picked) {
+    let msgs = [];
+    try {
+      msgs = await listMessages(conv.id);
+    } catch {
+      msgs = [];
+    }
+    totalMessagesApprox += msgs.length;
+    const slimConv = {
+      id: String(conv.id),
+      platform: String(conv.platform || ''),
+      source: String(conv.source || ''),
+      externalId: conv.externalId != null ? String(conv.externalId) : '',
+      title: String(conv.title || '').slice(0, 240),
+      sourceUrl: String(conv.sourceUrl || '').slice(0, 2000),
+      createdAt: conv.createdAt || null,
+      updatedAt: conv.updatedAt || null,
+      lastMessageAt: conv.lastMessageAt || null,
+    };
+    const convJson = JSON.stringify(slimConv);
+    if (chars + convJson.length > maxChars) {
+      truncated = true;
+      break;
+    }
+    chars += convJson.length;
+    outConvs.push(slimConv);
+    const ordered = (Array.isArray(msgs) ? msgs : [])
+      .filter((m) => m && m.id)
+      .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+    for (const m of ordered) {
+      if (outMsgs.length >= maxMsg) {
+        truncated = true;
+        break;
+      }
+      const content = String(m.content || '').slice(0, MEMORY_EXPORT_MSG_CHARS);
+      const slimMsg = {
+        id: String(m.id),
+        conversationId: String(conv.id),
+        role: String(m.role || ''),
+        content,
+        createdAt: m.createdAt || null,
+        externalId: m.externalId != null ? String(m.externalId) : '',
+        turnIndex: m.turnIndex != null ? m.turnIndex : null,
+      };
+      const msgJson = JSON.stringify(slimMsg);
+      if (chars + msgJson.length > maxChars) {
+        truncated = true;
+        break;
+      }
+      chars += msgJson.length;
+      outMsgs.push(slimMsg);
+    }
+    if (truncated) break;
+  }
+  return {
+    ok: true,
+    bundle: {
+      kind: 'lookon-memory',
+      schemaVersion: MEMORY_SCHEMA_VERSION,
+      migrationVersion: MEMORY_MIGRATION_VERSION,
+      exportedAt: new Date().toISOString(),
+      truncated,
+      limits: {
+        maxConversations: maxConv,
+        maxMessages: maxMsg,
+        maxChars,
+        approxChars: chars,
+      },
+      conversations: outConvs,
+      messages: outMsgs,
+    },
+    totalConversations,
+    totalMessages: totalMessagesApprox,
+    exportedConversations: outConvs.length,
+    exportedMessages: outMsgs.length,
+    truncated,
+  };
+}
+
+/** 域目录只读盘点：计数 + 策略，无正文 / 无凭据。 */
+async function domainsInventory() {
+  const portalOn = await hasPortalIntegration();
+  let clipsCount = 0;
+  let bookmarksTotal = 0;
+  let bookmarksPending = 0;
+  let bookmarksSynced = 0;
+  let foldersCount = 0;
+  let memorySessions = 0;
+  let memoryMessages = 0;
+  let memoryPlatforms = 0;
+  try {
+    const clips = await listClips();
+    clipsCount = Array.isArray(clips) ? clips.length : 0;
+  } catch {
+    /* ignore */
+  }
+  try {
+    const [records, folders] = await Promise.all([listRecords(), listFolders()]);
+    const synced = new Set(await readSyncedBookmarkIds());
+    const all = Array.isArray(records) ? records.filter((r) => r && r.id) : [];
+    bookmarksTotal = all.length;
+    bookmarksSynced = all.filter((r) => synced.has(String(r.id))).length;
+    bookmarksPending = Math.max(0, bookmarksTotal - bookmarksSynced);
+    foldersCount = Array.isArray(folders) ? folders.length : 0;
+  } catch {
+    /* ignore */
+  }
+  try {
+    const stats = await summarizeMemoryStats();
+    memorySessions = Number(stats?.sessions) || 0;
+    memoryMessages = Number(stats?.messages) || 0;
+    memoryPlatforms = Number(stats?.platforms) || 0;
+  } catch {
+    /* ignore */
+  }
+
+  let readyMap = {};
+  try {
+    readyMap = await getReadyMap();
+  } catch {
+    readyMap = {};
+  }
+  const readyProviders = Object.keys(readyMap || {}).filter((k) => readyMap[k]);
+  let activeProvider = '';
+  try {
+    activeProvider = String((await getActiveProviderId()) || '');
+  } catch {
+    activeProvider = '';
+  }
+
+  let agentFilter = '';
+  try {
+    const data = await chrome.storage.local.get('lookon_memory_agent_filter');
+    agentFilter = data.lookon_memory_agent_filter != null ? String(data.lookon_memory_agent_filter) : '';
+  } catch {
+    /* ignore */
+  }
+
+  let autoFollow = false;
+  let jina = false;
+  let selectionBar = false;
+  let pageFab = false;
+  let templatesCount = 0;
+  try {
+    const data = await chrome.storage.local.get([
+      'lookon_auto_follow',
+      'lookon_jina_consent',
+      'lookon_templates',
+    ]);
+    autoFollow = data.lookon_auto_follow === true;
+    jina = data.lookon_jina_consent === true;
+    templatesCount = Array.isArray(data.lookon_templates) ? data.lookon_templates.length : 0;
+  } catch {
+    /* ignore */
+  }
+  try {
+    selectionBar = await hasSelectionBarPref();
+  } catch {
+    /* ignore */
+  }
+  try {
+    pageFab = await hasPageFabPref();
+  } catch {
+    /* ignore */
+  }
+
+  const clipPrefs = await getClipPrefs().catch(() => ({ columns: [], columnKey: '' }));
+
+  const inv = buildDomainsInventory({
+    clips: { count: clipsCount },
+    bookmarks: {
+      count: bookmarksTotal,
+      extra: { pending: bookmarksPending, synced: bookmarksSynced },
+    },
+    memory: {
+      count: memorySessions,
+      extra: { messages: memoryMessages, platforms: memoryPlatforms },
+    },
+    folders: { count: foldersCount },
+    platform_filters: {
+      count: agentFilter ? 1 : 0,
+      extra: { filter: agentFilter || null },
+    },
+    providers: {
+      count: readyProviders.length,
+      extra: { ready: readyProviders, activeProvider: activeProvider || null },
+    },
+    web_agents: {
+      count: memoryPlatforms,
+      extra: { platforms: memoryPlatforms },
+    },
+    local_agents: { count: 0, extra: { note: 'handles stay on device' } },
+    portal_link: {
+      count: portalOn ? 1 : 0,
+      extra: { enabled: portalOn },
+    },
+    clip_routing: {
+      count: Array.isArray(clipPrefs.columns) ? clipPrefs.columns.length : 0,
+      extra: {
+        columnKey: clipPrefs.columnKey || '',
+        openPortalOnClip: !!clipPrefs.openPortalOnClip,
+      },
+    },
+    reading_behavior: {
+      count: [autoFollow, jina, selectionBar, pageFab].filter(Boolean).length,
+      extra: { autoFollow, jina, selectionBar, pageFab },
+    },
+    templates: { count: templatesCount },
+  });
+  return inv;
+}
+
+/**
+ * 域级导出：收编 clips / bookmarks / memory；元数据域仅脱敏摘要。
+ * @param {{ domain?: string, excludeSynced?: boolean, maxConversations?: number, maxMessages?: number, maxChars?: number }} payload
+ */
+async function domainExport(payload = {}) {
+  const domainId = String(payload.domain || '').trim();
+  const meta = getDomain(domainId);
+  if (!meta) {
+    return { ok: false, error: 'unknown_domain', domain: domainId };
+  }
+  if (!EXPORTABLE_DOMAINS.includes(domainId)) {
+    return {
+      ok: false,
+      error: 'domain_not_exportable',
+      domain: domainId,
+      syncPolicy: meta.syncPolicy,
+    };
+  }
+  if (domainId === 'clips') {
+    const pending = await clipsPending();
+    return {
+      ok: !!pending.ok,
+      domain: domainId,
+      syncPolicy: meta.syncPolicy,
+      destination: 'reading_library',
+      clips: pending.clips || [],
+      total: pending.total != null ? pending.total : (pending.clips || []).length,
+      code: pending.code,
+      error: pending.error,
+    };
+  }
+  if (domainId === 'bookmarks' || domainId === 'folders') {
+    const bm = await bookmarksExport({
+      excludeSynced: payload.excludeSynced !== false,
+    });
+    return {
+      ok: !!bm.ok,
+      domain: domainId,
+      syncPolicy: meta.syncPolicy,
+      destination: 'reading_library',
+      bookmarks: domainId === 'bookmarks' ? bm.bookmarks || [] : [],
+      folders: bm.folders || [],
+      totalAll: bm.totalAll,
+      pending: bm.pending,
+      syncedCount: bm.syncedCount,
+      code: bm.code,
+      error: bm.error,
+    };
+  }
+  if (domainId === 'memory') {
+    const mem = await memoryExport(payload);
+    return {
+      ...mem,
+      domain: domainId,
+      syncPolicy: meta.syncPolicy,
+      destination: 'encrypted_vault',
+    };
+  }
+  if (domainId === 'providers' || domainId === 'web_agents') {
+    const inv = await domainsInventory();
+    const row = (inv.domains || []).find((d) => d.id === domainId);
+    return {
+      ok: true,
+      domain: domainId,
+      syncPolicy: meta.syncPolicy,
+      destination: 'metadata_only',
+      metadata: stripSecrets(row?.extra || {}),
+      count: row?.count || 0,
+    };
+  }
+  if (domainId === 'portal_link' || domainId === 'clip_routing') {
+    const inv = await domainsInventory();
+    const row = (inv.domains || []).find((d) => d.id === domainId);
+    return {
+      ok: true,
+      domain: domainId,
+      syncPolicy: meta.syncPolicy,
+      destination: 'metadata_only',
+      metadata: stripSecrets(row?.extra || {}),
+      count: row?.count || 0,
+    };
+  }
+  return { ok: false, error: 'domain_not_exportable', domain: domainId };
+}
+
+async function bookmarksAck(payload = {}) {
+  if (!(await hasPortalIntegration())) {
+    return { ok: false, code: 'portal_integration_off', synced: 0 };
+  }
+  const ids = (Array.isArray(payload.ids) ? payload.ids : [])
+    .map((x) => String(x || '').trim())
+    .filter(Boolean);
+  if (!ids.length) return { ok: true, synced: 0 };
+  const prev = await readSyncedBookmarkIds();
+  const next = [...new Set([...prev, ...ids])].slice(-2000);
+  await chrome.storage.local.set({ [BOOKMARKS_SYNCED_KEY]: next });
+  return { ok: true, synced: ids.length, total: next.length };
 }
 
 const PORTAL_TAB_URLS = [
@@ -1814,26 +2401,43 @@ async function reloadPortalTabs() {
   return { ok: true, reloaded: n };
 }
 
-async function openGuomuPortal() {
-  if (!(await hasPortalIntegration())) {
+/**
+ * 打开过目站。payload.view=extsync 进同步页；forceNavigate 时即使用已有标签也带目标 URL。
+ * @param {{ view?: string, path?: string, forceNavigate?: boolean, requireIntegration?: boolean }} [payload]
+ */
+async function openGuomuPortal(payload = {}) {
+  const requireIntegration = payload.requireIntegration !== false;
+  if (requireIntegration && !(await hasPortalIntegration())) {
     return {
       ok: false,
       code: 'portal_integration_off',
       error: '请先在侧栏设置开启「过目站联动」',
     };
   }
+  const path = String(payload.path || '/portal').trim() || '/portal';
+  const view = payload.view != null ? String(payload.view).trim() : '';
+  const base = String(GUOMU_PORTAL_URL || 'https://my.onetone.app/').replace(/\/+$/, '');
+  let target = base + (path.startsWith('/') ? path : '/' + path);
+  if (view) {
+    target += (target.includes('?') ? '&' : '?') + 'view=' + encodeURIComponent(view);
+  }
+  const forceNavigate = !!payload.forceNavigate || !!view;
   const tabs = await chrome.tabs.query({ url: PORTAL_TAB_URLS });
   if (tabs[0] && tabs[0].id != null) {
-    await injectPortalBridge(tabs[0].id);
-    // 勿带 url：同 URL 的 tabs.update 也会整页刷新，丢掉阅读进度
-    await chrome.tabs.update(tabs[0].id, { active: true });
+    await injectPortalBridge(tabs[0].id).catch(() => {});
+    if (forceNavigate) {
+      await chrome.tabs.update(tabs[0].id, { active: true, url: target });
+    } else {
+      // 勿带 url：同 URL 的 tabs.update 也会整页刷新，丢掉阅读进度
+      await chrome.tabs.update(tabs[0].id, { active: true });
+    }
     if (tabs[0].windowId != null) {
       await chrome.windows.update(tabs[0].windowId, { focused: true });
     }
-    return { ok: true, action: 'focused' };
+    return { ok: true, action: forceNavigate ? 'navigated' : 'focused', url: target };
   }
-  await chrome.tabs.create({ url: GUOMU_PORTAL_URL, active: true });
-  return { ok: true, action: 'opened' };
+  await chrome.tabs.create({ url: target, active: true });
+  return { ok: true, action: 'opened', url: target };
 }
 
 const CTX_PAGE_INTERPRET = 'lookon_page_interpret';
@@ -2557,7 +3161,12 @@ async function registerBiliRailContentScript() {
       {
         id: BILI_RAIL_SCRIPT_ID,
         matches: ['https://www.bilibili.com/video/*', 'https://bilibili.com/video/*'],
-        js: ['src/video/video-rail-i18n.js', 'src/video/video-rail-translate.js', 'src/video/bili-rail.js'],
+        js: [
+          'src/shared/lookon-export.js',
+          'src/video/video-rail-i18n.js',
+          'src/video/video-rail-translate.js',
+          'src/video/bili-rail.js',
+        ],
         runAt: 'document_idle',
         persistAcrossSessions: true,
       },
@@ -2573,7 +3182,12 @@ async function registerBiliRailContentScript() {
       try {
         await chrome.scripting.executeScript({
           target: { tabId: tab.id },
-          files: ['src/video/video-rail-i18n.js', 'src/video/video-rail-translate.js', 'src/video/bili-rail.js'],
+          files: [
+            'src/shared/lookon-export.js',
+            'src/video/video-rail-i18n.js',
+            'src/video/video-rail-translate.js',
+            'src/video/bili-rail.js',
+          ],
         });
       } catch {
         /* ignore */
@@ -2598,7 +3212,12 @@ async function registerYtRailContentScript() {
       {
         id: YT_RAIL_SCRIPT_ID,
         matches: YT_RAIL_MATCHES,
-        js: ['src/video/video-rail-i18n.js', 'src/video/video-rail-translate.js', 'src/video/yt-rail.js'],
+        js: [
+          'src/shared/lookon-export.js',
+          'src/video/video-rail-i18n.js',
+          'src/video/video-rail-translate.js',
+          'src/video/yt-rail.js',
+        ],
         runAt: 'document_idle',
         persistAcrossSessions: true,
       },
@@ -2613,7 +3232,12 @@ async function registerYtRailContentScript() {
       try {
         await chrome.scripting.executeScript({
           target: { tabId: tab.id },
-          files: ['src/video/video-rail-i18n.js', 'src/video/video-rail-translate.js', 'src/video/yt-rail.js'],
+          files: [
+            'src/shared/lookon-export.js',
+            'src/video/video-rail-i18n.js',
+            'src/video/video-rail-translate.js',
+            'src/video/yt-rail.js',
+          ],
         });
       } catch {
         /* ignore */
@@ -2650,7 +3274,12 @@ async function registerOpenvidRailContentScript() {
       {
         id: OPENVID_RAIL_SCRIPT_ID,
         matches: OPENVID_RAIL_MATCHES,
-        js: ['src/video/video-rail-i18n.js', 'src/video/video-rail-translate.js', 'src/video/openvid-rail.js'],
+        js: [
+          'src/shared/lookon-export.js',
+          'src/video/video-rail-i18n.js',
+          'src/video/video-rail-translate.js',
+          'src/video/openvid-rail.js',
+        ],
         runAt: 'document_idle',
         persistAcrossSessions: true,
       },
@@ -2674,7 +3303,12 @@ async function registerOpenvidRailContentScript() {
       try {
         await chrome.scripting.executeScript({
           target: { tabId: tab.id },
-          files: ['src/video/video-rail-i18n.js', 'src/video/video-rail-translate.js', 'src/video/openvid-rail.js'],
+          files: [
+            'src/shared/lookon-export.js',
+            'src/video/video-rail-i18n.js',
+            'src/video/video-rail-translate.js',
+            'src/video/openvid-rail.js',
+          ],
         });
       } catch {
         /* ignore */
@@ -5999,12 +6633,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return { id, ok: true, loggedIn: !!token };
       }
       if (type === 'pref' || type === 'sync_pref') {
+        const payload = msg.payload || {};
+        if (payload.columnKey != null || payload.openPortalOnClip != null) {
+          await setClipPrefs({
+            columnKey: payload.columnKey,
+            openPortalOnClip: payload.openPortalOnClip,
+          });
+        }
         const pref = await writeGuomuSyncPref({
-          providerId: (msg.payload && msg.payload.providerId) || undefined,
+          providerId: payload.providerId || undefined,
           preferExtension:
-            !msg.payload || msg.payload.preferExtension === undefined
-              ? true
-              : !!msg.payload.preferExtension,
+            payload.preferExtension === undefined ? true : !!payload.preferExtension,
+          columnKey: payload.columnKey,
+          openPortalOnClip: payload.openPortalOnClip,
         });
         return { id, ok: true, syncPref: pref };
       }
@@ -6327,7 +6968,30 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (type === 'clip_page') return { id, ...(await clipActivePage(msg.payload || {})) };
       if (type === 'clips_pending') return { id, ...(await clipsPending()) };
       if (type === 'clips_ack') return { id, ...(await clipsAck(msg.payload || {})) };
-      if (type === 'open_portal') return { id, ...(await openGuomuPortal()) };
+      if (type === 'bookmarks_export') {
+        return { id, ...(await bookmarksExport(msg.payload || {})) };
+      }
+      if (type === 'bookmarks_ack') {
+        return { id, ...(await bookmarksAck(msg.payload || {})) };
+      }
+      if (type === 'memory_export') {
+        return { id, ...(await memoryExport(msg.payload || {})) };
+      }
+      if (type === 'domains_inventory') {
+        return { id, ...(await domainsInventory()) };
+      }
+      if (type === 'domain_export') {
+        return { id, ...(await domainExport(msg.payload || {})) };
+      }
+      if (type === 'portal_identity') {
+        if (msg.payload && (msg.payload.userId || msg.payload.email || msg.payload.displayName)) {
+          return { id, ...(await savePortalIdentity(msg.payload || {})) };
+        }
+        return { id, ok: true, identity: await readPortalIdentity() };
+      }
+      if (type === 'open_portal') {
+        return { id, ...(await openGuomuPortal(msg.payload || {})) };
+      }
       if (type === 'clip_prefs') {
         if (msg.payload && (msg.payload.columns || msg.payload.columnKey != null || msg.payload.openPortalOnClip != null)) {
           return { id, ...(await setClipPrefs(msg.payload)) };

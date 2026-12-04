@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>Chrome / Edge extension</strong> · side panel for the current page · searchable local AI sessions · optional selection bar & FAB · Bilibili / YouTube / TED / Khan subtitle study rails
+  <strong>Chrome / Edge extension</strong> · remember what you read and asked with AI · searchable session memory · side panel · optional selection bar & FAB · Bilibili / YouTube / TED / Khan subtitle study rails
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@
 
 ### About / Topics
 
-Chrome / Edge side panel for the current page — local AI session search, optional selection tools, Bilibili / YouTube / TED / Khan subtitle study.
+Lookon: remember what you read and asked with AI — side panel, searchable session memory, optional selection tools, Bilibili / YouTube / TED / Khan subtitle study.
 
 `chrome-extension` · `edge-addon` · `browser-extension` · `manifest-v3` · `side-panel` · `chatgpt` · `gemini` · `kimi` · `bilibili` · `youtube` · `ted` · `productivity` · `local-first` · `ai`
 
@@ -52,7 +52,7 @@ Chrome / Edge side panel for the current page — local AI session search, optio
 
 ---
 
-**Lookon** helps you read the current page and find past AI chats. Summarize / key points / simplify / translate / follow-up; AI catalogs on chat sites; sessions and bookmarks stay on-device by default.
+**Lookon** helps you remember what you read and asked across web pages, AI chats, and local Agents — then find it again and keep going. Summarize / key points / simplify / translate / follow-up; AI catalogs on chat sites; **session memory** for cross-AI search, review, and follow-up. Sessions and bookmarks are saved locally by default (not synced to Lookon servers; cloud AIs still receive content under their own policies).
 
 <p align="center">
   <img src="docs/readme/manage-ai.gif" alt="Lookon · manage AI" width="720" />
@@ -67,7 +67,7 @@ Chrome / Edge side panel for the current page — local AI session search, optio
    Pick **Kilo** or **Pollinations** (no API key), or sign in to Kimi / WorkBuddy / Raccoon / OpenCode Zen; on Google Chrome you can use on-device Gemini Nano. Connect local Agent folders under Manage AI when you need them.
 
 3. **Use it**  
-   On any page: **Summarize** (`Alt+S`) or **Translate** (`Alt+T`). On supported chat sites: search local sessions and bookmark turns. On Bilibili / YouTube / TED / Khan: use the subtitle study rail.
+   On any page: **Summarize** (`Alt+S`) or **Translate** (`Alt+T`). Open **Session memory** in the side panel to search what you asked AI, review the local transcript or open the original chat, and ask a follow-up. On Bilibili / YouTube / TED / Khan: use the subtitle study rail.
 
 No Node required for daily use. Store installs keep working; this repo is for source, issues, and pre-store builds.
 

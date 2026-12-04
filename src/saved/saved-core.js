@@ -17,6 +17,7 @@
     { id: 'doubao', label: '\u8c46\u5305', icon: '\u8c46\u5305.png' },
     { id: 'yuanbao', label: '\u5143\u5b9d', icon: '\u5143\u5b9d.png' },
     { id: 'workbuddy', label: 'WorkBuddy', icon: 'workbuddy.png' },
+    { id: 'marvis', label: 'Marvis', icon: 'Marvis.png' },
     { id: 'minimax', label: 'MiniMax', icon: 'MiniMax.png' },
     { id: 'claude', label: 'Claude', icon: 'Claude.png' },
     { id: 'cursor', label: 'Cursor', icon: 'Cursor.png' },

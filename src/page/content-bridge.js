@@ -29,6 +29,12 @@
     clips_pending: 1,
     clips_ack: 1,
     clip_prefs: 1,
+    bookmarks_export: 1,
+    bookmarks_ack: 1,
+    memory_export: 1,
+    domains_inventory: 1,
+    domain_export: 1,
+    portal_identity: 1,
     set_provider: 1,
     raccoon_poll: 1,
     zen_poll: 1,
@@ -100,8 +106,32 @@
       if (result && result.url != null) out.url = result.url;
       if (result && result.chars != null) out.chars = result.chars;
       if (result && result.error) out.error = result.error;
+      if (result && result.code != null) out.code = result.code;
       if (result && result.clips) out.clips = result.clips;
+      if (result && result.bookmarks) out.bookmarks = result.bookmarks;
+      if (result && result.folders) out.folders = result.folders;
+      if (result && result.bundle != null) out.bundle = result.bundle;
+      if (result && result.domains) out.domains = result.domains;
+      if (result && result.groups) out.groups = result.groups;
+      if (result && result.domain != null) out.domain = result.domain;
+      if (result && result.syncPolicy != null) out.syncPolicy = result.syncPolicy;
+      if (result && result.destination != null) out.destination = result.destination;
+      if (result && result.metadata) out.metadata = result.metadata;
+      if (result && result.kind != null) out.kind = result.kind;
+      if (result && result.version != null && out.version == null) out.version = result.version;
+      if (result && result.note != null) out.note = result.note;
+      if (result && result.total != null) out.total = result.total;
+      if (result && result.totalAll != null) out.totalAll = result.totalAll;
+      if (result && result.totalConversations != null) out.totalConversations = result.totalConversations;
+      if (result && result.totalMessages != null) out.totalMessages = result.totalMessages;
+      if (result && result.exportedConversations != null) {
+        out.exportedConversations = result.exportedConversations;
+      }
+      if (result && result.exportedMessages != null) out.exportedMessages = result.exportedMessages;
+      if (result && result.truncated != null) out.truncated = !!result.truncated;
       if (result && result.pending != null) out.pending = result.pending;
+      if (result && result.syncedCount != null) out.syncedCount = result.syncedCount;
+      if (result && result.synced != null && result.syncedCount == null) out.synced = result.synced;
       if (result && result.removed != null) out.removed = result.removed;
       if (result && result.syncPref) out.syncPref = result.syncPref;
       if (result && result.prefs) out.prefs = result.prefs;
@@ -139,6 +169,12 @@
     if (action === 'clips_pending') return 'clips_pending';
     if (action === 'clips_ack') return 'clips_ack';
     if (action === 'clip_prefs') return 'clip_prefs';
+    if (action === 'bookmarks_export') return 'bookmarks_export';
+    if (action === 'bookmarks_ack') return 'bookmarks_ack';
+    if (action === 'memory_export') return 'memory_export';
+    if (action === 'domains_inventory') return 'domains_inventory';
+    if (action === 'domain_export') return 'domain_export';
+    if (action === 'portal_identity') return 'portal_identity';
     if (action === 'set_provider') return 'set_provider';
     if (action === 'raccoon_poll') return 'raccoon_poll';
     if (action === 'zen_poll') return 'zen_poll';
@@ -161,6 +197,12 @@
     clips_pending: 1,
     clips_ack: 1,
     clip_prefs: 1,
+    bookmarks_export: 1,
+    bookmarks_ack: 1,
+    memory_export: 1,
+    domains_inventory: 1,
+    domain_export: 1,
+    portal_identity: 1,
     set_provider: 1,
     raccoon_poll: 1,
     zen_poll: 1,
@@ -224,6 +266,9 @@
       return {
         providerId: data.providerId ? String(data.providerId) : undefined,
         preferExtension: data.preferExtension !== false,
+        columnKey: data.columnKey != null ? String(data.columnKey) : undefined,
+        openPortalOnClip:
+          data.openPortalOnClip === undefined ? undefined : !!data.openPortalOnClip,
         updatedAt: data.updatedAt || undefined,
       };
     }
@@ -252,6 +297,14 @@
     }
     if (type === 'warm_kimi') {
       return { forceSync: !!data.forceSync };
+    }
+    if (type === 'portal_identity') {
+      return {
+        userId: data.userId != null ? String(data.userId) : '',
+        email: data.email != null ? String(data.email) : '',
+        displayName: data.displayName != null ? String(data.displayName) : '',
+        avatarUrl: data.avatarUrl != null ? String(data.avatarUrl) : '',
+      };
     }
     return null;
   }
@@ -394,6 +447,9 @@
           payload = {
             providerId: data.providerId ? String(data.providerId) : undefined,
             preferExtension: data.preferExtension !== false,
+            columnKey: data.columnKey != null ? String(data.columnKey) : undefined,
+            openPortalOnClip:
+              data.openPortalOnClip === undefined ? undefined : !!data.openPortalOnClip,
             updatedAt: data.updatedAt || undefined,
           };
         } else if (type === 'clips_ack') {
@@ -401,6 +457,39 @@
             ids: Array.isArray(data.ids) ? data.ids : [],
             urls: Array.isArray(data.urls) ? data.urls : [],
             all: !!data.all,
+          };
+        } else if (type === 'bookmarks_export') {
+          payload = {
+            excludeSynced: data.excludeSynced !== false,
+          };
+        } else if (type === 'bookmarks_ack') {
+          payload = {
+            ids: Array.isArray(data.ids) ? data.ids : [],
+          };
+        } else if (type === 'memory_export') {
+          payload = {
+            maxConversations:
+              data.maxConversations != null ? Number(data.maxConversations) : undefined,
+            maxMessages: data.maxMessages != null ? Number(data.maxMessages) : undefined,
+            maxChars: data.maxChars != null ? Number(data.maxChars) : undefined,
+          };
+        } else if (type === 'domain_export') {
+          payload = {
+            domain: data.domain != null ? String(data.domain) : '',
+            excludeSynced: data.excludeSynced !== false,
+            maxConversations:
+              data.maxConversations != null ? Number(data.maxConversations) : undefined,
+            maxMessages: data.maxMessages != null ? Number(data.maxMessages) : undefined,
+            maxChars: data.maxChars != null ? Number(data.maxChars) : undefined,
+          };
+        } else if (type === 'domains_inventory') {
+          payload = {};
+        } else if (type === 'portal_identity') {
+          payload = {
+            userId: data.userId != null ? String(data.userId) : '',
+            email: data.email != null ? String(data.email) : '',
+            displayName: data.displayName != null ? String(data.displayName) : '',
+            avatarUrl: data.avatarUrl != null ? String(data.avatarUrl) : '',
           };
         } else if (type === 'clip_prefs') {
           payload = {

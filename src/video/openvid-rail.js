@@ -892,6 +892,52 @@
     return true;
   }
 
+  async function pushNotesToPortal() {
+    const key = notesVideoKey();
+    let notes = [];
+    try {
+      const data = await chrome.storage.local.get(NOTES_KEY);
+      const bag = data[NOTES_KEY] && typeof data[NOTES_KEY] === 'object' ? data[NOTES_KEY] : {};
+      notes = Array.isArray(bag[key]) ? bag[key] : [];
+    } catch {
+      notes = [];
+    }
+    if (!notes.length) {
+      flashToast(L('noNotes') || '暂无笔记');
+      return false;
+    }
+    const title = document.title.replace(/\s*[-–—|].*$/, '') || pageKey() || 'openvid';
+    const Exp = globalThis.LookonExport;
+    const body = Exp
+      ? Exp.formatSubtitleNotesMarkdown({ title, url: location.href, notes })
+      : notes.map((n) => `[${ts(n.t)}] ${n.text}`).join('\n');
+    try {
+      const res = await chrome.runtime.sendMessage({
+        type: 'clip_page',
+        payload: {
+          kind: 'subtitle_note',
+          mode: 'summary',
+          title,
+          url: location.href,
+          summary: String(notes[0]?.text || '').slice(0, 200),
+          body,
+          notes,
+          sourceMeta: { platform: 'openvid', pageKey: pageKey() },
+          openPortal: false,
+        },
+      });
+      if (!res || !res.ok) {
+        flashToast(L('clipPortalFail') || '推送失败');
+        return false;
+      }
+      flashToast(L('clipPortalOk') || `已入队（待同步 ${res.pending || 1}）`);
+      return true;
+    } catch {
+      flashToast(L('clipPortalFail') || '推送失败');
+      return false;
+    }
+  }
+
   function safeExportStem(name) {
     return String(name || 'subtitles')
       .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '')
@@ -1030,6 +1076,8 @@
           <legend>${L('exportFmt')}</legend>
           <label><input type="radio" name="lookonExportFmt" value="srt" checked /> SRT</label>
           <label><input type="radio" name="lookonExportFmt" value="txt" /> TXT</label>
+          <label><input type="radio" name="lookonExportFmt" value="md" /> MD</label>
+          <label><input type="radio" name="lookonExportFmt" value="notes" /> ${L('exportNotes') || '笔记 MD'}</label>
         </fieldset>
         <fieldset class="tip-export-where">
           <legend>${L('exportWhere')}</legend>
@@ -1054,22 +1102,80 @@
     });
     pop.querySelector('[data-act="save"]')?.addEventListener('click', async (e) => {
       e.preventDefault();
-      const kind =
+      const fmt =
         /** @type {HTMLInputElement|null} */ (pop.querySelector('input[name="lookonExportFmt"]:checked'))
-          ?.value === 'txt'
-          ? 'txt'
-          : 'srt';
+          ?.value || 'srt';
       const where =
         /** @type {HTMLInputElement|null} */ (pop.querySelector('input[name="lookonExportWhere"]:checked'))
           ?.value || 'download';
       const name =
         /** @type {HTMLInputElement|null} */ (pop.querySelector('.tip-export-name input'))?.value ||
         defaultName;
-      if (where === 'clipboard') await runExportClipboard(kind);
-      else await runExportDownload(kind, name);
+      if (fmt === 'md' || fmt === 'notes') {
+        await runLookonMdExport(fmt, name, where);
+      } else if (where === 'clipboard') await runExportClipboard(fmt === 'txt' ? 'txt' : 'srt');
+      else await runExportDownload(fmt === 'txt' ? 'txt' : 'srt', name);
       closeExportPop();
     });
     tipEl.appendChild(pop);
+  }
+
+  async function runLookonMdExport(fmt, filename, where) {
+    const Exp = globalThis.LookonExport;
+    if (!Exp) {
+      flashToast(L('noExport'));
+      return false;
+    }
+    let body = '';
+    const title = document.title.replace(/\s*[-–—|].*$/, '') || pageKey() || 'openvid';
+    if (fmt === 'notes') {
+      let notes = [];
+      try {
+        const key = notesVideoKey();
+        const data = await chrome.storage.local.get(NOTES_KEY);
+        const bag = data[NOTES_KEY] && typeof data[NOTES_KEY] === 'object' ? data[NOTES_KEY] : {};
+        notes = Array.isArray(bag[key]) ? bag[key] : [];
+      } catch {
+        notes = [];
+      }
+      if (!notes.length) {
+        flashToast(L('noNotes') || '暂无笔记');
+        return false;
+      }
+      body = Exp.formatSubtitleNotesMarkdown({
+        title,
+        url: location.href,
+        notes,
+      });
+    } else {
+      const txt = segmentsExportBody('txt');
+      if (!txt) {
+        flashToast(L('noExport'));
+        return false;
+      }
+      body = Exp.formatClipMarkdown({
+        title,
+        url: location.href,
+        kind: 'page_summary',
+        body: txt,
+        summary: clip(title, 120),
+      });
+    }
+    const stem = safeExportStem(filename || title);
+    const name = stem.toLowerCase().endsWith('.md') ? stem : `${stem}.md`;
+    if (where === 'clipboard') {
+      try {
+        await navigator.clipboard.writeText(body);
+        flashToast(L('copiedClip'));
+        return true;
+      } catch {
+        flashToast(L('copyFail'));
+        return false;
+      }
+    }
+    Exp.downloadText(name, body, 'text/markdown;charset=utf-8');
+    flashToast(L('downloadStarted'));
+    return true;
   }
 
   function paintSearchSummary() {
@@ -2467,6 +2573,9 @@
     exportRow.append(
       mkTool(L('exportSubs'), '', 'export', () => {
         openExportPop();
+      }),
+      mkTool(L('clipPortal') || '推送到过目', '', '', () => {
+        pushNotesToPortal().catch(() => flashToast(L('clipPortalFail') || '推送失败'));
       }),
     );
     const headTop = document.createElement('div');

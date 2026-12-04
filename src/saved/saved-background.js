@@ -24,6 +24,7 @@ import {
   exportMemoryBundle,
   patchMemoryMessage,
   summarizeMemoryStats,
+  ensureMemoryIndex,
 } from './saved-memory-store.js';
 import { claudeApiToPayload, filterSummariesNeedingFetch } from './saved-claude-api.js';
 import {
@@ -3128,6 +3129,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         source: msg.source || '',
         query: msg.query || '',
       });
+      // Warm inverted index in background so first keyword search stays snappy.
+      ensureMemoryIndex().catch(() => {});
       return { conversations };
     }
     if (msg.type === 'saved:memoryStats') {
@@ -3151,6 +3154,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return searchMemory(msg.query || '', {
         platform: msg.platform || '',
         source: msg.source || '',
+        limit: msg.limit || 100,
       });
     }
     if (msg.type === 'saved:memoryDelete') {

@@ -2012,6 +2012,31 @@
         display: block; font-size: 13px; font-weight: 600; color: var(--ink); line-height: 1.4;
       }
       .pref-toggle .pref-hint { margin: 6px 0 0; }
+      .portal-account-chip {
+        display: flex; align-items: center; gap: 10px;
+        margin: 10px 0 0; padding: 10px 12px;
+        border: 1px solid var(--line); border-radius: 12px;
+        background: var(--card);
+      }
+      .portal-account-chip[hidden] { display: none !important; }
+      .portal-account-avatar {
+        width: 36px; height: 36px; border-radius: 50%;
+        background: var(--line); color: var(--muted, #71717a);
+        display: flex; align-items: center; justify-content: center;
+        overflow: hidden; flex: none; font-size: 13px; font-weight: 600;
+      }
+      .portal-account-avatar img {
+        width: 100%; height: 100%; object-fit: cover; display: block;
+      }
+      .portal-account-meta { min-width: 0; flex: 1; }
+      .portal-account-name {
+        font-size: 13px; font-weight: 600; color: var(--ink);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .portal-account-email {
+        margin-top: 2px; font-size: 11px; color: var(--muted, #71717a);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
       .pref-adv {
         margin: 0;
         border: 1px solid var(--line, #e5e5e5);
@@ -3919,7 +3944,7 @@
           <div class="plus-flyout-right" id="plusFlyoutRight"></div>
         </div>
         <div class="ask-tools">
-          <button type="button" class="icon-btn" id="btnSaved" title="对话" aria-label="对话" data-entry-icon="lookon" data-agent-family="">
+          <button type="button" class="icon-btn" id="btnSaved" title="会话记忆" aria-label="会话记忆" data-entry-icon="lookon" data-agent-family="">
             <img class="saved-entry-ico is-lookon" src="icons/icon48.png" alt="" draggable="false" />
           </button>
           <button type="button" class="icon-btn" id="btnPlus" title="添加引用" aria-label="添加" data-i18n-title="plusMenuTitle" data-i18n-aria="plusMenuTitle" aria-haspopup="dialog" aria-expanded="false">
@@ -4035,10 +4060,15 @@
           <button type="button" class="check-item is-on" data-clip-mode="summary"><span class="dot"></span><span class="meta"><span class="name">本页摘要</span><span class="hint">标题 + 短摘+ 链接</span></span></button>
           <button type="button" class="check-item" data-clip-mode="link"><span class="dot"></span><span class="meta"><span class="name">仅链接（含标题）</span><span class="hint">不抽取正</span></span></button>
         </div>
-        <p class="sheet-note" id="clipLoginHint">未登录过目时先存本地队列；打开 my.onetone.app 登录后自动入库</p>
+        <p class="sheet-note" id="clipLoginHint">未登录过目时先存本地队列；打开 my.onetone.app 登录后自动入库（过目站账号 ≠ 扩展 AI 通道）</p>
         <div class="lane-acts">
           <button type="button" class="primary" id="btnClipConfirm">确认收藏</button>
-          <button type="button" class="ghost" id="btnClipRegister">去过目登</button>
+          <button type="button" class="ghost" id="btnClipRegister">去过目登录</button>
+        </div>
+        <div class="lane-acts" style="margin-top:8px">
+          <button type="button" class="ghost" id="btnClipExportMd" data-i18n="exportedMd">导出 MD</button>
+          <button type="button" class="ghost" id="btnClipExportJson">导出 JSON</button>
+          <button type="button" class="ghost" id="btnClipExportObsidian">Obsidian</button>
         </div>
       </div>
     </div>
@@ -4284,11 +4314,24 @@
             <label class="pref-toggle" for="chkPortalIntegration">
               <input type="checkbox" id="chkPortalIntegration" />
               <span class="pref-toggle-body">
-                <span class="pref-toggle-title" data-i18n="portalTitle">过目站联</span>
+                <span class="pref-toggle-title" data-i18n="portalTitle">过目站联动</span>
                 <span class="pref-hint" id="portalIntegrationHint" data-i18n="portalHint">想把文章收藏进过目网站时再开。打开Chrome 会问是否允许 my.onetone.app</span>
               </span>
             </label>
-            <div id="portalIntegrationPrefs" hidden></div>
+            <div id="portalAccountChip" class="portal-account-chip" hidden>
+              <div class="portal-account-avatar" id="portalAccountAvatar" aria-hidden="true">过</div>
+              <div class="portal-account-meta">
+                <div class="portal-account-name" id="portalAccountName">—</div>
+                <div class="portal-account-email" id="portalAccountEmail"></div>
+              </div>
+            </div>
+            <div id="portalIntegrationPrefs" class="pref-row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
+              <button type="button" class="primary" id="btnPortalAccount" data-i18n="portalAccountBtn">登录 / 注册过目站账号</button>
+              <button type="button" class="ghost" id="btnPortalSync" data-i18n="portalSyncBtn">打开同步页</button>
+            </div>
+            <p class="pref-hint" id="portalAccountHint" data-i18n="portalAccountHint" style="margin-top:8px">
+              过目站网络账号在官网注册登录；与扩展 AI 通道账号相互独立。开启联动后，已登录官网的数据写入该账号。
+            </p>
           </div>
             </div>
             <div class="pref-page" data-pref-page="ui" hidden>
@@ -4644,6 +4687,7 @@
                 <input type="file" id="savedQwenFiles" accept=".jsonl,application/jsonl,text/plain" multiple hidden />
                 <input type="file" id="savedCursorFiles" accept=".jsonl,application/jsonl,text/plain" multiple hidden />
                 <input type="file" id="savedCodebuddyFiles" accept=".jsonl,application/jsonl,text/plain" multiple hidden />
+                <input type="file" id="savedMarvisFiles" accept=".db,.sqlite,.sqlite3,.jsonl,application/x-sqlite3,application/octet-stream,application/jsonl,text/plain" multiple hidden />
                 <input type="file" id="savedCustomFiles" accept=".jsonl,.zst,.jsonl.zst,.jsonl.zstd,application/jsonl,application/zstd,text/plain" multiple hidden />
                 <div class="saved-source-picker" id="savedSourcePicker" hidden>
                   <div class="saved-source-picker-sheet" role="dialog" aria-modal="true" aria-labelledby="savedSourcePickerTitle">
@@ -4816,10 +4860,11 @@
           </button>
         </div>
         <div class="saved-body">
-          <div class="saved-mode-row" id="savedModeRow" role="tablist" aria-label="会话与收藏">
-            <button type="button" class="saved-mode is-on" id="btnSavedModeMemory" data-mode="memory" role="tab" aria-selected="true">会话</button>
+          <div class="saved-mode-row" id="savedModeRow" role="tablist" aria-label="会话记忆与收藏">
+            <button type="button" class="saved-mode is-on" id="btnSavedModeMemory" data-mode="memory" role="tab" aria-selected="true">记忆</button>
             <button type="button" class="saved-mode" id="btnSavedModeBookmarks" data-mode="bookmarks" role="tab" aria-selected="false">收藏</button>
           </div>
+          <p class="saved-storage-hint" id="savedStorageHint" hidden></p>
           <div class="saved-agent-tabs" id="savedAgentTabs" role="tablist" aria-label="产品筛选"></div>
           <div class="saved-search-row">
             <input type="search" class="hist-search" id="savedSearch" autocomplete="off" />

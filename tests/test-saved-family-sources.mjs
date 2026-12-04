@@ -27,8 +27,21 @@ assert.equal(WEB_AGENT_REGISTRY.bilibili.icon, 'bilibili');
 assert.equal(WEB_AGENT_REGISTRY.ted.icon, 'ted');
 assert.equal(WEB_AGENT_REGISTRY.khan.icon, 'khan');
 assert.deepEqual(FAMILY_LOCAL_SOURCE_TYPES.claude, ['claude']);
+assert.deepEqual(FAMILY_LOCAL_SOURCE_TYPES.marvis, ['marvis']);
 assert.equal(familyForLocalType('claude'), 'claude');
+assert.equal(familyForLocalType('marvis'), 'marvis');
 assert.ok(LOCAL_ONLY_FAMILIES.has('cursor'));
+assert.ok(LOCAL_ONLY_FAMILIES.has('marvis'));
+assert.ok(LOCAL_CONNECT_RETIRED.has('marvis'));
+{
+  const view = buildFamilySourcesView({
+    memorySources: [],
+    conversations: [],
+    visitedAgents: [],
+    pinnedAgents: [],
+  });
+  assert.ok(!view.catalog.some((r) => r.family === 'marvis'), 'Marvis must leave 添加 AI');
+}
 assert.ok(LOCAL_CONNECT_RETIRED.has('cursor'));
 assert.ok(LOCAL_CONNECT_RETIRED.has('codebuddy'));
 assert.equal(familyForLocalType('codex'), 'chatgpt');

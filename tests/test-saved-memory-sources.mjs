@@ -20,12 +20,13 @@ import vm from 'node:vm';
 assert.equal(defaultSourceId('codex'), 'source-codex');
 assert.ok(defaultSourceId('custom').startsWith('source-custom-'));
 assert.equal(getSourceAdapter('workbuddy')?.pathHintDisplay, '~/.workbuddy/projects');
-assert.equal(BUILTIN_SOURCE_TYPES.length, 8);
-// Cursor / CodeBuddy stay parseable but are not offered in 添加 AI.
+assert.equal(BUILTIN_SOURCE_TYPES.length, 9);
+// Cursor / CodeBuddy / Marvis stay parseable but are not offered in 添加 AI.
 assert.equal(listAddableAdapters().length, 7);
 assert.ok(!listAddableAdapters().some((a) => a.id === 'cursor'));
 assert.ok(!listAddableAdapters().some((a) => a.id === 'codebuddy'));
 assert.ok(listAddableAdapters().some((a) => a.id === 'claude'));
+assert.ok(!listAddableAdapters().some((a) => a.id === 'marvis'));
 assert.equal(getSourceAdapter('claude')?.pathHintDisplay, '~/.claude/projects');
 assert.ok(BUILTIN_SOURCE_TYPES.includes('claude'));
 assert.equal(isRetiredSourceType('claude'), false);
@@ -47,6 +48,9 @@ assert.equal(
 assert.equal(getSourceAdapter('cursor')?.pathHintDisplay, '~/.cursor/projects');
 assert.equal(getSourceAdapter('codebuddy')?.pathHintDisplay, '~/.codebuddy/projects');
 assert.equal(getSourceAdapter('qwen')?.pathHintDisplay, '~/.qwen/projects/*/chats');
+assert.equal(getSourceAdapter('marvis')?.pathHint, '%USERPROFILE%\\Desktop\\marvis_qa_export');
+assert.match(getSourceAdapter('marvis')?.pathHintDisplay || '', /marvis_qa\.jsonl|data\.db/i);
+assert.ok(BUILTIN_SOURCE_TYPES.includes('marvis'));
 
 const row = normalizeSource({
   type: 'codex',
