@@ -20,7 +20,7 @@
   <img src="https://img.shields.io/badge/Chrome-88%2B-4285F4?logo=googlechrome&logoColor=white" alt="Chrome 88+" />
   <img src="https://img.shields.io/badge/Edge-Chromium-0078D7?logo=microsoftedge&logoColor=white" alt="Edge Chromium" />
   <img src="https://img.shields.io/badge/Manifest-V3-34A853" alt="Manifest V3" />
-  <img src="https://img.shields.io/badge/UI-zh%20%7C%20zh%2DTW%20%7C%20en%20%7C%20ja%20%7C%20ko%20%7C%20es%20%7C%20ru-0ea5e9" alt="UI languages" />
+  <img src="https://img.shields.io/static/v1?label=UI&message=zh%20%7C%20zh-TW%20%7C%20en%20%7C%20ja%20%7C%20ko%20%7C%20es%20%7C%20ru&color=0ea5e9" alt="UI languages" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-1f6feb" alt="Apache-2.0" /></a>
 </p>
 
