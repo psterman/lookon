@@ -4,14 +4,40 @@
   <img src="docs/readme/cover.png" alt="过目 · 让灵感，值得被记住" width="880" />
 </p>
 
-Chrome / Edge 扩展。侧栏读当前页；对话站可搜本机会话；可选划词与悬浮球；B 站 / YouTube 字幕学习轨。
+<p align="center">
+  <strong>Chrome / Edge 扩展</strong> · 侧栏读当前页 · 本机会话可搜 · 可选划词与悬浮球 · B 站 / YouTube 字幕学习轨
+</p>
+
+<p align="center">
+  <a href="https://x.com/stolenothers"><img src="https://img.shields.io/badge/X-%40stolenothers-000000?style=for-the-badge&logo=x&logoColor=white" alt="Follow @stolenothers on X" /></a>
+  &nbsp;
+  <a href="https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh"><img src="https://img.shields.io/badge/Install-Chrome%20Web%20Store-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Install from Chrome Web Store" /></a>
+  &nbsp;
+  <a href="https://github.com/psterman/lookon/archive/refs/heads/main.zip"><img src="https://img.shields.io/badge/Download-Source%20ZIP-181717?style=for-the-badge&logo=github&logoColor=white" alt="Download source ZIP" /></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Chrome-88%2B-4285F4?logo=googlechrome&logoColor=white" alt="Chrome 88+" />
+  <img src="https://img.shields.io/badge/Edge-Chromium-0078D7?logo=microsoftedge&logoColor=white" alt="Edge Chromium" />
+  <img src="https://img.shields.io/badge/Manifest-V3-34A853" alt="Manifest V3" />
+  <img src="https://img.shields.io/badge/UI-zh%20%7C%20zh%2DTW%20%7C%20en%20%7C%20ja%20%7C%20ko%20%7C%20es%20%7C%20ru-0ea5e9" alt="UI languages" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-1f6feb" alt="Apache-2.0" /></a>
+</p>
 
 **界面语言（与扩展设置一致，可切换显示）：** 简体中文 · 繁體中文 · English · 日本語 · 한국어 · Español · Русский
 
+### GitHub 数据
+
+| Stars | Forks | Issues | 最近提交 | 源码包 |
+| :---: | :---: | :---: | :---: | :---: |
+| [![Stars](https://img.shields.io/github/stars/psterman/lookon?style=flat&logo=github)](https://github.com/psterman/lookon/stargazers) | [![Forks](https://img.shields.io/github/forks/psterman/lookon?style=flat&logo=github)](https://github.com/psterman/lookon/network/members) | [![Issues](https://img.shields.io/github/issues/psterman/lookon?style=flat)](https://github.com/psterman/lookon/issues) | [![Last commit](https://img.shields.io/github/last-commit/psterman/lookon?style=flat)](https://github.com/psterman/lookon/commits/main) | [![Repo size](https://img.shields.io/github/repo-size/psterman/lookon?style=flat)](https://github.com/psterman/lookon/archive/refs/heads/main.zip) |
+
 | | |
 |---|---|
-| 版本 | `0.11.37`（`manifest.json`） |
+| 版本 | `0.11.38`（`manifest.json`） |
 | 仓库 | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
+| 关注 | [X @stolenothers](https://x.com/stolenothers) |
+| 安装 | [Chrome 应用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [源码 ZIP](https://github.com/psterman/lookon/archive/refs/heads/main.zip) · Edge 可加载已解压扩展 |
 | 更新 | [CHANGELOG.md](./CHANGELOG.md) |
 | 隐私 | https://www.onetone.app/lookon-privacy.html |
 | 许可 | [Apache-2.0](./LICENSE) · 第三方与商标见 [NOTICE](./NOTICE) |
