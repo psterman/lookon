@@ -2,6 +2,19 @@
 
 格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本号与 `manifest.json` 对齐。
 
+## [0.11.38] — 2026-12-04
+
+### 新增 / 增强
+
+- TED / Khan Academy：与 B站 / YouTube 同级接入（品牌图标、平台识别、字幕学习轨、归档 platform）
+- README 恢复多语言锚点切换（简 / 繁 / en / ja / ko / es / ru）；西班牙国旗改用圆形 SVG（含徽标，circle-flags）
+
+### 维护
+
+- 源码按域整理到 `src/`（`page` / `saved` / `video` / `providers` / `i18n` / `ui` / `shared`）
+- Node 单测迁入 `tests/`，提供可筛选的 `scripts/run-tests.mjs`；商店打包跳过 `tests/`
+- 版本 `0.11.38`（Chrome 商店包）
+
 ## [0.11.37] — 2026-12-03
 
 ### 新增 / 增强

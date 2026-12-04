@@ -26,18 +26,25 @@
 
 **界面语言（与扩展设置一致，可切换显示）：** [简体中文](#zh) · [繁體中文](#zh-tw) · [English](#en) · [日本語](#ja) · [한국어](#ko) · [Español](#es) · [Русский](#ru)
 
+### About / Topics
+
+Chrome / Edge side panel for the current page — local AI session search, optional selection tools, Bilibili / YouTube / TED / Khan subtitle study.  
+过目：侧栏读当前页，本机会话可搜，可选划词与悬浮球；B站 / YouTube / TED / Khan 字幕学习轨。
+
+`chrome-extension` · `edge-addon` · `browser-extension` · `manifest-v3` · `side-panel` · `chatgpt` · `gemini` · `kimi` · `bilibili` · `youtube` · `ted` · `productivity` · `local-first` · `ai`
+
 ### GitHub 数据
 
-| Stars | Forks | Issues | 最近提交 | 源码包 |
-| :---: | :---: | :---: | :---: | :---: |
-| [![Stars](https://img.shields.io/github/stars/psterman/lookon?style=flat&logo=github)](https://github.com/psterman/lookon/stargazers) | [![Forks](https://img.shields.io/github/forks/psterman/lookon?style=flat&logo=github)](https://github.com/psterman/lookon/network/members) | [![Issues](https://img.shields.io/github/issues/psterman/lookon?style=flat)](https://github.com/psterman/lookon/issues) | [![Last commit](https://img.shields.io/github/last-commit/psterman/lookon?style=flat)](https://github.com/psterman/lookon/commits/main) | [![Repo size](https://img.shields.io/github/repo-size/psterman/lookon?style=flat)](https://github.com/psterman/lookon/archive/refs/heads/main.zip) |
+| Stars | Forks | Issues | Releases | 最近提交 | 源码包 |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| [![Stars](https://img.shields.io/github/stars/psterman/lookon?style=flat&logo=github)](https://github.com/psterman/lookon/stargazers) | [![Forks](https://img.shields.io/github/forks/psterman/lookon?style=flat&logo=github)](https://github.com/psterman/lookon/network/members) | [![Issues](https://img.shields.io/github/issues/psterman/lookon?style=flat)](https://github.com/psterman/lookon/issues) | [![Releases](https://img.shields.io/github/v/release/psterman/lookon?style=flat&include_prereleases&sort=semver)](https://github.com/psterman/lookon/releases) | [![Last commit](https://img.shields.io/github/last-commit/psterman/lookon?style=flat)](https://github.com/psterman/lookon/commits/main) | [![Repo size](https://img.shields.io/github/repo-size/psterman/lookon?style=flat)](https://github.com/psterman/lookon/archive/refs/heads/main.zip) |
 
 | | |
 |---|---|
-| 版本 | `0.11.38`（`manifest.json`） |
+| 版本 | `0.11.38`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
 | 仓库 | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | 关注 | [X @stolenothers](https://x.com/stolenothers) |
-| 安装 | [Chrome 应用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [源码 ZIP](https://github.com/psterman/lookon/archive/refs/heads/main.zip) · Edge 可加载已解压扩展 |
+| 安装 | [Chrome 应用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · [源码 ZIP](https://github.com/psterman/lookon/archive/refs/heads/main.zip) · Edge 可加载已解压扩展 |
 | 更新 | [CHANGELOG.md](./CHANGELOG.md) |
 | 隐私 | https://www.onetone.app/lookon-privacy.html |
 | 许可 | [Apache-2.0](./LICENSE) · 第三方与商标见 [NOTICE](./NOTICE) |
