@@ -1,0 +1,47 @@
+# Lookon · 过目
+
+<p align="center">
+  <img src="docs/readme/cover.png" alt="Lookon" width="880" />
+</p>
+
+<p align="center">
+  <strong>Расширение Chrome / Edge</strong> · боковая панель текущей страницы · локальный поиск по AI-чатам · опциональная панель выделения / FAB · субтитры на Bilibili / YouTube / TED / Khan
+</p>
+
+<p align="center">
+  <strong>Languages</strong><br />
+  <a href="./README.md">简体中文</a> ·
+  <a href="./README.zh-TW.md">繁體中文</a> ·
+  <a href="./README.en.md">English</a> ·
+  <a href="./README.ja.md">日本語</a> ·
+  <a href="./README.ko.md">한국어</a> ·
+  <a href="./README.es.md">Español</a> ·
+  <a href="./README.ru.md">Русский</a>
+</p>
+
+| | |
+|---|---|
+| Версия | `0.11.38` · [Releases](https://github.com/psterman/lookon/releases) |
+| Установка | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
+| Конфиденциальность | https://www.onetone.app/lookon-privacy.html |
+| Лицензия | [Apache-2.0](./LICENSE) |
+
+---
+
+**Lookon** — расширение Chrome / Edge: боковая панель, локальный поиск по AI-чатам и дорожка субтитров на Bilibili / YouTube / TED / Khan.
+
+<p align="center">
+  <img src="docs/readme/manage-ai.gif" alt="Lookon · manage AI" width="720" />
+</p>
+
+### Три шага
+
+1. ZIP / `git clone` → загрузить распакованное → `Alt+K`  
+2. Включить **Kilo** / **Pollinations** (или войти / подключить локальный Agent)  
+3. **Суммировать** (`Alt+S`). Субтитры — на поддерживаемых видеостраницах
+
+### Конфиденциальность
+
+Нет своего сервера вывода и аналитики; чаты по умолчанию на устройстве. Облачные каналы получают текст только когда вы действуете. https://www.onetone.app/lookon-privacy.html
+
+Подробнее: [English](./README.en.md) / [简体中文](./README.md)

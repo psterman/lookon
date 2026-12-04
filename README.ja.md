@@ -1,0 +1,47 @@
+# Lookon（过目）
+
+<p align="center">
+  <img src="docs/readme/cover.png" alt="Lookon" width="880" />
+</p>
+
+<p align="center">
+  <strong>Chrome / Edge 拡張機能</strong> · サイドパネルで今のページを読む · ローカルに残した AI 会話を検索 · 任意の選択バー／FAB · Bilibili / YouTube / TED / Khan の字幕レール
+</p>
+
+<p align="center">
+  <strong>Languages</strong><br />
+  <a href="./README.md">简体中文</a> ·
+  <a href="./README.zh-TW.md">繁體中文</a> ·
+  <a href="./README.en.md">English</a> ·
+  <a href="./README.ja.md">日本語</a> ·
+  <a href="./README.ko.md">한국어</a> ·
+  <a href="./README.es.md">Español</a> ·
+  <a href="./README.ru.md">Русский</a>
+</p>
+
+| | |
+|---|---|
+| バージョン | `0.11.38` · [Releases](https://github.com/psterman/lookon/releases) |
+| インストール | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
+| プライバシー | https://www.onetone.app/lookon-privacy.html |
+| ライセンス | [Apache-2.0](./LICENSE) |
+
+---
+
+**Lookon（过目）** は、今見ているページの要約・翻訳・質問と、対応する AI チャットサイトでのローカル会話検索をまとめた拡張機能です。
+
+<p align="center">
+  <img src="docs/readme/manage-ai.gif" alt="Lookon · manage AI" width="720" />
+</p>
+
+### 三つの手順
+
+1. ZIP / `git clone` → パッケージ化されていない拡張機能を読み込む（`manifest.json` があるルート）→ `Alt+K`  
+2. **Kilo** / **Pollinations** を有効化（またはログイン／ローカル Agent 接続）  
+3. ページで **要約**（`Alt+S`）。字幕レールは Bilibili / YouTube / TED / Khan で利用可能
+
+### プライバシー
+
+独自の推論サーバなし・計測なし。会話とブックマークは原則端末内。クラウド通道は操作したときだけ本文を受け取ります。方針：https://www.onetone.app/lookon-privacy.html
+
+詳細は [English](./README.en.md) / [简体中文](./README.md) を参照してください。
