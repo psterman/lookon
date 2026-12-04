@@ -21,7 +21,7 @@ import {
   SEL_BAR_DENY_KEY,
   SEL_BAR_LAYOUT_KEY,
   SEL_BAR_DEFAULT_LAYOUT,
-} from '../selection-ask-core.js';
+} from '../src/page/selection-ask-core.js';
 
 assert.equal(PENDING_ASK_KEY, 'lookon_pending_ask');
 assert.equal(SELECTION_BAR_PREF_KEY, 'lookon_selection_bar');

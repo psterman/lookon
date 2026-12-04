@@ -8,8 +8,8 @@ import {
   isGoogleChromeBrowser,
   chromeAiLaneVisibility,
   applyChromeAiLane,
-} from '../chrome-ai-gate.js';
-import { listProviders, providerById } from '../providers.js';
+} from '../src/providers/chrome-ai-gate.js';
+import { listProviders, providerById } from '../src/providers/providers.js';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -101,8 +101,8 @@ assert.equal(shown.find((p) => p.id === 'chrome_ai').unsupported, undefined);
 
 // Wiring smoke
 const bg = readFileSync(join(dir, 'background.js'), 'utf8');
-const sp = readFileSync(join(dir, 'sidepanel.js'), 'utf8');
-const auth = readFileSync(join(dir, 'i18n-auth-extra.js'), 'utf8');
+const sp = readFileSync(join(dir, 'src/ui/sidepanel.js'), 'utf8');
+const auth = readFileSync(join(dir, 'src/i18n/i18n-auth-extra.js'), 'utf8');
 assert.match(bg, /chrome-ai-gate\.js/);
 assert.match(bg, /chromeAiGate:/);
 assert.match(bg, /applyChromeAiLane/);

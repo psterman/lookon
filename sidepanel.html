@@ -917,23 +917,23 @@
         display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
       }
       .lang-flag {
-        appearance: none; border: 0; width: 36px; height: 36px; padding: 0;
+        appearance: none; border: 0; width: 28px; height: 28px; padding: 0;
         border-radius: 50%; cursor: pointer;
         display: grid; place-items: center;
-        font-size: 18px; line-height: 1;
-        background: var(--surface-2);
+        overflow: hidden;
+        background: transparent;
         box-shadow: inset 0 0 0 1px var(--line);
       }
-      .lang-flag.is-glyph {
-        font-size: 13px; font-weight: 700; letter-spacing: 0;
-        color: var(--ink);
+      .lang-flag svg,
+      .lang-flag img {
+        display: block; width: 100%; height: 100%;
+        border-radius: 50%;
+        object-fit: cover;
       }
-      .lang-flag:hover { background: var(--accent-soft); }
+      .lang-flag:hover { filter: brightness(1.06); }
       .lang-flag.is-on {
-        background: var(--accent-soft);
         box-shadow: inset 0 0 0 2px var(--accent);
       }
-      .lang-flag.is-glyph.is-on { color: var(--accent); }
       .icon-btn.is-on {
         color: var(--accent); background: var(--accent-soft);
       }
@@ -2284,6 +2284,17 @@
       }
       .pfab-ball svg { display: block; width: 40px; height: 40px; }
       .pfab-ball.is-press { transform: scale(.92); }
+      .pfab-ball.is-hold::after {
+        content: ''; position: absolute; inset: -5px; border-radius: 999px; pointer-events: none;
+        border: 2px solid rgba(34,197,94,.2);
+        box-shadow: 0 0 0 0 rgba(34,197,94,.35);
+        animation: pfab-hold-ring .52s ease-out forwards;
+      }
+      @keyframes pfab-hold-ring {
+        0% { transform: scale(.92); opacity: .35; box-shadow: 0 0 0 0 rgba(34,197,94,.4); }
+        70% { transform: scale(1.08); opacity: 1; box-shadow: 0 0 0 6px rgba(34,197,94,.12); }
+        100% { transform: scale(1.12); opacity: .85; box-shadow: 0 0 0 8px rgba(34,197,94,0); }
+      }
       .pfab-menu {
         display: none; position: absolute; bottom: 48px; right: 0; left: auto;
         flex-direction: column; gap: 2px; padding: 6px; border-radius: 16px;
@@ -2303,9 +2314,20 @@
         display: flex;
         animation: pfab-menu-in .22s cubic-bezier(.22,1,.36,1);
       }
+      .pfab-menu.is-on > span {
+        animation: pfab-command-in .24s both cubic-bezier(.22,1,.36,1);
+        animation-delay: calc(var(--pfab-i, 0) * 20ms);
+      }
       .pfab-menu span {
         display: block; border-radius: 10px; padding: 8px 10px;
         background: transparent; color: #edf2ed; white-space: nowrap;
+        transition: background .16s ease, color .16s ease;
+      }
+      .pfab-menu span.is-hi {
+        background: rgba(97,200,142,.18); color: #fff;
+      }
+      html[data-theme="light"] .pfab-menu span.is-hi {
+        background: rgba(22,163,74,.12); color: #15803d;
       }
       html[data-theme="light"] .pfab-menu span {
         background: transparent; color: #172019;
@@ -2324,19 +2346,35 @@
       html[data-theme="light"] .pfab-menu span.is-plus {
         color: #667067; background: rgba(238,241,236,.9);
       }
+      html[data-theme="light"] .pfab-menu span.is-plus.is-hi {
+        color: #15803d; background: rgba(22,163,74,.12);
+      }
       @keyframes pfab-menu-in {
         from { opacity: 0; transform: translateY(6px) scale(.96); }
         to { opacity: 1; transform: none; }
       }
+      @keyframes pfab-command-in {
+        from { opacity: 0; transform: translateX(6px); }
+        to { opacity: 1; transform: none; }
+      }
       .pfab-cursor {
-        position: absolute; width: 14px; height: 18px; left: 40%; top: 58%;
+        position: absolute; width: 14px; height: 18px; left: 40%; top: 70%;
         opacity: 0; pointer-events: none; z-index: 5;
+        /* Scale from the arrow tip so press-shrink doesn't lift the tip off the ball. */
+        transform-origin: 1.2px 1.2px;
         filter: drop-shadow(0 1px 1px rgba(0,0,0,.35));
         transition: left .45s cubic-bezier(.22,1,.36,1), top .45s cubic-bezier(.22,1,.36,1), opacity .15s;
       }
       .pfab-cursor svg { display: block; width: 14px; height: 18px; }
       .pfab-cursor.is-on { opacity: 1; }
       .pfab-cursor.is-click { transform: scale(.88); }
+      .pfab-cursor.is-hold { transform: scale(.9); }
+      /* Keep tip glued while pressing / dragging — no left/top lag above the FAB. */
+      .pfab-cursor.is-click,
+      .pfab-cursor.is-hold,
+      .pfab-cursor.is-stick {
+        transition: opacity .15s, transform .12s;
+      }
       .pfab-edge {
         position: absolute; top: 36px; bottom: 10px; width: 2px; opacity: 0;
         background: var(--ring); border-radius: 2px; transition: opacity .2s;
@@ -2345,7 +2383,9 @@
       .pfab-edge.is-right { right: 4px; }
       .pfab-edge.is-on { opacity: .85; }
       @media (prefers-reduced-motion: reduce) {
-        .pfab-unit, .pfab-cursor, .pfab-menu.is-on { transition: none; animation: none; }
+        .pfab-unit, .pfab-cursor, .pfab-menu.is-on, .pfab-menu.is-on > span, .pfab-ball.is-hold::after {
+          transition: none; animation: none;
+        }
       }
       .pref-page .sel-card {
         margin: 0; padding: 14px; border-radius: 12px; background: var(--card);
@@ -3640,7 +3680,7 @@
       .perm-extra { margin-top: 8px; }
       .perm-extra .ghost { width: 100%; justify-content: center; }
     </style>
-    <script src="sidepanel-boot.js?v=0.11.37"></script>
+    <script src="src/ui/sidepanel-boot.js?v=0.11.37"></script>
   </head>
   <body>
     <div class="app-top">
@@ -3779,6 +3819,47 @@
             </div>
           </div>
           <div class="bili-sub-list" id="ytSubList" role="listbox" data-i18n-aria="vidCatalogAria" aria-label="字幕目录"></div>
+        </details>
+      </div>
+      <div class="bili-drawer" id="openvidDrawer" hidden>
+        <p class="bili-status" id="openvidStatus" hidden></p>
+        <details class="bili-subs" id="openvidSubsDetails">
+          <summary>
+            <span class="bili-subs-label" id="openvidSubsSummary" data-i18n="openvidSubsEmpty">字幕（点开查看）</span>
+            <span class="bili-subs-acts">
+              <button type="button" id="btnOpenvidAuth" hidden data-i18n="openvidAuth">授权</button>
+              <button type="button" id="btnOpenvidDigest" data-i18n="openvidDigestBtn">总结</button>
+              <button type="button" class="bili-ico" id="btnOpenvidSave" data-i18n-title="openvidSaveBtn" data-i18n-aria="openvidSaveBtn" title="收藏到文件夹" aria-label="收藏到文件夹">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+              </button>
+              <label class="bili-auto" id="openvidCatalogWrap" data-i18n-title="vidCatalogWrapTitle" title="字幕目录">
+                <span class="bili-auto-lab" data-i18n="openvidCatalogBtn">目录</span>
+                <span class="bili-switch">
+                  <input type="checkbox" id="chkOpenvidCatalog" checked />
+                  <span class="bili-switch-ui" aria-hidden="true"></span>
+                </span>
+              </label>
+              <label class="bili-auto" id="openvidAutoWrap" data-i18n-title="openvidAutoDigestBtn" title="自动总结">
+                <span class="bili-auto-lab" data-i18n="openvidAutoDigestBtn">自动</span>
+                <span class="bili-switch">
+                  <input type="checkbox" id="chkOpenvidAutoDigest" checked />
+                  <span class="bili-switch-ui" aria-hidden="true"></span>
+                </span>
+              </label>
+            </span>
+          </summary>
+          <div class="bili-notes" id="openvidNotes" hidden>
+            <div class="bili-notes-hd">
+              <span class="bili-notes-title" data-i18n="vidNotesTitle">本视频笔记</span>
+              <span class="bili-notes-hint" data-i18n="vidNotesHintOpenvid">时间戳保存在此；收藏写入收藏夹</span>
+            </div>
+            <div class="bili-notes-list" id="openvidNotesList"></div>
+            <div class="bili-notes-compose">
+              <input id="openvidNoteInput" type="text" placeholder="当前进度备注…" maxlength="500" data-i18n-placeholder="vidNotePh" />
+              <button type="button" id="btnOpenvidNoteAdd" data-i18n="vidNoteAdd">时间戳</button>
+            </div>
+          </div>
+          <div class="bili-sub-list" id="openvidSubList" role="listbox" data-i18n-aria="vidCatalogAria" aria-label="字幕目录"></div>
         </details>
       </div>
       <div class="log-day-bar" id="logDayBar" hidden>
@@ -4371,7 +4452,7 @@
                         <span data-i18n="fabCmdTranslate">译成中文</span>
                         <span data-i18n="fabCmdShot">框选截图</span>
                         <span data-i18n="fabCmdAsk">提问</span>
-                        <span class="is-plus">自定义菜单</span>
+                        <span class="is-plus" data-i18n="fabCustomizeMenu">自定义菜单</span>
                       </div>
                       <button type="button" class="pfab-ball" tabindex="-1" aria-hidden="true">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="40" height="40">
@@ -5094,9 +5175,9 @@
       </div>
     </div>
     <div class="toast" id="toast" hidden></div>
-    <link rel="stylesheet" href="saved-panel.css?v=0.11.37" />
-    <script src="raccoon-qr.js?v=0.11.37"></script>
-    <script type="module" src="sidepanel.js?v=0.11.37"></script>
-    <script type="module" src="saved-panel.js?v=0.11.37"></script>
+    <link rel="stylesheet" href="src/saved/saved-panel.css?v=0.11.37" />
+    <script src="src/providers/raccoon-qr.js?v=0.11.37"></script>
+    <script type="module" src="src/ui/sidepanel.js?v=0.11.37"></script>
+    <script type="module" src="src/saved/saved-panel.js?v=0.11.37"></script>
   </body>
 </html>

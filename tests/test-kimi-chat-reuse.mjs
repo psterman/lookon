@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const bg = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'background.js'), 'utf8');
-const core = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'kimi-core.js'), 'utf8');
+const core = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src/providers/kimi-core.js'), 'utf8');
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);

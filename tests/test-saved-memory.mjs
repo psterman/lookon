@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import '../saved-import-codex.js';
+import '../src/saved/saved-import-codex.js';
 import {
   conversationDedupeKey,
   messageDedupeKey,
-} from '../saved-memory-store.js';
+} from '../src/saved/saved-memory-store.js';
 
 const { parseCodexJsonl, buildCodexImportPayloads } = LookonCodexImport;
 

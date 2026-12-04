@@ -1,0 +1,932 @@
+/**
+ * YouTube sidepanel: auto digest on detect, subtitle catalog + click seek,
+ * search / bilingual / notes / export.
+ */
+
+import {
+  isYouTubeVideoUrl,
+  normalizeOverview,
+  overviewToMarkdown,
+  parseYouTubeVideoUrl,
+  segmentsToTranscriptText,
+  YT_DIGEST_TOKEN,
+  YT_HOST_ORIGINS,
+} from './yt-core.js';
+import {
+  createSearchController,
+  catalogRowHtml,
+  escapeHtml,
+  getSharedLangMode,
+  loadSharedLangMode,
+  setSharedLangMode,
+  paintLangModeButtons,
+  ensureSegmentTranslations,
+  loadNotesBag,
+  addNoteForVideo,
+  deleteNoteForVideo,
+  paintNotesList,
+  videoNotesKey,
+  secondsToTimestamp,
+  VIDEO_LANG_MODE_KEY,
+  VIDEO_NOTES_KEY,
+} from './video-transcript-panel.js';
+
+/** @type {null | {
+ *  url: string,
+ *  tabId: number|null,
+ *  video: object,
+ *  segments: Array,
+ *  overview: object|null,
+ *  folderTitle: string,
+ * }} */
+let state = null;
+let busy = false;
+/** @type {string} last auto-digest key */
+let lastAutoDigestKey = '';
+export const YT_AUTO_DIGEST_KEY = 'lookon_yt_auto_digest';
+let autoDigestOn = true;
+export const YT_SUB_CATALOG_KEY = 'lookon_yt_sub_catalog';
+let subCatalogOn = true;
+let activeSegIndex = -1;
+let translating = false;
+/** @type {null | ReturnType<typeof createSearchController>} */
+let searchCtl = null;
+/** @type {null | {
+ *  sendAsk: (q: string, opts?: object) => void,
+ *  t: (k: string, vars?: object) => string,
+ *  toast: (msg: string) => void,
+ *  note?: (msg: string, kind?: string) => void,
+ *  hidePageTip?: () => void,
+ * }} */
+let apiRef = null;
+
+function el(id) {
+  return document.getElementById(id);
+}
+
+export function getYtState() {
+  return state;
+}
+
+export function getYtTranscriptText() {
+  if (!state?.segments?.length) return '';
+  return segmentsToTranscriptText(state.segments);
+}
+
+export function setYtOverviewFromAnswer(raw) {
+  if (!state) {
+    state = {
+      url: '',
+      tabId: null,
+      video: {},
+      segments: [],
+      overview: null,
+      folderTitle: '',
+    };
+  }
+  const overview = normalizeOverview(raw, state.segments || []);
+  if (!overview) return null;
+  state = { ...state, overview };
+  return overview;
+}
+
+export function formatYtOverviewMarkdown(overview, video) {
+  const ov = overview || state?.overview;
+  const v = video || state?.video || {};
+  if (!ov) return '';
+  return overviewToMarkdown(ov, { videoId: v.videoId || '', includeLinks: true });
+}
+
+function setStatus(text, tone = '') {
+  const status = el('ytStatus');
+  if (!status) return;
+  const msg = String(text || '').trim();
+  if (!msg || tone !== 'err') {
+    status.hidden = true;
+    status.textContent = '';
+    status.removeAttribute('data-tone');
+    return;
+  }
+  status.textContent = msg;
+  status.dataset.tone = tone || '';
+  status.hidden = false;
+}
+
+function paintLearnChrome(on) {
+  const bar = el('ytLearnBar');
+  const notes = el('ytNotes');
+  const show = !!on && !!state?.segments?.length && subCatalogOn;
+  if (bar) bar.hidden = !show;
+  if (notes) notes.hidden = !show;
+  if (show) {
+    paintLangModeButtons(el('ytLangMode'), getSharedLangMode());
+    refreshNotesUi().catch(() => {});
+  }
+}
+
+function paintDrawerVisibility(on) {
+  const drawer = el('ytDrawer');
+  if (!drawer) return;
+  drawer.hidden = !on;
+  if (!on) {
+    const list = el('ytSubList');
+    if (list) list.innerHTML = '';
+    const details = el('ytSubsDetails');
+    if (details) details.open = false;
+    paintLearnChrome(false);
+  }
+}
+
+function paintSummary() {
+  const sum = el('ytSubsSummary');
+  if (!sum) return;
+  if (!state?.segments?.length) {
+    sum.textContent = apiRef?.t('ytSubsEmpty') || '字幕（点开查看）';
+    return;
+  }
+  const bits = [
+    apiRef?.t('vidSubSummary', { n: state.segments.length }) ||
+      `字幕 · ${state.segments.length} 条`,
+  ];
+  const cat = String(state.video?.author || state.video?.categoryName || '').trim();
+  if (cat) bits.push(cat);
+  sum.textContent = bits.join(' · ');
+}
+
+function revealCatalogIfReady() {
+  if (!subCatalogOn || !state?.segments?.length) return;
+  const details = el('ytSubsDetails');
+  if (details) details.open = true;
+  paintLearnChrome(true);
+}
+
+function paintAutoToggle() {
+  const chk = el('chkYtAutoDigest');
+  const wrap = el('ytAutoWrap');
+  if (chk) chk.checked = !!autoDigestOn;
+  const tip = autoDigestOn
+    ? apiRef?.t('ytAutoDigestOn') || '已开启：下次进入自动总结'
+    : apiRef?.t('ytAutoDigestOff') || '已关闭自动总结';
+  if (wrap) {
+    wrap.title = tip;
+    wrap.setAttribute('aria-label', tip);
+  }
+  if (chk) chk.setAttribute('aria-label', tip);
+}
+
+function paintCatalogToggle() {
+  const chk = el('chkYtCatalog');
+  const wrap = el('ytCatalogWrap');
+  if (chk) chk.checked = !!subCatalogOn;
+  const tip = subCatalogOn
+    ? apiRef?.t('ytCatalogOn') || '已开启页内字幕目录：悬停展开列表，可多选提问'
+    : apiRef?.t('ytCatalogOff') || '已关闭页内字幕目录';
+  if (wrap) {
+    wrap.title = tip;
+    wrap.setAttribute('aria-label', tip);
+  }
+  if (chk) chk.setAttribute('aria-label', tip);
+  const details = el('ytSubsDetails');
+  if (details) details.classList.toggle('is-catalog-off', !subCatalogOn);
+  paintLearnChrome(!!state?.segments?.length);
+}
+
+export function isYtAutoDigestOn() {
+  return !!autoDigestOn;
+}
+
+export function isYtSubCatalogOn() {
+  return !!subCatalogOn;
+}
+
+async function loadYtBarPrefs() {
+  try {
+    const data = await chrome.storage.local.get([YT_AUTO_DIGEST_KEY, YT_SUB_CATALOG_KEY]);
+    if (data[YT_AUTO_DIGEST_KEY] === false) autoDigestOn = false;
+    else if (data[YT_AUTO_DIGEST_KEY] === true) autoDigestOn = true;
+    if (data[YT_SUB_CATALOG_KEY] === false) subCatalogOn = false;
+    else if (data[YT_SUB_CATALOG_KEY] === true) subCatalogOn = true;
+  } catch {
+    /* ignore */
+  }
+  await loadSharedLangMode();
+  paintAutoToggle();
+  paintCatalogToggle();
+  paintLangModeButtons(el('ytLangMode'), getSharedLangMode());
+}
+
+async function setAutoDigestPref(on) {
+  autoDigestOn = !!on;
+  paintAutoToggle();
+  try {
+    await chrome.storage.local.set({ [YT_AUTO_DIGEST_KEY]: autoDigestOn });
+  } catch {
+    /* ignore */
+  }
+  apiRef?.toast?.(
+    autoDigestOn
+      ? apiRef.t('ytAutoDigestOn') || '已开启：下次进入自动总结'
+      : apiRef.t('ytAutoDigestOff') || '已关闭自动总结',
+  );
+}
+
+async function setSubCatalogPref(on) {
+  subCatalogOn = !!on;
+  paintCatalogToggle();
+  paintSegments();
+  try {
+    await chrome.storage.local.set({ [YT_SUB_CATALOG_KEY]: subCatalogOn });
+  } catch {
+    /* ignore */
+  }
+  apiRef?.toast?.(
+    subCatalogOn
+      ? apiRef.t('ytCatalogOn') || '已开启页内字幕目录：悬停展开列表，可多选提问'
+      : apiRef.t('ytCatalogOff') || '已关闭页内字幕目录',
+  );
+  if (subCatalogOn) {
+    const details = el('ytSubsDetails');
+    if (details) details.open = true;
+  }
+}
+
+function runDigest({ auto = false } = {}) {
+  if (!apiRef?.sendAsk) return;
+  if (!state?.segments?.length) {
+    setStatus(apiRef.t('ytNoSubtitle') || '没有字幕，无法总结', 'err');
+    return;
+  }
+  const key = digestKey(state);
+  if (auto) {
+    if (!key || key === lastAutoDigestKey) return;
+    lastAutoDigestKey = key;
+  }
+  apiRef.sendAsk(YT_DIGEST_TOKEN, {
+    auto: !!auto,
+    silentUser: !!auto,
+    userLabel: apiRef.t('tplYtDigest') || '视频概览',
+    ytTranscript: true,
+    skipHostEnsure: true,
+    doneKey: auto && key ? `yt:${key}` : undefined,
+  });
+}
+
+function ytVideoKey() {
+  const id = String(state?.video?.videoId || '').trim();
+  return id ? videoNotesKey('yt', id) : '';
+}
+
+function paintSegments() {
+  const list = el('ytSubList');
+  if (!list) return;
+  list.innerHTML = '';
+  list.classList.toggle('is-off', !subCatalogOn);
+  paintLearnChrome(!!state?.segments?.length);
+  const segs = state?.segments || [];
+  if (!subCatalogOn) {
+    list.innerHTML = `<p class="bili-empty">${escapeHtml(
+      apiRef?.t('ytCatalogOffHint') || '字幕目录已关闭，打开顶部「目录」开关可点行跳播',
+    )}</p>`;
+    return;
+  }
+  if (!segs.length) {
+    list.innerHTML = `<p class="bili-empty">${escapeHtml(
+      apiRef?.t('ytNoSubtitle') || '暂无字幕（需视频有 CC / 自动字幕）',
+    )}</p>`;
+    return;
+  }
+  const mode = getSharedLangMode();
+  const q = String(searchCtl?.getQuery?.() || '').trim();
+  const hits = searchCtl?.getMatches?.() || [];
+  const hitByIndex = new Map(hits.map((h) => [h.index, h]));
+  const frag = document.createDocumentFragment();
+  const kicker = document.createElement('p');
+  kicker.className = 'bili-cat-kicker';
+  if (q) {
+    kicker.textContent = hits.length
+      ? `搜索「${q}」· 找到 ${hits.length} 条（共 ${segs.length}）`
+      : `搜索「${q}」· 无匹配（共 ${segs.length}）`;
+  } else {
+    kicker.textContent =
+      apiRef?.t('ytCatalogCount', { n: segs.length }) || `字幕目录 · ${segs.length}`;
+  }
+  frag.appendChild(kicker);
+
+  /** @type {number[]} */
+  let indices;
+  if (q) {
+    indices = hits.map((h) => h.index);
+  } else {
+    const max = Math.min(segs.length, 400);
+    indices = Array.from({ length: max }, (_, i) => i);
+  }
+  const hitCursor = Number(searchCtl?.getCursor?.());
+  const hitOnIndex =
+    q && Number.isFinite(hitCursor) && hitCursor >= 0 ? hits[hitCursor]?.index : -1;
+  for (const i of indices) {
+    const s = segs[i];
+    if (!s) continue;
+    const hit = hitByIndex.get(i) || null;
+    const painted = catalogRowHtml(s, i, mode, i === activeSegIndex, hit);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = painted.className + (i === hitOnIndex ? ' is-hit-on' : '');
+    btn.dataset.from = String(s.from);
+    btn.dataset.index = String(i);
+    btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-selected', i === activeSegIndex ? 'true' : 'false');
+    btn.innerHTML = painted.html;
+    frag.appendChild(btn);
+  }
+  if (!q && segs.length > 400) {
+    const more = document.createElement('p');
+    more.className = 'bili-empty';
+    more.textContent = `…另有 ${segs.length - 400} 条`;
+    frag.appendChild(more);
+  } else if (q && !hits.length) {
+    const empty = document.createElement('p');
+    empty.className = 'bili-empty';
+    empty.textContent = '没有匹配的字幕，试试其它关键词';
+    frag.appendChild(empty);
+  }
+  list.appendChild(frag);
+  const focusIdx = q
+    ? hits[searchCtl?.getCursor?.() ?? 0]?.index
+    : activeSegIndex;
+  if (focusIdx >= 0) {
+    const on = list.querySelector(`[data-index="${focusIdx}"]`);
+    try {
+      on?.scrollIntoView({ block: 'nearest' });
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function markActiveSegment(index) {
+  activeSegIndex = index;
+  const list = el('ytSubList');
+  if (!list) return;
+  list.querySelectorAll('.bili-cat-row').forEach((row) => {
+    const i = Number(row.dataset.index);
+    const on = i === activeSegIndex;
+    row.classList.toggle('is-on', on);
+    row.classList.toggle('is-peek', false);
+    row.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+}
+
+async function send(type, payload) {
+  return chrome.runtime.sendMessage({ type, payload });
+}
+
+async function askModelSilent(prompt) {
+  const res = await send('chat', {
+    freeAsk: true,
+    question: prompt,
+    title: '字幕翻译',
+    text: '',
+  });
+  return String(res?.answer || res?.content || '').trim();
+}
+
+async function applyLangMode(mode, { translate = true } = {}) {
+  await setSharedLangMode(mode);
+  paintLangModeButtons(el('ytLangMode'), getSharedLangMode());
+  if (!state?.segments?.length) {
+    paintSegments();
+    return;
+  }
+  const m = getSharedLangMode();
+  if (m !== 'orig' && !translating) {
+    translating = true;
+    if (translate) apiRef?.toast?.(apiRef?.t('vidTranslating') || '正在翻译字幕…');
+    // Show cached / orig immediately; fill zh as batches arrive.
+    paintSegments();
+    try {
+      const next = await ensureSegmentTranslations({
+        segments: state.segments,
+        platform: 'yt',
+        videoId: String(state.video?.videoId || ''),
+        mode: m,
+        aroundIndex: activeSegIndex >= 0 ? activeSegIndex : 0,
+        askModel: translate ? askModelSilent : null,
+        onProgress: translate ? (msg) => apiRef?.toast?.(msg) : undefined,
+        onBatch: (segs) => {
+          if (getSharedLangMode() === 'orig') return;
+          state = { ...state, segments: segs };
+          paintSegments();
+        },
+        shouldAbort: () => getSharedLangMode() === 'orig',
+      });
+      state = { ...state, segments: next };
+    } catch {
+      if (translate) {
+        apiRef?.toast?.(apiRef?.t('vidTranslateFail') || '翻译失败，仍显示原文');
+      }
+    } finally {
+      translating = false;
+    }
+  }
+  paintSegments();
+}
+
+async function refreshNotesUi() {
+  const key = ytVideoKey();
+  const listEl = el('ytNotesList');
+  if (!key) {
+    paintNotesList(listEl, [], () => {}, () => {});
+    return;
+  }
+  const bag = await loadNotesBag();
+  const notes = bag[key] || [];
+  paintNotesList(
+    listEl,
+    notes,
+    (n) => {
+      seekTo(n.t);
+    },
+    async (id) => {
+      await deleteNoteForVideo(key, id);
+      refreshNotesUi().catch(() => {});
+    },
+  );
+}
+
+async function ensureHostsFromPanel() {
+  const st = await send('yt_hosts_status');
+  if (st && st.granted) return true;
+  let granted = false;
+  try {
+    granted = !!(await chrome.permissions.request({ origins: YT_HOST_ORIGINS }));
+  } catch {
+    granted = false;
+  }
+  if (granted) {
+    await send('yt_hosts_enable', { alreadyGranted: true });
+  }
+  return granted;
+}
+
+async function hasHostsQuiet() {
+  try {
+    const st = await send('yt_hosts_status');
+    return !!(st && st.granted);
+  } catch {
+    return false;
+  }
+}
+
+async function loadTranscript({ force = false, quiet = false } = {}) {
+  if (busy) return state;
+  busy = true;
+  if (!quiet) setStatus(apiRef?.t('ytLoading') || '拉取字幕中…');
+  try {
+    const okHost = quiet ? await hasHostsQuiet() : await ensureHostsFromPanel();
+    if (!okHost) {
+      if (!quiet) setStatus(apiRef?.t('ytNeedPerm') || '需要授权 YouTube 相关域名', 'err');
+      return null;
+    }
+    const res = await send('yt_load', { force, alreadyGranted: true });
+    if (!res || !res.ok) {
+      const code = res && (res.code || res.error);
+      const detail = String((res && res.error) || '').trim();
+      const msg =
+        code === 'not_yt_video'
+          ? '当前不是 YouTube 视频页'
+          : code === 'yt_permission_denied' ||
+              code === 'needsPermission' ||
+              code === 'needs_host_permission'
+            ? apiRef?.t('ytNeedPerm') || '未授予 YouTube 权限'
+            : code === 'yt_timedtext' ||
+                code === 'yt_fetch_failed' ||
+                code === 'yt_tab_inject_failed'
+              ? `${apiRef?.t('ytFetchFail') || '字幕拉取失败，请刷新视频页后重试'}${
+                  detail && detail !== code ? `（${detail.slice(0, 60)}）` : ''
+                }`
+              : String((res && (res.error || res.code)) || '拉取失败');
+      if (!quiet) setStatus(msg, 'err');
+      else apiRef?.toast?.(msg);
+      return null;
+    }
+    state = {
+      url: res.url,
+      tabId: res.tabId,
+      video: res.video || {},
+      segments: res.segments || [],
+      overview:
+        state?.video?.videoId && res.video?.videoId && state.video.videoId === res.video.videoId
+          ? state.overview || null
+          : null,
+      folderTitle: res.folderTitle || '',
+    };
+    // Re-apply cached translations if any
+    if (getSharedLangMode() !== 'orig' && state.segments.length) {
+      try {
+        state.segments = await ensureSegmentTranslations({
+          segments: state.segments,
+          platform: 'yt',
+          videoId: String(state.video?.videoId || ''),
+          mode: getSharedLangMode(),
+          askModel: null,
+        });
+      } catch {
+        /* ignore */
+      }
+    }
+    paintSummary();
+    paintSegments();
+    revealCatalogIfReady();
+    refreshNotesUi().catch(() => {});
+    if (res.empty || !state.segments.length) {
+      const msg = apiRef?.t('ytNoSubtitle') || '无字幕：确认视频有 CC / 自动字幕';
+      if (!quiet) setStatus(msg, 'err');
+      else apiRef?.toast?.(msg);
+    } else {
+      setStatus('');
+    }
+    return state;
+  } catch (e) {
+    const msg = String((e && e.message) || e || '拉取失败');
+    if (!quiet) setStatus(msg, 'err');
+    else apiRef?.toast?.(msg);
+    return null;
+  } finally {
+    busy = false;
+  }
+}
+
+export async function ensureYtTranscript(opts = {}) {
+  if (!opts.force && state?.segments?.length) return state;
+  return loadTranscript({ force: !!opts.force, quiet: !!opts.quiet });
+}
+
+async function ensureTabId() {
+  if (state?.tabId) return state.tabId;
+  try {
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tabs[0]?.id != null) {
+      state = { ...(state || {}), tabId: tabs[0].id };
+      return tabs[0].id;
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+async function seekTo(seconds) {
+  const tabId = await ensureTabId();
+  if (tabId == null) return;
+  const res = await send('yt_seek', { tabId, seconds });
+  if (!res || !res.ok) {
+    apiRef?.toast?.(apiRef?.t('ytSeekFail') || '跳转失败');
+  }
+}
+
+async function currentSeconds() {
+  const tabId = await ensureTabId();
+  if (tabId == null) return 0;
+  try {
+    const res = await send('yt_now', { tabId });
+    if (res && res.ok && Number.isFinite(Number(res.seconds))) {
+      return Math.max(0, Number(res.seconds));
+    }
+  } catch {
+    /* ignore */
+  }
+  if (activeSegIndex >= 0 && state?.segments?.[activeSegIndex]) {
+    return Number(state.segments[activeSegIndex].from) || 0;
+  }
+  return 0;
+}
+
+export async function archiveYtPack() {
+  if (!state?.segments?.length && !state?.overview) {
+    setStatus(apiRef?.t('ytArchiveNeed') || '请先生成概览', 'err');
+    return { ok: false };
+  }
+  try {
+    const res = await send('yt_archive', {
+      video: state.video,
+      segments: state.segments,
+      overview: state.overview,
+      url: state.url,
+    });
+    if (!res || !res.ok) {
+      apiRef?.toast?.(String((res && (res.error || res.code)) || '收藏失败'));
+      return { ok: false };
+    }
+    const name = res.folder?.title || state.folderTitle || '';
+    const base = apiRef?.t('ytSavedHint') || '已写入历史，并可在「已保存」按频道查看';
+    apiRef?.toast?.(
+      res.duplicate
+        ? name
+          ? `已在「${name}」`
+          : base
+        : name
+          ? `${base}（${name}）`
+          : base,
+    );
+    return { ok: true, ...res };
+  } catch (e) {
+    apiRef?.toast?.(String((e && e.message) || e || '收藏失败'));
+    return { ok: false };
+  }
+}
+
+function digestKey(st) {
+  return String(st?.video?.videoId || '');
+}
+
+async function maybeAutoDigest() {
+  if (!autoDigestOn) return;
+  if (!apiRef?.sendAsk) return;
+  if (!state?.segments?.length) return;
+  setTimeout(() => {
+    try {
+      runDigest({ auto: true });
+    } catch {
+      lastAutoDigestKey = '';
+    }
+  }, 120);
+}
+
+/**
+ * @param {{
+ *  sendAsk: (q: string, opts?: object) => void,
+ *  t: (k: string, vars?: object) => string,
+ *  toast: (msg: string) => void,
+ *  note?: (msg: string, kind?: string) => void,
+ *  hidePageTip?: () => void,
+ * }} api
+ */
+export function initYtPanel(api) {
+  apiRef = api;
+  const drawer = el('ytDrawer');
+  if (!drawer || drawer.dataset.bound) return;
+  drawer.dataset.bound = '1';
+
+  loadYtBarPrefs().catch(() => {});
+
+  searchCtl = createSearchController({
+    getSegments: () => state?.segments || [],
+    onSeek: (index, from) => {
+      markActiveSegment(index);
+      seekTo(from);
+    },
+    input: /** @type {HTMLInputElement|null} */ (el('ytSubSearch')),
+    countEl: el('ytSubSearchCount'),
+    metaEl: el('ytSubSearchMeta'),
+    prevBtn: el('ytSubSearchPrev'),
+    nextBtn: el('ytSubSearchNext'),
+    listEl: el('ytSubList'),
+    onChange: () => {
+      paintSegments();
+    },
+  });
+
+  el('ytLangMode')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const btn = e.target.closest('[data-mode]');
+    if (!btn) return;
+    applyLangMode(btn.getAttribute('data-mode') || 'orig').catch(() => {});
+  });
+
+  el('btnYtNoteAdd')?.addEventListener('click', async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const key = ytVideoKey();
+    const input = /** @type {HTMLInputElement|null} */ (el('ytNoteInput'));
+    const text = String(input?.value || '').trim();
+    if (!key) {
+      apiRef?.toast?.('无法识别视频');
+      return;
+    }
+    if (!text) {
+      apiRef?.toast?.('先写一句备注');
+      return;
+    }
+    const t = await currentSeconds();
+    await addNoteForVideo(key, { t, text });
+    if (input) input.value = '';
+    apiRef?.toast?.(`已加时间戳 ${secondsToTimestamp(t)} · 见上方笔记`);
+    refreshNotesUi().catch(() => {});
+  });
+  el('ytNoteInput')?.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      el('btnYtNoteAdd')?.click();
+    }
+  });
+  el('btnYtNotesSave')?.addEventListener('click', async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const key = ytVideoKey();
+    if (!key) return;
+    const bag = await loadNotesBag();
+    const notes = bag[key] || [];
+    if (!notes.length) {
+      apiRef?.toast?.('暂无笔记，先点「时间戳」');
+      return;
+    }
+    const vid = String(state?.video?.videoId || '');
+    const title = String(state?.video?.title || vid || 'YouTube');
+    let added = 0;
+    try {
+      const { saveRecord } = await import('../saved/saved-store.js');
+      for (const n of notes) {
+        const url = vid
+          ? `https://www.youtube.com/watch?v=${vid}&t=${Math.floor(n.t)}s`
+          : String(state?.url || '');
+        try {
+          await saveRecord({
+            platform: 'youtube',
+            kind: 'text',
+            url,
+            title,
+            question: `[${secondsToTimestamp(n.t)}] ${title}`.slice(0, 200),
+            answer: n.text,
+          });
+          added += 1;
+        } catch {
+          /* ignore one */
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    apiRef?.toast?.(added ? `已收藏 ${added} 条（YouTube）` : '收藏失败');
+  });
+
+  el('btnYtDigest')?.addEventListener('click', async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!state?.segments?.length) {
+      const st = await loadTranscript({ force: false });
+      if (!st?.segments?.length) return;
+    }
+    runDigest({ auto: false });
+  });
+  el('btnYtSave')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    archiveYtPack().catch(() => {});
+  });
+  const autoChk = el('chkYtAutoDigest');
+  autoChk?.addEventListener('click', (e) => e.stopPropagation());
+  autoChk?.addEventListener('change', (e) => {
+    e.stopPropagation();
+    setAutoDigestPref(!!autoChk.checked);
+  });
+  el('ytAutoWrap')?.addEventListener('click', (e) => e.stopPropagation());
+
+  const catChk = el('chkYtCatalog');
+  catChk?.addEventListener('click', (e) => e.stopPropagation());
+  catChk?.addEventListener('change', (e) => {
+    e.stopPropagation();
+    setSubCatalogPref(!!catChk.checked);
+  });
+  el('ytCatalogWrap')?.addEventListener('click', (e) => e.stopPropagation());
+
+  el('btnYtAuth')?.addEventListener('click', async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const ok = await ensureHostsFromPanel();
+    if (!ok) {
+      setStatus(apiRef?.t('ytNeedPerm') || '未授予权限', 'err');
+      return;
+    }
+    const st = await loadTranscript({ force: false, quiet: true });
+    if (st?.segments?.length) maybeAutoDigest();
+    else setStatus(apiRef?.t('ytNoSubtitle') || '无字幕', 'err');
+  });
+
+  const subList = el('ytSubList');
+  subList?.addEventListener('click', (e) => {
+    const row = e.target.closest('[data-from]');
+    if (!row || !subCatalogOn) return;
+    const idx = Number(row.dataset.index);
+    if (Number.isFinite(idx)) markActiveSegment(idx);
+    seekTo(Number(row.dataset.from) || 0);
+  });
+  subList?.addEventListener('pointerover', (e) => {
+    if (!subCatalogOn) return;
+    const row = e.target.closest('.bili-cat-row');
+    if (!row || !subList.contains(row)) return;
+    subList.querySelectorAll('.bili-cat-row.is-peek').forEach((r) => {
+      if (r !== row) r.classList.remove('is-peek');
+    });
+    if (!row.classList.contains('is-on')) row.classList.add('is-peek');
+  });
+  subList?.addEventListener('pointerleave', () => {
+    subList.querySelectorAll('.bili-cat-row.is-peek').forEach((r) => {
+      r.classList.remove('is-peek');
+    });
+  });
+
+  const log = el('log');
+  if (log && !log.dataset.ytSeekBound) {
+    log.dataset.ytSeekBound = '1';
+    log.addEventListener('click', (e) => {
+      const a = e.target.closest('a[href*="youtube.com/watch"], a[href*="youtu.be/"]');
+      if (!a) return;
+      try {
+        const u = new URL(a.href);
+        let sec = null;
+        const tParam = u.searchParams.get('t') || u.searchParams.get('start');
+        if (tParam != null && tParam !== '') {
+          const m = String(tParam).match(/^(\d+)/);
+          if (m) sec = Number(m[1]);
+        }
+        if (sec == null) return;
+        e.preventDefault();
+        seekTo(sec);
+      } catch {
+        /* ignore */
+      }
+    });
+  }
+
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local') return;
+      if (changes[VIDEO_NOTES_KEY]) refreshNotesUi().catch(() => {});
+      if (changes[VIDEO_LANG_MODE_KEY] || changes.lookon_video_translation_cache) {
+        loadSharedLangMode()
+          .then(() => applyLangMode(getSharedLangMode(), { translate: false }))
+          .catch(() => {});
+      }
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function refreshYtPanelForUrl(url) {
+  await loadYtBarPrefs();
+  const on = isYouTubeVideoUrl(url);
+  paintDrawerVisibility(on);
+  if (!on) {
+    if (state && !isYouTubeVideoUrl(state.url)) state = null;
+    activeSegIndex = -1;
+    setStatus('');
+    return;
+  }
+  if (autoDigestOn) {
+    try {
+      apiRef?.hidePageTip?.();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const nextId = parseYouTubeVideoUrl(url)?.videoId || '';
+  if (state?.segments?.length && nextId && String(state.video?.videoId || '') === nextId) {
+    paintSummary();
+    paintSegments();
+    revealCatalogIfReady();
+    refreshNotesUi().catch(() => {});
+    maybeAutoDigest();
+    return;
+  }
+  activeSegIndex = -1;
+
+  const granted = await hasHostsQuiet();
+  if (!granted) {
+    setStatus('');
+    const auth = el('btnYtAuth');
+    if (auth) auth.hidden = false;
+    paintSummary();
+    return;
+  }
+  const authBtn = el('btnYtAuth');
+  if (authBtn) authBtn.hidden = true;
+
+  const st = await loadTranscript({ quiet: true });
+  if (!st?.segments?.length) {
+    paintSummary();
+    return;
+  }
+  paintSummary();
+  paintSegments();
+  revealCatalogIfReady();
+  refreshNotesUi().catch(() => {});
+  maybeAutoDigest();
+}
+
+export function ytOverviewMarkdown() {
+  return formatYtOverviewMarkdown();
+}
+
+export function paintYtChrome() {
+  paintSummary();
+  paintAutoToggle();
+  paintCatalogToggle();
+  paintLangModeButtons(el('ytLangMode'), getSharedLangMode());
+  paintSegments();
+}
+
+export { YT_DIGEST_TOKEN, isYouTubeVideoUrl, seekTo };

@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(join(root, 'sidepanel.html'), 'utf8');
-const css = readFileSync(join(root, 'saved-panel.css'), 'utf8');
-const panel = readFileSync(join(root, 'saved-panel.js'), 'utf8');
-const page = readFileSync(join(root, 'saved-page.js'), 'utf8');
+const css = readFileSync(join(root, 'src/saved/saved-panel.css'), 'utf8');
+const panel = readFileSync(join(root, 'src/saved/saved-panel.js'), 'utf8');
+const page = readFileSync(join(root, 'src/saved/saved-page.js'), 'utf8');
 
 assert.match(html, /id="savedTitle">收藏</);
 assert.match(html, /id="savedTabs"/);
@@ -92,7 +92,7 @@ assert.match(panel, /refresh\(\{ soft: true \}\)/);
 assert.match(panel, /memoryListFingerprint|bookmarkListFingerprint/);
 assert.match(panel, /document\.getElementById\('savedSearch'\)\?\.focus\(\)/);
 assert.match(panel, /schedulePanelSync\(\{ focusBookmarkId: id/);
-const i18n = readFileSync(join(root, 'saved-i18n.js'), 'utf8');
+const i18n = readFileSync(join(root, 'src/saved/saved-i18n.js'), 'utf8');
 assert.match(i18n, /'memoryBookmarks'/);
 assert.match(i18n, /'dateFilter'/);
 assert.match(i18n, /暂无收藏/);

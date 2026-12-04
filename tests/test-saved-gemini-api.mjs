@@ -29,7 +29,7 @@ import {
   accountKeyFromPage,
   buildGeminiListPayload,
   buildGeminiBodyPayload,
-} from '../saved-gemini-api.js';
+} from '../src/saved/saved-gemini-api.js';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = JSON.parse(readFileSync(join(dir, 'fixtures/saved-gemini-api.json'), 'utf8'));

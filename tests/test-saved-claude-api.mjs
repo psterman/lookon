@@ -8,7 +8,7 @@ import {
   selectActiveLineage,
   claudeApiToPayload,
   filterSummariesNeedingFetch,
-} from '../saved-claude-api.js';
+} from '../src/saved/saved-claude-api.js';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = JSON.parse(readFileSync(join(dir, 'fixtures/saved-claude-api.json'), 'utf8'));
@@ -63,7 +63,7 @@ const fixture = JSON.parse(readFileSync(join(dir, 'fixtures/saved-claude-api.jso
 }
 
 {
-  const bg = readFileSync(join(dir, 'saved-background.js'), 'utf8');
+  const bg = readFileSync(join(dir, 'src/saved/saved-background.js'), 'utf8');
   assert.match(bg, /from '\.\/saved-claude-api\.js'/);
   assert.match(bg, /claudeApiToPayload/);
   assert.match(bg, /filterSummariesNeedingFetch/);
@@ -87,7 +87,7 @@ const fixture = JSON.parse(readFileSync(join(dir, 'fixtures/saved-claude-api.jso
 }
 
 {
-  const panel = readFileSync(join(dir, 'saved-panel.js'), 'utf8');
+  const panel = readFileSync(join(dir, 'src/saved/saved-panel.js'), 'utf8');
   assert.match(panel, /type:\s*'saved:memorySyncClaudeApi',\s*quiet:\s*!!quiet/);
   assert.doesNotMatch(
     panel,
@@ -112,7 +112,7 @@ const fixture = JSON.parse(readFileSync(join(dir, 'fixtures/saved-claude-api.jso
     assert.doesNotMatch(body, /setImportChip\(\{\s*text:\s*tr\('failed'\)/);
   }
   {
-    const i18nSaved = readFileSync(join(dir, 'saved-i18n.js'), 'utf8');
+    const i18nSaved = readFileSync(join(dir, 'src/saved/saved-i18n.js'), 'utf8');
     assert.match(i18nSaved, /agentSyncUpToDate/);
     assert.match(i18nSaved, /已是最新，无需更新/);
   }

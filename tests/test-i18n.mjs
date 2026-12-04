@@ -4,13 +4,13 @@ import {
   setUiLang,
   t,
   UI_LANGS,
-} from '../i18n.js';
+} from '../src/i18n/i18n.js';
 import {
   buildPrompt,
   builtinInstruction,
   isMagicQuestion,
   allBuiltinInstructionTexts,
-} from '../kimi-core.js';
+} from '../src/providers/kimi-core.js';
 
 if (
   normalizeUiLang('ja') !== 'ja' ||

@@ -92,7 +92,7 @@
 - **增强项默认关**：划词工具栏、悬浮球、跟随解读、Jina、公共备用、过目站联动等需你手动开启并确认。
 - **完整政策**：[lookon-privacy.html](https://www.onetone.app/lookon-privacy.html) · [docs/lookon-privacy.md](./docs/lookon-privacy.md)
 
-贡献见 [CONTRIBUTING.md](./CONTRIBUTING.md)；漏洞见 [SECURITY.md](./SECURITY.md)。
+源码按域放在 `src/`（`page` / `saved` / `video` / `providers` / `i18n` / `ui` / `shared`）；根目录只留 `manifest`、`background.js` 与 HTML 入口。贡献见 [CONTRIBUTING.md](./CONTRIBUTING.md)；漏洞见 [SECURITY.md](./SECURITY.md)。
 
 ```bash
 node tests/test-chat-prefs.mjs

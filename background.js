@@ -1,9 +1,9 @@
-import { chatOnce, refreshAccessToken, createChat, purgeChatsNamed } from './kimi-core.js';
-import { openaiChatOnce, normalizeChatMessages } from './openai-core.js';
-import { listProviders, providerById } from './providers.js';
-import { sanitizeUrlForJina } from './jina-url.js';
-import { UI_LANG_KEY, detectUiLang, normalizeUiLang, tIn } from './i18n.js';
-import './saved-background.js';
+import { chatOnce, refreshAccessToken, createChat, purgeChatsNamed } from './src/providers/kimi-core.js';
+import { openaiChatOnce, normalizeChatMessages } from './src/providers/openai-core.js';
+import { listProviders, providerById } from './src/providers/providers.js';
+import { sanitizeUrlForJina } from './src/providers/jina-url.js';
+import { UI_LANG_KEY, detectUiLang, normalizeUiLang, tIn } from './src/i18n/i18n.js';
+import './src/saved/saved-background.js';
 import {
   ensureBiliHosts,
   hasBiliHostAccess,
@@ -13,7 +13,7 @@ import {
   packageMarkdownFromState,
   categoryFolderTitle,
   BILI_HOST_ORIGINS,
-} from './bili-fetch.js';
+} from './src/video/bili-fetch.js';
 import {
   ensureYtHosts,
   hasYtHostAccess,
@@ -23,9 +23,19 @@ import {
   packageMarkdownFromState as packageYtMarkdownFromState,
   categoryFolderTitle as ytCategoryFolderTitle,
   YT_HOST_ORIGINS,
-} from './yt-fetch.js';
-import { createFolder, listFolders, saveRecord } from './saved-store.js';
-import { normalizeOverview } from './bili-core.js';
+} from './src/video/yt-fetch.js';
+import {
+  ensureOpenvidHosts,
+  hasOpenvidHostAccess,
+  loadActiveOpenvidTranscript,
+  seekOpenvidTab,
+  readOpenvidTabTime,
+  packageMarkdownFromState as packageOpenvidMarkdownFromState,
+  categoryFolderTitle as openvidCategoryFolderTitle,
+  OPENVID_HOST_ORIGINS,
+} from './src/video/openvid-fetch.js';
+import { createFolder, listFolders, saveRecord } from './src/saved/saved-store.js';
+import { normalizeOverview } from './src/video/bili-core.js';
 
 async function resolveUiLang(payload) {
   const fromPayload = normalizeUiLang(payload && payload.uiLang);
@@ -47,8 +57,8 @@ import {
   raccoonChatHeaders,
   isIamConfirmRequired,
   RACCOON_LLM_BASE,
-} from './raccoon-core.js';
-import { zenOauthStart, zenOauthPoll, ZEN_CHAT_BASE } from './zen-core.js';
+} from './src/providers/raccoon-core.js';
+import { zenOauthStart, zenOauthPoll, ZEN_CHAT_BASE } from './src/providers/zen-core.js';
 import {
   workbuddyOauthStart,
   workbuddyOauthPoll,
@@ -58,20 +68,20 @@ import {
   WB_CHAT_BASE,
   WB_DEFAULT_MODEL,
   WB_UA,
-} from './workbuddy-core.js';
-import { chromeAiAvailability } from './chrome-ai-core.js';
+} from './src/providers/workbuddy-core.js';
+import { chromeAiAvailability } from './src/providers/chrome-ai-core.js';
 import {
   isGoogleChromeBrowser,
   chromeAiLaneVisibility,
   applyChromeAiLane,
   CHROME_DOWNLOAD_URL,
-} from './chrome-ai-gate.js';
-import { zenOauthRefresh } from './zen-core.js';
+} from './src/providers/chrome-ai-gate.js';
+import { zenOauthRefresh } from './src/providers/zen-core.js';
 import {
   UPDATE_PENDING_KEY,
   normalizePending,
   pendingFromDetails,
-} from './update-core.js';
+} from './src/shared/update-core.js';
 import {
   PENDING_ASK_KEY,
   SELECTION_BAR_PREF_KEY,
@@ -80,7 +90,7 @@ import {
   listBarTemplates,
   selectionBarEnabled,
   isSelectionBarHostDenied,
-} from './selection-ask-core.js';
+} from './src/page/selection-ask-core.js';
 import {
   AUTO_QUOTE_KEY,
   QUOTE_SELECTION_KEY,
@@ -88,7 +98,7 @@ import {
   MAX_OUT_TOKENS_KEY,
   autoQuoteEnabled,
   normalizeMaxOutTokens,
-} from './chat-prefs-core.js';
+} from './src/shared/chat-prefs-core.js';
 
 async function resolveMaxOutTokens() {
   try {
@@ -108,7 +118,7 @@ import {
   providerVisionNote,
   normalizeCropRect,
   cropSourceRect,
-} from './page-tools-core.js';
+} from './src/page/page-tools-core.js';
 
 const KIMI_TAB_URLS = ['https://www.kimi.com/*', 'https://*.kimi.com/*', 'https://kimi.moonshot.cn/*'];
 /** Kimi SPA white-screens if generic page scripts mount on home/chat — never auto-inject. */
@@ -203,7 +213,7 @@ async function registerPortalContentScript() {
       {
         id: PORTAL_BRIDGE_SCRIPT_ID,
         matches: PORTAL_ORIGINS,
-        js: ['content-bridge.js'],
+        js: ['src/page/content-bridge.js'],
         runAt: 'document_start',
         persistAcrossSessions: true,
       },
@@ -1754,7 +1764,7 @@ async function injectPortalBridge(tabId) {
     });
     await chrome.scripting.executeScript({
       target: { tabId },
-      files: ['content-bridge.js'],
+      files: ['src/page/content-bridge.js'],
     });
     return { ok: true, skipped: false, version: ver };
   } catch (e) {
@@ -2197,7 +2207,7 @@ async function injectPageFab(tabId) {
     }
     await chrome.scripting.executeScript({
       target: { tabId },
-      files: ['page-fab.js'],
+      files: ['src/page/page-fab.js'],
     });
     return { ok: true };
   } catch (e) {
@@ -2224,7 +2234,7 @@ async function registerPageFabContentScript() {
         id: PAGE_FAB_SCRIPT_ID,
         matches: ['https://*/*', 'http://*/*'],
         excludeMatches: KIMI_EXCLUDE_MATCHES,
-        js: ['page-fab.js'],
+        js: ['src/page/page-fab.js'],
         runAt: 'document_idle',
         persistAcrossSessions: true,
       },
@@ -2236,6 +2246,7 @@ async function registerPageFabContentScript() {
 
 const BILI_RAIL_SCRIPT_ID = 'lookon_bili_rail';
 const YT_RAIL_SCRIPT_ID = 'lookon_yt_rail';
+const OPENVID_RAIL_SCRIPT_ID = 'lookon_openvid_rail';
 const YT_RAIL_MATCHES = [
   'https://www.youtube.com/watch*',
   'https://youtube.com/watch*',
@@ -2250,6 +2261,18 @@ const YT_RAIL_TAB_URLS = [
   '*://m.youtube.com/watch*',
   '*://youtu.be/*',
 ];
+const OPENVID_RAIL_MATCHES = [
+  'https://www.ted.com/talks/*',
+  'https://ted.com/talks/*',
+  'https://www.khanacademy.org/*',
+  'https://khanacademy.org/*',
+];
+const OPENVID_RAIL_TAB_URLS = [
+  '*://www.ted.com/talks/*',
+  '*://ted.com/talks/*',
+  '*://www.khanacademy.org/*',
+  '*://khanacademy.org/*',
+];
 
 function slimRailSegments(segments) {
   return (Array.isArray(segments) ? segments : [])
@@ -2261,6 +2284,224 @@ function slimRailSegments(segments) {
     }))
     .filter((s) => s.content)
     .slice(0, 400);
+}
+
+/** Free gtx endpoint — no key; used for page-rail subtitle translation. */
+function parseGoogleTranslatePayload(data) {
+  if (!Array.isArray(data) || !Array.isArray(data[0])) return '';
+  return data[0]
+    .map((part) => (Array.isArray(part) && part[0] != null ? String(part[0]) : ''))
+    .join('')
+    .trim();
+}
+
+function railTextLikelyTarget(text, target) {
+  const t = String(text || '').trim();
+  if (!t) return true;
+  const han = (t.match(/[\u4e00-\u9fff]/g) || []).length;
+  const hiraKata = (t.match(/[\u3040-\u30ff]/g) || []).length;
+  const hangul = (t.match(/[\uac00-\ud7af]/g) || []).length;
+  const cyr = (t.match(/[\u0400-\u04ff]/g) || []).length;
+  const latin = (t.match(/[A-Za-z]/g) || []).length;
+  const tl = String(target || '').toLowerCase();
+  if (tl.startsWith('zh')) return han >= 2 && han >= Math.max(1, latin);
+  if (tl === 'ja') return han + hiraKata >= 2 && latin < han + hiraKata;
+  if (tl === 'ko') return hangul >= 2 && latin < hangul;
+  if (tl === 'ru') return cyr >= 2 && latin < cyr;
+  if (tl === 'en' || tl === 'es') return latin >= 4 && han === 0 && hangul === 0 && cyr === 0;
+  return false;
+}
+
+async function translateTextGoogleGtx(text, target) {
+  const q = String(text || '').trim();
+  if (!q) return '';
+  const url =
+    'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=' +
+    encodeURIComponent(target) +
+    '&dt=t&q=' +
+    encodeURIComponent(q.slice(0, 1800));
+  const res = await fetch(url);
+  const raw = await res.text();
+  if (!res.ok) throw Object.assign(new Error(`gtx_${res.status}`), { status: res.status });
+  // Captcha / HTML interstitial — treat as hard failure so we fall back.
+  if (!raw || /^\s*</.test(raw) || /sorry\/index|traffic|captcha/i.test(raw)) {
+    throw Object.assign(new Error('gtx_blocked'), { code: 'gtx_blocked' });
+  }
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    throw new Error('gtx_bad_json');
+  }
+  const out = parseGoogleTranslatePayload(data);
+  if (!out) throw new Error('gtx_empty');
+  return out;
+}
+
+async function translateTextMyMemory(text, target) {
+  const q = String(text || '').trim();
+  if (!q) return '';
+  // 500-byte cap on q
+  const clipped = q.slice(0, 450);
+  const langpair = `Autodetect|${target}`;
+  const url =
+    'https://api.mymemory.translated.net/get?q=' +
+    encodeURIComponent(clipped) +
+    '&langpair=' +
+    encodeURIComponent(langpair);
+  const res = await fetch(url);
+  if (!res.ok) throw Object.assign(new Error(`mm_${res.status}`), { status: res.status });
+  const data = await res.json();
+  const out = String(data?.responseData?.translatedText || '').trim();
+  if (Number(data?.responseStatus) === 429 || /MYMEMORY WARNING|QUOTA/i.test(out)) {
+    throw Object.assign(new Error('mm_quota'), { code: 'mm_quota' });
+  }
+  if (Number(data?.responseStatus) !== 200 || !out) throw new Error('mm_empty');
+  return out;
+}
+
+async function translateTextFree(text, target, provider = 'auto') {
+  const pref = String(provider || 'auto').toLowerCase();
+  if (pref === 'mymemory') return translateTextMyMemory(text, target);
+  if (pref === 'google') return translateTextGoogleGtx(text, target);
+  try {
+    return await translateTextGoogleGtx(text, target);
+  } catch {
+    return translateTextMyMemory(text, target);
+  }
+}
+
+/** Pack many cues into one Google request; markers keep line alignment. */
+function packRailTranslateMarked(items) {
+  return items.map((it) => `[${it.i}] ${it.text}`).join('\n');
+}
+
+function unpackRailTranslateMarked(translated, fallbackItems) {
+  const text = String(translated || '');
+  /** @type {Map<number, string>} */
+  const map = new Map();
+  const re = /\[\s*(\d+)\s*\]\s*([^\[]*)/g;
+  let m;
+  while ((m = re.exec(text))) {
+    const i = Number(m[1]);
+    const zh = String(m[2] || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (Number.isFinite(i) && zh) map.set(i, zh);
+  }
+  if (map.size >= Math.max(1, Math.floor(fallbackItems.length * 0.5))) {
+    return [...map.entries()].map(([i, zh]) => ({ i, zh }));
+  }
+  // Fallback: plain line count match when markers were stripped.
+  const lines = text
+    .split(/\n+/)
+    .map((s) => s.replace(/^\s*\[?\d+\]?[.)、:：\-\]]\s*/, '').trim())
+    .filter(Boolean);
+  if (lines.length === fallbackItems.length) {
+    return fallbackItems.map((it, idx) => ({ i: it.i, zh: lines[idx] }));
+  }
+  return [];
+}
+
+async function translateRailItemsConcurrent(items, target, provider, concurrency) {
+  /** @type {{ i: number, zh: string }[]} */
+  const out = [];
+  let cursor = 0;
+  const n = Math.min(Math.max(1, concurrency), Math.max(1, items.length));
+  await Promise.all(
+    Array.from({ length: n }, async () => {
+      while (cursor < items.length) {
+        const idx = cursor;
+        cursor += 1;
+        const item = items[idx];
+        try {
+          const zh = await translateTextFree(item.text, target, provider);
+          if (zh) out.push({ i: item.i, zh });
+        } catch {
+          /* skip cue */
+        }
+      }
+    }),
+  );
+  return out;
+}
+
+async function translateRailPackGoogle(items, target) {
+  if (!items.length) return [];
+  // Prefer small packs: better marker survival + less captcha risk.
+  if (items.length > 10) {
+    /** @type {{ i: number, zh: string }[]} */
+    const all = [];
+    for (let i = 0; i < items.length; i += 10) {
+      const part = await translateRailPackGoogle(items.slice(i, i + 10), target);
+      all.push(...part);
+    }
+    return all;
+  }
+  const packed = packRailTranslateMarked(items);
+  if (packed.length > 1600) {
+    const mid = Math.ceil(items.length / 2);
+    const left = await translateRailPackGoogle(items.slice(0, mid), target);
+    const right = await translateRailPackGoogle(items.slice(mid), target);
+    return [...left, ...right];
+  }
+  try {
+    const out = await translateTextGoogleGtx(packed, target);
+    const rows = unpackRailTranslateMarked(out, items);
+    if (rows.length) return rows;
+  } catch {
+    /* fall through to concurrent singles */
+  }
+  return translateRailItemsConcurrent(items, target, 'google', 6);
+}
+
+async function railTranslateBatch(payload) {
+  const target = String((payload && payload.target) || 'zh-CN').trim() || 'zh-CN';
+  const provider = String((payload && payload.provider) || 'auto').toLowerCase() || 'auto';
+  const items = Array.isArray(payload && payload.items) ? payload.items : [];
+  /** @type {{ i: number, zh: string }[]} */
+  const rows = [];
+  const need = [];
+  for (const it of items) {
+    const i = Number(it?.i);
+    const text = String(it?.text || '').replace(/\s+/g, ' ').trim();
+    if (!Number.isFinite(i) || i < 0 || !text) continue;
+    if (railTextLikelyTarget(text, target)) {
+      rows.push({ i, zh: text });
+      continue;
+    }
+    need.push({ i, text });
+  }
+  if (!need.length) {
+    rows.sort((a, b) => a.i - b.i);
+    return { ok: true, rows, target, provider };
+  }
+
+  if (provider === 'llm') {
+    return { ok: false, rows: [], target, provider, code: 'use_llm' };
+  }
+
+  if (provider === 'google' || provider === 'auto') {
+    try {
+      const packedRows = await translateRailPackGoogle(need, target);
+      for (const row of packedRows) rows.push(row);
+      // If auto and Google got nothing useful, fall through to MyMemory.
+      if (packedRows.length || provider === 'google') {
+        rows.sort((a, b) => a.i - b.i);
+        return { ok: !!rows.length, rows, target, provider: packedRows.length ? 'google' : provider };
+      }
+    } catch {
+      if (provider === 'google') {
+        rows.sort((a, b) => a.i - b.i);
+        return { ok: false, rows, target, provider };
+      }
+    }
+  }
+
+  const mm = await translateRailItemsConcurrent(need, target, 'mymemory', 6);
+  for (const row of mm) rows.push(row);
+  rows.sort((a, b) => a.i - b.i);
+  return { ok: !!rows.length, rows, target, provider: 'mymemory' };
 }
 
 async function pushBiliRailToTab(tabId, segments) {
@@ -2287,6 +2528,21 @@ async function pushYtRailToTab(tabId, segments) {
   }
 }
 
+async function pushOpenvidRailToTab(tabId, segments, pageKey) {
+  if (tabId == null) return;
+  try {
+    await chrome.tabs.sendMessage(tabId, {
+      type: 'openvid_rail_push',
+      payload: {
+        segments: slimRailSegments(segments),
+        pageKey: pageKey ? String(pageKey) : '',
+      },
+    });
+  } catch {
+    /* content script may not be injected yet */
+  }
+}
+
 async function registerBiliRailContentScript() {
   if (!chrome.scripting || !chrome.scripting.registerContentScripts) return;
   const granted = await hasBiliHostAccess().catch(() => false);
@@ -2301,7 +2557,7 @@ async function registerBiliRailContentScript() {
       {
         id: BILI_RAIL_SCRIPT_ID,
         matches: ['https://www.bilibili.com/video/*', 'https://bilibili.com/video/*'],
-        js: ['video-rail-i18n.js', 'bili-rail.js'],
+        js: ['src/video/video-rail-i18n.js', 'src/video/video-rail-translate.js', 'src/video/bili-rail.js'],
         runAt: 'document_idle',
         persistAcrossSessions: true,
       },
@@ -2317,7 +2573,7 @@ async function registerBiliRailContentScript() {
       try {
         await chrome.scripting.executeScript({
           target: { tabId: tab.id },
-          files: ['video-rail-i18n.js', 'bili-rail.js'],
+          files: ['src/video/video-rail-i18n.js', 'src/video/video-rail-translate.js', 'src/video/bili-rail.js'],
         });
       } catch {
         /* ignore */
@@ -2342,7 +2598,7 @@ async function registerYtRailContentScript() {
       {
         id: YT_RAIL_SCRIPT_ID,
         matches: YT_RAIL_MATCHES,
-        js: ['video-rail-i18n.js', 'yt-rail.js'],
+        js: ['src/video/video-rail-i18n.js', 'src/video/video-rail-translate.js', 'src/video/yt-rail.js'],
         runAt: 'document_idle',
         persistAcrossSessions: true,
       },
@@ -2357,7 +2613,68 @@ async function registerYtRailContentScript() {
       try {
         await chrome.scripting.executeScript({
           target: { tabId: tab.id },
-          files: ['video-rail-i18n.js', 'yt-rail.js'],
+          files: ['src/video/video-rail-i18n.js', 'src/video/video-rail-translate.js', 'src/video/yt-rail.js'],
+        });
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+const OPENVID_BRIDGE_SCRIPT_ID = 'lookon_openvid_player_bridge';
+
+async function registerOpenvidRailContentScript() {
+  if (!chrome.scripting || !chrome.scripting.registerContentScripts) return;
+  const granted = await hasOpenvidHostAccess().catch(() => false);
+  try {
+    await chrome.scripting
+      .unregisterContentScripts({ ids: [OPENVID_RAIL_SCRIPT_ID, OPENVID_BRIDGE_SCRIPT_ID] })
+      .catch(() => {});
+  } catch {
+    /* ignore */
+  }
+  if (!granted) return;
+  try {
+    await chrome.scripting.registerContentScripts([
+      {
+        id: OPENVID_BRIDGE_SCRIPT_ID,
+        matches: OPENVID_RAIL_MATCHES,
+        js: ['src/video/openvid-player-bridge.js'],
+        runAt: 'document_idle',
+        world: 'MAIN',
+        persistAcrossSessions: true,
+      },
+      {
+        id: OPENVID_RAIL_SCRIPT_ID,
+        matches: OPENVID_RAIL_MATCHES,
+        js: ['src/video/video-rail-i18n.js', 'src/video/video-rail-translate.js', 'src/video/openvid-rail.js'],
+        runAt: 'document_idle',
+        persistAcrossSessions: true,
+      },
+    ]);
+  } catch {
+    /* ignore */
+  }
+  try {
+    const tabs = await chrome.tabs.query({ url: OPENVID_RAIL_TAB_URLS });
+    for (const tab of tabs) {
+      if (tab.id == null) continue;
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          world: 'MAIN',
+          files: ['src/video/openvid-player-bridge.js'],
+        });
+      } catch {
+        /* ignore */
+      }
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          files: ['src/video/video-rail-i18n.js', 'src/video/video-rail-translate.js', 'src/video/openvid-rail.js'],
         });
       } catch {
         /* ignore */
@@ -2487,7 +2804,7 @@ async function beginRegionCapture(opts) {
   try {
     await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      files: ['page-shot-region.js'],
+      files: ['src/page/page-shot-region.js'],
     });
   } catch (e) {
     const msg = String((e && e.message) || e || 'inject_failed');
@@ -2870,7 +3187,7 @@ async function injectSelectionBar(tabId) {
     }
     await chrome.scripting.executeScript({
       target: { tabId },
-      files: ['selection-bar.js'],
+      files: ['src/page/selection-bar.js'],
     });
     return { ok: true };
   } catch (e) {
@@ -2898,7 +3215,7 @@ async function registerSelectionBarContentScript() {
         id: SELECTION_BAR_SCRIPT_ID,
         matches: ['https://*/*', 'http://*/*'],
         excludeMatches: KIMI_EXCLUDE_MATCHES,
-        js: ['selection-bar.js'],
+        js: ['src/page/selection-bar.js'],
         runAt: 'document_idle',
         persistAcrossSessions: true,
       },
@@ -4511,6 +4828,7 @@ registerSelectionBarContentScript().catch(() => {});
 registerPageFabContentScript().catch(() => {});
 registerBiliRailContentScript().catch(() => {});
 registerYtRailContentScript().catch(() => {});
+registerOpenvidRailContentScript().catch(() => {});
 
 try {
   chrome.storage.onChanged.addListener((changes, area) => {
@@ -4540,6 +4858,21 @@ try {
             if (tab.id == null) continue;
             try {
               await chrome.tabs.sendMessage(tab.id, { type: 'yt_rail_refresh' });
+            } catch {
+              /* ignore */
+            }
+          }
+        })
+        .catch(() => {});
+    }
+    if (changes.lookon_openvid_sub_catalog) {
+      registerOpenvidRailContentScript()
+        .then(async () => {
+          const tabs = await chrome.tabs.query({ url: OPENVID_RAIL_TAB_URLS });
+          for (const tab of tabs) {
+            if (tab.id == null) continue;
+            try {
+              await chrome.tabs.sendMessage(tab.id, { type: 'openvid_rail_refresh' });
             } catch {
               /* ignore */
             }
@@ -5483,6 +5816,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const token = msg.payload && msg.payload.streamToken;
         return { id, ok: abortChatByToken(token) };
       }
+      if (type === 'rail_translate') {
+        return { id, ...(await railTranslateBatch(msg.payload || {})) };
+      }
       if (type === 'chat') {
         const payload = msg.payload || {};
         const token = payload.streamToken ? String(payload.streamToken) : '';
@@ -5709,13 +6045,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         return { id, ...out };
       }
-      if (type === 'bili_seek') {
-        const tabId = msg.payload && msg.payload.tabId;
+      if (type === 'bili_seek' || type === 'bili_seek_active') {
+        const tabId =
+          (msg.payload && msg.payload.tabId) != null
+            ? msg.payload.tabId
+            : sender && sender.tab
+              ? sender.tab.id
+              : null;
         const seconds = msg.payload && msg.payload.seconds;
         return { id, ...(await seekBiliTab(tabId, seconds)) };
       }
-      if (type === 'bili_now') {
-        const tabId = msg.payload && msg.payload.tabId;
+      if (type === 'bili_now' || type === 'bili_probe_time') {
+        const tabId =
+          (msg.payload && msg.payload.tabId) != null
+            ? msg.payload.tabId
+            : sender && sender.tab
+              ? sender.tab.id
+              : null;
         return { id, ...(await nowBiliTab(tabId)) };
       }
       if (type === 'bili_archive') {
@@ -5799,13 +6145,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         return { id, ...out };
       }
-      if (type === 'yt_seek') {
-        const tabId = msg.payload && msg.payload.tabId;
+      if (type === 'yt_seek' || type === 'yt_seek_active') {
+        const tabId =
+          (msg.payload && msg.payload.tabId) != null
+            ? msg.payload.tabId
+            : sender && sender.tab
+              ? sender.tab.id
+              : null;
         const seconds = msg.payload && msg.payload.seconds;
         return { id, ...(await seekYtTab(tabId, seconds)) };
       }
-      if (type === 'yt_now') {
-        const tabId = msg.payload && msg.payload.tabId;
+      if (type === 'yt_now' || type === 'yt_probe_time') {
+        const tabId =
+          (msg.payload && msg.payload.tabId) != null
+            ? msg.payload.tabId
+            : sender && sender.tab
+              ? sender.tab.id
+              : null;
         return { id, ...(await nowYtTab(tabId)) };
       }
       if (type === 'yt_archive') {
@@ -5838,6 +6194,114 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           url: video.videoId
             ? `https://www.youtube.com/watch?v=${video.videoId}`
             : String(payload.url || ''),
+          platform: 'selection',
+          kind: 'text',
+          folderId: folder.id,
+          completeness: 'stable',
+        });
+        return {
+          id,
+          ok: true,
+          folder,
+          folderId: folder.id,
+          record: out.record,
+          duplicate: !!out.duplicate,
+          markdown: md,
+        };
+      }
+      if (type === 'openvid_hosts_status') {
+        const granted = await hasOpenvidHostAccess();
+        return { id, ok: true, granted, origins: OPENVID_HOST_ORIGINS };
+      }
+      if (type === 'openvid_hosts_ensure') {
+        const out = await ensureOpenvidHosts({
+          alreadyGranted: !!(msg.payload && msg.payload.alreadyGranted),
+        });
+        if (out && out.ok) registerOpenvidRailContentScript().catch(() => {});
+        return { id, ...out };
+      }
+      if (type === 'openvid_rail_load') {
+        const tabId = sender && sender.tab && sender.tab.id;
+        const out = await loadActiveOpenvidTranscript({
+          ...(msg.payload || {}),
+          tabId: tabId != null ? tabId : msg.payload && msg.payload.tabId,
+          url: (msg.payload && msg.payload.url) || (sender && sender.tab && sender.tab.url),
+        });
+        if (out && out.ok && out.tabId != null) {
+          const pk =
+            out.site && out.id
+              ? `${out.site}:${out.id}`
+              : out.video && out.video.site && out.video.id
+                ? `${out.video.site}:${out.video.id}`
+                : '';
+          pushOpenvidRailToTab(out.tabId, out.segments, pk).catch(() => {});
+        }
+        return {
+          id,
+          ok: !!(out && out.ok),
+          segments: (out && out.segments) || [],
+          error: out && out.error,
+          code: out && out.code,
+        };
+      }
+      if (type === 'openvid_load') {
+        const out = await loadActiveOpenvidTranscript(msg.payload || {});
+        if (out && out.ok && out.tabId != null) {
+          const pk =
+            out.site && out.id
+              ? `${out.site}:${out.id}`
+              : out.video && out.video.site && out.video.id
+                ? `${out.video.site}:${out.video.id}`
+                : '';
+          pushOpenvidRailToTab(out.tabId, out.segments, pk).catch(() => {});
+        }
+        return { id, ...out };
+      }
+      if (type === 'openvid_seek' || type === 'openvid_seek_active') {
+        const tabId =
+          (msg.payload && msg.payload.tabId) != null
+            ? msg.payload.tabId
+            : sender && sender.tab
+              ? sender.tab.id
+              : null;
+        const seconds = msg.payload && msg.payload.seconds;
+        return { id, ...(await seekOpenvidTab(tabId, seconds)) };
+      }
+      if (type === 'openvid_probe_time') {
+        const tabId =
+          (msg.payload && msg.payload.tabId) != null
+            ? msg.payload.tabId
+            : sender && sender.tab
+              ? sender.tab.id
+              : null;
+        return { id, ...(await readOpenvidTabTime(tabId)) };
+      }
+      if (type === 'openvid_archive') {
+        const payload = msg.payload || {};
+        const video = payload.video || {};
+        const segments = Array.isArray(payload.segments) ? payload.segments : [];
+        const overview = normalizeOverview(payload.overview, segments);
+        if (!segments.length && !overview) {
+          return { id, ok: false, error: 'empty_pack', code: 'empty_pack' };
+        }
+        const site = String(video.site || 'open');
+        const cat = String(video.author || video.title || '').trim() || '未分类';
+        const folderTitle = openvidCategoryFolderTitle(site, cat);
+        const folders = await listFolders();
+        let folder =
+          folders.find((f) => String(f.title || '') === folderTitle) || null;
+        if (!folder) {
+          folder = await createFolder({
+            title: folderTitle,
+            sourceUrl: video.url || null,
+          });
+        }
+        const md = packageOpenvidMarkdownFromState({ video, segments, overview });
+        const out = await saveRecord({
+          answer: md,
+          question: `[${site}] ${String(video.title || video.id || '视频').slice(0, 160)}`,
+          title: String(video.title || ''),
+          url: String(video.url || payload.url || ''),
           platform: 'selection',
           kind: 'text',
           folderId: folder.id,

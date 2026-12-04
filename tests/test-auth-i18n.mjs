@@ -1,4 +1,4 @@
-import { setUiLang, t } from '../i18n.js';
+import { setUiLang, t } from '../src/i18n/i18n.js';
 
 const keys = [
   'authTitleDefault',

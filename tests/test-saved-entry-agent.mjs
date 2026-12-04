@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import '../saved-core.js';
-import { CATALOG_AGENTS } from '../catalog-acts-core.js';
+import '../src/saved/saved-core.js';
+import { CATALOG_AGENTS } from '../src/shared/catalog-acts-core.js';
 
 const core = globalThis.LookonSavedCore;
 assert.equal(CATALOG_AGENTS, core.AGENTS);
@@ -43,7 +43,7 @@ assert.equal(core.AGENTS.find((a) => a.id === 'youtube')?.icon, 'YouTube.png');
 assert.equal(core.AGENTS.find((a) => a.id === 'bilibili')?.icon, 'Bilibili.png');
 
 // Exercise the real renderer and asynchronous tab refresh with a minimal DOM.
-const source = readFileSync(new URL('../sidepanel.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../src/ui/sidepanel.js', import.meta.url), 'utf8');
 const button = { dataset: {}, innerHTML: '', querySelector() { return this.innerHTML.includes('<img') ? {} : null; } };
 const pending = [];
 const context = vm.createContext({

@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(join(dir, 'sidepanel.html'), 'utf8');
-const js = readFileSync(join(dir, 'sidepanel.js'), 'utf8');
-const i18n = readFileSync(join(dir, 'i18n.js'), 'utf8');
+const js = readFileSync(join(dir, 'src/ui/sidepanel.js'), 'utf8');
+const i18n = readFileSync(join(dir, 'src/i18n/i18n.js'), 'utf8');
 const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
 
 assert.match(String(manifest.version || ''), /^\d+\.\d+\.\d+/);
@@ -103,5 +103,5 @@ assert.match(js, /async function bootUi/);
 // Prefer early ready before slow paintStatus so boot banner does not false-alarm.
 assert.match(js, /Mark ready as soon as prefs|earlyBanner/);
 assert.match(js, /__lookonSidepanelBoot = 'ready'/);
-assert.match(readFileSync(join(dir, 'sidepanel-boot.js'), 'utf8'), /4500/);
+assert.match(readFileSync(join(dir, 'src/ui/sidepanel-boot.js'), 'utf8'), /4500/);
 console.log('test-fab-onboard: ok');

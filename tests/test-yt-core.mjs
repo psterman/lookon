@@ -8,14 +8,14 @@ import {
   buildYtPackageMarkdown,
   normalizeOverview,
   YT_DIGEST_TOKEN,
-} from '../yt-core.js';
+} from '../src/video/yt-core.js';
 import {
   forceTimedtextJson3,
   parseTimedtextJson3,
   pickCaptionTrack,
   pickCaptionTracksOrdered,
   secondsToTimestamp,
-} from '../yt-subtitle.js';
+} from '../src/video/yt-subtitle.js';
 
 assert.equal(isYouTubeVideoUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ'), true);
 assert.equal(isYouTubeVideoUrl('https://youtu.be/dQw4w9WgXcQ'), true);

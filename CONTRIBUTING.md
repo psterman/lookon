@@ -16,6 +16,23 @@
 
 侧栏：点工具栏图标，或快捷键 `Alt+K`。
 
+## 目录结构
+
+根目录只留扩展入口；业务模块在 `src/`（方便浏览与 AI 定位）：
+
+| 路径 | 内容 |
+|------|------|
+| `manifest.json` / `background.js` / `*.html` | MV3 入口（勿随意挪路径） |
+| `src/page/` | 注入页内脚本（FAB、划词、content-bridge…） |
+| `src/saved/` | 对话收藏 / Agent 导入 |
+| `src/video/` | B站 / YouTube / OpenVid / 字幕轨 |
+| `src/providers/` | 通道与模型（Kimi、OpenAI 兼容、Raccoon…） |
+| `src/i18n/` | UI 文案 |
+| `src/ui/` | 侧栏 / popup / 快捷键页逻辑 |
+| `src/shared/` | 跨域小模块（md-lite、prefs、tts…） |
+| `tests/` | Node 单测 |
+| `scripts/` | 打包与维护脚本 |
+
 ## 跑测试
 
 `tests/test-*.mjs` 多为无构建、直接可跑的 Node 单测（改模块时的可执行契约，也方便 AI 改完自检）：

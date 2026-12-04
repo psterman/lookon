@@ -18,8 +18,8 @@ import {
   nextMaxOutTokens,
   formatMaxOutLabel,
   MAX_OUT_TOKENS_DEFAULT,
-} from '../chat-prefs-core.js';
-import { ttsRateValue } from '../tts-core.js';
+} from '../src/shared/chat-prefs-core.js';
+import { ttsRateValue } from '../src/shared/tts-core.js';
 
 assert.equal(reopenMode('always'), 'always');
 assert.equal(reopenMode('new'), 'new');

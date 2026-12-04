@@ -17,8 +17,8 @@ import {
   catalogActsForAgent,
   visibleCatalogActIds,
   isCatalogTplId,
-} from '../catalog-acts-core.js';
-import { setUiLang, t } from '../i18n.js';
+} from '../src/shared/catalog-acts-core.js';
+import { setUiLang, t } from '../src/i18n/i18n.js';
 
 assert.equal(CATALOG_ENABLED_KEY, 'lookon_saved_enabled');
 assert.equal(CATALOG_STYLE_KEY, 'lookon_catalog_style');
@@ -69,10 +69,10 @@ const by = normalizeCatalogActsByAgent({
 assert.deepEqual(visibleCatalogActIds(catalogActsForAgent(def, by, 'kimi')), ['copy']);
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..');
-const side = readFileSync(join(dir, 'sidepanel.js'), 'utf8');
+const side = readFileSync(join(dir, 'src/ui/sidepanel.js'), 'utf8');
 const html = readFileSync(join(dir, 'sidepanel.html'), 'utf8');
-const i18n = readFileSync(join(dir, 'i18n.js'), 'utf8');
-const saved = readFileSync(join(dir, 'saved-page.js'), 'utf8');
+const i18n = readFileSync(join(dir, 'src/i18n/i18n.js'), 'utf8');
+const saved = readFileSync(join(dir, 'src/saved/saved-page.js'), 'utf8');
 
 assert.match(side, /paintCatalogPreview/);
 assert.match(side, /moveCatalogAct/);

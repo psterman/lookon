@@ -4,7 +4,7 @@ import { dirname, join } from 'path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
-const api = require(join(root, 'saved-import-codebuddy.js'));
+const api = require(join(root, 'src/saved/saved-import-codebuddy.js'));
 
 const fixture = `
 {"id":"u1","timestamp":1000,"type":"message","role":"user","content":[{"type":"input_text","text":"Find the synthetic CodeBuddy needle."}],"sessionId":"fixture-ordinary","cwd":"/fixture/workspace","__codebuddyLocal":{"sensitiveUserInputReviewed":true}}

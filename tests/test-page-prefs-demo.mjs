@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(join(dir, 'sidepanel.html'), 'utf8');
-const js = readFileSync(join(dir, 'sidepanel.js'), 'utf8');
+const js = readFileSync(join(dir, 'src/ui/sidepanel.js'), 'utf8');
 
 assert.match(html, /id="selBarDemo"/);
 assert.match(html, /sel-demo-hi-wrap/);

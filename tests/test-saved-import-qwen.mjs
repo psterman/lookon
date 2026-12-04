@@ -4,7 +4,7 @@ import { dirname, join } from 'path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
-const api = require(join(root, 'saved-import-qwen.js'));
+const api = require(join(root, 'src/saved/saved-import-qwen.js'));
 
 const sid = 'd04219a3-62a9-4bc6-8df3-eb485a71a73d';
 const fixture = `

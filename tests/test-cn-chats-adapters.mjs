@@ -7,10 +7,10 @@ import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..');
-const src = readFileSync(join(dir, 'saved-cn-chats.js'), 'utf8');
-const bg = readFileSync(join(dir, 'saved-background.js'), 'utf8');
-const page = readFileSync(join(dir, 'saved-page.js'), 'utf8');
-const pageFab = readFileSync(join(dir, 'page-fab.js'), 'utf8');
+const src = readFileSync(join(dir, 'src/saved/saved-cn-chats.js'), 'utf8');
+const bg = readFileSync(join(dir, 'src/saved/saved-background.js'), 'utf8');
+const page = readFileSync(join(dir, 'src/saved/saved-page.js'), 'utf8');
+const pageFab = readFileSync(join(dir, 'src/page/page-fab.js'), 'utf8');
 const background = readFileSync(join(dir, 'background.js'), 'utf8');
 const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
 const doubaoHtml = readFileSync(join(dir, 'fixtures/saved-doubao.html'), 'utf8');
@@ -89,7 +89,7 @@ assert.equal(bag.dsh.conversationId('http://127.0.0.1:3080/?session=sess-xyz9'),
 assert.match(page, /MEMORY_AUTO_PLATFORMS[\s\S]*'dsh'/);
 assert.match(src, /dshConversationId|dsh-dom:/);
 assert.match(
-  readFileSync(join(dir, 'saved-panel.js'), 'utf8'),
+  readFileSync(join(dir, 'src/saved/saved-panel.js'), 'utf8'),
   /const WEB = new Set\(\[[\s\S]*?'dsh'/,
 );
 assert.match(page, /fetchDshOutline/);

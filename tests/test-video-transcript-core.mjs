@@ -18,7 +18,7 @@ import {
   translationCacheKey,
   readTranslationCacheEntry,
   writeTranslationCacheEntry,
-} from '../video-transcript-core.js';
+} from '../src/video/video-transcript-core.js';
 
 assert.equal(normalizeLangMode('zh'), 'zh');
 assert.equal(normalizeLangMode('bi'), 'bi');

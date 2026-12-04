@@ -1,6 +1,6 @@
 /** purgeChatsNamed deletes only Lookon-titled chats. */
 import assert from 'node:assert/strict';
-import { purgeChatsNamed } from '../kimi-core.js';
+import { purgeChatsNamed } from '../src/providers/kimi-core.js';
 
 const calls = [];
 const store = [

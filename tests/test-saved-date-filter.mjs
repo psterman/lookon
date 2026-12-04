@@ -7,9 +7,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const html = readFileSync(join(root, 'sidepanel.html'), 'utf8');
-const css = readFileSync(join(root, 'saved-panel.css'), 'utf8');
-const panel = readFileSync(join(root, 'saved-panel.js'), 'utf8');
-const core = readFileSync(join(root, 'saved-core.js'), 'utf8');
+const css = readFileSync(join(root, 'src/saved/saved-panel.css'), 'utf8');
+const panel = readFileSync(join(root, 'src/saved/saved-panel.js'), 'utf8');
+const core = readFileSync(join(root, 'src/saved/saved-core.js'), 'utf8');
 
 assert.match(html, /id="savedDatePop"/);
 assert.match(html, /id="savedDateFrom"/);
@@ -60,7 +60,7 @@ assert.match(core, /newestFirst\s*=\s*true/);
 assert.match(core, /r\.savedAt\s*<=\s*end/);
 
 const require = createRequire(import.meta.url);
-require('../saved-i18n.js');
+require('../src/saved/saved-i18n.js');
 const strings = globalThis.LookonSavedStrings;
 assert.ok(strings?.zh?.dateFilter);
 const langs = Object.keys(strings);

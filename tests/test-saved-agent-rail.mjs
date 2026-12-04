@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const panel = readFileSync(new URL('../saved-panel.js', import.meta.url), 'utf8');
-const page = readFileSync(new URL('../saved-page.js', import.meta.url), 'utf8');
+const panel = readFileSync(new URL('../src/saved/saved-panel.js', import.meta.url), 'utf8');
+const page = readFileSync(new URL('../src/saved/saved-page.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../sidepanel.html', import.meta.url), 'utf8');
-const bg = readFileSync(new URL('../saved-background.js', import.meta.url), 'utf8');
-const side = readFileSync(new URL('../sidepanel.js', import.meta.url), 'utf8');
-const i18n = readFileSync(new URL('../i18n.js', import.meta.url), 'utf8');
+const bg = readFileSync(new URL('../src/saved/saved-background.js', import.meta.url), 'utf8');
+const side = readFileSync(new URL('../src/ui/sidepanel.js', import.meta.url), 'utf8');
+const i18n = readFileSync(new URL('../src/i18n/i18n.js', import.meta.url), 'utf8');
 
 assert.match(panel, /MEMORY_VISITED_AGENTS_KEY/);
 assert.match(panel, /visited_agents_v2/);
@@ -136,7 +136,7 @@ assert.match(panel, /clearStaleFsReauthStatus\(\)/);
 assert.match(panel, /statusOwnerFamily\s*&&\s*statusOwnerFamily\s*===\s*fam/);
 assert.doesNotMatch(panel, /status\(tr\('codexStatusNeedAuth'\)\)/);
 {
-  const i18nSaved = readFileSync(new URL('../saved-i18n.js', import.meta.url), 'utf8');
+  const i18nSaved = readFileSync(new URL('../src/saved/saved-i18n.js', import.meta.url), 'utf8');
   assert.match(i18nSaved, /agentSummaryNeedReauthNamed/);
   assert.match(i18nSaved, /电脑版需要重新授权/);
   assert.match(i18nSaved, /desktop needs reauthorization/i);
@@ -276,7 +276,7 @@ assert.ok(
   'DeepSeekHarness.png',
 );
 
-const i18nSrc = readFileSync(new URL('../saved-i18n.js', import.meta.url), 'utf8');
+const i18nSrc = readFileSync(new URL('../src/saved/saved-i18n.js', import.meta.url), 'utf8');
 const sandbox = { globalThis: {} };
 vm.runInNewContext(i18nSrc, sandbox);
 const packs = sandbox.globalThis.LookonSavedStrings;

@@ -8,7 +8,7 @@ import {
   TTS_RATE_KEY,
   ttsAutoEnabled,
   ttsRateValue,
-} from '../tts-core.js';
+} from '../src/shared/tts-core.js';
 
 assert.equal(TTS_VOICE_PREF_KEY, 'lookon_tts_voice');
 assert.equal(TTS_AUTO_KEY, 'lookon_tts_auto');

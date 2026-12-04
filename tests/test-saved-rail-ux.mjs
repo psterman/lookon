@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'saved-page.js'), 'utf8');
+const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src/saved/saved-page.js'), 'utf8');
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);

@@ -4,7 +4,7 @@ import {
   resolveCodexSessionsRoot,
   looksLikeCodexProjectDir,
   dirHasRolloutJsonl,
-} from '../saved-codex-resolve.js';
+} from '../src/saved/saved-codex-resolve.js';
 
 function mockDir(name, children = {}) {
   const entries = Object.entries(children).map(([n, child]) => {

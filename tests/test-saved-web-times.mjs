@@ -2,7 +2,7 @@
  * Web outline / DOM candidate → memory message times (mirrors saved-page helpers).
  */
 import assert from 'node:assert/strict';
-import { parseSourceTimeMs, timesFromMessages } from '../saved-memory-time.js';
+import { parseSourceTimeMs, timesFromMessages } from '../src/saved/saved-memory-time.js';
 
 function sourceTimeMs(value) {
   return parseSourceTimeMs(value);

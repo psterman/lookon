@@ -1,8 +1,8 @@
 import fs from 'fs';
-import { setUiLang, t } from '../i18n.js';
+import { setUiLang, t } from '../src/i18n/i18n.js';
 
 const html = fs.readFileSync(new URL('../sidepanel.html', import.meta.url), 'utf8');
-const js = fs.readFileSync(new URL('../sidepanel.js', import.meta.url), 'utf8');
+const js = fs.readFileSync(new URL('../src/ui/sidepanel.js', import.meta.url), 'utf8');
 const htmlKeys = [
   ...html.matchAll(/data-i18n(?:-placeholder|-title|-aria)?="([^"]+)"/g),
 ].map((m) => m[1]);

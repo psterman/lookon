@@ -1,5 +1,5 @@
 /** Self-check: WorkBuddy /v3/config model parse (desktop-aligned). */
-import { parseWorkbuddyConfigModels, WB_UA } from '../workbuddy-core.js';
+import { parseWorkbuddyConfigModels, WB_UA } from '../src/providers/workbuddy-core.js';
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);

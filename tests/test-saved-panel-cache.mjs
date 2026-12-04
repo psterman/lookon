@@ -5,8 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const panel = readFileSync(join(root, 'saved-panel.js'), 'utf8');
-const i18n = readFileSync(join(root, 'saved-i18n.js'), 'utf8');
+const panel = readFileSync(join(root, 'src/saved/saved-panel.js'), 'utf8');
+const i18n = readFileSync(join(root, 'src/saved/saved-i18n.js'), 'utf8');
 
 assert.match(panel, /const PANEL_CACHE_KEY = 'lookon_saved_panel_cache_v1'/);
 assert.match(panel, /const BOOKMARK_MIRROR_KEY = 'lookon_saved_mirror'/);
@@ -30,7 +30,7 @@ assert.match(panel, /hadCache = await hydrateFromCache/);
 assert.match(panel, /schedulePanelSync\(\{ focusBookmarkId: id \|\| null, showProgress: true \}\)/);
 assert.match(panel, /lookon_saved_changed[\s\S]*schedulePanelSync\(\{ showProgress: false \}\)/);
 
-const bg = readFileSync(join(root, 'saved-background.js'), 'utf8');
+const bg = readFileSync(join(root, 'src/saved/saved-background.js'), 'utf8');
 assert.match(bg, /MEMORY_MIRROR_KEY = 'lookon_memory_list_mirror'/);
 assert.match(bg, /function scheduleMemoryMirror/);
 assert.match(bg, /async function writeMemoryMirror/);

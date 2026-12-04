@@ -5,12 +5,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..');
-const fab = readFileSync(join(dir, 'page-fab.js'), 'utf8');
-const saved = readFileSync(join(dir, 'saved-page.js'), 'utf8');
+const fab = readFileSync(join(dir, 'src/page/page-fab.js'), 'utf8');
+const saved = readFileSync(join(dir, 'src/saved/saved-page.js'), 'utf8');
 const bg = readFileSync(join(dir, 'background.js'), 'utf8');
-const side = readFileSync(join(dir, 'sidepanel.js'), 'utf8');
+const side = readFileSync(join(dir, 'src/ui/sidepanel.js'), 'utf8');
 const html = readFileSync(join(dir, 'sidepanel.html'), 'utf8');
-const core = readFileSync(join(dir, 'page-tools-core.js'), 'utf8');
+const core = readFileSync(join(dir, 'src/page/page-tools-core.js'), 'utf8');
 
 assert.doesNotMatch(fab, /lookon-fab-breathe|fab-ring/);
 assert.doesNotMatch(fab, /\.fab::after|fab::after/);

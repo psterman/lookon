@@ -1,6 +1,6 @@
 /** Multimodal chat message normalization. */
 import assert from 'node:assert/strict';
-import { normalizeChatMessages, buildVisionUserContent } from '../openai-core.js';
+import { normalizeChatMessages, buildVisionUserContent } from '../src/providers/openai-core.js';
 
 assert.equal(buildVisionUserContent('hi', []), 'hi');
 const parts = buildVisionUserContent('看图', ['data:image/png;base64,abc']);

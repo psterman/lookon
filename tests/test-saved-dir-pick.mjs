@@ -1,7 +1,7 @@
 /** node tests/test-saved-dir-pick.mjs — behavioral accept rules for directory picks */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { acceptPickedSessionDir, pickedDirStatusKey } from '../saved-dir-pick.js';
+import { acceptPickedSessionDir, pickedDirStatusKey } from '../src/saved/saved-dir-pick.js';
 
 function mockDir(name, { hasJsonl = false } = {}) {
   return { kind: 'directory', name, __hasJsonl: hasJsonl };
@@ -87,7 +87,7 @@ async function hasSessionFiles(handle) {
 
 // Panel wiring: pickers must use acceptPickedSessionDir; no nameOk||contentOk bypass.
 {
-  const panel = readFileSync(new URL('../saved-panel.js', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('../src/saved/saved-panel.js', import.meta.url), 'utf8');
   assert.match(panel, /from '\.\/saved-dir-pick\.js'/);
   assert.match(panel, /acceptPickedSessionDir/);
   assert.doesNotMatch(panel, /!nameOk\s*&&\s*!contentOk/);

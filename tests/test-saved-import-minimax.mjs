@@ -5,7 +5,7 @@ import { readFileSync, readdirSync, statSync, existsSync } from 'fs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
-const api = require(join(root, 'saved-import-minimax.js'));
+const api = require(join(root, 'src/saved/saved-import-minimax.js'));
 
 const noise =
   '<system-reminder>\n<agent-context>\n  agent: Mavis\n</agent-context>\n</system-reminder>\n';

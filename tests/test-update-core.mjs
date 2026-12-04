@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { normalizePending, pendingFromDetails, UPDATE_PENDING_KEY } from '../update-core.js';
+import { normalizePending, pendingFromDetails, UPDATE_PENDING_KEY } from '../src/shared/update-core.js';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const bg = readFileSync(join(dir, 'background.js'), 'utf8');
-const sp = readFileSync(join(dir, 'sidepanel.js'), 'utf8');
+const sp = readFileSync(join(dir, 'src/ui/sidepanel.js'), 'utf8');
 const html = readFileSync(join(dir, 'sidepanel.html'), 'utf8');
-const i18n = readFileSync(join(dir, 'i18n.js'), 'utf8');
+const i18n = readFileSync(join(dir, 'src/i18n/i18n.js'), 'utf8');
 const pkg = readFileSync(join(dir, 'scripts', 'package-lookon-store.mjs'), 'utf8');
 
 assert.equal(UPDATE_PENDING_KEY, 'lookon_update_pending');

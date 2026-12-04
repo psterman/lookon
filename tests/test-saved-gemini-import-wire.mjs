@@ -5,11 +5,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..');
-const bg = readFileSync(join(dir, 'saved-background.js'), 'utf8');
-const panel = readFileSync(join(dir, 'saved-panel.js'), 'utf8');
+const bg = readFileSync(join(dir, 'src/saved/saved-background.js'), 'utf8');
+const panel = readFileSync(join(dir, 'src/saved/saved-panel.js'), 'utf8');
 const html = readFileSync(join(dir, 'sidepanel.html'), 'utf8');
-const store = readFileSync(join(dir, 'saved-memory-store.js'), 'utf8');
-const i18n = readFileSync(join(dir, 'saved-i18n.js'), 'utf8');
+const store = readFileSync(join(dir, 'src/saved/saved-memory-store.js'), 'utf8');
+const i18n = readFileSync(join(dir, 'src/saved/saved-i18n.js'), 'utf8');
 
 {
   assert.match(bg, /from '\.\/saved-gemini-api\.js'/);

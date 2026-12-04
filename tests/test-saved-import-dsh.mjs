@@ -2,11 +2,11 @@ import { createRequire } from 'module';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { readFileSync, readdirSync, statSync, existsSync } from 'fs';
-import { decompress } from '../fzstd.mjs';
+import { decompress } from '../src/shared/fzstd.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
-const api = require(join(root, 'saved-import-dsh.js'));
+const api = require(join(root, 'src/saved/saved-import-dsh.js'));
 
 const fixture = `
 {"type":"session","version":4,"id":"session-abc-123-def","createdAt":1,"cwd":"E:\\\\proj","isSeeded":false}

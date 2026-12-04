@@ -26,7 +26,7 @@ import {
   visibleFabShortcutIds,
   isFabTplId,
   fabTplTemplateId,
-} from '../page-tools-core.js';
+} from '../src/page/page-tools-core.js';
 
 assert.equal(PAGE_TIP_PREF_KEY, 'lookon_page_tip');
 assert.equal(PAGE_FAB_PREF_KEY, 'lookon_page_fab');

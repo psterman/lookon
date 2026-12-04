@@ -14,8 +14,8 @@ try {
 void loaded;
 
 import assert from 'node:assert/strict';
-import { memoryUpsert, listMessages, listConversations, deleteConversation, clearAllMemory } from '../saved-memory-store.js';
-import { saveRecord, listRecords, DB_VERSION } from '../saved-store.js';
+import { memoryUpsert, listMessages, listConversations, deleteConversation, clearAllMemory } from '../src/saved/saved-memory-store.js';
+import { saveRecord, listRecords, DB_VERSION } from '../src/saved/saved-store.js';
 
 assert.equal(DB_VERSION, 4);
 

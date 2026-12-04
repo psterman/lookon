@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { shouldGroundOnPage, buildPrompt, isMagicQuestion } from '../kimi-core.js';
+import { shouldGroundOnPage, buildPrompt, isMagicQuestion } from '../src/providers/kimi-core.js';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -30,9 +30,9 @@ assert.doesNotMatch(
   /请基于以下文章/
 );
 
-const sp = readFileSync(join(dir, 'sidepanel.js'), 'utf8');
+const sp = readFileSync(join(dir, 'src/ui/sidepanel.js'), 'utf8');
 const bg = readFileSync(join(dir, 'background.js'), 'utf8');
-const cai = readFileSync(join(dir, 'chrome-ai-core.js'), 'utf8');
+const cai = readFileSync(join(dir, 'src/providers/chrome-ai-core.js'), 'utf8');
 assert.match(sp, /shouldGroundOnPage/);
 assert.match(sp, /freeAsk/);
 assert.match(sp, /groundPage:\s*true/);

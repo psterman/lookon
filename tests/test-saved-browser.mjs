@@ -182,7 +182,7 @@ try {
   assert.equal((await send('list')).records.length, 2);
   // Actual IndexedDB transaction error propagation, without filling the machine's disk.
   const failure = await panel.evaluate(async () => {
-    const { saveRecord } = await import('../saved-store.js'); const original = IDBObjectStore.prototype.add;
+    const { saveRecord } = await import('../src/saved/saved-store.js'); const original = IDBObjectStore.prototype.add;
     IDBObjectStore.prototype.add = () => { throw new DOMException('simulated full disk', 'QuotaExceededError'); };
     try { await saveRecord({ answer: 'new unique record', url: 'https://www.kimi.com/chat/test' }); return 'unexpected'; }
     catch (e) { return e.name; } finally { IDBObjectStore.prototype.add = original; }

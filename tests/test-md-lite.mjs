@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { renderMarkdownLite } from '../md-lite.js';
+import { renderMarkdownLite } from '../src/shared/md-lite.js';
 
 const table = renderMarkdownLite('| A | B |\n| --- | --- |\n| 1 | 2 |');
 assert.match(table, /<table class="md-table">/);

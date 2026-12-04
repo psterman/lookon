@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..');
-const kimi = readFileSync(join(dir, 'saved-kimi.js'), 'utf8');
-const page = readFileSync(join(dir, 'saved-page.js'), 'utf8');
+const kimi = readFileSync(join(dir, 'src/saved/saved-kimi.js'), 'utf8');
+const page = readFileSync(join(dir, 'src/saved/saved-page.js'), 'utf8');
 
 assert.match(kimi, /function pickFamily/);
 assert.match(kimi, /function outermost/);

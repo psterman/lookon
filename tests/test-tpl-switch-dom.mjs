@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const h = fs.readFileSync(path.join(dir, 'sidepanel.html'), 'utf8');
-const js = fs.readFileSync(path.join(dir, 'sidepanel.js'), 'utf8');
+const js = fs.readFileSync(path.join(dir, 'src/ui/sidepanel.js'), 'utf8');
 
 assert.ok(h.includes('id="tplRail"'));
 assert.ok(h.includes('id="btnTplRail"'));

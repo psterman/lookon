@@ -8,7 +8,7 @@ import {
   buildBiliPackageMarkdown,
   overviewToMarkdown,
   BILI_DIGEST_TOKEN,
-} from '../bili-core.js';
+} from '../src/video/bili-core.js';
 import {
   parseSubtitleJson,
   pickChineseTrack,
@@ -16,8 +16,8 @@ import {
   parseTimeToSeconds,
   snapToNearestSegment,
   segmentsToTranscriptText,
-} from '../bili-subtitle.js';
-import { getMixinKey, extractWbiKey, encWbi, md5Hex } from '../bili-wbi.js';
+} from '../src/video/bili-subtitle.js';
+import { getMixinKey, extractWbiKey, encWbi, md5Hex } from '../src/video/bili-wbi.js';
 
 assert.equal(isBiliVideoUrl('https://www.bilibili.com/video/BV1xx411c7mD'), true);
 assert.equal(isBiliVideoUrl('https://www.bilibili.com/video/BV1xx411c7mD?p=2'), true);

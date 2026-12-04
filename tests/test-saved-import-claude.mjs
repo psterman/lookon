@@ -4,7 +4,7 @@ import { dirname, join } from 'path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
-const api = require(join(root, 'saved-import-claude.js'));
+const api = require(join(root, 'src/saved/saved-import-claude.js'));
 
 const fixture = `
 {"type":"user","message":{"role":"user","content":"帮我看一下登录"},"uuid":"u1","timestamp":"2026-01-01T00:00:00.000Z","sessionId":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","isSidechain":false}

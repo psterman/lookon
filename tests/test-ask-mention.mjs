@@ -17,7 +17,7 @@ import {
   quoteImagesLabel,
   MENTION_IMAGE_MAX_COUNT,
   MENTION_IMAGE_MAX_BYTES,
-} from '../ask-mention-core.js';
+} from '../src/shared/ask-mention-core.js';
 
 assert.deepEqual(findAtQuery('hello @tab', 10), { start: 6, end: 10, query: 'tab' });
 assert.equal(findAtQuery('hello@tab', 9), null);

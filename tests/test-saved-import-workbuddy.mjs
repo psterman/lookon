@@ -5,7 +5,7 @@ import { dirname, join } from 'path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
-const api = require(join(root, 'saved-import-workbuddy.js'));
+const api = require(join(root, 'src/saved/saved-import-workbuddy.js'));
 
 const t0 = 1789745841335;
 const t1 = 1789745871235;

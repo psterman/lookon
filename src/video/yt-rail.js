@@ -1,0 +1,2639 @@
+/**
+ * YouTube page rail — one light per subtitle cue.
+ * Hover opens catalog panel: full list + multi-select ask.
+ * Mirrors bili-rail.js; loads captions via yt_rail_load (page-origin fetch).
+ */
+(() => {
+  if (globalThis.__lookonYtRailBooted) return;
+  globalThis.__lookonYtRailBooted = 1;
+
+  const HOST_ID = 'lookon-yt-rail-host';
+  const PREF_KEY = 'lookon_yt_sub_catalog';
+  const MAX_DOTS = 320;
+  const MAX_LIST = 400;
+  const PEEK_MS = 280;
+  const TIP_W = 720;
+  const TIP_H = 560;
+
+  /** @type {{ from: number, to?: number, content: string }[]} */
+  let segments = [];
+  /** @type {Set<number>} */
+  let selected = new Set();
+  let active = -1;
+  let focusIdx = -1;
+  let prefOn = true;
+  let tipPinned = false;
+  /** When true, catalog/rail do not auto-follow playback. */
+  let followPaused = false;
+  /** Ignore catalog scroll events caused by programmatic scrollIntoView. */
+  let ignoreCatalogScroll = false;
+  /** @type {number} generation token for seek/buffer loading UI */
+  let seekLoadGen = 0;
+  let seekLoadIndex = -1;
+  /** @type {null | (() => void)} */
+  let seekLoadCleanup = null;
+  let lastAnchorIdx = -1;
+  let root = null;
+  /** @type {ShadowRoot | null} */
+  let shadow = null;
+  let railEl = null;
+  let tipEl = null;
+  let scrimEl = null;
+  let hideTipTimer = 0;
+  let bootGen = 0;
+  let lastUrl = '';
+  let tipBuiltFor = '';
+  let lastPtr = { x: 0, y: 0 };
+  let tplMenuOpen = false;
+  const LANG_MODE_KEY = 'lookon_video_lang_mode';
+  const NOTES_KEY = 'lookon_video_notes';
+  /** @type {'orig'|'zh'|'bi'} */
+  let langMode = 'orig';
+  /** @type {Array<{ index: number, from: number, content: string }>} */
+  let searchMatches = [];
+  let searchCursor = -1;
+  let searchQuery = '';
+  let translating = false;
+  let translateGen = 0;
+  /** @type {{ done: number, total: number }} */
+  let trProg = { done: 0, total: 0 };
+
+  function L(key, vars) {
+    const api = globalThis.LookonVideoRailI18n;
+    if (api && typeof api.t === 'function') return api.t(key, vars);
+    return key;
+  }
+
+  function parseVideoId(href) {
+    try {
+      const u = new URL(String(href || location.href || ''));
+      const host = u.hostname.replace(/^www\./i, '').toLowerCase();
+      let id = '';
+      if (host === 'youtu.be') {
+        id = String(u.pathname || '')
+          .split('/')
+          .filter(Boolean)[0] || '';
+      } else if (host === 'youtube.com' || host === 'm.youtube.com' || host.endsWith('.youtube.com')) {
+        const path = String(u.pathname || '');
+        if (path === '/watch' || path.startsWith('/watch')) id = u.searchParams.get('v') || '';
+        else {
+          const m = path.match(/^\/(shorts|embed|live|v)\/([\w-]{11})/i);
+          if (m) id = m[2];
+        }
+      }
+      id = String(id || '').trim();
+      return /^[\w-]{11}$/.test(id) ? id : '';
+    } catch {
+      return '';
+    }
+  }
+
+  function isVideoPage() {
+    return !!parseVideoId(location.href);
+  }
+
+  function pageKey() {
+    return parseVideoId(location.href) || location.href;
+  }
+
+  function ts(sec) {
+    const total = Math.max(0, Math.floor(Number(sec) || 0));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const mm = String(m).padStart(2, '0');
+    const ss = String(s).padStart(2, '0');
+    return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+  }
+
+  function clip(text, max) {
+    const raw = String(text || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!raw) return '';
+    if (raw.length <= max) return raw;
+    return `${raw.slice(0, max).replace(/\s+$/, '')}…`;
+  }
+
+  /** @type {HTMLVideoElement | null} */
+  let boundVideo = null;
+
+  function videoEl() {
+    const score = (v) => {
+      if (!v) return -1;
+      try {
+        const r = v.getBoundingClientRect();
+        const area = Math.max(0, r.width) * Math.max(0, r.height);
+        const dur = Number(v.duration) || 0;
+        const t = Number(v.currentTime) || 0;
+        const playing = !v.paused && !v.ended ? 5e7 : 0;
+        const main = v.classList?.contains('html5-main-video') ? 1e7 : 0;
+        return playing + main + (t > 0.25 ? 1e6 : 0) + area + (dur > 1 ? dur * 10 : 0);
+      } catch {
+        return 0;
+      }
+    };
+    const list = [
+      ...document.querySelectorAll('video.html5-main-video'),
+      ...document.querySelectorAll('#movie_player video'),
+      ...document.querySelectorAll('video'),
+    ];
+    const uniq = [...new Set(list)];
+    uniq.sort((a, b) => score(b) - score(a));
+    return uniq[0] || null;
+  }
+
+  function normalizeLangMode(raw) {
+    const s = String(raw || '').trim().toLowerCase();
+    if (s === 'zh' || s === 'bi') return s;
+    return 'orig';
+  }
+
+  function segmentLineText(s) {
+    const orig = String(s?.content || '');
+    const zh = String(s?.contentZh || '');
+    if (langMode === 'zh') return zh || orig;
+    if (langMode === 'bi' && zh && zh !== orig) return `${orig}\n${zh}`;
+    return orig;
+  }
+
+  function findMatches(query) {
+    const q = String(query || '').trim();
+    if (!q) return [];
+    const terms = q
+      .toLowerCase()
+      .split(/\s+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (!terms.length) return [];
+    const out = [];
+    for (let i = 0; i < segments.length; i += 1) {
+      const s = segments[i];
+      const hay = `${String(s.content || '')}\n${String(s.contentZh || '')}`.toLowerCase();
+      if (!terms.every((t) => hay.includes(t))) continue;
+      out.push({ index: i, from: Number(s.from) || 0, content: String(s.content || '') });
+    }
+    return out;
+  }
+
+  function nextSearchMatch(dir) {
+    if (!searchMatches.length) return -1;
+    const d = dir < 0 ? -1 : 1;
+    if (searchCursor < 0) return d > 0 ? 0 : searchMatches.length - 1;
+    let n = searchCursor + d;
+    if (n < 0) n = searchMatches.length - 1;
+    if (n >= searchMatches.length) n = 0;
+    return n;
+  }
+
+  function notesVideoKey() {
+    const id = parseVideoId(location.href);
+    return id ? `yt:${id}` : '';
+  }
+
+  async function loadLangMode() {
+    try {
+      const data = await chrome.storage.local.get(LANG_MODE_KEY);
+      langMode = normalizeLangMode(data[LANG_MODE_KEY]);
+    } catch {
+      langMode = 'orig';
+    }
+  }
+
+  async function setLangMode(mode) {
+    langMode = normalizeLangMode(mode);
+    try {
+      await chrome.storage.local.set({ [LANG_MODE_KEY]: langMode });
+    } catch {
+      /* ignore */
+    }
+    tipBuiltFor = '';
+    if (tipIsOpen()) buildTipShell(true);
+    if (langMode !== 'orig') {
+      ensureRailTranslations().catch(() => {});
+    }
+  }
+
+  function parseTranslateBatchAnswer(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return [];
+    let jsonText = text;
+    const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
+    if (fence) jsonText = fence[1].trim();
+    const start = jsonText.indexOf('[');
+    const end = jsonText.lastIndexOf(']');
+    if (start >= 0 && end > start) jsonText = jsonText.slice(start, end + 1);
+    let parsed;
+    try {
+      parsed = JSON.parse(jsonText);
+    } catch {
+      return [];
+    }
+    if (!Array.isArray(parsed)) return [];
+    const out = [];
+    for (const row of parsed) {
+      const i = Number(row?.i ?? row?.index);
+      const zh = String(row?.zh ?? row?.text ?? '').trim();
+      if (!Number.isFinite(i) || i < 0 || !zh) continue;
+      out.push({ i, zh });
+    }
+    return out;
+  }
+
+  function translateTargetCode() {
+    const api = globalThis.LookonVideoRailTranslate;
+    if (api && typeof api.targetLangCode === 'function') return api.targetLangCode();
+    return 'zh-CN';
+  }
+
+  function cacheKeyForVideo(id) {
+    return `yt:${id}:${translateTargetCode()}`;
+  }
+
+  async function persistTranslationMap(id, map) {
+    try {
+      const data = await chrome.storage.local.get('lookon_video_translation_cache');
+      const bag =
+        data.lookon_video_translation_cache &&
+        typeof data.lookon_video_translation_cache === 'object'
+          ? { ...data.lookon_video_translation_cache }
+          : {};
+      bag[cacheKeyForVideo(id)] = { at: Date.now(), map: { ...map }, target: translateTargetCode() };
+      await chrome.storage.local.set({ lookon_video_translation_cache: bag });
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function translateBatchRowsViaChat(batch) {
+    const target =
+      (globalThis.LookonVideoRailTranslate &&
+        globalThis.LookonVideoRailTranslate.targetLangLabel &&
+        globalThis.LookonVideoRailTranslate.targetLangLabel()) ||
+      '简体中文';
+    const lines = batch.map(
+      (b) => `${b.index}\t${String(b.content || '').replace(/\s+/g, ' ').trim()}`,
+    );
+    const prompt = `将下列字幕译成${target}。只输出 JSON 数组，不要 markdown，不要解释。格式：[{"i":数字,"zh":"译文"}]。i 必须与左侧序号一致。\n\n${lines.join('\n')}`;
+    const res = await runtimeSend({
+      type: 'chat',
+      payload: {
+        freeAsk: true,
+        question: prompt,
+        title: '字幕翻译',
+        text: '',
+      },
+    });
+    return parseTranslateBatchAnswer(String(res?.answer || res?.content || '').trim());
+  }
+
+  async function translateBatchRows(batch) {
+    const api = globalThis.LookonVideoRailTranslate;
+    const prov = api && typeof api.getProvider === 'function' ? api.getProvider() : 'auto';
+    if (prov === 'llm') return translateBatchRowsViaChat(batch);
+    if (api && typeof api.translateBatch === 'function') {
+      const freeRows = await api.translateBatch(batch);
+      if (freeRows.some((r) => r && r.useLlm)) return translateBatchRowsViaChat(batch);
+      return freeRows.filter((r) => r && Number.isFinite(r.i) && r.i >= 0 && r.zh);
+    }
+    return [];
+  }
+
+  function paintTranslateProgress(done, total) {
+    trProg = {
+      done: Math.max(0, Number(done) || 0),
+      total: Math.max(0, Number(total) || 0),
+    };
+    if (!tipEl) return;
+    let bar = tipEl.querySelector('.tip-tr-progress');
+    if (trProg.total <= 0) {
+      bar?.remove();
+      return;
+    }
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'tip-tr-progress';
+      const head = tipEl.querySelector('.tip-head');
+      if (head) head.after(bar);
+      else tipEl.prepend(bar);
+    }
+    const pct = Math.max(
+      0,
+      Math.min(100, Math.round((trProg.done / Math.max(1, trProg.total)) * 100)),
+    );
+    bar.replaceChildren();
+    const lab = document.createElement('span');
+    lab.textContent = L('translatingProgress', { done: trProg.done, total: trProg.total });
+    const fill = document.createElement('i');
+    fill.style.width = `${pct}%`;
+    bar.append(lab, fill);
+  }
+
+  function paintCatalogTexts() {
+    if (!tipEl) return;
+    const catalog = tipEl.querySelector('.tip-catalog');
+    if (!catalog) return;
+    catalog.querySelectorAll('.tip-row').forEach((row) => {
+      const i = Number(row.dataset.i);
+      const s = segments[i];
+      if (!s) return;
+      row.classList.toggle('is-bi', langMode === 'bi');
+      const body = row.querySelector('.tip-row-body');
+      if (!body) return;
+      const qEl = body.querySelector('.tip-row-q');
+      let zhEl = body.querySelector('.tip-row-zh');
+      if (langMode === 'bi') {
+        if (qEl) qEl.textContent = String(s.content || '');
+        const zh = String(s.contentZh || '').trim();
+        if (zh && zh !== String(s.content || '').trim()) {
+          if (!zhEl) {
+            zhEl = document.createElement('p');
+            zhEl.className = 'tip-row-zh';
+            body.append(zhEl);
+          }
+          zhEl.textContent = zh;
+        } else if (zhEl) {
+          zhEl.remove();
+        }
+      } else {
+        if (zhEl) zhEl.remove();
+        if (qEl) qEl.textContent = segmentLineText(s);
+      }
+    });
+    paintDetail();
+    if (trProg.total > 0) paintTranslateProgress(trProg.done, trProg.total);
+  }
+
+  async function ensureRailTranslations() {
+    if (langMode === 'orig' || !segments.length) return;
+    const gen = ++translateGen;
+    translating = true;
+    segments = await mergeCachedZh(segments);
+    if (gen !== translateGen) return;
+    paintCatalogTexts();
+    const need = [];
+    const cap = Math.min(segments.length, 800);
+    for (let i = 0; i < cap; i += 1) {
+      const content = String(segments[i]?.content || '').trim();
+      if (!content) continue;
+      if (String(segments[i]?.contentZh || '').trim()) continue;
+      need.push({ index: i, content });
+    }
+    if (!need.length) {
+      translating = false;
+      paintTranslateProgress(0, 0);
+      paintCatalogTexts();
+      return;
+    }
+    const id = parseVideoId(location.href);
+    if (!id) {
+      translating = false;
+      flashToast(L('translateNoVideo'));
+      return;
+    }
+    const around = active >= 0 ? active : focusIdx >= 0 ? focusIdx : 0;
+    const near = need
+      .filter((n) => Math.abs(n.index - around) <= 40)
+      .sort((a, b) => Math.abs(a.index - around) - Math.abs(b.index - around) || a.index - b.index);
+    const nearSet = new Set(near.map((n) => n.index));
+    const rest = need.filter((n) => !nearSet.has(n.index)).sort((a, b) => a.index - b.index);
+    const queue = [...near, ...rest];
+    paintTranslateProgress(0, queue.length);
+    flashToast(L('translatingProgress', { done: 0, total: queue.length }));
+    try {
+      /** @type {Record<string, string>} */
+      const map = {};
+      for (let i = 0; i < segments.length; i += 1) {
+        const zh = String(segments[i]?.contentZh || '').trim();
+        if (zh) map[String(i)] = zh;
+      }
+      const batchSize = 10;
+      let done = 0;
+      let gotAny = false;
+      let failStreak = 0;
+      for (let i = 0; i < queue.length; i += batchSize) {
+        if (gen !== translateGen || langMode === 'orig') break;
+        const batch = queue.slice(i, i + batchSize);
+        let rows = await translateBatchRows(batch);
+        if (!rows.length && batch.length > 1) {
+          const mid = Math.ceil(batch.length / 2);
+          const left = await translateBatchRows(batch.slice(0, mid));
+          const right = await translateBatchRows(batch.slice(mid));
+          rows = [...left, ...right];
+        }
+        if (!rows.length) {
+          failStreak += 1;
+          flashToast(L('translateBatchFail', { done, total: queue.length }));
+          paintTranslateProgress(done, queue.length);
+          if (failStreak >= 8) break;
+          continue;
+        }
+        failStreak = 0;
+        gotAny = true;
+        for (const row of rows) map[String(row.i)] = row.zh;
+        segments = segments.map((s, idx) => {
+          const zh = map[String(idx)];
+          return zh ? { ...s, contentZh: zh } : s;
+        });
+        done = queue.filter((q) => String(segments[q.index]?.contentZh || '').trim()).length;
+        await persistTranslationMap(id, map);
+        paintTranslateProgress(Math.min(queue.length, done), queue.length);
+        paintCatalogTexts();
+      }
+      if (gen === translateGen) {
+        flashToast(
+          gotAny
+            ? langMode === 'bi'
+              ? L('translateDoneBi')
+              : L('translateDone')
+            : L('translateFail'),
+        );
+      }
+    } finally {
+      if (gen === translateGen) {
+        translating = false;
+        paintTranslateProgress(0, 0);
+        paintCatalogTexts();
+      }
+    }
+  }
+
+  async function saveTimestampNote(text) {
+    const key = notesVideoKey();
+    const body = String(text || '').trim().slice(0, 2000);
+    if (!key || !body) return false;
+    const v = videoEl();
+    const t = Math.max(0, Number(v?.currentTime) || (segments[focusIdx]?.from ?? 0) || 0);
+    let bag = {};
+    try {
+      const data = await chrome.storage.local.get(NOTES_KEY);
+      bag = data[NOTES_KEY] && typeof data[NOTES_KEY] === 'object' ? data[NOTES_KEY] : {};
+    } catch {
+      bag = {};
+    }
+    const list = Array.isArray(bag[key]) ? bag[key].slice() : [];
+    list.unshift({
+      id: `n_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+      t,
+      text: body,
+      createdAt: Date.now(),
+    });
+    bag[key] = list.slice(0, 100);
+    try {
+      await chrome.storage.local.set({ [NOTES_KEY]: bag });
+    } catch {
+      return false;
+    }
+    flashToast(`已加时间戳 ${ts(t)} · 打开侧栏字幕区可查看`);
+    return true;
+  }
+
+  function safeExportStem(name) {
+    return String(name || 'subtitles')
+      .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80) || 'subtitles';
+  }
+
+  function segmentsExportBody(kind) {
+    const mode = langMode;
+    const lines = [];
+    if (kind === 'srt') {
+      let n = 0;
+      for (const s of segments) {
+        const from = Number(s?.from);
+        if (!Number.isFinite(from)) continue;
+        const to =
+          Number.isFinite(Number(s.to)) && Number(s.to) > from
+            ? Number(s.to)
+            : from + Math.max(1.2, String(s?.content || '').length * 0.06);
+        const orig = String(s?.content || '').trim();
+        const zh = String(s?.contentZh || '').trim();
+        let body = orig;
+        if (mode === 'zh') body = zh || orig;
+        else if (mode === 'bi' && zh && zh !== orig) body = `${orig}\n${zh}`;
+        if (!body) continue;
+        n += 1;
+        const clock = (sec) => {
+          const totalMs = Math.max(0, Math.round(sec * 1000));
+          const h = Math.floor(totalMs / 3600000);
+          const m = Math.floor((totalMs % 3600000) / 60000);
+          const s2 = Math.floor((totalMs % 60000) / 1000);
+          const ms = totalMs % 1000;
+          return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s2).padStart(2, '0')},${String(ms).padStart(3, '0')}`;
+        };
+        lines.push(`${n}\n${clock(from)} --> ${clock(to)}\n${body}`);
+      }
+      return lines.join('\n\n') + (lines.length ? '\n' : '');
+    }
+    for (const s of segments) {
+      const from = Number(s?.from);
+      if (!Number.isFinite(from)) continue;
+      const orig = String(s?.content || '').trim();
+      const zh = String(s?.contentZh || '').trim();
+      let body = orig;
+      if (mode === 'zh') body = zh || orig;
+      else if (mode === 'bi' && zh && zh !== orig) body = `${orig} / ${zh}`;
+      if (!body) continue;
+      lines.push(`[${ts(from)}] ${body}`);
+    }
+    return lines.join('\n') + (lines.length ? '\n' : '');
+  }
+
+  async function runExportDownload(kind, filename) {
+    const body = segmentsExportBody(kind);
+    if (!body) {
+      flashToast(L('noExport'));
+      return false;
+    }
+    const stem = safeExportStem(filename);
+    const name = stem.toLowerCase().endsWith(`.${kind}`) ? stem : `${stem}.${kind}`;
+    const mime =
+      kind === 'srt' ? 'application/x-subrip;charset=utf-8' : 'text/plain;charset=utf-8';
+    if (typeof window.showSaveFilePicker === 'function') {
+      try {
+        const handle = await window.showSaveFilePicker({
+          suggestedName: name,
+          types: [
+            {
+              description: kind.toUpperCase(),
+              accept: { [mime.split(';')[0]]: [`.${kind}`] },
+            },
+          ],
+        });
+        const writable = await handle.createWritable();
+        await writable.write(body);
+        await writable.close();
+        flashToast(L('saved'));
+        return true;
+      } catch (e) {
+        if (String(e?.name || '') === 'AbortError') return false;
+      }
+    }
+    const blob = new Blob([body], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.rel = 'noopener';
+    document.documentElement.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    flashToast(L('downloadStarted'));
+    return true;
+  }
+
+  async function runExportClipboard(kind) {
+    const body = segmentsExportBody(kind);
+    if (!body) {
+      flashToast(L('noExport'));
+      return false;
+    }
+    try {
+      await navigator.clipboard.writeText(body);
+      flashToast(L('copiedClip'));
+      return true;
+    } catch {
+      flashToast(L('copyFail'));
+      return false;
+    }
+  }
+
+  function closeExportPop() {
+    tipEl?.querySelector('.tip-export-pop')?.remove();
+  }
+
+  function openExportPop() {
+    if (!tipEl || !segments.length) {
+      flashToast(L('noSubs'));
+      return;
+    }
+    tipPinned = true;
+    closeExportPop();
+    const pop = document.createElement('div');
+    pop.className = 'tip-export-pop';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', L('exportSubs'));
+    const defaultName = safeExportStem(
+      document.title.replace(/\s*[-–—|].*$/, '') || parseVideoId(location.href) || 'youtube',
+    );
+    pop.innerHTML = `
+      <div class="tip-export-card">
+        <h3>${L('exportSubs')}</h3>
+        <fieldset class="tip-export-fmt">
+          <legend>${L('exportFmt')}</legend>
+          <label><input type="radio" name="lookonExportFmt" value="srt" checked /> SRT</label>
+          <label><input type="radio" name="lookonExportFmt" value="txt" /> TXT</label>
+        </fieldset>
+        <fieldset class="tip-export-where">
+          <legend>${L('exportWhere')}</legend>
+          <label><input type="radio" name="lookonExportWhere" value="download" checked /> ${L('exportDownload')}</label>
+          <label><input type="radio" name="lookonExportWhere" value="clipboard" /> ${L('exportClipboard')}</label>
+        </fieldset>
+        <label class="tip-export-name">${L('exportFilename')}
+          <input type="text" maxlength="80" value="${defaultName.replace(/"/g, '&quot;')}" />
+        </label>
+        <div class="tip-export-acts">
+          <button type="button" data-act="cancel">${L('cancel')}</button>
+          <button type="button" class="primary" data-act="save">${L('save')}</button>
+        </div>
+      </div>
+    `;
+    pop.addEventListener('click', (e) => {
+      if (e.target === pop) closeExportPop();
+    });
+    pop.querySelector('[data-act="cancel"]')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      closeExportPop();
+    });
+    pop.querySelector('[data-act="save"]')?.addEventListener('click', async (e) => {
+      e.preventDefault();
+      const kind =
+        /** @type {HTMLInputElement|null} */ (pop.querySelector('input[name="lookonExportFmt"]:checked'))
+          ?.value === 'txt'
+          ? 'txt'
+          : 'srt';
+      const where =
+        /** @type {HTMLInputElement|null} */ (pop.querySelector('input[name="lookonExportWhere"]:checked'))
+          ?.value || 'download';
+      const name =
+        /** @type {HTMLInputElement|null} */ (pop.querySelector('.tip-export-name input'))?.value ||
+        defaultName;
+      if (where === 'clipboard') await runExportClipboard(kind);
+      else await runExportDownload(kind, name);
+      closeExportPop();
+    });
+    tipEl.appendChild(pop);
+  }
+
+  function paintSearchSummary() {
+    const countEl = tipEl?.querySelector('.tip-search-count');
+    const metaEl = tipEl?.querySelector('.tip-search-meta');
+    const kicker = tipEl?.querySelector('.tip-kicker');
+    if (countEl) {
+      countEl.textContent = searchQuery
+        ? searchMatches.length
+          ? `${searchCursor + 1}/${searchMatches.length}`
+          : L('searchNone')
+        : '';
+      countEl.title = searchQuery
+        ? searchMatches.length
+          ? L('searchHitTitle', { n: searchMatches.length })
+          : L('searchNoneTitle')
+        : '';
+    }
+    if (metaEl) {
+      if (!searchQuery) {
+        metaEl.hidden = true;
+        metaEl.textContent = '';
+      } else if (!searchMatches.length) {
+        metaEl.hidden = false;
+        metaEl.textContent = L('searchNoneTitle');
+      } else {
+        metaEl.hidden = false;
+        metaEl.textContent = L('searchMeta', {
+          n: searchMatches.length,
+          i: searchCursor + 1,
+        });
+      }
+    }
+    if (kicker) {
+      const bits = [L('segCount', { n: segments.length })];
+      if (searchQuery) {
+        bits.push(
+          searchMatches.length
+            ? L('foundCount', { n: searchMatches.length })
+            : L('foundNone'),
+        );
+      }
+      if (followPaused) bits.push(L('followPaused'));
+      kicker.textContent = bits.join(' · ');
+    }
+  }
+
+  function applySearchHits(query) {
+    const prevInput = tipEl?.querySelector('.tip-search-row input');
+    const keepFocus = document.activeElement === prevInput;
+    const caret = keepFocus ? prevInput.selectionStart : null;
+    searchQuery = String(query || '').trim();
+    searchMatches = findMatches(searchQuery);
+    searchCursor = searchMatches.length ? 0 : -1;
+    if (tipIsOpen()) {
+      tipBuiltFor = '';
+      buildTipShell(true);
+      const input = tipEl?.querySelector('.tip-search-row input');
+      if (input) {
+        input.value = searchQuery;
+        if (keepFocus) {
+          try {
+            input.focus();
+            if (caret != null) input.setSelectionRange(caret, caret);
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+    } else {
+      paintSearchSummary();
+    }
+    if (searchMatches[0]) {
+      const hit = searchMatches[0];
+      focusIdx = hit.index;
+      const row = tipEl?.querySelector(`.tip-row[data-i="${hit.index}"]`);
+      try {
+        row?.scrollIntoView({ block: 'nearest' });
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  function jumpSearch(dir) {
+    if (!searchMatches.length) return;
+    searchCursor = nextSearchMatch(dir);
+    const hit = searchMatches[searchCursor];
+    if (!hit) return;
+    paintSearchSummary();
+    tipEl?.querySelectorAll('.tip-row.is-hit-on').forEach((r) => r.classList.remove('is-hit-on'));
+    const row = tipEl?.querySelector(`.tip-row[data-i="${hit.index}"]`);
+    row?.classList.add('is-hit-on');
+    try {
+      row?.scrollIntoView({ block: 'nearest' });
+    } catch {
+      /* ignore */
+    }
+    focusIdx = hit.index;
+    active = hit.index;
+    seekLocal(hit.from, { index: hit.index });
+    paintCatalogFocus({ skipScroll: true });
+  }
+
+  function setSeekLoading(on, { index = -1 } = {}) {
+    const active = !!on;
+    if (active && index >= 0) seekLoadIndex = index;
+    if (!active) seekLoadIndex = -1;
+    tipEl?.classList.toggle('is-loading', active);
+    railEl?.classList.toggle('is-loading', active);
+    tipEl?.querySelectorAll('.tip-row.is-loading').forEach((row) => {
+      row.classList.remove('is-loading');
+    });
+    railEl?.querySelectorAll('.rail-dot.is-loading').forEach((btn) => {
+      btn.classList.remove('is-loading');
+    });
+    const markIdx = active ? (index >= 0 ? index : seekLoadIndex) : -1;
+    if (markIdx >= 0) {
+      tipEl?.querySelector(`.tip-row[data-i="${markIdx}"]`)?.classList.add('is-loading');
+      railEl?.querySelector(`.rail-dot[data-i="${markIdx}"]`)?.classList.add('is-loading');
+    }
+  }
+
+  function clearSeekLoadingWatch() {
+    if (seekLoadCleanup) {
+      try {
+        seekLoadCleanup();
+      } catch {
+        /* ignore */
+      }
+      seekLoadCleanup = null;
+    }
+  }
+
+  function watchSeekBuffer(v, gen, index) {
+    clearSeekLoadingWatch();
+    if (!v) {
+      setSeekLoading(false);
+      return;
+    }
+
+    const done = () => {
+      if (gen !== seekLoadGen) return;
+      // Still buffering / seeking — keep spinner.
+      if (v.seeking || v.readyState < 3) {
+        setSeekLoading(true, { index });
+        return;
+      }
+      clearSeekLoadingWatch();
+      setSeekLoading(false);
+    };
+
+    const onWaiting = () => {
+      if (gen !== seekLoadGen) return;
+      setSeekLoading(true, { index });
+    };
+    const onProgress = () => done();
+    const onSeeked = () => done();
+    const onCanPlay = () => done();
+    const onPlaying = () => done();
+    const onLoadedData = () => done();
+
+    v.addEventListener('waiting', onWaiting);
+    v.addEventListener('seeking', onWaiting);
+    v.addEventListener('seeked', onSeeked);
+    v.addEventListener('canplay', onCanPlay);
+    v.addEventListener('playing', onPlaying);
+    v.addEventListener('loadeddata', onLoadedData);
+    v.addEventListener('progress', onProgress);
+
+    const timer = setInterval(done, 280);
+    const hardStop = setTimeout(() => {
+      if (gen !== seekLoadGen) return;
+      clearSeekLoadingWatch();
+      setSeekLoading(false);
+    }, 20_000);
+
+    seekLoadCleanup = () => {
+      clearInterval(timer);
+      clearTimeout(hardStop);
+      v.removeEventListener('waiting', onWaiting);
+      v.removeEventListener('seeking', onWaiting);
+      v.removeEventListener('seeked', onSeeked);
+      v.removeEventListener('canplay', onCanPlay);
+      v.removeEventListener('playing', onPlaying);
+      v.removeEventListener('loadeddata', onLoadedData);
+      v.removeEventListener('progress', onProgress);
+    };
+
+    // Immediate check — long-range seeks usually need a brief load.
+    setSeekLoading(true, { index });
+    requestAnimationFrame(() => {
+      setTimeout(done, 60);
+    });
+  }
+
+  function seekLocal(sec, { index = -1 } = {}) {
+    const t = Math.max(0, Number(sec) || 0);
+    const gen = ++seekLoadGen;
+    const v = videoEl();
+    setSeekLoading(true, { index });
+
+    // Optimistic same-document seek on the best <video>.
+    if (v) {
+      try {
+        watchSeekBuffer(v, gen, index);
+        v.currentTime = t;
+        v.play?.().catch(() => {});
+      } catch {
+        /* fall through to player / MAIN */
+      }
+    }
+    try {
+      const player = document.querySelector('#movie_player');
+      if (player && typeof player.seekTo === 'function') {
+        player.seekTo(t, true);
+        if (!v) {
+          const v2 = videoEl();
+          if (v2) watchSeekBuffer(v2, gen, index);
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+
+    // Authoritative MAIN-world seek — works without sidepanel; survives SPA video swaps.
+    runtimeSend({ type: 'yt_seek_active', payload: { seconds: t } })
+      .then((res) => {
+        if (gen !== seekLoadGen) return;
+        if (res && res.ok) syncActiveFromVideo();
+        setSeekLoading(false);
+        if (!res || res.ok === false) flashToast(L('seekFail') || '跳播失败');
+      })
+      .catch(() => {
+        if (gen === seekLoadGen) setSeekLoading(false);
+      });
+    return true;
+  }
+
+  function runtimeSend(msg) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(msg, (res) => {
+          if (chrome.runtime.lastError) {
+            resolve({ ok: false, error: chrome.runtime.lastError.message });
+            return;
+          }
+          resolve(res || { ok: false });
+        });
+      } catch (e) {
+        resolve({ ok: false, error: String((e && e.message) || e) });
+      }
+    });
+  }
+
+  function sortedSelectedIdx() {
+    return [...selected].sort((a, b) => a - b);
+  }
+
+  function selectedPlainText() {
+    return sortedSelectedIdx()
+      .map((i) => segments[i])
+      .filter(Boolean)
+      .map((s) => String(s.content || '').trim())
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  function selectedTimedText() {
+    return sortedSelectedIdx()
+      .map((i) => segments[i])
+      .filter(Boolean)
+      .map((s) => `[${ts(s.from)}] ${s.content}`)
+      .join('\n');
+  }
+
+  function focusPlainText() {
+    const s = segments[focusIdx];
+    return s ? String(s.content || '').trim() : '';
+  }
+
+  function quoteSelectionText(withTime) {
+    if (selected.size) {
+      return (withTime ? selectedTimedText() : selectedPlainText()).slice(0, 8000);
+    }
+    const s = segments[focusIdx];
+    if (!s) return '';
+    return (withTime ? `[${ts(s.from)}] ${s.content}` : s.content).slice(0, 8000);
+  }
+
+  async function askWithSelection(prompt, draft, withTime = true) {
+    const selection = quoteSelectionText(withTime);
+    if (!selection) return { ok: false, error: 'empty' };
+    return runtimeSend({
+      type: 'selection_ask',
+      payload: {
+        selection,
+        prompt: String(prompt || '').trim(),
+        label: String(prompt || '').trim() || L('askLabel'),
+        draft: !!draft,
+      },
+    });
+  }
+
+  async function copyPlain() {
+    const text =
+      selected.size > 0
+        ? selectedPlainText()
+        : focusPlainText();
+    if (!text) {
+      flashToast(L('nothingToCopy'));
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      flashToast(L('copiedPlain'));
+    } catch {
+      flashToast(L('copyFail'));
+    }
+  }
+
+  /** Left acts: delete selected rows, or the focused/preview line if none selected. */
+  function deleteSelectedOrFocus() {
+    const kill = selected.size
+      ? new Set(selected)
+      : focusIdx >= 0
+        ? new Set([focusIdx])
+        : null;
+    if (!kill || !kill.size) {
+      flashToast(L('pickOrFocus'));
+      return;
+    }
+    const n = deleteIndices(kill);
+    if (n) flashToast(L('deletedN', { n }));
+  }
+
+  function selectAllInCatalog() {
+    const n = Math.min(segments.length, MAX_LIST);
+    for (let i = 0; i < n; i += 1) selected.add(i);
+    paintCatalogFocus({ skipScroll: true });
+    flashToast(n ? `已全选 ${n} 句` : '没有字幕');
+    return n;
+  }
+
+  function remapIndexAfterDelete(idx, kill) {
+    if (idx < 0) return -1;
+    if (kill.has(idx)) return -1;
+    let n = 0;
+    for (let i = 0; i < idx; i += 1) {
+      if (!kill.has(i)) n += 1;
+    }
+    return n;
+  }
+
+  /** Delete subtitle rows in place; keep tip position (no jump). */
+  function deleteIndices(killRaw) {
+    const kill = killRaw instanceof Set ? killRaw : new Set(killRaw || []);
+    if (!kill.size) return 0;
+    const nextSelected = new Set();
+    for (const i of selected) {
+      if (kill.has(i)) continue;
+      nextSelected.add(remapIndexAfterDelete(i, kill));
+    }
+    let nextFocus = remapIndexAfterDelete(focusIdx, kill);
+    let nextActive = remapIndexAfterDelete(active, kill);
+    const removed = kill.size;
+    segments = segments.filter((_, i) => !kill.has(i));
+    selected = nextSelected;
+    if (nextFocus < 0) nextFocus = Math.min(Math.max(0, focusIdx - 1), segments.length - 1);
+    if (nextActive < 0) nextActive = Math.min(Math.max(0, active - 1), segments.length - 1);
+    focusIdx = segments.length ? Math.max(0, Math.min(nextFocus, segments.length - 1)) : -1;
+    active = segments.length ? Math.max(0, Math.min(nextActive, segments.length - 1)) : -1;
+    lastAnchorIdx = focusIdx;
+    tipBuiltFor = '';
+    const keepLeft = tipEl?.style.left || '';
+    const keepTop = tipEl?.style.top || '';
+    const tipWasOn = tipEl?.classList.contains('is-on') && !tipEl.hidden;
+    paintRail();
+    if (tipWasOn && tipEl && segments.length) {
+      buildTipShell(true);
+      tipEl.hidden = false;
+      tipEl.classList.add('is-on');
+      if (scrimEl) scrimEl.hidden = false;
+      // Restore prior coordinates — never re-anchor to the pointer.
+      if (keepLeft) tipEl.style.left = keepLeft;
+      if (keepTop) tipEl.style.top = keepTop;
+      tipEl.style.right = 'auto';
+      tipEl.style.transform = 'none';
+    } else if (!segments.length) {
+      hideTip();
+    }
+    return removed;
+  }
+
+  function deleteOneSegment(i) {
+    if (i < 0 || i >= segments.length) return;
+    const n = deleteIndices(new Set([i]));
+    if (n) flashToast(L('deletedOne'));
+  }
+
+  function tearDown() {
+    if (hideTipTimer) {
+      clearTimeout(hideTipTimer);
+      hideTipTimer = 0;
+    }
+    seekLoadGen += 1;
+    clearSeekLoadingWatch();
+    seekLoadIndex = -1;
+    tipPinned = false;
+    tplMenuOpen = false;
+    selected = new Set();
+    tipBuiltFor = '';
+    if (root) {
+      try {
+        root.remove();
+      } catch {
+        /* ignore */
+      }
+    }
+    root = null;
+    shadow = null;
+    railEl = null;
+    tipEl = null;
+    scrimEl = null;
+  }
+
+  function ensure() {
+    if (root && document.documentElement.contains(root)) return true;
+    tearDown();
+    if (!document.documentElement) return false;
+    root = document.createElement('div');
+    root.id = HOST_ID;
+    root.setAttribute(
+      'style',
+      'position:fixed;inset:0;width:auto;height:auto;z-index:2147483646;pointer-events:none;background:transparent;border:0;margin:0;padding:0;',
+    );
+    shadow = root.attachShadow({ mode: 'open' });
+    shadow.innerHTML = `
+      <style>
+        :host { all: initial; }
+        * { box-sizing: border-box; }
+        .rail, .tip, .scrim { pointer-events: auto; }
+        .scrim {
+          position: fixed; inset: 0; background: transparent; z-index: 2;
+        }
+        .scrim[hidden] { display: none !important; }
+        .rail {
+          position: fixed; top: 50%; right: 6px; transform: translateY(-50%);
+          display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
+          max-height: min(78vh, 640px); overflow-y: auto; overflow-x: visible;
+          padding: 10px 4px 10px 12px; scrollbar-width: none; z-index: 3;
+        }
+        .rail::-webkit-scrollbar { display: none; }
+        .rail[hidden] { display: none !important; }
+        .rail-dot {
+          appearance: none; border: 0; background: transparent; padding: 2px;
+          cursor: pointer; display: grid; place-items: center; min-height: 10px;
+        }
+        .rail-dot i {
+          display: block; width: 10px; height: 2.5px; border-radius: 999px;
+          background: rgba(255,255,255,.38); transform-origin: right center;
+          box-shadow: 0 0 0 1px rgba(0,0,0,.25);
+          transition: width .18s ease, height .18s ease, background-color .18s ease,
+            box-shadow .2s ease, transform .22s cubic-bezier(.22,1,.36,1);
+        }
+        .rail-dot:hover i, .rail-dot.is-peek i {
+          width: 15px; height: 3.5px; background: rgba(255,255,255,.72);
+          transform: scaleX(1.05);
+        }
+        .rail-dot.is-on i {
+          width: 22px; height: 5px; background: #e8f6ec;
+          box-shadow: 0 0 0 4px rgba(35,95,56,.45);
+        }
+        .rail-dot.is-sel i {
+          background: #9ad0ad;
+          box-shadow: 0 0 0 3px rgba(154,208,173,.32);
+        }
+        /* Light page canvas — match agent AI-目录 rail. */
+        :host(:not(.is-dark)) .rail-dot i {
+          background: rgba(28,50,36,.32);
+          box-shadow: none;
+        }
+        :host(:not(.is-dark)) .rail-dot:hover i,
+        :host(:not(.is-dark)) .rail-dot.is-peek i {
+          background: rgba(28,50,36,.55);
+          transform: none;
+        }
+        :host(:not(.is-dark)) .rail-dot.is-on i {
+          background: #1c3224;
+          box-shadow: 0 0 0 4px rgba(35,95,56,.16);
+        }
+        :host(:not(.is-dark)) .rail-dot.is-sel i {
+          background: #3d9b68;
+          box-shadow: 0 0 0 2px rgba(61,155,104,.28);
+        }
+        .rail-dot.is-jumping i {
+          animation: lookon-bili-pulse .5s cubic-bezier(.22,1,.36,1);
+        }
+        .rail-dot.is-loading i {
+          width: 18px; height: 4px;
+          background: #9ad0ad;
+          animation: lookon-rail-load 0.9s ease-in-out infinite;
+        }
+        :host(:not(.is-dark)) .rail-dot.is-loading i {
+          background: #3d9b68;
+        }
+        @keyframes lookon-bili-pulse {
+          0% { transform: scaleX(.7); }
+          45% { transform: scaleX(1.35); }
+          100% { transform: scaleX(1); }
+        }
+        @keyframes lookon-rail-load {
+          0%, 100% { opacity: .35; transform: scaleX(.7); }
+          50% { opacity: 1; transform: scaleX(1.25); }
+        }
+        .tip {
+          position: fixed; left: 0; top: 0;
+          width: min(${TIP_W}px, 88vw); max-width: min(${TIP_W}px, 88vw);
+          max-height: min(78vh, ${TIP_H}px); padding: 0; border-radius: 12px;
+          background: rgba(255,255,255,.98); color: #1c3224;
+          border: 1px solid rgba(137,155,141,.45);
+          box-shadow: 0 12px 28px rgba(28,50,36,.14);
+          opacity: 0; visibility: hidden; pointer-events: none;
+          display: flex; flex-direction: row; align-items: stretch;
+          overflow: hidden; z-index: 4;
+          font: 12.5px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+          transition: opacity .16s ease, visibility .16s;
+          backdrop-filter: blur(8px);
+        }
+        .tip.is-on {
+          opacity: 1; visibility: visible;
+          pointer-events: auto;
+        }
+        .tip-detail {
+          flex: 1 1 46%; min-width: 0; overflow: auto;
+          padding: 12px 12px 10px; text-align: left;
+          background: #f7faf8; border-right: 1px solid #d7e4da;
+          display: flex; flex-direction: column; gap: 8px;
+        }
+        .tip-detail-lab {
+          margin: 0; font: 600 10px/1.2 system-ui, sans-serif;
+          letter-spacing: .04em; text-transform: uppercase; color: #6f8576;
+        }
+        .tip-detail-t {
+          margin: 0; font: 700 12px/1.2 system-ui, sans-serif;
+          color: #2f6b45; font-variant-numeric: tabular-nums;
+        }
+        .tip-detail-q {
+          margin: 0; font: 650 13.5px/1.45 system-ui, sans-serif;
+          color: #243b2c; white-space: pre-wrap; word-break: break-word;
+        }
+        .tip-detail-batch {
+          margin: 0; padding-top: 8px; border-top: 1px dashed #d7e4da;
+          font: 400 12px/1.45 system-ui, sans-serif; color: #5f7464;
+          white-space: pre-wrap; max-height: 22vh; overflow: auto; flex: 1;
+        }
+        .tip-detail-acts {
+          display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 8px;
+        }
+        .tip-detail-acts button,
+        .tip-tools button,
+        .tip-export-row button {
+          min-height: 28px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
+          border: 1px solid #d1d5db; background: #fff; color: #111827;
+          font: 600 11px system-ui, sans-serif;
+        }
+        .tip-detail-acts button:hover,
+        .tip-tools button:hover,
+        .tip-export-row button:hover { background: #f3f4f6; }
+        .tip-detail-acts button.primary,
+        .tip-tools button.primary,
+        .tip-export-row button.primary {
+          border-color: #111827; box-shadow: inset 0 0 0 1px #111827;
+        }
+        .tip-detail-acts button.is-on,
+        .tip-tools button.is-on,
+        .tip-export-row button.is-on {
+          background: #e8f3eb; border-color: #2f6b45; color: #1c3224;
+        }
+        .tip-tpl {
+          position: absolute; left: 12px; bottom: 58px; z-index: 6;
+          width: min(260px, 40vw); max-height: 220px; overflow: auto;
+          background: #fff; border: 1px solid #d7e4da; border-radius: 10px;
+          box-shadow: 0 10px 24px rgba(28,50,36,.16); padding: 6px;
+        }
+        .tip-tpl[hidden] { display: none !important; }
+        .tip-tpl button {
+          display: block; width: 100%; text-align: left; border: 0; background: transparent;
+          padding: 8px 10px; border-radius: 8px; cursor: pointer;
+          font: 600 12px system-ui, sans-serif; color: #1c3224;
+        }
+        .tip-tpl button:hover { background: #f3f7f4; }
+        .tip-side {
+          flex: 1 1 54%; min-width: 0; display: flex; flex-direction: column;
+          background: #fff; position: relative;
+        }
+        .tip-head {
+          flex: none; padding: 12px 12px 8px;
+          display: flex; flex-direction: column; align-items: stretch; gap: 8px;
+        }
+        .tip-head-top {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        }
+        .tip-kicker {
+          margin: 0; font: 600 11px/1.3 system-ui, sans-serif;
+          letter-spacing: .02em; color: #6f8576;
+        }
+        .tip-tools { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-start; }
+        .tip-catalog {
+          flex: 1 1 auto; min-height: 0; overflow: auto; padding: 2px 6px 8px;
+          scrollbar-width: thin;
+        }
+        .tip-row {
+          display: grid; grid-template-columns: 28px minmax(0,1fr) 28px; gap: 4px;
+          align-items: start; width: 100%; text-align: left;
+          padding: 7px 8px; border: 0; border-radius: 10px; background: transparent;
+          cursor: pointer; color: #5a7262; font: inherit; user-select: none;
+          transition: background .16s ease, box-shadow .16s ease, color .16s ease;
+        }
+        .tip-row:hover { background: #f3f7f4; color: #3d6a4c; }
+        .tip-row.is-peek,
+        .tip-row.is-on {
+          background: #eef6ef;
+          box-shadow: inset 0 0 0 1px #d5e6d9;
+          color: #1c3224;
+        }
+        .tip-row.is-sel {
+          background: #e8f3eb;
+          box-shadow: inset 0 0 0 1px #cfe0d4;
+        }
+        .tip-row.is-on.is-sel,
+        .tip-row.is-peek.is-sel {
+          background: #e4f2e8;
+          box-shadow: inset 0 0 0 1px #b9d4c0;
+        }
+        .tip-row-check-wrap {
+          display: grid; place-items: center; width: 28px; height: 28px;
+          margin: -4px 0 0 -4px; border-radius: 8px;
+        }
+        .tip-row-check-wrap:hover { background: rgba(47,107,69,.08); }
+        .tip-row-check {
+          width: 14px; height: 14px; accent-color: #2f6b45; cursor: pointer;
+          pointer-events: auto;
+        }
+        .tip-row-body { min-width: 0; }
+        .tip-row-del {
+          appearance: none; border: 0; background: transparent; cursor: pointer;
+          width: 28px; height: 28px; margin: -2px -4px 0 0; border-radius: 8px;
+          display: none; place-items: center;
+          color: #d94848; font: 700 16px/1 system-ui, sans-serif;
+          opacity: .88;
+        }
+        .tip-row.is-sel .tip-row-del { display: grid; }
+        .tip-row-del:hover { background: rgba(217,72,72,.12); opacity: 1; }
+        .tip-row-t {
+          display: block; font: 700 11px/1.2 system-ui, sans-serif;
+          color: #2f6b45; font-variant-numeric: tabular-nums; margin-bottom: 2px;
+        }
+        .tip-row-q {
+          margin: 0; font: 650 12.5px/1.4 system-ui, sans-serif; color: #243b2c;
+          display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+          white-space: pre-wrap; word-break: break-word;
+        }
+        .tip-row.is-on .tip-row-q,
+        .tip-row.is-peek .tip-row-q,
+        .tip-row.is-hit .tip-row-q,
+        .tip-row.is-bi .tip-row-q {
+          -webkit-line-clamp: 6; color: #1c3224;
+        }
+        .tip-ask {
+          flex: none; display: flex; gap: 6px; padding: 8px 10px 10px;
+          border-top: 1px solid #e5ece7; background: #fafcfb;
+        }
+        .tip-ask-input {
+          flex: 1; min-width: 0; height: 34px; border-radius: 10px;
+          border: 1px solid #d1d5db; padding: 0 10px;
+          font: 12.5px system-ui, sans-serif; color: #111827; background: #fff;
+        }
+        .tip-ask-input:focus { outline: none; border-color: #3d9b68; }
+        .tip-ask-send {
+          appearance: none; border: 0; border-radius: 10px; padding: 0 12px;
+          background: #3d9b68; color: #fff; font: 600 12px system-ui, sans-serif;
+          cursor: pointer; white-space: nowrap;
+        }
+        .tip-ask-send:hover { background: #4aad76; }
+        .tip-ask-send:disabled { opacity: .65; cursor: wait; }
+        .tip-toast {
+          position: absolute; left: 12px; bottom: 52px; z-index: 7;
+          padding: 6px 10px; border-radius: 8px; background: rgba(28,50,36,.9);
+          color: #fff; font: 600 11px system-ui, sans-serif;
+          opacity: 0; pointer-events: none; transition: opacity .18s ease;
+        }
+        .tip-toast.is-on { opacity: 1; }
+        .tip-row.is-loading {
+          background: rgba(61,155,104,.12);
+          box-shadow: inset 3px 0 0 #3d9b68;
+        }
+        .tip-row.is-loading .tip-row-t {
+          display: inline-flex; align-items: center; gap: 6px;
+        }
+        .tip-row.is-loading .tip-row-t::after {
+          content: '';
+          width: 10px; height: 10px; border-radius: 50%; flex: none;
+          border: 1.5px solid rgba(61,155,104,.22);
+          border-top-color: #3d9b68;
+          animation: lookon-tip-spin .7s linear infinite;
+        }
+        .tip-row.is-loading .tip-row-q {
+          animation: lookon-tip-pulse 1s ease-in-out infinite;
+        }
+        @keyframes lookon-tip-spin {
+          to { transform: rotate(360deg); }
+        }
+        @keyframes lookon-tip-pulse {
+          0%, 100% { opacity: .55; }
+          50% { opacity: 1; }
+        }
+        .tip-search-row {
+          display: flex; align-items: center; gap: 6px;
+          padding: 0 12px 6px;
+        }
+        .tip-search-row input {
+          flex: 1; min-width: 0; height: 30px; border-radius: 8px;
+          border: 1px solid #d7e4da; background: #fff; padding: 0 10px;
+          font: 12px/1.2 system-ui, sans-serif; color: #1c3224;
+        }
+        .tip-search-row input:focus { outline: none; border-color: #3d9b68; }
+        .tip-search-count {
+          font: 650 11px system-ui, sans-serif; color: #6f8576;
+          min-width: 2.8em; text-align: center; font-variant-numeric: tabular-nums;
+        }
+        .tip-search-meta {
+          margin: 0; padding: 0 12px 8px;
+          font: 600 11px/1.35 system-ui, sans-serif; color: #6f8576;
+        }
+        .tip-search-meta[hidden] { display: none !important; }
+        .tip-search-row button {
+          min-height: 30px; padding: 2px 8px; border-radius: 8px; cursor: pointer;
+          border: 1px solid #d1d5db; background: #fff; color: #111827;
+          font: 600 11px system-ui, sans-serif;
+        }
+        .tip-row.is-hit { background: rgba(61,155,104,.07); }
+        .tip-row.is-hit-on {
+          background: #e8f3eb;
+          box-shadow: inset 3px 0 0 #3d9b68;
+        }
+        .tip-row-zh {
+          margin: 2px 0 0; font: 400 12px/1.35 system-ui, sans-serif; color: #6f8576;
+          white-space: pre-wrap; word-break: break-word;
+        }
+        .tip-lang button.is-on {
+          background: #e8f3eb; border-color: #2f6b45; color: #1c3224;
+        }
+        .tip-tr-progress {
+          position: relative;
+          margin: 0 12px 8px;
+          padding: 7px 10px 9px;
+          border-radius: 8px;
+          background: #eef6f1;
+          font: 650 11px/1.3 system-ui, sans-serif;
+          color: #2f6b45;
+          overflow: hidden;
+        }
+        .tip-tr-progress i {
+          position: absolute; left: 0; bottom: 0; height: 3px;
+          background: #3d9b68; border-radius: 0 2px 2px 0;
+          display: block;
+        }
+        .tip-lang button[data-act="tr-prov"] {
+          border-style: dashed;
+          color: #2f6b45;
+        }
+        .tip-export-row {
+          display: flex; justify-content: flex-start; gap: 6px; padding-top: 2px;
+        }
+        .tip-export-pop {
+          position: absolute; inset: 0; z-index: 20;
+          display: grid; place-items: center;
+          background: rgba(28,50,36,.28);
+          padding: 16px;
+        }
+        .tip-export-card {
+          width: min(320px, 92%);
+          background: #fff; border: 1px solid #d7e4da; border-radius: 12px;
+          box-shadow: 0 12px 28px rgba(28,50,36,.18);
+          padding: 14px 14px 12px;
+        }
+        .tip-export-card h3 {
+          margin: 0 0 10px; font: 700 14px/1.3 system-ui, sans-serif; color: #1c3224;
+        }
+        .tip-export-card fieldset {
+          margin: 0 0 10px; padding: 8px 10px; border: 1px solid #e5ece7; border-radius: 8px;
+        }
+        .tip-export-card legend {
+          padding: 0 4px; font: 650 11px system-ui, sans-serif; color: #6f8576;
+        }
+        .tip-export-card label {
+          display: inline-flex; align-items: center; gap: 6px; margin-right: 12px;
+          font: 600 12px system-ui, sans-serif; color: #1c3224; cursor: pointer;
+        }
+        .tip-export-name {
+          display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px;
+          font: 650 11px system-ui, sans-serif; color: #6f8576;
+        }
+        .tip-export-name input {
+          height: 32px; border-radius: 8px; border: 1px solid #d7e4da;
+          padding: 0 10px; font: 12.5px system-ui, sans-serif; color: #1c3224;
+        }
+        .tip-export-acts {
+          display: flex; justify-content: flex-end; gap: 8px;
+        }
+        .tip-export-acts button {
+          min-height: 30px; padding: 4px 12px; border-radius: 8px; cursor: pointer;
+          border: 1px solid #d1d5db; background: #fff; color: #111827;
+          font: 600 12px system-ui, sans-serif;
+        }
+        .tip-export-acts button.primary {
+          border-color: #2f6b45; background: #3d9b68; color: #fff;
+        }
+      </style>
+      <div class="scrim" part="scrim" hidden></div>
+      <div class="rail" part="rail" hidden></div>
+      <div class="tip" part="tip" hidden></div>
+    `;
+    document.documentElement.appendChild(root);
+    railEl = shadow.querySelector('.rail');
+    tipEl = shadow.querySelector('.tip');
+    scrimEl = shadow.querySelector('.scrim');
+    syncRailTheme();
+    scrimEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      tipPinned = false;
+      hideTip();
+    });
+    tipEl.addEventListener('pointerenter', () => {
+      if (hideTipTimer) {
+        clearTimeout(hideTipTimer);
+        hideTipTimer = 0;
+      }
+    });
+    tipEl.addEventListener('pointerleave', () => {
+      if (tipPinned || tplMenuOpen) return;
+      hideTip(240);
+    });
+    return true;
+  }
+
+  /** Match agent AI-目录 rail: light marks on dark YouTube canvas. */
+  function syncRailTheme() {
+    if (!root) return;
+    let dark = false;
+    try {
+      const docEl = document.documentElement;
+      dark =
+        docEl.classList.contains('dark') ||
+        docEl.dataset.theme === 'dark' ||
+        docEl.style.colorScheme === 'dark' ||
+        window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const bg = getComputedStyle(document.body || docEl).backgroundColor || '';
+      const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+      if (m) {
+        const lum = (Number(m[1]) * 299 + Number(m[2]) * 587 + Number(m[3]) * 114) / 1000;
+        if (lum < 80) dark = true;
+        if (lum > 200) dark = false;
+      }
+      // YouTube watch pages are typically dark chrome around the player.
+      if (/youtube\.com|youtu\.be/i.test(location.hostname)) {
+        dark = true;
+        if (docEl.getAttribute('dark') != null || docEl.hasAttribute('dark')) dark = true;
+        const htmlBg = getComputedStyle(docEl).backgroundColor || '';
+        const hm = htmlBg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+        if (hm) {
+          const lum =
+            (Number(hm[1]) * 299 + Number(hm[2]) * 587 + Number(hm[3]) * 114) / 1000;
+          if (lum > 200) dark = false;
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    root.classList.toggle('is-dark', dark);
+  }
+
+  function tipIsOpen() {
+    return !!(tipEl && tipEl.classList.contains('is-on') && !tipEl.hidden);
+  }
+
+  function flashToast(msg) {
+    if (!tipEl) return;
+    let el = tipEl.querySelector('.tip-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'tip-toast';
+      tipEl.appendChild(el);
+    }
+    el.textContent = msg;
+    el.classList.add('is-on');
+    setTimeout(() => el.classList.remove('is-on'), 1600);
+  }
+
+  function hideTip(delay = 0) {
+    if (hideTipTimer) clearTimeout(hideTipTimer);
+    const go = () => {
+      hideTipTimer = 0;
+      tipPinned = false;
+      tplMenuOpen = false;
+      if (tipEl) {
+        tipEl.classList.remove('is-on');
+        tipEl.hidden = true;
+        const menu = tipEl.querySelector('.tip-tpl');
+        if (menu) menu.hidden = true;
+      }
+      if (scrimEl) scrimEl.hidden = true;
+      setRailClasses();
+    };
+    if (delay > 0) hideTipTimer = setTimeout(go, delay);
+    else go();
+  }
+
+  function setRailClasses() {
+    if (!railEl) return;
+    railEl.querySelectorAll('.rail-dot').forEach((btn) => {
+      const i = Number(btn.dataset.i);
+      btn.classList.toggle('is-on', i === active);
+      btn.classList.toggle('is-peek', i === focusIdx && i !== active);
+      btn.classList.toggle('is-sel', selected.has(i));
+    });
+  }
+
+  function syncFollowBtn() {
+    const btn = tipEl?.querySelector('[data-act="follow"]');
+    if (!btn) return;
+    btn.textContent = followPaused ? L('resume') : L('pause');
+    btn.classList.toggle('is-on', followPaused);
+    btn.title = followPaused ? L('resumeTitle') : L('pauseTitle');
+  }
+
+  function ensureDetailActs(detail) {
+    if (detail.querySelector('.tip-detail-acts')) return;
+    const acts = document.createElement('div');
+    acts.className = 'tip-detail-acts';
+    const mk = (label, cls, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      if (cls) b.className = cls;
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        tipPinned = true;
+        fn();
+      });
+      return b;
+    };
+    acts.append(
+      mk(L('copy'), '', () => copyPlain()),
+      mk(L('ask'), 'primary', async () => {
+        if (!selected.size && focusIdx >= 0) selected.add(focusIdx);
+        const out = await askWithSelection('', true, true);
+        flashToast(out.panelOpened === false ? L('openPanel') : L('quotedPanel'));
+      }),
+      mk(L('bookmark'), '', async () => {
+        if (!selected.size && focusIdx >= 0) selected.add(focusIdx);
+        const out = await askWithSelection('', true, false);
+        flashToast(out.panelOpened === false ? L('openPanelSave') : L('sentToPanel'));
+      }),
+      mk(L('delete'), '', () => deleteSelectedOrFocus()),
+      mk(L('template'), '', () => openTplMenu()),
+    );
+    detail.append(acts);
+  }
+
+  function paintDetail() {
+    if (!tipEl) return;
+    const detail = tipEl.querySelector('.tip-detail');
+    if (!detail) return;
+    // Auto-follow: preview tracks playback (active). Paused: track hover/focus.
+    const showIdx = !followPaused && active >= 0 ? active : focusIdx >= 0 ? focusIdx : active;
+    const s = segments[showIdx] || null;
+    const batch = selected.size ? selectedTimedText().split('\n') : [];
+
+    let lab = detail.querySelector('.tip-detail-lab');
+    if (!lab) {
+      lab = document.createElement('p');
+      lab.className = 'tip-detail-lab';
+      detail.prepend(lab);
+    }
+    lab.textContent = selected.size
+      ? L('selectedCount', { n: selected.size })
+      : followPaused
+        ? L('currentCue')
+        : L('nowPlaying');
+
+    let t = detail.querySelector('.tip-detail-t');
+    let q = detail.querySelector('.tip-detail-q');
+    if (!t) {
+      t = document.createElement('p');
+      t.className = 'tip-detail-t';
+      lab.after(t);
+    }
+    if (!q) {
+      q = document.createElement('p');
+      q.className = 'tip-detail-q';
+      t.after(q);
+    }
+    if (s) {
+      t.hidden = false;
+      t.textContent = ts(s.from);
+      q.style.color = '';
+      q.textContent = segmentLineText(s);
+    } else {
+      t.hidden = true;
+      q.style.color = '#6f8576';
+      q.textContent = L('peekHint');
+    }
+
+    let b = detail.querySelector('.tip-detail-batch');
+    if (batch.length) {
+      if (!b) {
+        b = document.createElement('pre');
+        b.className = 'tip-detail-batch';
+        q.after(b);
+      }
+      b.hidden = false;
+      b.textContent = batch.slice(0, 40).join('\n') + (batch.length > 40 ? '\n…' : '');
+    } else if (b) {
+      b.hidden = true;
+      b.textContent = '';
+    }
+
+    ensureDetailActs(detail);
+  }
+
+  async function openTplMenu() {
+    if (!tipEl) return;
+    tipPinned = true;
+    let menu = tipEl.querySelector('.tip-tpl');
+    if (!menu) {
+      menu = document.createElement('div');
+      menu.className = 'tip-tpl';
+      tipEl.appendChild(menu);
+    }
+    if (tplMenuOpen) {
+      menu.hidden = true;
+      tplMenuOpen = false;
+      return;
+    }
+    menu.hidden = false;
+    menu.textContent = L('loadTpls');
+    tplMenuOpen = true;
+    const res = await runtimeSend({
+      type: 'page_fab_action',
+      payload: { action: 'list_prompts' },
+    });
+    menu.replaceChildren();
+    const prompts = Array.isArray(res?.prompts) ? res.prompts : [];
+    if (!prompts.length) {
+      const empty = document.createElement('button');
+      empty.type = 'button';
+      empty.textContent = L('noTpls');
+      empty.disabled = true;
+      menu.append(empty);
+      return;
+    }
+    prompts.slice(0, 24).forEach((p) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = String(p.label || p.id || L('tplFallback'));
+      b.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!selected.size && focusIdx >= 0) selected.add(focusIdx);
+        const selection = quoteSelectionText(true);
+        if (!selection) {
+          flashToast(L('selectFirst'));
+          return;
+        }
+        const out = await runtimeSend({
+          type: 'selection_ask',
+          payload: {
+            selection,
+            prompt: String(p.prompt || '').trim(),
+            label: String(p.label || L('tplAsk')),
+            draft: false,
+          },
+        });
+        menu.hidden = true;
+        tplMenuOpen = false;
+        flashToast(out.panelOpened === false ? L('openPanel') : L('tplApplied'));
+      });
+      menu.append(b);
+    });
+  }
+
+  function pauseFollowFromUserScroll() {
+    if (followPaused) return;
+    followPaused = true;
+    syncFollowBtn();
+    paintCatalogFocus({ skipScroll: true });
+    flashToast('已暂停跟随（可继续滚动浏览）');
+  }
+
+  function bindCatalogScrollGuard(catalog) {
+    if (!catalog || catalog.dataset.scrollGuard) return;
+    catalog.dataset.scrollGuard = '1';
+    const onUser = () => {
+      if (ignoreCatalogScroll) return;
+      pauseFollowFromUserScroll();
+    };
+    catalog.addEventListener('wheel', onUser, { passive: true });
+    catalog.addEventListener('touchmove', onUser, { passive: true });
+    catalog.addEventListener('scroll', onUser, { passive: true });
+  }
+
+  function scrollCatalogRowIntoView(catalog, playIdx) {
+    if (!catalog || playIdx < 0) return;
+    const row = catalog.querySelector(`.tip-row[data-i="${playIdx}"]`);
+    if (!row) return;
+    ignoreCatalogScroll = true;
+    try {
+      row.scrollIntoView({ block: 'nearest' });
+    } catch {
+      /* ignore */
+    }
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        ignoreCatalogScroll = false;
+      }, 120);
+    });
+  }
+
+  function paintCatalogFocus(opts = {}) {
+    if (!tipEl) return;
+    const catalog = tipEl.querySelector('.tip-catalog');
+    if (!catalog) return;
+    bindCatalogScrollGuard(catalog);
+    const skipScroll = !!opts.skipScroll || followPaused;
+    const playIdx = active;
+    catalog.querySelectorAll('.tip-row').forEach((row) => {
+      const i = Number(row.dataset.i);
+      // is-on = playback position (跟读); is-peek = hover when different
+      row.classList.toggle('is-on', i === playIdx);
+      row.classList.toggle(
+        'is-peek',
+        followPaused ? i === focusIdx : i === focusIdx && i !== playIdx,
+      );
+      row.classList.toggle('is-sel', selected.has(i));
+      const chk = row.querySelector('.tip-row-check');
+      if (chk) chk.checked = selected.has(i);
+    });
+    if (!skipScroll && playIdx >= 0) {
+      scrollCatalogRowIntoView(catalog, playIdx);
+    }
+    paintDetail();
+    setRailClasses();
+    syncFollowBtn();
+    paintSearchSummary();
+  }
+
+  function toggleSelect(i, on) {
+    if (i < 0 || i >= segments.length) return;
+    if (on == null) {
+      if (selected.has(i)) selected.delete(i);
+      else selected.add(i);
+    } else if (on) selected.add(i);
+    else selected.delete(i);
+    paintCatalogFocus({ skipScroll: true });
+  }
+
+  function selectRange(a, b) {
+    const lo = Math.min(a, b);
+    const hi = Math.max(a, b);
+    for (let i = lo; i <= hi; i += 1) selected.add(i);
+    paintCatalogFocus({ skipScroll: true });
+  }
+
+  function selectVisibleInCatalog() {
+    const catalog = tipEl?.querySelector('.tip-catalog');
+    if (!catalog) return 0;
+    const box = catalog.getBoundingClientRect();
+    let n = 0;
+    catalog.querySelectorAll('.tip-row').forEach((row) => {
+      const r = row.getBoundingClientRect();
+      const visible = r.bottom > box.top + 4 && r.top < box.bottom - 4;
+      if (!visible) return;
+      const i = Number(row.dataset.i);
+      if (!Number.isFinite(i)) return;
+      selected.add(i);
+      n += 1;
+    });
+    paintCatalogFocus({ skipScroll: true });
+    return n;
+  }
+
+  function positionTipNearPointer() {
+    if (!tipEl) return;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const rect = tipEl.getBoundingClientRect();
+    const w = Math.min(TIP_W, vw * 0.88) || rect.width || 640;
+    const h = Math.min(TIP_H, vh * 0.78) || rect.height || 420;
+    let left = lastPtr.x - w - 18;
+    if (left < 8) left = Math.min(lastPtr.x + 18, vw - w - 8);
+    left = Math.max(8, Math.min(left, vw - w - 8));
+
+    const spaceAbove = lastPtr.y;
+    const spaceBelow = vh - lastPtr.y;
+    let top;
+    if (spaceBelow >= h + 12 || spaceBelow >= spaceAbove) {
+      top = lastPtr.y - Math.min(80, h * 0.2);
+    } else {
+      top = lastPtr.y - h + Math.min(80, h * 0.2);
+    }
+    top = Math.max(8, Math.min(top, vh - h - 8));
+    tipEl.style.left = `${Math.round(left)}px`;
+    tipEl.style.top = `${Math.round(top)}px`;
+    tipEl.style.right = 'auto';
+    tipEl.style.transform = 'none';
+  }
+
+  function buildTipShell(force) {
+    if (!tipEl) return;
+    const key = `${segments.length}:${lastUrl}:${langMode}:${L('exportSubs')}`;
+    if (!force && tipBuiltFor === key && tipEl.querySelector('.tip-catalog')) {
+      paintCatalogFocus({ skipScroll: true });
+      return;
+    }
+    tipBuiltFor = key;
+    tipEl.replaceChildren();
+
+    const detail = document.createElement('div');
+    detail.className = 'tip-detail';
+
+    const side = document.createElement('div');
+    side.className = 'tip-side';
+
+    const head = document.createElement('div');
+    head.className = 'tip-head';
+    const kicker = document.createElement('p');
+    kicker.className = 'tip-kicker';
+    kicker.textContent = L('segCount', { n: segments.length });
+    const tools = document.createElement('div');
+    tools.className = 'tip-tools';
+
+    const mkTool = (label, cls, act, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      if (cls) b.className = cls;
+      if (act) b.dataset.act = act;
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        tipPinned = true;
+        fn(b);
+      });
+      return b;
+    };
+
+    const langWrap = document.createElement('span');
+    langWrap.className = 'tip-lang tip-tools';
+    ['orig', 'zh', 'bi'].forEach((mode) => {
+      const tr = globalThis.LookonVideoRailTranslate;
+      const lab =
+        tr && typeof tr.langModeLabel === 'function'
+          ? tr.langModeLabel(mode)
+          : mode === 'orig'
+            ? L('langOrig')
+            : mode === 'zh'
+              ? L('langZh')
+              : L('langBi');
+      langWrap.append(
+        mkTool(lab, langMode === mode ? 'is-on' : '', `lang-${mode}`, () => {
+          setLangMode(mode).catch(() => {});
+        }),
+      );
+    });
+    {
+      const tr = globalThis.LookonVideoRailTranslate;
+      const name =
+        tr && typeof tr.providerLabel === 'function'
+          ? tr.providerLabel(tr.getProvider())
+          : L('trProvAuto');
+      const provBtn = mkTool(name, '', 'tr-prov', (b) => {
+        if (!tr || typeof tr.cycleProvider !== 'function') return;
+        const next = tr.cycleProvider();
+        b.textContent = tr.providerLabel(next);
+        flashToast(L('trProvSwitched', { name: tr.providerLabel(next) }));
+        if (langMode === 'orig') return;
+        segments = segments.map((s) => {
+          if (!s || !s.contentZh) return s;
+          const { contentZh, ...rest } = s;
+          return rest;
+        });
+        translating = false;
+        paintCatalogTexts();
+        ensureRailTranslations().catch(() => {});
+      });
+      provBtn.title = L('trProvTitle');
+      langWrap.append(provBtn);
+    }
+
+    tools.append(
+      mkTool(followPaused ? L('resume') : L('pause'), followPaused ? 'is-on' : '', 'follow', () => {
+        followPaused = !followPaused;
+        syncFollowBtn();
+        if (!followPaused) {
+          focusIdx = active >= 0 ? active : focusIdx;
+          paintCatalogFocus({ skipScroll: false });
+          const on = railEl?.querySelector(`[data-i="${active}"]`);
+          try {
+            on?.scrollIntoView({ block: 'nearest' });
+          } catch {
+            /* ignore */
+          }
+          flashToast(L('followOn'));
+        } else {
+          flashToast(L('followOff'));
+        }
+      }),
+      mkTool(L('selectAll'), '', '', () => {
+        selectAllInCatalog();
+      }),
+      mkTool(L('selectVisible'), '', '', () => {
+        const n = selectVisibleInCatalog();
+        flashToast(n ? L('visiblePicked', { n }) : L('visibleNone'));
+      }),
+      mkTool(L('clearSel'), '', '', () => {
+        selected = new Set();
+        paintCatalogFocus({ skipScroll: true });
+      }),
+      mkTool(L('seekPlay'), '', '', () => {
+        const s = segments[focusIdx];
+        if (!s) return;
+        active = focusIdx;
+        seekLocal(s.from, { index: focusIdx });
+        setRailClasses();
+      }),
+      mkTool(L('timestamp'), '', '', async () => {
+        const text = window.prompt(L('notePrompt'));
+        if (text == null) return;
+        const ok = await saveTimestampNote(text);
+        if (!ok) flashToast(L('noteSaveFail'));
+      }),
+      mkTool(L('askSelected'), 'primary', '', async () => {
+        if (!selected.size && focusIdx >= 0) selected.add(focusIdx);
+        if (!selected.size) {
+          flashToast(L('pickFirst'));
+          return;
+        }
+        const out = await askWithSelection('', true, true);
+        flashToast(out.panelOpened === false ? L('openPanel') : L('quotedPanel'));
+      }),
+    );
+    const exportRow = document.createElement('div');
+    exportRow.className = 'tip-export-row';
+    exportRow.append(
+      mkTool(L('exportSubs'), '', 'export', () => {
+        openExportPop();
+      }),
+    );
+    const headTop = document.createElement('div');
+    headTop.className = 'tip-head-top';
+    headTop.append(kicker, langWrap);
+    head.append(headTop, tools, exportRow);
+
+    const searchRow = document.createElement('div');
+    searchRow.className = 'tip-search-row';
+    const searchInput = document.createElement('input');
+    searchInput.type = 'search';
+    searchInput.placeholder = L('searchPh');
+    searchInput.autocomplete = 'off';
+    if (searchQuery) searchInput.value = searchQuery;
+    const searchCount = document.createElement('span');
+    searchCount.className = 'tip-search-count';
+    const prevBtn = document.createElement('button');
+    prevBtn.type = 'button';
+    prevBtn.textContent = '↑';
+    const nextBtn = document.createElement('button');
+    nextBtn.type = 'button';
+    nextBtn.textContent = '↓';
+    searchInput.addEventListener('input', () => {
+      tipPinned = true;
+      applySearchHits(searchInput.value);
+    });
+    searchInput.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        tipPinned = true;
+        if (!searchMatches.length) applySearchHits(searchInput.value);
+        jumpSearch(e.shiftKey ? -1 : 1);
+      }
+    });
+    prevBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      tipPinned = true;
+      jumpSearch(-1);
+    });
+    nextBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      tipPinned = true;
+      jumpSearch(1);
+    });
+    searchRow.append(searchInput, searchCount, prevBtn, nextBtn);
+    const searchMeta = document.createElement('p');
+    searchMeta.className = 'tip-search-meta';
+    searchMeta.hidden = true;
+
+    const catalog = document.createElement('div');
+    catalog.className = 'tip-catalog';
+    catalog.setAttribute('role', 'listbox');
+    /** @type {number[]} */
+    let indices;
+    if (searchQuery) {
+      indices = searchMatches.map((m) => m.index);
+    } else {
+      const n = Math.min(segments.length, MAX_LIST);
+      indices = Array.from({ length: n }, (_, i) => i);
+    }
+    for (const i of indices) {
+      const s = segments[i];
+      if (!s) continue;
+      const row = document.createElement('div');
+      row.className =
+        'tip-row' +
+        (langMode === 'bi' ? ' is-bi' : '') +
+        (searchQuery ? ' is-hit' : '') +
+        (searchMatches[searchCursor]?.index === i ? ' is-hit-on' : '');
+      row.dataset.i = String(i);
+      row.setAttribute('role', 'option');
+      row.tabIndex = 0;
+
+      const wrap = document.createElement('span');
+      wrap.className = 'tip-row-check-wrap';
+      const chk = document.createElement('input');
+      chk.type = 'checkbox';
+      chk.className = 'tip-row-check';
+      chk.checked = selected.has(i);
+      chk.tabIndex = 0;
+      // Prevent row seek on any interaction with the checkbox hit area.
+      ['pointerdown', 'mousedown', 'dblclick'].forEach((ev) => {
+        wrap.addEventListener(ev, (e) => e.stopPropagation());
+      });
+      wrap.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        tipPinned = true;
+        if (e.shiftKey && lastAnchorIdx >= 0) {
+          selectRange(lastAnchorIdx, i);
+        } else {
+          toggleSelect(i);
+          lastAnchorIdx = i;
+        }
+        chk.checked = selected.has(i);
+      });
+      wrap.append(chk);
+
+      const body = document.createElement('div');
+      body.className = 'tip-row-body';
+      const tEl = document.createElement('span');
+      tEl.className = 'tip-row-t';
+      tEl.textContent = ts(s.from);
+      const qEl = document.createElement('p');
+      qEl.className = 'tip-row-q';
+      if (langMode === 'bi') {
+        qEl.textContent = String(s.content || '');
+        body.append(tEl, qEl);
+        const zh = String(s.contentZh || '').trim();
+        if (zh && zh !== s.content) {
+          const zhEl = document.createElement('p');
+          zhEl.className = 'tip-row-zh';
+          zhEl.textContent = zh;
+          body.append(zhEl);
+        }
+      } else {
+        qEl.textContent = segmentLineText(s);
+        body.append(tEl, qEl);
+      }
+
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'tip-row-del';
+      del.title = L('deleteCue');
+      del.setAttribute('aria-label', L('deleteCue'));
+      del.textContent = '×';
+      ['pointerdown', 'mousedown', 'dblclick'].forEach((ev) => {
+        del.addEventListener(ev, (e) => e.stopPropagation());
+      });
+      del.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        tipPinned = true;
+        deleteOneSegment(i);
+      });
+
+      row.append(wrap, body, del);
+      row.addEventListener('pointerenter', () => {
+        focusIdx = i;
+        // Don't rebuild/scroll while auto-following — mouse over scrolling list steals 跟读.
+        if (!followPaused) {
+          row.classList.add('is-peek');
+          return;
+        }
+        paintCatalogFocus({ skipScroll: true });
+      });
+      row.addEventListener('pointerleave', () => {
+        if (!followPaused) row.classList.remove('is-peek');
+      });
+      row.addEventListener('click', (e) => {
+        if (e.target.closest('.tip-row-check-wrap, .tip-row-del')) return;
+        tipPinned = true;
+        focusIdx = i;
+        if (e.shiftKey && lastAnchorIdx >= 0) {
+          selectRange(lastAnchorIdx, i);
+          return;
+        }
+        if (e.ctrlKey || e.metaKey) {
+          toggleSelect(i);
+          lastAnchorIdx = i;
+          return;
+        }
+        active = i;
+        lastAnchorIdx = i;
+        seekLocal(s.from, { index: i });
+        paintCatalogFocus({ skipScroll: true });
+        const railBtn = railEl?.querySelector(`[data-i="${i}"]`);
+        railBtn?.classList.add('is-jumping');
+        setTimeout(() => railBtn?.classList.remove('is-jumping'), 560);
+      });
+      catalog.append(row);
+    }
+    if (searchQuery && !searchMatches.length) {
+      const empty = document.createElement('p');
+      empty.className = 'tip-kicker';
+      empty.style.padding = '8px 10px';
+      empty.textContent = L('noMatchHints');
+      catalog.append(empty);
+    } else if (!searchQuery && segments.length > MAX_LIST) {
+      const more = document.createElement('p');
+      more.className = 'tip-kicker';
+      more.style.padding = '6px 10px';
+      more.textContent = L('moreCues', { n: segments.length - MAX_LIST });
+      catalog.append(more);
+    }
+
+    const ask = document.createElement('div');
+    ask.className = 'tip-ask';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'tip-ask-input';
+    input.placeholder = L('askPh');
+    const send = document.createElement('button');
+    send.type = 'button';
+    send.className = 'tip-ask-send';
+    send.textContent = L('send');
+    const submit = async () => {
+      tipPinned = true;
+      if (!selected.size && focusIdx >= 0) selected.add(focusIdx);
+      if (!selected.size) {
+        flashToast(L('pickOrFocus'));
+        return;
+      }
+      send.disabled = true;
+      input.disabled = true;
+      try {
+        const prompt = String(input.value || '').trim();
+        const out = await askWithSelection(prompt, !prompt, true);
+        input.value = '';
+        flashToast(
+          out.panelOpened === false
+            ? '请打开侧栏'
+            : prompt
+              ? '已送到侧栏'
+              : '已引用到侧栏输入框',
+        );
+      } finally {
+        send.disabled = false;
+        input.disabled = false;
+      }
+    };
+    send.addEventListener('click', (e) => {
+      e.preventDefault();
+      submit();
+    });
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submit();
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        tipPinned = false;
+        hideTip();
+      }
+    });
+    input.addEventListener('focus', () => {
+      tipPinned = true;
+    });
+    ask.append(input, send);
+
+    side.append(head, searchRow, searchMeta, catalog, ask);
+    tipEl.append(detail, side);
+    if (tipEl.classList.contains('is-loading') && seekLoadIndex >= 0) {
+      setSeekLoading(true, { index: seekLoadIndex });
+    }
+    paintCatalogFocus({ skipScroll: true });
+    paintSearchSummary();
+  }
+
+  function showCatalog(focus) {
+    if (!tipEl || !segments.length) return;
+    if (hideTipTimer) {
+      clearTimeout(hideTipTimer);
+      hideTipTimer = 0;
+    }
+    if (!ensure()) return;
+    focusIdx = focus >= 0 ? focus : active >= 0 ? active : 0;
+    buildTipShell(false);
+    tipEl.hidden = false;
+    tipEl.classList.add('is-on');
+    if (scrimEl) scrimEl.hidden = false;
+    positionTipNearPointer();
+    setRailClasses();
+  }
+
+  function paintRail() {
+    if (!prefOn || !isVideoPage() || !segments.length) {
+      if (railEl) {
+        railEl.hidden = true;
+        railEl.replaceChildren();
+      }
+      hideTip();
+      return;
+    }
+    if (!ensure() || !railEl) return;
+    syncRailTheme();
+    railEl.replaceChildren();
+    railEl.hidden = false;
+    tipBuiltFor = '';
+    const n = Math.min(segments.length, MAX_DOTS);
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < n; i += 1) {
+      const s = segments[i];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'rail-dot' + (i === active ? ' is-on' : '');
+      btn.dataset.i = String(i);
+      btn.dataset.from = String(s.from);
+      btn.setAttribute('aria-label', `${ts(s.from)} ${clip(s.content, 40)}`);
+      btn.innerHTML = '<i aria-hidden="true"></i>';
+      let readyTimer = 0;
+      btn.addEventListener('pointerenter', (e) => {
+        lastPtr = { x: e.clientX, y: e.clientY };
+        clearTimeout(readyTimer);
+        focusIdx = i;
+        setRailClasses();
+        readyTimer = setTimeout(() => showCatalog(i), PEEK_MS);
+      });
+      btn.addEventListener('pointermove', (e) => {
+        lastPtr = { x: e.clientX, y: e.clientY };
+      });
+      btn.addEventListener('pointerleave', (e) => {
+        clearTimeout(readyTimer);
+        const to = e.relatedTarget;
+        if (tipEl && to && (to === tipEl || tipEl.contains(/** @type {Node} */ (to)))) return;
+        if (!tipPinned) hideTip(240);
+      });
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        clearTimeout(readyTimer);
+        lastPtr = { x: e.clientX, y: e.clientY };
+        tipPinned = true;
+        focusIdx = i;
+        active = i;
+        if (e.shiftKey && lastAnchorIdx >= 0) {
+          selectRange(lastAnchorIdx, i);
+          showCatalog(i);
+          return;
+        }
+        if (e.ctrlKey || e.metaKey) {
+          toggleSelect(i);
+          lastAnchorIdx = i;
+          showCatalog(i);
+          return;
+        }
+        lastAnchorIdx = i;
+        showCatalog(i);
+        seekLocal(s.from, { index: i });
+        btn.classList.add('is-jumping');
+        setTimeout(() => btn.classList.remove('is-jumping'), 560);
+      });
+      frag.appendChild(btn);
+    }
+    railEl.appendChild(frag);
+  }
+
+  function indexForTime(t) {
+    if (!segments.length) return -1;
+    let idx = 0;
+    for (let i = 0; i < segments.length; i += 1) {
+      const s = segments[i];
+      const end =
+        Number(s.to) > Number(s.from)
+          ? Number(s.to)
+          : Number(segments[i + 1]?.from) || s.from + 3;
+      if (t >= s.from && t < end) return i;
+      if (t >= s.from) idx = i;
+    }
+    return idx;
+  }
+
+  function syncActiveFromVideo() {
+    const v = videoEl();
+    if (!v || !segments.length) return;
+    const t = Number(v.currentTime) || 0;
+    const idx = indexForTime(t);
+    if (idx < 0) return;
+    const changed = idx !== active;
+    active = idx;
+    setRailClasses();
+    if (followPaused) {
+      // Still refresh row highlight when tip is open, but never steal scroll.
+      if (tipIsOpen()) paintCatalogFocus({ skipScroll: true });
+      return;
+    }
+    // Keep focus with playback so detail + highlight stay in sync while 跟读.
+    focusIdx = idx;
+    if (tipIsOpen()) {
+      paintCatalogFocus({ skipScroll: false });
+    }
+    if (changed && railEl) {
+      const on = railEl.querySelector(`[data-i="${idx}"]`);
+      try {
+        // Only scroll the rail strip itself, not the page.
+        const railBox = railEl.getBoundingClientRect();
+        const rowBox = on?.getBoundingClientRect();
+        if (
+          on &&
+          rowBox &&
+          (rowBox.top < railBox.top || rowBox.bottom > railBox.bottom)
+        ) {
+          on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  function bindVideoWatch() {
+    const v = videoEl();
+    if (!v) return;
+    if (boundVideo === v) return;
+    boundVideo = v;
+    v.addEventListener('timeupdate', () => {
+      if (!prefOn) return;
+      syncActiveFromVideo();
+    });
+    v.addEventListener('seeked', () => {
+      if (!prefOn) return;
+      syncActiveFromVideo();
+    });
+    v.addEventListener('play', () => {
+      if (!prefOn) return;
+      syncActiveFromVideo();
+    });
+  }
+
+  // YouTube SPA 常会换掉 <video>；定时补绑 + 兜底跟读（选分最高的真实主播放器）
+  setInterval(() => {
+    if (!prefOn || !isVideoPage()) return;
+    bindVideoWatch();
+    if (segments.length) syncActiveFromVideo();
+  }, 500);
+
+  async function loadPref() {
+    try {
+      await globalThis.LookonVideoRailI18n?.load?.();
+    } catch {
+      /* ignore */
+    }
+    try {
+      const data = await chrome.storage.local.get(PREF_KEY);
+      prefOn = data[PREF_KEY] !== false;
+    } catch {
+      prefOn = true;
+    }
+    await loadLangMode();
+  }
+
+  async function mergeCachedZh(list) {
+    const id = parseVideoId(location.href);
+    if (!id || !list.length) return list;
+    try {
+      const data = await chrome.storage.local.get('lookon_video_translation_cache');
+      const bag = data.lookon_video_translation_cache;
+      if (!bag || typeof bag !== 'object') return list;
+      const keyed = bag[cacheKeyForVideo(id)];
+      const legacy = bag[`yt:${id}`];
+      const entry =
+        keyed && keyed.map
+          ? keyed
+          : translateTargetCode() === 'zh-CN' && legacy && legacy.map
+            ? legacy
+            : null;
+      const map = entry && entry.map && typeof entry.map === 'object' ? entry.map : null;
+      if (!map) return list;
+      return list.map((s, i) => {
+        const zh = String(map[String(i)] || '').trim();
+        return zh ? { ...s, contentZh: zh } : s;
+      });
+    } catch {
+      return list;
+    }
+  }
+
+  async function fetchSegments() {
+    if (!isVideoPage()) return [];
+    const res = await runtimeSend({
+      type: 'yt_rail_load',
+      payload: { url: location.href },
+    });
+    if (!res || !res.ok || !Array.isArray(res.segments)) return [];
+    const mapped = res.segments
+      .filter((s) => s && typeof s.from === 'number')
+      .map((s) => ({
+        from: s.from,
+        to: typeof s.to === 'number' ? s.to : undefined,
+        content: String(s.content || '').trim(),
+      }))
+      .filter((s) => s.content);
+    return mergeCachedZh(mapped);
+  }
+
+  async function refresh(force) {
+    const gen = ++bootGen;
+    await loadPref();
+    if (!prefOn || !isVideoPage()) {
+      tearDown();
+      segments = [];
+      return;
+    }
+    const key = pageKey();
+    if (!force && key === lastUrl && segments.length) {
+      paintRail();
+      bindVideoWatch();
+      return;
+    }
+    const segs = await fetchSegments();
+    if (gen !== bootGen) return;
+    lastUrl = key;
+    segments = segs;
+    active = -1;
+    focusIdx = -1;
+    selected = new Set();
+    tipBuiltFor = '';
+    paintRail();
+    bindVideoWatch();
+    syncActiveFromVideo();
+  }
+
+  globalThis.addEventListener?.('lookon-video-rail-lang', () => {
+    segments = segments.map((s) => {
+      if (!s || !s.contentZh) return s;
+      const { contentZh, ...rest } = s;
+      return rest;
+    });
+    tipBuiltFor = '';
+    if (tipIsOpen()) buildTipShell(true);
+    if (langMode !== 'orig') ensureRailTranslations().catch(() => {});
+  });
+
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      lastPtr = { x: e.clientX, y: e.clientY };
+      if (!tipIsOpen()) return;
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      if (path.includes(tipEl) || path.includes(railEl) || path.includes(scrimEl)) return;
+      // Outside host entirely
+      if (root && (e.target === root || root.contains(/** @type {Node} */ (e.target)))) return;
+      tipPinned = false;
+      hideTip();
+    },
+    true,
+  );
+
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape' && tipIsOpen()) {
+        tipPinned = false;
+        hideTip();
+      }
+    },
+    true,
+  );
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes[PREF_KEY]) return;
+    prefOn = changes[PREF_KEY].newValue !== false;
+    if (!prefOn) tearDown();
+    else refresh(true);
+  });
+
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'yt_rail_push' && Array.isArray(msg.payload?.segments)) {
+      if (!prefOn) return;
+      const mapped = msg.payload.segments
+        .filter((s) => s && typeof s.from === 'number' && String(s.content || '').trim())
+        .map((s) => ({
+          from: s.from,
+          to: typeof s.to === 'number' ? s.to : undefined,
+          content: String(s.content || '').trim(),
+        }));
+      mergeCachedZh(mapped).then((withZh) => {
+        segments = withZh;
+        lastUrl = pageKey();
+        tipBuiltFor = '';
+        selected = new Set();
+        paintRail();
+        bindVideoWatch();
+        syncActiveFromVideo();
+      });
+    }
+    if (msg.type === 'yt_rail_refresh') refresh(true);
+  });
+
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local') return;
+      if (changes[LANG_MODE_KEY]) {
+        langMode = normalizeLangMode(changes[LANG_MODE_KEY].newValue);
+        tipBuiltFor = '';
+        if (tipIsOpen()) buildTipShell(true);
+      }
+      if (changes.lookon_video_translation_cache && segments.length) {
+        mergeCachedZh(segments).then((withZh) => {
+          segments = withZh;
+          tipBuiltFor = '';
+          if (tipIsOpen()) buildTipShell(true);
+        });
+      }
+    });
+  } catch {
+    /* ignore */
+  }
+
+  let hrefWatch = location.href;
+  setInterval(() => {
+    if (location.href === hrefWatch) return;
+    hrefWatch = location.href;
+    lastUrl = '';
+    refresh(true);
+  }, 900);
+
+  // YouTube SPA: yt-navigate-finish fires after in-app navigations
+  document.addEventListener('yt-navigate-finish', () => {
+    lastUrl = '';
+    refresh(true);
+  });
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => refresh(false), { once: true });
+  } else {
+    refresh(false);
+  }
+})();

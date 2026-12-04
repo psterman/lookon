@@ -4,8 +4,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 
-const page = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'saved-page.js'), 'utf8');
-const fab = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'page-fab.js'), 'utf8');
+const page = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src/saved/saved-page.js'), 'utf8');
+const fab = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src/page/page-fab.js'), 'utf8');
 const bg = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'background.js'), 'utf8');
 
 assert.match(page, /function showCatalogPeek/);

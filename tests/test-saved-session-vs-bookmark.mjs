@@ -5,9 +5,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const page = readFileSync(join(root, 'saved-page.js'), 'utf8');
-const bg = readFileSync(join(root, 'saved-background.js'), 'utf8');
-const i18n = readFileSync(join(root, 'saved-i18n.js'), 'utf8');
+const page = readFileSync(join(root, 'src/saved/saved-page.js'), 'utf8');
+const bg = readFileSync(join(root, 'src/saved/saved-background.js'), 'utf8');
+const i18n = readFileSync(join(root, 'src/saved/saved-i18n.js'), 'utf8');
 const html = readFileSync(join(root, 'sidepanel.html'), 'utf8');
 
 const platforms = [

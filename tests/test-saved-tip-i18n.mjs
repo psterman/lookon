@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const i18nSrc = readFileSync(join(root, 'saved-i18n.js'), 'utf8');
-const page = readFileSync(join(root, 'saved-page.js'), 'utf8');
+const i18nSrc = readFileSync(join(root, 'src/saved/saved-i18n.js'), 'utf8');
+const page = readFileSync(join(root, 'src/saved/saved-page.js'), 'utf8');
 
 const sandbox = { globalThis: {} };
 sandbox.globalThis = sandbox;

@@ -1,5 +1,5 @@
 /** Stock builtin labels rotate with UI lang; real renames stick. */
-import { setUiLang, t, tIn, UI_LANGS } from '../i18n.js';
+import { setUiLang, t, tIn, UI_LANGS } from '../src/i18n/i18n.js';
 
 function isStockTplLabel(labelKey, label) {
   const s = String(label || '').trim();

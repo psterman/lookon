@@ -14,7 +14,7 @@ import {
   familyOfPlatform,
   familyForLocalType,
   normalizeWebRuntime,
-} from '../saved-family-sources.js';
+} from '../src/saved/saved-family-sources.js';
 
 assert.ok(WEB_AGENT_REGISTRY.claude, 'Claude must be in web registry');
 assert.ok(WEB_AGENT_REGISTRY.chatgpt);
@@ -275,7 +275,7 @@ assert.equal(familyOfPlatform('claude'), 'claude');
 
 // i18n keys exist for agent manage copy.
 {
-  const src = readFileSync(new URL('../saved-i18n.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../src/saved/saved-i18n.js', import.meta.url), 'utf8');
   const sandbox = { globalThis: {} };
   vm.runInNewContext(src, sandbox);
   const packs = sandbox.globalThis.LookonSavedStrings;

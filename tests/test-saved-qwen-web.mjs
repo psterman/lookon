@@ -6,11 +6,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..');
-const src = readFileSync(join(dir, 'saved-web-extra.js'), 'utf8');
-const bg = readFileSync(join(dir, 'saved-background.js'), 'utf8');
-const page = readFileSync(join(dir, 'saved-page.js'), 'utf8');
-const core = readFileSync(join(dir, 'saved-core.js'), 'utf8');
-const store = readFileSync(join(dir, 'saved-store.js'), 'utf8');
+const src = readFileSync(join(dir, 'src/saved/saved-web-extra.js'), 'utf8');
+const bg = readFileSync(join(dir, 'src/saved/saved-background.js'), 'utf8');
+const page = readFileSync(join(dir, 'src/saved/saved-page.js'), 'utf8');
+const core = readFileSync(join(dir, 'src/saved/saved-core.js'), 'utf8');
+const store = readFileSync(join(dir, 'src/saved/saved-store.js'), 'utf8');
 const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
 const qwenHtml = readFileSync(join(dir, 'fixtures/saved-qwen.html'), 'utf8');
 

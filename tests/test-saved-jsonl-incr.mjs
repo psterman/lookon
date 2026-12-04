@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const panel = readFileSync(join(root, 'saved-panel.js'), 'utf8');
+const panel = readFileSync(join(root, 'src/saved/saved-panel.js'), 'utf8');
 
 assert.match(panel, /const JSONL_FP_KEY = 'lookon_jsonl_import_fp_v1'/);
 assert.match(panel, /function wrapJsonlDirEntry/);

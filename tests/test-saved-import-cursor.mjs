@@ -4,7 +4,7 @@ import { dirname, join } from 'path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
-const api = require(join(root, 'saved-import-cursor.js'));
+const api = require(join(root, 'src/saved/saved-import-cursor.js'));
 
 const fixture = `
 {"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Monday, Nov 30, 2026, 4:50 PM (UTC+8)</timestamp>\\n<user_query>\\n读一下 HANDOFF.md\\n</user_query>"}]}}

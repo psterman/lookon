@@ -4,7 +4,7 @@ import {
   formatShortcut,
   commandsByName,
   paintCommandList,
-} from '../shortcuts-core.js';
+} from '../src/ui/shortcuts-core.js';
 
 assert.ok(COMMAND_FALLBACK.open_side_panel.nameKey === 'cmdOpenSide');
 assert.equal(formatShortcut('Alt+K'), 'Alt + K');

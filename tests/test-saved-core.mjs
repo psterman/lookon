@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import '../saved-core.js';
-import '../saved-i18n.js';
-import { makeRecord, POINTER_QUOTE_MAX, POINTER_PLATFORMS } from '../saved-store.js';
+import '../src/saved/saved-core.js';
+import '../src/saved/saved-i18n.js';
+import { makeRecord, POINTER_QUOTE_MAX, POINTER_PLATFORMS } from '../src/saved/saved-store.js';
 const {
   match,
   search,

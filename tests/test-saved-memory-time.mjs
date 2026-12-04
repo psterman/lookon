@@ -7,7 +7,7 @@ import {
   withSourceTimes,
   conversationActivityMs,
   conversationFilterMs,
-} from '../saved-memory-time.js';
+} from '../src/saved/saved-memory-time.js';
 
 assert.equal(parseSourceTimeMs('2024-06-01T12:00:00.000Z'), Date.parse('2024-06-01T12:00:00.000Z'));
 assert.equal(parseSourceTimeMs(1_700_000_000_000), 1_700_000_000_000);

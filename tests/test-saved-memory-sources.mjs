@@ -5,14 +5,14 @@ import {
   isRetiredSourceType,
   connectedSources,
   RETIRED_SOURCE_TYPES,
-} from '../saved-memory-sources.js';
+} from '../src/saved/saved-memory-sources.js';
 import {
   SOURCE_ADAPTERS,
   BUILTIN_SOURCE_TYPES,
   listAddableAdapters,
   getSourceAdapter,
   defaultSourceId,
-} from '../saved-source-adapters.js';
+} from '../src/saved/saved-source-adapters.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -67,11 +67,11 @@ assert.equal(
 );
 
 // No legacy Claude wipe export (would throw ReferenceError on load).
-const memSrc = fs.readFileSync(new URL('../saved-memory-sources.js', import.meta.url), 'utf8');
+const memSrc = fs.readFileSync(new URL('../src/saved/saved-memory-sources.js', import.meta.url), 'utf8');
 assert.doesNotMatch(memSrc, /CLAUDE_LEGACY_STORAGE_KEYS/);
 
 // i18n key/value alignment
-const src = fs.readFileSync(new URL('../saved-i18n.js', import.meta.url), 'utf8');
+const src = fs.readFileSync(new URL('../src/saved/saved-i18n.js', import.meta.url), 'utf8');
 const sandbox = { globalThis: {} };
 vm.runInNewContext(src, sandbox);
 const packs = sandbox.globalThis.LookonSavedStrings;
