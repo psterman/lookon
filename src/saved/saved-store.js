@@ -172,14 +172,16 @@ export async function makeRecord(raw) {
   const wantPointer =
     (POINTER_PLATFORMS.has(raw.platform) || raw.kind === 'pointer') && !!url;
   const pointer = wantPointer;
-  const VIDEO_PLATFORMS = new Set(['youtube', 'bilibili']);
+  const VIDEO_PLATFORMS = new Set(['youtube', 'bilibili', 'ted', 'khan']);
   const rawPlat = String(raw.platform || '').trim().toLowerCase();
   const videoPlat =
     rawPlat === 'yt' || rawPlat === 'youtube'
       ? 'youtube'
       : rawPlat === 'bili' || rawPlat === 'bilibili'
         ? 'bilibili'
-        : '';
+        : rawPlat === 'ted' || rawPlat === 'khan'
+          ? rawPlat
+          : '';
   const platform = POINTER_PLATFORMS.has(raw.platform)
     ? raw.platform
     : videoPlat ||

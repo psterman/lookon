@@ -25,6 +25,8 @@
     { id: 'perplexity', label: 'Perplexity', icon: 'Perplexity.png' },
     { id: 'youtube', label: 'YouTube', icon: 'YouTube.png' },
     { id: 'bilibili', label: 'Bilibili', icon: 'Bilibili.png' },
+    { id: 'ted', label: 'TED', icon: 'TED.png' },
+    { id: 'khan', label: 'Khan Academy', icon: 'Khan.png' },
   ].map(Object.freeze);
   Object.freeze(AGENTS);
   const AGENT_PLATFORMS = AGENTS.map((agent) => agent.id);
@@ -60,6 +62,8 @@
       }
       // www / m / live / space share *.bilibili.com; b23.tv is the short-link host.
       if (/(^|\.)bilibili\.com$|^b23\.tv$/.test(host)) return 'bilibili';
+      if (/(^|\.)ted\.com$/.test(host)) return 'ted';
+      if (/(^|\.)khanacademy\.org$/.test(host)) return 'khan';
     } catch {
       /* ignore */
     }

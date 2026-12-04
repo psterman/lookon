@@ -6297,12 +6297,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           });
         }
         const md = packageOpenvidMarkdownFromState({ video, segments, overview });
+        const plat = site === 'ted' || site === 'khan' ? site : 'selection';
         const out = await saveRecord({
           answer: md,
-          question: `[${site}] ${String(video.title || video.id || '视频').slice(0, 160)}`,
+          question: `[${site === 'ted' ? 'TED' : site === 'khan' ? 'Khan' : site}] ${String(video.title || video.id || '视频').slice(0, 160)}`,
           title: String(video.title || ''),
           url: String(video.url || payload.url || ''),
-          platform: 'selection',
+          platform: plat,
           kind: 'text',
           folderId: folder.id,
           completeness: 'stable',

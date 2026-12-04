@@ -28,11 +28,17 @@ assert.equal(platformFromUrl('https://music.youtube.com/watch?v=x'), 'youtube');
 assert.equal(platformFromUrl('https://www.bilibili.com/video/BVxxxxx'), 'bilibili');
 assert.equal(platformFromUrl('https://live.bilibili.com/1'), 'bilibili');
 assert.equal(platformFromUrl('https://b23.tv/abc'), 'bilibili');
+assert.equal(platformFromUrl('https://www.ted.com/talks/foo'), 'ted');
+assert.equal(platformFromUrl('https://www.khanacademy.org/math/v/x'), 'khan');
 assert.ok(LookonSavedCore.AGENT_PLATFORMS.includes('youtube'));
 assert.ok(LookonSavedCore.AGENT_PLATFORMS.includes('bilibili'));
+assert.ok(LookonSavedCore.AGENT_PLATFORMS.includes('ted'));
+assert.ok(LookonSavedCore.AGENT_PLATFORMS.includes('khan'));
 assert.equal(platformFromUrl('http://127.0.0.1:7890/'), null);
 assert.equal(resolvePlatform({ platform: 'youtube', url: 'https://www.youtube.com/watch?v=x' }), 'youtube');
 assert.equal(resolvePlatform({ platform: 'bilibili', url: 'https://www.bilibili.com/video/BVxxxxx' }), 'bilibili');
+assert.equal(resolvePlatform({ platform: 'ted', url: 'https://www.ted.com/talks/foo' }), 'ted');
+assert.equal(resolvePlatform({ platform: 'khan', url: 'https://www.khanacademy.org/math/v/x' }), 'khan');
 assert.equal(
   resolvePlatform({ platform: 'selection', kind: 'pointer', url: 'https://yuanbao.tencent.com/chat/x' }),
   'yuanbao',

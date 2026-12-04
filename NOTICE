@@ -17,6 +17,13 @@ fzstd.mjs
   License: MIT
   Copyright (c) 2020 Arjun Barrett
 
+circle-flags (Spain UI flag SVG adapted into sidepanel LANG_FLAG_SVG.es)
+  Origin: https://github.com/HatScripts/circle-flags (flags/es.svg)
+  License: MIT
+  Copyright (c) HatScripts
+  Adapted: circular mask replaced with clipPath for consistency with other
+  Lookon language flags; geometry and colors otherwise from upstream.
+
   Full MIT text is available in that upstream repository. A copy of the
   permission notice is retained here for redistribution:
 

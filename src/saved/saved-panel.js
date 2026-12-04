@@ -284,6 +284,8 @@ const PLATFORM_META = {
   selection: { labelKey: 'selection', icon: () => SVG.selection },
   youtube: { label: 'YouTube', icon: () => providerIconHtml('youtube') },
   bilibili: { label: 'Bilibili', icon: () => providerIconHtml('bilibili') },
+  ted: { label: 'TED', icon: () => providerIconHtml('ted') },
+  khan: { label: 'Khan Academy', icon: () => providerIconHtml('khan') },
 };
 
 async function request(type, payload = {}) {

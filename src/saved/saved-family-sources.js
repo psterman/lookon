@@ -28,6 +28,8 @@ export const FAMILY_ORDER = [
   'yuanbao',
   'youtube',
   'bilibili',
+  'ted',
+  'khan',
   'custom',
 ];
 
@@ -160,6 +162,22 @@ export const WEB_AGENT_REGISTRY = {
     openUrl: 'https://www.bilibili.com/',
     label: 'Bilibili',
     icon: 'bilibili',
+  },
+  ted: {
+    family: 'ted',
+    platforms: ['ted'],
+    origin: 'https://www.ted.com',
+    openUrl: 'https://www.ted.com/talks',
+    label: 'TED',
+    icon: 'ted',
+  },
+  khan: {
+    family: 'khan',
+    platforms: ['khan'],
+    origin: 'https://www.khanacademy.org',
+    openUrl: 'https://www.khanacademy.org/',
+    label: 'Khan Academy',
+    icon: 'khan',
   },
 };
 

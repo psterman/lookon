@@ -108,12 +108,14 @@
 • https://copilot.tencent.com/*
 • https://opencode.ai/* · https://console.opencode.ai/*
 • https://r.jina.ai/*
+• https://translate.googleapis.com/*
+• https://api.mymemory.translated.net/*
 
 商店包不含 http://127.0.0.1:3080/* 与 http://localhost:3080/*（开发机 DeepSeek Harness 专用，打包时剥离）。
 
 公共通道自动备用默认关闭。用户明确开启后，当请求走 Kilo 且失败／超时／鉴权错误时，会串行回落到 Pollinations；此时完成请求所需的内容数据也可能发往 Pollinations。
 
-r.jina.ai 仅用于可选的公开文章正文提取。默认不调用；仅在用户设置中明确允许后，发送已移除常见敏感和追踪参数的文章 URL。上述固定主机权限仅用于用户选择的 AI 服务、明确启用的备用通道、对话站辅助功能及 Jina 提取，不用于扫描无关网站。
+r.jina.ai 仅用于可选的公开文章正文提取。默认不调用；仅在用户设置中明确允许后，发送已移除常见敏感和追踪参数的文章 URL。translate.googleapis.com / api.mymemory.translated.net 仅用于页内视频字幕轨「译文／双语」开关：把当前字幕句发送到免费机器翻译接口，目标语言跟随过目界面语言。上述固定主机权限仅用于用户选择的 AI 服务、明确启用的备用通道、对话站辅助功能、字幕翻译及 Jina 提取，不用于扫描无关网站。
 
 二、可选主机权限 https://*/*
 

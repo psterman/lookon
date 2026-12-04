@@ -193,6 +193,8 @@ https://xiaohuanxiong.com/* · https://*.xiaohuanxiong.com/*
 https://copilot.tencent.com/*
 https://opencode.ai/* · https://console.opencode.ai/*
 https://r.jina.ai/*
+https://translate.googleapis.com/*
+https://api.mymemory.translated.net/*
 ```
 
 > **商店 ZIP 不含** `http://127.0.0.1:3080/*` / `http://localhost:3080/*`（开发机 DeepSeek Harness）。源码 manifest 可保留；`node scripts/package-lookon-store.mjs` 打包时自动剥离。

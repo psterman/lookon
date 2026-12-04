@@ -7,7 +7,7 @@ import { CATALOG_AGENTS } from '../src/shared/catalog-acts-core.js';
 const core = globalThis.LookonSavedCore;
 assert.equal(CATALOG_AGENTS, core.AGENTS);
 for (const agent of core.AGENTS) {
-  assert.ok(existsSync(new URL(`./icons/providers/${agent.icon}`, import.meta.url)), agent.icon);
+  assert.ok(existsSync(new URL(`../icons/providers/${agent.icon}`, import.meta.url)), agent.icon);
 }
 for (const [url, expected] of [
   ['https://kimi.com/chat/123', 'kimi'],
@@ -32,6 +32,10 @@ for (const [url, expected] of [
   ['https://live.bilibili.com/123', 'bilibili'],
   ['https://space.bilibili.com/123', 'bilibili'],
   ['https://b23.tv/abcd123', 'bilibili'],
+  ['https://www.ted.com/talks/foo_bar', 'ted'],
+  ['https://ted.com/talks/foo_bar', 'ted'],
+  ['https://www.khanacademy.org/math/algebra/v/intro', 'khan'],
+  ['https://khanacademy.org/computing/computer-programming/programming/animation-basics/pt/making-animations', 'khan'],
   ['https://kimi.com.evil.example/', null],
   ['https://example.com/?url=https://kimi.com', null],
   ['chrome://settings', null],
@@ -41,6 +45,8 @@ for (const [url, expected] of [
 
 assert.equal(core.AGENTS.find((a) => a.id === 'youtube')?.icon, 'YouTube.png');
 assert.equal(core.AGENTS.find((a) => a.id === 'bilibili')?.icon, 'Bilibili.png');
+assert.equal(core.AGENTS.find((a) => a.id === 'ted')?.icon, 'TED.png');
+assert.equal(core.AGENTS.find((a) => a.id === 'khan')?.icon, 'Khan.png');
 
 // Exercise the real renderer and asynchronous tab refresh with a minimal DOM.
 const source = readFileSync(new URL('../src/ui/sidepanel.js', import.meta.url), 'utf8');
