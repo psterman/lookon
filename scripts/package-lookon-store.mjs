@@ -39,6 +39,7 @@ const SKIP_DIR = new Set([
   'docs',
   'fixtures',
   'scripts',
+  'tests',
   'terminals',
 ]);
 const SKIP_FILE_RE =

@@ -95,7 +95,8 @@
 贡献见 [CONTRIBUTING.md](./CONTRIBUTING.md)；漏洞见 [SECURITY.md](./SECURITY.md)。
 
 ```bash
-node test-chat-prefs.mjs
+node tests/test-chat-prefs.mjs
+node scripts/run-tests.mjs                     # 全部单测
 node scripts/package-lookon-store.mjs          # Chrome zip
 node scripts/package-lookon-store.mjs --edge   # Edge zip
 ```

@@ -18,11 +18,13 @@
 
 ## 跑测试
 
-仓库根目录下的 `test-*.mjs` 多为无构建、直接可跑的 Node 单测：
+`tests/test-*.mjs` 多为无构建、直接可跑的 Node 单测（改模块时的可执行契约，也方便 AI 改完自检）：
 
 ```bash
-node test-chat-prefs.mjs
-node test-saved-core.mjs
+node tests/test-chat-prefs.mjs
+node tests/test-saved-core.mjs
+node scripts/run-tests.mjs              # 全部
+node scripts/run-tests.mjs saved i18n   # 按文件名子串筛选
 ```
 
 改动相关模块时，请至少跑通触及的那几个测试文件。

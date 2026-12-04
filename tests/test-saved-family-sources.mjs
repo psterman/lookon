@@ -1,0 +1,308 @@
+/** node tests/test-saved-family-sources.mjs */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import {
+  WEB_AGENT_REGISTRY,
+  FAMILY_LOCAL_SOURCE_TYPES,
+  LOCAL_ONLY_FAMILIES,
+  LOCAL_CONNECT_RETIRED,
+  buildFamilySourcesView,
+  summarizeAgentState,
+  formatAgentSummaryText,
+  primaryActionLabel,
+  familyOfPlatform,
+  familyForLocalType,
+  normalizeWebRuntime,
+} from '../saved-family-sources.js';
+
+assert.ok(WEB_AGENT_REGISTRY.claude, 'Claude must be in web registry');
+assert.ok(WEB_AGENT_REGISTRY.chatgpt);
+assert.ok(WEB_AGENT_REGISTRY.youtube);
+assert.ok(WEB_AGENT_REGISTRY.bilibili);
+assert.equal(WEB_AGENT_REGISTRY.youtube.icon, 'youtube');
+assert.equal(WEB_AGENT_REGISTRY.bilibili.icon, 'bilibili');
+assert.deepEqual(FAMILY_LOCAL_SOURCE_TYPES.claude, ['claude']);
+assert.equal(familyForLocalType('claude'), 'claude');
+assert.ok(LOCAL_ONLY_FAMILIES.has('cursor'));
+assert.ok(LOCAL_CONNECT_RETIRED.has('cursor'));
+assert.ok(LOCAL_CONNECT_RETIRED.has('codebuddy'));
+assert.equal(familyForLocalType('codex'), 'chatgpt');
+assert.equal(familyOfPlatform('codex'), 'chatgpt');
+assert.equal(familyOfPlatform('claude'), 'claude');
+
+// Pure-web Claude: zero local sources, sessions present → update (not connect).
+{
+  const view = buildFamilySourcesView({
+    memorySources: [],
+    conversations: [{ platform: 'claude', id: 'c1' }],
+    visitedAgents: [],
+    pinnedAgents: [],
+  });
+  const claude = view.mine.find((r) => r.family === 'claude');
+  assert.ok(claude, 'Claude with sessions must appear in 我的 Agent');
+  assert.ok(claude.web);
+  assert.equal(claude.locals.length, 0);
+  assert.equal(claude.summary.primaryAction, 'update');
+  assert.notEqual(claude.summary.primaryAction, 'connect');
+}
+
+// Dual-source Claude: local JSONL + web sessions.
+{
+  const view = buildFamilySourcesView({
+    memorySources: [
+      {
+        id: 'source-claude',
+        type: 'claude',
+        name: 'Claude Code',
+        displayName: 'projects',
+        status: 'connected',
+        lastSyncAt: Date.now() - 600_000,
+      },
+    ],
+    conversations: [
+      { platform: 'claude', id: 'w1', source: 'web' },
+      { platform: 'claude', id: 'l1', source: 'agent' },
+    ],
+  });
+  const claude = view.mine.find((r) => r.family === 'claude');
+  assert.ok(claude);
+  assert.ok(claude.web);
+  assert.ok(claude.locals.length >= 1);
+  assert.equal(claude.locals[0].type, 'claude');
+  assert.equal(claude.summary.primaryAction, 'update');
+}
+
+// Claude web ok + local need_auth → reauth (required).
+{
+  const row = {
+    family: 'claude',
+    web: {
+      runtime: normalizeWebRuntime({ status: 'ok', lastSyncAt: Date.now() }),
+    },
+    locals: [
+      {
+        connected: true,
+        source: {
+          type: 'claude',
+          displayName: 'projects',
+          needsReauth: true,
+          permission: 'denied',
+          status: 'need_auth',
+        },
+      },
+    ],
+    sessionCount: 2,
+  };
+  const s = summarizeAgentState(row);
+  assert.equal(s.primaryAction, 'reauth');
+  assert.equal(s.tone, 'warn');
+}
+
+// Visited Claude (no sessions yet) still in mine.
+{
+  const view = buildFamilySourcesView({
+    memorySources: [],
+    conversations: [],
+    visitedAgents: ['claude'],
+  });
+  assert.ok(view.mine.some((r) => r.family === 'claude'));
+}
+
+// ChatGPT: web + Codex local, separate channel names in view model.
+{
+  const view = buildFamilySourcesView({
+    memorySources: [
+      {
+        id: 'source-codex',
+        type: 'codex',
+        name: 'Codex Sessions',
+        displayName: 'sessions',
+        status: 'connected',
+        lastSyncAt: Date.now() - 600_000,
+      },
+    ],
+    conversations: [
+      { platform: 'chatgpt', id: 'w1' },
+      { platform: 'codex', id: 'l1' },
+    ],
+  });
+  const row = view.mine.find((r) => r.family === 'chatgpt');
+  assert.ok(row);
+  assert.ok(row.web);
+  assert.equal(row.locals.length, 1);
+  assert.equal(row.locals[0].type, 'codex');
+  assert.ok(row.summary.lines.includes('web_auto'));
+  assert.ok(row.summary.lines.includes('local_codex'));
+  assert.equal(row.summary.primaryAction, 'update');
+}
+
+// Local reauth must surface in summary; web ok + local fail.
+{
+  const row = {
+    family: 'chatgpt',
+    web: {
+      runtime: normalizeWebRuntime({ status: 'ok', lastSyncAt: Date.now() }),
+    },
+    locals: [
+      {
+        connected: true,
+        source: {
+          type: 'codex',
+          displayName: 'sessions',
+          needsReauth: true,
+          permission: 'denied',
+          status: 'need_auth',
+        },
+      },
+    ],
+    sessionCount: 2,
+  };
+  const s = summarizeAgentState(row);
+  assert.equal(s.code, 'web_ok_local_reauth');
+  assert.equal(s.primaryAction, 'reauth');
+  assert.equal(s.tone, 'warn');
+}
+
+// Claude need login → 去登录
+{
+  const row = {
+    family: 'claude',
+    web: { runtime: normalizeWebRuntime({ needLogin: true, status: 'need_login' }) },
+    locals: [],
+    sessionCount: 0,
+    inMine: true,
+  };
+  const s = summarizeAgentState(row);
+  assert.equal(s.primaryAction, 'login');
+  assert.equal(s.code, 'need_login');
+}
+
+// Cursor / CodeBuddy: no longer offered in 添加 AI (desktop connect retired).
+{
+  const view = buildFamilySourcesView({
+    memorySources: [],
+    conversations: [],
+    visitedAgents: [],
+  });
+  assert.ok(!view.catalog.some((r) => r.family === 'cursor'), 'Cursor must leave 添加 AI');
+  assert.ok(!view.catalog.some((r) => r.family === 'codebuddy'), 'CodeBuddy must leave 添加 AI');
+}
+
+// Already-linked Cursor still appears under 我的 Agent (no connect CTA in catalog sense).
+{
+  const view = buildFamilySourcesView({
+    memorySources: [
+      {
+        id: 'source-cursor',
+        type: 'cursor',
+        name: 'Cursor Agent',
+        displayName: 'projects',
+        status: 'connected',
+      },
+    ],
+    conversations: [{ platform: 'cursor', id: 'c1' }],
+  });
+  const cursor = view.mine.find((r) => r.family === 'cursor');
+  assert.ok(cursor, 'Linked Cursor stays in 我的 Agent');
+  assert.equal(cursor.summary.primaryAction, 'update');
+}
+
+// Custom multi-source hangs under custom / bound family.
+{
+  const view = buildFamilySourcesView({
+    memorySources: [
+      {
+        id: 'source-custom-1',
+        type: 'custom',
+        name: 'Project A',
+        displayName: 'logs',
+        platform: 'custom',
+        status: 'connected',
+      },
+      {
+        id: 'source-custom-2',
+        type: 'custom',
+        name: 'Bound ChatGPT',
+        displayName: 'x',
+        platform: 'chatgpt',
+        status: 'connected',
+      },
+    ],
+  });
+  assert.ok(view.mine.some((r) => r.family === 'custom' && r.locals.length >= 1));
+  const cg = view.mine.find((r) => r.family === 'chatgpt');
+  assert.ok(cg?.locals.some((s) => s.type === 'custom'));
+}
+
+// User-facing formatter never leaks engineering codes.
+{
+  const tr = (k) =>
+    ({
+      agentSummaryWebAuto: '浏览时自动保存',
+      agentSummaryLocalCodex: '已连接 Codex',
+      agentSummaryLastUpdate: '最近更新 {ago}',
+      agentActionUpdate: '更新',
+      agentActionLogin: '去登录',
+    })[k] || k;
+  const text = formatAgentSummaryText(
+    {
+      lines: ['web_auto', 'local_codex'],
+      lastSyncAt: Date.now(),
+      primaryAction: 'update',
+    },
+    tr,
+    { formatAgo: () => '10 分钟前' },
+  );
+  assert.match(text, /浏览时自动保存/);
+  assert.match(text, /已连接 Codex/);
+  assert.match(text, /最近更新 10 分钟前/);
+  assert.doesNotMatch(text, /no_tabs|localTruth|source:/);
+  assert.equal(primaryActionLabel('update', tr), '更新');
+  assert.equal(primaryActionLabel('login', tr), '去登录');
+}
+
+// First-user path: empty mine, catalog has web agents without「数据源」jargon in codes.
+{
+  const view = buildFamilySourcesView({ memorySources: [], conversations: [] });
+  assert.equal(view.mine.length, 0);
+  assert.ok(view.catalog.some((r) => r.family === 'claude'));
+  assert.ok(view.catalog.some((r) => r.family === 'chatgpt'));
+  for (const row of view.catalog) {
+    assert.doesNotMatch(row.summary.code, /localTruth|channel|source_key/i);
+  }
+}
+
+// i18n keys exist for agent manage copy.
+{
+  const src = readFileSync(new URL('../saved-i18n.js', import.meta.url), 'utf8');
+  const sandbox = { globalThis: {} };
+  vm.runInNewContext(src, sandbox);
+  const packs = sandbox.globalThis.LookonSavedStrings;
+  const need = [
+    'agentManageTitle',
+    'agentManageLead',
+    'agentMineSection',
+    'agentAddSection',
+    'agentActionUpdate',
+    'agentActionLogin',
+    'agentActionConnect',
+    'agentSummaryWebAuto',
+    'agentSummaryNeedLogin',
+    'agentSummaryNeedReauth',
+    'agentSummaryWebOkLocalFail',
+    'agentWebChannelTitle',
+    'agentLocalChannelTitle',
+    'agentLocalCodexTitle',
+    'agentConnectDedupHint',
+  ];
+  for (const lang of Object.keys(packs)) {
+    for (const key of need) {
+      assert.ok(packs[lang][key], `locale ${lang} missing ${key}`);
+    }
+    assert.doesNotMatch(String(packs[lang].agentManageLead || ''), /数据源|通道|localTruth/);
+    assert.doesNotMatch(String(packs[lang].agentManageTitle || ''), /数据源/);
+  }
+}
+
+console.log('test-saved-family-sources: ok');
