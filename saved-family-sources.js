@@ -26,6 +26,8 @@ export const FAMILY_ORDER = [
   'gemini',
   'doubao',
   'yuanbao',
+  'youtube',
+  'bilibili',
   'custom',
 ];
 
@@ -142,6 +144,22 @@ export const WEB_AGENT_REGISTRY = {
     openUrl: 'https://www.perplexity.ai/',
     label: 'Perplexity',
     icon: 'perplexity',
+  },
+  youtube: {
+    family: 'youtube',
+    platforms: ['youtube'],
+    origin: 'https://www.youtube.com',
+    openUrl: 'https://www.youtube.com/',
+    label: 'YouTube',
+    icon: 'youtube',
+  },
+  bilibili: {
+    family: 'bilibili',
+    platforms: ['bilibili'],
+    origin: 'https://www.bilibili.com',
+    openUrl: 'https://www.bilibili.com/',
+    label: 'Bilibili',
+    icon: 'bilibili',
   },
 };
 

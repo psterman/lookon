@@ -23,12 +23,24 @@ for (const [url, expected] of [
   ['https://www.perplexity.ai/search/test', 'perplexity'],
   ['https://claude.ai/chat/abc-123', 'claude'],
   ['https://chat.qwen.ai/c/d04219a3-62a9-4bc6-8df3-eb485a71a73d', 'qwen'],
+  ['https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'youtube'],
+  ['https://youtu.be/dQw4w9WgXcQ', 'youtube'],
+  ['https://m.youtube.com/watch?v=dQw4w9WgXcQ', 'youtube'],
+  ['https://music.youtube.com/watch?v=dQw4w9WgXcQ', 'youtube'],
+  ['https://www.bilibili.com/video/BV1xx411c7mD', 'bilibili'],
+  ['https://m.bilibili.com/video/BV1xx411c7mD', 'bilibili'],
+  ['https://live.bilibili.com/123', 'bilibili'],
+  ['https://space.bilibili.com/123', 'bilibili'],
+  ['https://b23.tv/abcd123', 'bilibili'],
   ['https://kimi.com.evil.example/', null],
   ['https://example.com/?url=https://kimi.com', null],
   ['chrome://settings', null],
   ['ftp://kimi.com/', null],
   ['', null],
 ]) assert.equal(core.platformFromUrl(url), expected, url);
+
+assert.equal(core.AGENTS.find((a) => a.id === 'youtube')?.icon, 'YouTube.png');
+assert.equal(core.AGENTS.find((a) => a.id === 'bilibili')?.icon, 'Bilibili.png');
 
 // Exercise the real renderer and asynchronous tab refresh with a minimal DOM.
 const source = readFileSync(new URL('./sidepanel.js', import.meta.url), 'utf8');
@@ -42,7 +54,7 @@ const context = vm.createContext({
     tabs: { query: () => new Promise((resolve) => pending.push(resolve)) },
   },
 });
-const iconStart = source.indexOf('const SAVED_ENTRY_BOOKMARK_SVG');
+const iconStart = source.indexOf('const SAVED_ENTRY_LOOKON_HTML');
 const iconEnd = source.search(/\r?\ntry \{\r?\nif \(btnModelPick\)/);
 assert.ok(iconStart >= 0 && iconEnd > iconStart, 'saved entry icon helpers must be module-scoped');
 vm.runInContext(source.slice(iconStart, iconEnd), context);
@@ -63,6 +75,23 @@ await flush();
 assert.equal(pending.length, 3);
 pending[2]([{ url: 'https://example.com/' }]);
 await third;
-assert.match(button.innerHTML, /<svg/);
+assert.match(button.innerHTML, /icons\/icon48\.png/);
+assert.match(button.innerHTML, /is-lookon/);
 assert.equal(button.dataset.agentFamily, '');
+assert.equal(button.dataset.entryIcon, 'lookon');
+
+const yt = vm.runInContext('refreshSavedEntryIcon()', context);
+await flush();
+pending[pending.length - 1]([{ url: 'https://www.youtube.com/watch?v=abc' }]);
+await yt;
+assert.match(button.innerHTML, /YouTube\.png/);
+assert.equal(button.dataset.agentFamily, 'youtube');
+
+const bili = vm.runInContext('refreshSavedEntryIcon()', context);
+await flush();
+pending[pending.length - 1]([{ url: 'https://www.bilibili.com/video/BV1xx411c7mD' }]);
+await bili;
+assert.match(button.innerHTML, /Bilibili\.png/);
+assert.equal(button.dataset.agentFamily, 'bilibili');
+
 console.log('saved entry agent: matching, assets, tab races and fallback passed');

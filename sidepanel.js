@@ -32,7 +32,36 @@ import {
   builtinInstruction,
   allBuiltinInstructionTexts,
 } from './kimi-core.js';
-import { looksTruncatedAnswer } from './openai-core.js';
+import {
+  initBiliPanel,
+  refreshBiliPanelForUrl,
+  getBiliTranscriptText,
+  getBiliState,
+  setBiliOverviewFromAnswer,
+  ensureBiliTranscript,
+  formatBiliOverviewMarkdown,
+  archiveBiliPack,
+  paintBiliChrome,
+  isBiliAutoDigestOn,
+  BILI_DIGEST_TOKEN,
+  isBiliVideoUrl,
+} from './bili-panel.js';
+import {
+  initYtPanel,
+  refreshYtPanelForUrl,
+  getYtTranscriptText,
+  getYtState,
+  setYtOverviewFromAnswer,
+  ensureYtTranscript,
+  formatYtOverviewMarkdown,
+  archiveYtPack,
+  paintYtChrome,
+  isYtAutoDigestOn,
+  YT_DIGEST_TOKEN,
+  isYouTubeVideoUrl,
+} from './yt-panel.js';
+import { segmentsToTranscriptText } from './bili-core.js';
+import { looksTruncatedAnswer, buildVisionUserContent } from './openai-core.js';
 import {
   findAtQuery,
   replaceAtRange,
@@ -45,10 +74,12 @@ import {
   quoteTabsLabel,
   joinQuotedFileTexts,
   quoteFilesLabel,
+  quoteImagesLabel,
   isTextMentionFile,
   MENTION_FILE_MAX_COUNT,
   MENTION_FILE_MAX_BYTES,
   MENTION_FILE_MAX_CHARS,
+  MENTION_IMAGE_MAX_COUNT,
 } from './ask-mention-core.js';
 
 // Keep a port so background can know the side panel is open (for toggle-close),
@@ -127,6 +158,7 @@ import {
   pageFabDenyPages,
   newPageAction,
   pageTipShouldShow,
+  providerVisionMode,
   providerVisionNote,
   providerFileAcceptHint,
   SCREENSHOT_DEFAULT_QUESTION,
@@ -258,6 +290,16 @@ function paintPageHead(title, url, fallback, favIconUrl) {
   const t = String(title || '').trim();
   const u = String(url || '').trim();
   pageSnap = { title: t, url: u, favIconUrl: String(favIconUrl || pageSnap.favIconUrl || '') };
+  try {
+    refreshBiliPanelForUrl(u);
+  } catch {
+    /* ignore */
+  }
+  try {
+    refreshYtPanelForUrl(u);
+  } catch {
+    /* ignore */
+  }
   // Live title — never leave data-i18n or applyUiLang will clobber it back to「检测当前页」.
   if (pageCtxEl) {
     pageCtxEl.removeAttribute('data-i18n');
@@ -801,6 +843,8 @@ const BUILTIN_TEMPLATES = [
   { id: '__eli5__', labelKey: 'tplEli5', prompt: '__eli5__', builtin: true },
   { id: '__translate_zh__', labelKey: 'tplZh', prompt: '__translate_zh__', builtin: true },
   { id: '__mindmap__', labelKey: 'tplMind', prompt: '__mindmap__', builtin: true },
+  { id: BILI_DIGEST_TOKEN, labelKey: 'tplBiliDigest', prompt: BILI_DIGEST_TOKEN, builtin: true },
+  { id: YT_DIGEST_TOKEN, labelKey: 'tplYtDigest', prompt: YT_DIGEST_TOKEN, builtin: true },
 ];
 
 function qLabel(id) {
@@ -811,6 +855,8 @@ function qLabel(id) {
     __translate_zh__: 'qZh',
     __page_interpret__: 'qPage',
     __mindmap__: 'qMind',
+    __bili_digest__: 'tplBiliDigest',
+    __yt_digest__: 'tplYtDigest',
   };
   return map[id] ? t(map[id]) : '';
 }
@@ -3769,7 +3815,13 @@ function isStockTplLabel(labelKey, label) {
 
 function rebuildTemplates(custom) {
   const hidden = new Set(hiddenTplIds);
-  const builtins = BUILTIN_TEMPLATES.filter((tpl) => !hidden.has(tpl.id)).map((tpl) => {
+  const builtins = BUILTIN_TEMPLATES.filter((tpl) => {
+    if (hidden.has(tpl.id)) return false;
+    // 视频概览只在对应视频页出现在模板列表；识别后会自动跑，不必占 chip
+    if (tpl.id === BILI_DIGEST_TOKEN) return isBiliVideoUrl(pageSnap?.url);
+    if (tpl.id === YT_DIGEST_TOKEN) return isYouTubeVideoUrl(pageSnap?.url);
+    return true;
+  }).map((tpl) => {
     const baseLabel = tpl.labelKey ? t(tpl.labelKey) : tpl.label || tpl.id;
     const ov = tplOverrides[tpl.id];
     if (!ov) return { ...tpl, label: baseLabel };
@@ -4063,14 +4115,37 @@ function hidePageTip() {
   pageTipEl.hidden = true;
 }
 
+function paintPageTipActs(url) {
+  const btn = document.getElementById('pageTipSummarize');
+  if (!btn) return;
+  const u = String(url || pageSnap?.url || '');
+  if (isBiliVideoUrl(u)) {
+    btn.textContent = t('pageTipBiliSum') || '总结视频';
+    btn.dataset.mode = 'bili';
+  } else if (isYouTubeVideoUrl(u)) {
+    btn.textContent = t('pageTipYtSum') || '总结视频';
+    btn.dataset.mode = 'yt';
+  } else {
+    btn.textContent = t('pageTipSum') || '总结此页';
+    btn.dataset.mode = 'page';
+  }
+}
+
 function showPageTip(meta) {
   if (newPageActionPref !== 'tip' || !pageTipOn || !pageTipEl || busy) return;
   const title = String((meta && meta.title) || (pageSnap && pageSnap.title) || '').trim();
   const url = String((meta && meta.url) || (pageSnap && pageSnap.url) || '').trim();
   if (!url || !/^https?:\/\//i.test(url)) return;
+  // Auto-digest already covers B站 / YouTube videos — only tip on manual text selection.
+  if (isBiliVideoUrl(url) && isBiliAutoDigestOn()) return;
+  if (isYouTubeVideoUrl(url) && isYtAutoDigestOn()) return;
   const key = lastTabKey || url;
   if (!pageTipShouldShow({ key, dismissedAt: pageTipDismissed[key] || 0 })) return;
-  if (pageTipTitleEl) pageTipTitleEl.textContent = title || hostFromUrl(url) || t('pageTipFallback');
+  if (pageTipTitleEl) {
+    pageTipTitleEl.textContent = title || hostFromUrl(url) || t('pageTipFallback');
+    pageTipTitleEl.title = title || url;
+  }
+  paintPageTipActs(url);
   pageTipEl.hidden = false;
   pageTipEl.classList.add('is-on');
 }
@@ -4318,6 +4393,12 @@ async function bumpMaxOutTokensFromTruncation() {
 function paintFollowups(question, opts) {
   opts = opts || {};
   const chips = followupChips(question, { selection: !!opts.selection, t });
+  if (opts.bili || opts.yt) {
+    chips.unshift({
+      label: t(opts.yt ? 'ytAskMore' : 'biliAskMore') || '继续提问',
+      action: opts.yt ? 'ytAsk' : 'biliAsk',
+    });
+  }
   if (opts.truncated && opts.partial) {
     toast(t('maxOutTruncatedHint'));
     chips.unshift({
@@ -4341,15 +4422,21 @@ function paintFollowups(question, opts) {
     b.className = 'chip';
     b.textContent = c.label;
     b.addEventListener('click', () => {
-      if (busy) return;
+      if (busy && c.action !== 'biliAsk' && c.action !== 'ytAsk') return;
       if (c.action === 'raiseMaxOut') {
         bumpMaxOutTokensFromTruncation().catch(() => {});
+        return;
+      }
+      if (c.action === 'biliAsk' || c.action === 'ytAsk') {
+        qEl.focus();
         return;
       }
       ask(c.prompt, {
         auto: false,
         silentUser: false,
         userLabel: c.userLabel || c.label || undefined,
+        biliTranscript: !!opts.bili,
+        ytTranscript: !!opts.yt,
       });
     });
     row.appendChild(b);
@@ -6909,6 +6996,17 @@ async function refreshUiLang(lang) {
   refreshCmdShortcuts().catch(() => {});
   paintHistoryList().catch(() => {});
   paintStatus().catch(() => {});
+  try {
+    paintBiliChrome();
+    paintYtChrome();
+  } catch {
+    /* ignore */
+  }
+  try {
+    paintPageTipActs(pageSnap?.url);
+  } catch {
+    /* ignore */
+  }
   if (mpName && (!mpName.textContent || mpName.textContent === '通道' || mpName.textContent === 'Channel')) {
     mpName.textContent = t('lane');
   }
@@ -8660,6 +8758,15 @@ try {
 
 async function ask(question, opts) {
   opts = opts || {};
+  // B站 / YouTube 自动概览：允许在用户自定义首页（收藏/设置）背后继续跑，不因
+  // cancelAutoInterpret / 切页 bump 的 autoGen 被静默丢掉。
+  const isBiliBgDigest =
+    !!opts.biliTranscript ||
+    !!opts.ytTranscript ||
+    String(question || '') === BILI_DIGEST_TOKEN ||
+    String(question || '') === YT_DIGEST_TOKEN;
+  // 自动任务（含视频概览）在忙碌时跳过，避免叠流
+  if (opts.auto && busy) return;
   if (busy && !opts.auto) {
     // 允许解读中切换下方模板：打断当前任务
     dropStreamBubble();
@@ -8674,6 +8781,7 @@ async function ask(question, opts) {
   }
   const myGen = opts.gen != null ? opts.gen : autoGen;
   const myAskGen = ++askGen;
+  const autoGenStillCurrent = () => isBiliBgDigest || myGen === autoGen;
 
   const selectionText = String(opts.selectionText || '').trim();
   const isSelectionAsk = !!selectionText;
@@ -8683,14 +8791,36 @@ async function ask(question, opts) {
   const quoteFiles = Array.isArray(opts.quoteFiles)
     ? opts.quoteFiles.filter((f) => f && String(f.text || '').trim()).slice(0, MENTION_FILE_MAX_COUNT)
     : [];
+  const quoteImages = (Array.isArray(opts.images) ? opts.images : [])
+    .map((x) => (typeof x === 'string' ? x : x && x.dataUrl))
+    .map((u) => String(u || '').trim())
+    .filter((u) => /^data:image\//i.test(u))
+    .slice(0, MENTION_IMAGE_MAX_COUNT);
   const hasTabQuotes = quoteTabs.length > 0;
   const hasFileQuotes = quoteFiles.length > 0;
+  const hasImages = quoteImages.length > 0;
+  const visionWired = providerVisionMode(providerEl.value, modelEl.value) === 'vision';
+  if (hasImages && !visionWired) {
+    toast(t('mentionUploadNeedVision') || '当前模型不识图：请换视觉模型');
+    note(t('mentionUploadNeedVision') || '当前模型不识图：请换视觉模型', 'err');
+    return;
+  }
   const isTabQuoteAsk = !isSelectionAsk && hasTabQuotes;
   const isFileQuoteAsk = !isSelectionAsk && hasFileQuotes;
+  if (hasImages && opts.groundPage == null) {
+    opts = { ...opts, groundPage: false };
+  }
   if (!opts.quoteTitle) {
     const titleParts = [];
     if (hasTabQuotes) titleParts.push(quoteTabsLabel(quoteTabs));
     if (hasFileQuotes) titleParts.push(quoteFilesLabel(quoteFiles));
+    if (hasImages) {
+      titleParts.push(
+        quoteImagesLabel(
+          quoteImages.map((u, i) => ({ name: t('mentionImageChip') || `图片${i + 1}` }))
+        )
+      );
+    }
     if (titleParts.length) opts = { ...opts, quoteTitle: titleParts.filter(Boolean).join(' · ') };
   }
   const groundPage = shouldGroundOnPage(question, opts);
@@ -8823,24 +8953,70 @@ async function ask(question, opts) {
       if (pageUrl) paintPageHead(pageTitle, pageUrl, '', pageFav);
       else if (pageTitle) paintPageHead(pageTitle, '', '', '');
     } else {
-      const page = await send('active_page');
-      if (!page || !page.ok) {
-        const err = new Error((page && page.error) || 'read_page_failed');
-        if (page && page.url) err.url = page.url;
-        if (page && page.host) err.host = page.host;
-        if (page && page.code) err.code = page.code;
-        throw err;
+      const wantBili =
+        opts.biliTranscript ||
+        question === BILI_DIGEST_TOKEN ||
+        (isBiliVideoUrl(pageSnap.url) && !!getBiliTranscriptText());
+      const wantYt =
+        !wantBili &&
+        (opts.ytTranscript ||
+          question === YT_DIGEST_TOKEN ||
+          (isYouTubeVideoUrl(pageSnap.url) && !!getYtTranscriptText()));
+      if (wantBili) {
+        let st = getBiliState();
+        if (!st?.segments?.length) st = await ensureBiliTranscript();
+        const tx = st?.segments?.length
+          ? segmentsToTranscriptText(st.segments)
+          : getBiliTranscriptText();
+        if (!String(tx || '').trim()) {
+          const err = new Error('no_subtitle');
+          err.code = 'no_subtitle';
+          throw err;
+        }
+        pageTitle = (st && st.video && st.video.title) || pageSnap.title || '';
+        pageUrl = (st && st.url) || pageSnap.url || '';
+        pageText = tx;
+        pageFav = pageSnap.favIconUrl || '';
+        if (pageUrl) paintPageHead(pageTitle, pageUrl, '', pageFav);
+      } else if (wantYt) {
+        let st = getYtState();
+        if (!st?.segments?.length) st = await ensureYtTranscript();
+        const tx = st?.segments?.length
+          ? segmentsToTranscriptText(st.segments)
+          : getYtTranscriptText();
+        if (!String(tx || '').trim()) {
+          const err = new Error('no_subtitle');
+          err.code = 'no_subtitle';
+          throw err;
+        }
+        pageTitle = (st && st.video && st.video.title) || pageSnap.title || '';
+        pageUrl = (st && st.url) || pageSnap.url || '';
+        pageText = tx;
+        pageFav = pageSnap.favIconUrl || '';
+        if (pageUrl) paintPageHead(pageTitle, pageUrl, '', pageFav);
+      } else {
+        const page = await send('active_page');
+        if (!page || !page.ok) {
+          const err = new Error((page && page.error) || 'read_page_failed');
+          if (page && page.url) err.url = page.url;
+          if (page && page.host) err.host = page.host;
+          if (page && page.code) err.code = page.code;
+          throw err;
+        }
+        pageTitle = page.title;
+        pageUrl = page.url;
+        pageFav = page.favIconUrl;
+        pageText = page.text;
+        if (opts.auto && !autoGenStillCurrent()) return;
+        paintPageHead(page.title, page.url, '', page.favIconUrl);
       }
-      pageTitle = page.title;
-      pageUrl = page.url;
-      pageFav = page.favIconUrl;
-      pageText = page.text;
-      if (opts.auto && myGen !== autoGen) return;
-      paintPageHead(page.title, page.url, '', page.favIconUrl);
     }
 
     let answer = '';
     if (providerEl.value === 'chrome_ai') {
+      if (hasImages) {
+        throw Object.assign(new Error('vision_unsupported'), { code: 'vision_unsupported' });
+      }
       applyStreamText(t('localGenerating'));
       const local = await chromeAiChatOnce({
         title: pageTitle,
@@ -8851,29 +9027,88 @@ async function ask(question, opts) {
         onProgress: (msg) => applyStreamText(String(msg || t('localGenerating'))),
       });
       answer = local && local.answer;
-    } else {
-    const res = await send('chat', {
-      title: pageTitle,
-      text: pageText,
-      question: freeAsk ? question : question || '__summarize__',
-      providerId: providerEl.value,
-      model: modelEl.value,
-      uiLang: getUiLang(),
-      freeAsk,
+    } else if (hasImages && visionWired) {
+      const qText =
+        String(question || '').trim() ||
+        SCREENSHOT_DEFAULT_QUESTION ||
+        '请描述这张图片的内容并列出要点。';
+      let textBlob = qText;
+      if (hasFileQuotes) {
+        const fileText = joinQuotedFileTexts(quoteFiles);
+        if (fileText) textBlob = `${qText}\n\n${fileText}`;
+      } else if (isSelectionAsk && selectionText && !/截图提问·文字理解/.test(selectionText)) {
+        textBlob = `${qText}\n\n【选区】\n${selectionText}`;
+      }
+      const content = buildVisionUserContent(textBlob, quoteImages);
+      if (!content) throw new Error('empty_article');
+      if (!pageTitle) {
+        pageTitle = quoteImagesLabel(
+          quoteImages.map((_, i) => ({ name: t('mentionImageChip') || `图片${i + 1}` }))
+        );
+      }
+      const res = await send('chat', {
+        messages: [{ role: 'user', content }],
+        title: pageTitle,
+        text: '',
+        question: qText,
+        providerId: providerEl.value,
+        model: modelEl.value,
+        uiLang: getUiLang(),
+        freeAsk: true,
         streamToken,
-    });
-    if (opts.auto && myGen !== autoGen) return;
-    if (!res.ok) throw new Error(res.error || 'chat_failed');
+      });
+      if (opts.auto && !autoGenStillCurrent()) return;
+      if (!res.ok) throw new Error(res.error || 'chat_failed');
+      answer = res.answer;
+    } else {
+      const res = await send('chat', {
+        title: pageTitle,
+        text: pageText,
+        question: freeAsk ? question : question || '__summarize__',
+        providerId: providerEl.value,
+        model: modelEl.value,
+        uiLang: getUiLang(),
+        freeAsk,
+        streamToken,
+      });
+      if (opts.auto && !autoGenStillCurrent()) return;
+      if (!res.ok) throw new Error(res.error || 'chat_failed');
       answer = res.answer;
     }
     if (myAskGen !== askGen) return;
-    if (opts.auto && myGen !== autoGen) return;
-    finishStreamBubble(answer);
-    if (!opts.auto) {
+    if (opts.auto && !autoGenStillCurrent()) return;
+    const isBiliDigest = question === BILI_DIGEST_TOKEN || !!opts.biliTranscript;
+    const isYtDigest = question === YT_DIGEST_TOKEN || !!opts.ytTranscript;
+    if (isBiliDigest) {
+      const overview = setBiliOverviewFromAnswer(answer);
+      const md = overview
+        ? formatBiliOverviewMarkdown(overview, getBiliState()?.video)
+        : '';
+      finishStreamBubble(md || answer);
+      // Auto-archive into B站 category folder after a successful digest.
+      if (overview) {
+        archiveBiliPack().catch(() => {});
+      }
+    } else if (isYtDigest) {
+      const overview = setYtOverviewFromAnswer(answer);
+      const md = overview
+        ? formatYtOverviewMarkdown(overview, getYtState()?.video)
+        : '';
+      finishStreamBubble(md || answer);
+      if (overview) {
+        archiveYtPack().catch(() => {});
+      }
+    } else {
+      finishStreamBubble(answer);
+    }
+    // 视频概览：自动触发也要跟提问 / 复制等预设后续动作
+    if (!opts.auto || isBiliDigest || isYtDigest) {
       paintFollowups(question, {
         selection: isSelectionAsk,
         truncated: looksTruncatedAnswer(answer),
         partial: answer,
+        bili: isBiliDigest,
+        yt: isYtDigest,
       });
     }
     if (opts.auto && opts.doneKey) autoDoneKeys[opts.doneKey] = 1;
@@ -8881,7 +9116,7 @@ async function ask(question, opts) {
     markOnboarded();
   } catch (e) {
     if (myAskGen !== askGen) return;
-    if (opts.auto && myGen !== autoGen) return;
+    if (opts.auto && !autoGenStillCurrent()) return;
     const msg = String(e && e.message ? e.message : e);
     if (msg === 'chat_aborted' || (e && e.code === 'chat_aborted')) {
       const partial =
@@ -8950,6 +9185,13 @@ async function ask(question, opts) {
       }
     } else if (msg === 'no_active_tab') {
       note(t('errNoActiveTab'), 'err');
+    } else if (msg === 'no_subtitle' || (e && e.code === 'no_subtitle')) {
+      note(
+        isYouTubeVideoUrl(pageSnap?.url)
+          ? t('ytNoSubtitle') || '无字幕：确认视频有 CC / 自动字幕'
+          : t('biliNoSubtitle') || '无字幕：请确认已登录 B站且视频有 CC/AI 字幕',
+        'err',
+      );
     } else if (isRestrictedPageFail(msg)) {
       note(t('errRestrictedPage'), 'err');
     } else if (isHostPermissionFail(msg, e)) {
@@ -8974,7 +9216,7 @@ async function ask(question, opts) {
     }
   } finally {
     btnSend.classList.remove('is-sending');
-    if (myAskGen === askGen && (!opts.auto || myGen === autoGen)) {
+    if (myAskGen === askGen && (!opts.auto || autoGenStillCurrent())) {
       setBusy(false);
       paintStatus();
     }
@@ -9020,6 +9262,10 @@ async function maybeAutoPageInterpret() {
   paintPageHead(meta.title, url, '', meta.favIconUrl);
   if (isGuomuReaderUrl(url)) {
     setAutoSkipHint('过目页请用站内 AI');
+    return;
+  }
+  if (isBiliVideoUrl(url) || isYouTubeVideoUrl(url)) {
+    // 视频页由抽屉 / 自动总结接管，不写 hero 提示以免闪红破格
     return;
   }
   if (isSkipAutoUrl(url)) {
@@ -9170,9 +9416,9 @@ function bindClick(idOrEl, fn) {
   return el;
 }
 
-/** Default bookmark glyph for #btnSaved when not on an agent chat host. */
-const SAVED_ENTRY_BOOKMARK_SVG =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>';
+/** Default Lookon mark for #btnSaved when not on a matched agent / video host. */
+const SAVED_ENTRY_LOOKON_HTML =
+  '<img class="saved-entry-ico is-lookon" src="icons/icon48.png" alt="" draggable="false" />';
 const SAVED_ENTRY_ICON_FILE = Object.fromEntries(
   globalThis.LookonSavedCore.AGENTS.map(({ id, icon }) => [id, icon]),
 );
@@ -9212,15 +9458,16 @@ function paintSavedEntryIcon(family) {
   if (!btn) return;
   const id = family || '';
   const file = id ? SAVED_ENTRY_ICON_FILE[id] : '';
-  const hasImg = !!btn.querySelector('img.saved-entry-ico');
-  // Re-paint when family changes OR DOM was reset while dataset still claimed an agent.
-  if (btn.dataset.agentFamily === id && ((file && hasImg) || (!file && !hasImg))) return;
+  // Both Lookon default and agent marks are <img>; key off dataset.entryIcon.
+  const expected = file ? `agent:${file}` : 'lookon';
+  if (btn.dataset.entryIcon === expected && btn.dataset.agentFamily === id) return;
   btn.dataset.agentFamily = id;
+  btn.dataset.entryIcon = expected;
   if (file) {
-    // encodeURIComponent matches catalog icons (元宝.png / 豆包.png).
+    // encodeURIComponent matches catalog icons (元宝.png / 豆包.png / YouTube.png).
     btn.innerHTML = `<img class="saved-entry-ico" src="icons/providers/${encodeURIComponent(file)}" alt="" draggable="false" />`;
   } else {
-    btn.innerHTML = SAVED_ENTRY_BOOKMARK_SVG;
+    btn.innerHTML = SAVED_ENTRY_LOOKON_HTML;
   }
 }
 
@@ -10372,6 +10619,26 @@ if (pageTipDismiss) pageTipDismiss.onclick = () => dismissPageTip(true);
 if (pageTipSummarize) {
   pageTipSummarize.onclick = () => {
     dismissPageTip(true);
+    if (pageTipSummarize.dataset.mode === 'bili' || isBiliVideoUrl(pageSnap?.url)) {
+      ask(BILI_DIGEST_TOKEN, {
+        auto: false,
+        silentUser: false,
+        userLabel: t('pageTipBiliSum') || t('tplBiliDigest') || '总结视频',
+        biliTranscript: true,
+        skipHostEnsure: true,
+      });
+      return;
+    }
+    if (pageTipSummarize.dataset.mode === 'yt' || isYouTubeVideoUrl(pageSnap?.url)) {
+      ask(YT_DIGEST_TOKEN, {
+        auto: false,
+        silentUser: false,
+        userLabel: t('pageTipYtSum') || t('tplYtDigest') || '总结视频',
+        ytTranscript: true,
+        skipHostEnsure: true,
+      });
+      return;
+    }
     ask('__page_interpret__', { auto: false, silentUser: false, userLabel: t('pageTipSum') });
   };
 }
@@ -11004,6 +11271,30 @@ async function bootUi() {
   }
   try {
     await maybeRunPendingPageInterpret();
+  } catch {
+    /* ignore */
+  }
+  try {
+    initBiliPanel({
+      sendAsk: (q, opts) => ask(q, opts),
+      t,
+      toast,
+      note,
+      hidePageTip,
+    });
+    if (pageSnap?.url) refreshBiliPanelForUrl(pageSnap.url);
+  } catch {
+    /* ignore */
+  }
+  try {
+    initYtPanel({
+      sendAsk: (q, opts) => ask(q, opts),
+      t,
+      toast,
+      note,
+      hidePageTip,
+    });
+    if (pageSnap?.url) refreshYtPanelForUrl(pageSnap.url);
   } catch {
     /* ignore */
   }

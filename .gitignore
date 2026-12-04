@@ -9,9 +9,11 @@ node_modules/
 artifacts/
 *.zip
 
-# Temp probes & scratch
+# Temp probes & scratch (never commit; pack script also skips all dotfiles)
 .tmp-*/
 .tmp-*
+.tmp-chrome-ai-probe/
+.tmp-privacy-live.html
 *.db
 *.db-wal
 *.db-shm
@@ -21,8 +23,10 @@ artifacts/
 Thumbs.db
 Desktop.ini
 
-# Agent / internal drafts (keep product docs)
+# Agent / internal drafts (keep product docs only under docs/)
 docs/superpowers/
+docs/community-post-draft.md
+docs/gemini-rpc-probe.md
 
 # Optional local env
 .env

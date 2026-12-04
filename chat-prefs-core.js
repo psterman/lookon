@@ -6,6 +6,8 @@ export const SCROLL_KEY = 'lookon_scroll_mode';
 export const STREAM_FX_KEY = 'lookon_stream_fx';
 export const AUTO_QUOTE_KEY = 'lookon_auto_quote';
 export const QUOTE_SELECTION_KEY = 'lookon_quoted_selection';
+/** Optional companion to QUOTE_SELECTION_KEY: { title, url, favIconUrl }. */
+export const QUOTE_SELECTION_META_KEY = 'lookon_quoted_selection_meta';
 export const SESSION_KEY = 'lookon_live_session';
 export const REOPEN_AUTO_MS = 10 * 60 * 1000;
 

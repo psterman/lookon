@@ -238,6 +238,258 @@
         background: var(--accent-soft); object-fit: contain;
       }
       .page-favicon[hidden] { display: none !important; }
+      /* B站：不进 hero；对话区上方一条可展开字幕抽屉 */
+      .bili-drawer {
+        flex: none;
+        margin: 0 10px 6px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+      }
+      .bili-drawer[hidden] { display: none !important; }
+      .bili-status {
+        font-size: 11px; color: var(--muted); margin: 0 2px 4px; min-height: 0;
+      }
+      .bili-status[hidden] { display: none !important; }
+      .bili-status[data-tone="ok"] { color: var(--primary); }
+      .bili-status[data-tone="err"] { color: var(--danger); }
+      .bili-subs {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--card);
+        overflow: hidden;
+      }
+      .bili-subs > summary {
+        list-style: none;
+        cursor: pointer;
+        display: flex; align-items: center; gap: 8px;
+        padding: 7px 10px;
+        font-size: 12px; color: var(--muted); user-select: none;
+      }
+      .bili-subs > summary::-webkit-details-marker { display: none; }
+      .bili-subs > summary::before { content: '▸'; color: var(--muted); font-size: 10px; }
+      .bili-subs[open] > summary::before { content: '▾'; }
+      .bili-subs-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .bili-subs-acts {
+        display: flex; align-items: center; gap: 5px; flex: none;
+        max-width: 70%;
+        flex-wrap: nowrap;
+      }
+      .bili-subs.is-catalog-off > summary::before { opacity: 0.45; }
+      .bili-subs-acts > button {
+        border: 0; background: transparent; color: var(--primary);
+        font-size: 11px; padding: 2px 6px; cursor: pointer; border-radius: 6px;
+        white-space: nowrap; flex: none;
+      }
+      .bili-subs-acts > button:hover { background: var(--hover); }
+      .bili-subs-acts > button.bili-ico {
+        width: 26px; height: 26px; padding: 0;
+        display: grid; place-items: center; color: var(--muted);
+      }
+      .bili-subs-acts > button.bili-ico svg {
+        width: 14px; height: 14px; display: block;
+      }
+      .bili-subs-acts > button.bili-ico:hover { color: var(--primary); }
+      .bili-auto {
+        display: inline-flex; align-items: center; gap: 5px;
+        flex: none; cursor: pointer; user-select: none;
+        color: var(--muted); font-size: 11px; line-height: 1;
+      }
+      .bili-auto-lab {
+        max-width: 2.6em; overflow: hidden; text-overflow: clip; white-space: nowrap;
+      }
+      .bili-switch {
+        position: relative; width: 34px; height: 20px; flex: none;
+      }
+      .bili-switch input {
+        position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1;
+      }
+      .bili-switch-ui {
+        display: block; width: 100%; height: 100%; border-radius: 999px;
+        background: var(--line); transition: background .18s ease;
+        box-shadow: inset 0 0 0 1px rgba(0,0,0,.04);
+      }
+      .bili-switch-ui::after {
+        content: ''; position: absolute; top: 2px; left: 2px;
+        width: 16px; height: 16px; border-radius: 50%;
+        background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.18);
+        transition: transform .18s ease;
+      }
+      .bili-switch input:checked + .bili-switch-ui {
+        background: var(--primary);
+      }
+      .bili-switch input:checked + .bili-switch-ui::after {
+        transform: translateX(14px);
+      }
+      .bili-switch input:focus-visible + .bili-switch-ui {
+        outline: 2px solid var(--ring); outline-offset: 1px;
+      }
+      .bili-sub-list {
+        max-height: min(42vh, 360px); overflow: auto;
+        border-top: 1px solid var(--line); padding: 0;
+      }
+      .bili-sub-list.is-off {
+        padding: 10px 12px;
+      }
+      .bili-cat-kicker {
+        margin: 0; padding: 10px 12px 6px;
+        font-size: 11px; font-weight: 650; color: var(--muted);
+      }
+      .bili-cat-row {
+        display: flex; flex-direction: column; gap: 2px;
+        width: 100%; text-align: left; border: 0; background: transparent;
+        padding: 9px 12px; cursor: pointer; color: var(--ink);
+        font: inherit; border-radius: 0;
+        border-left: 2px solid transparent;
+      }
+      .bili-cat-row:hover { background: var(--hover); }
+      .bili-cat-row.is-on,
+      .bili-cat-row.is-peek {
+        background: var(--accent-soft);
+        border-left-color: var(--primary);
+      }
+      .bili-cat-t {
+        font-size: 11px; font-weight: 700; color: var(--primary);
+        font-variant-numeric: tabular-nums; letter-spacing: 0.02em;
+      }
+      .bili-cat-q {
+        margin: 0; font-size: 12.5px; line-height: 1.45;
+        color: var(--ink);
+        display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+        overflow: hidden;
+        white-space: pre-wrap; word-break: break-word;
+      }
+      .bili-cat-row.is-on .bili-cat-q,
+      .bili-cat-row.is-peek .bili-cat-q,
+      .bili-cat-row.is-hit .bili-cat-q,
+      .bili-cat-row.is-bi .bili-cat-q {
+        -webkit-line-clamp: 6;
+      }
+      .bili-empty { margin: 6px 12px 10px; font-size: 12px; color: var(--muted); }
+      .bili-learn-bar {
+        display: flex; flex-direction: column; gap: 10px;
+        padding: 10px 12px 10px; border-top: 1px solid var(--line);
+        background: var(--card);
+      }
+      .bili-learn-row {
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      }
+      .bili-lang {
+        display: inline-flex; gap: 2px; padding: 2px;
+        border-radius: 8px; background: var(--hover);
+      }
+      .bili-lang button {
+        border: 0; background: transparent; color: var(--muted);
+        font-size: 11px; font-weight: 650; padding: 4px 10px;
+        border-radius: 6px; cursor: pointer;
+      }
+      .bili-lang button.is-on {
+        background: var(--card); color: var(--primary);
+        box-shadow: 0 0 0 1px var(--line);
+      }
+      .bili-search {
+        display: flex; align-items: center; gap: 6px; flex: 1; min-width: 160px;
+      }
+      .bili-search input {
+        flex: 1; min-width: 0; height: 30px; border-radius: 8px;
+        border: 1px solid var(--line); background: var(--bg, #fff);
+        padding: 0 10px; font: 12px/1.2 inherit; color: var(--ink);
+      }
+      .bili-search input:focus {
+        outline: none; border-color: var(--primary);
+      }
+      .bili-search-count {
+        font-size: 11px; font-weight: 650; color: var(--muted);
+        min-width: 2.8em; text-align: center; font-variant-numeric: tabular-nums;
+      }
+      .bili-search-meta {
+        margin: -2px 0 0; font-size: 11px; color: var(--muted); line-height: 1.35;
+      }
+      .bili-search-meta[hidden] { display: none !important; }
+      .bili-search button,
+      .bili-export button,
+      .bili-notes-compose button {
+        border: 0; background: transparent; color: var(--primary);
+        font-size: 11px; font-weight: 650; padding: 4px 8px;
+        border-radius: 6px; cursor: pointer; white-space: nowrap;
+      }
+      .bili-search button:hover,
+      .bili-export button:hover,
+      .bili-notes-compose button:hover { background: var(--hover); }
+      .bili-export-row {
+        padding-top: 2px;
+        border-top: 1px dashed var(--line);
+      }
+      .bili-export-lab {
+        font-size: 11px; font-weight: 650; color: var(--muted); flex: none;
+      }
+      .bili-export {
+        display: inline-flex; gap: 4px; flex: none;
+      }
+      .bili-export button {
+        border: 1px solid var(--line);
+        background: var(--bg, #fff);
+        min-width: 44px;
+      }
+      .bili-notes {
+        border-top: 1px solid var(--line); padding: 10px 12px 12px;
+        background: var(--card);
+      }
+      .bili-notes-hd {
+        display: flex; align-items: baseline; justify-content: space-between;
+        gap: 8px; margin-bottom: 8px;
+      }
+      .bili-notes-title {
+        font-size: 11px; font-weight: 700; color: var(--ink);
+      }
+      .bili-notes-hint {
+        font-size: 10.5px; color: var(--muted); text-align: right;
+        line-height: 1.35;
+      }
+      .bili-notes-list {
+        max-height: 120px; overflow: auto; margin-bottom: 8px;
+      }
+      .bili-note-row {
+        display: grid; grid-template-columns: auto minmax(0,1fr) 22px;
+        gap: 6px; align-items: start; padding: 5px 0;
+      }
+      .bili-note-t {
+        border: 0; background: transparent; color: var(--primary);
+        font-size: 11px; font-weight: 700; cursor: pointer; padding: 0;
+        font-variant-numeric: tabular-nums;
+      }
+      .bili-note-q {
+        margin: 0; font-size: 12px; line-height: 1.35; color: var(--ink);
+        cursor: pointer;
+        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .bili-note-del {
+        border: 0; background: transparent; color: var(--muted);
+        cursor: pointer; font-size: 14px; line-height: 1; padding: 0;
+      }
+      .bili-note-del:hover { color: var(--danger); }
+      .bili-notes-compose {
+        display: flex; gap: 6px; align-items: center;
+      }
+      .bili-notes-compose input {
+        flex: 1; min-width: 0; height: 30px; border-radius: 8px;
+        border: 1px solid var(--line); background: var(--bg, #fff);
+        padding: 0 10px; font: 12px/1.2 inherit; color: var(--ink);
+      }
+      .bili-cat-q mark {
+        background: rgba(61,155,104,.28); color: inherit; border-radius: 2px;
+        padding: 0 1px;
+      }
+      .bili-cat-row.is-hit { background: rgba(61,155,104,.06); }
+      .bili-cat-row.is-hit-on {
+        background: var(--accent-soft);
+        border-left-color: var(--primary);
+      }
+      .bili-cat-zh {
+        display: block; margin-top: 3px; color: var(--muted); font-size: 12px;
+        line-height: 1.4;
+      }
       .page-head-sub {
         margin: 0;
         font-size: 11px;
@@ -455,15 +707,17 @@
       .scroll-bottom-fab:hover { background: var(--accent-soft); }
       .scroll-bottom-fab svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
       .stop-btn {
-        min-width: 44px; height: 40px; border-radius: 11px; border: 0;
+        width: 40px; min-width: 40px; height: 40px; border-radius: 11px; border: 0;
         background: var(--danger-bg); color: var(--danger); cursor: pointer;
-        display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-        padding: 0 10px; flex: none; font: inherit; font-size: 12px; font-weight: 700;
+        display: inline-flex; align-items: center; justify-content: center;
+        padding: 0; flex: none; font: inherit;
         box-shadow: inset 0 0 0 1px var(--danger-line);
       }
       .stop-btn[hidden] { display: none !important; }
       .stop-btn:hover { filter: brightness(1.05); }
       .stop-btn svg { width: 12px; height: 12px; display: block; fill: currentColor; stroke: none; flex: none; }
+      /* Icon-only — label in title/aria; text would overflow narrow sidepanel */
+      .stop-btn > span { display: none !important; }
       /*
         Sidepanel scrollbars: hairline 3px, auto-hide until wheel/touch.
         Width stays fixed (no layout jump). Covers chat, prefs, templates, saved.
@@ -891,17 +1145,61 @@
         padding: 6px 10px 4px; font-size: 10px; line-height: 1.35;
         color: var(--muted); font-weight: 500;
       }
+      .lane-maxout {
+        margin: 8px 0 4px 18px; padding: 8px 10px;
+        border: 1px solid var(--line); border-radius: 10px;
+        background: color-mix(in srgb, var(--card) 88%, var(--accent-soft));
+      }
+      .lane-maxout-hd {
+        font-size: 11px; font-weight: 650; color: var(--muted);
+        margin-bottom: 6px;
+      }
+      .lane-maxout-picks {
+        display: flex; flex-wrap: wrap; gap: 4px;
+      }
+      .lane-maxout-picks button {
+        appearance: none; border: 1px solid var(--line); background: var(--card);
+        color: var(--ink); border-radius: 999px; padding: 4px 9px;
+        font: inherit; font-size: 11px; font-weight: 650; cursor: pointer;
+      }
+      .lane-maxout-picks button.is-on,
+      .lane-maxout-picks button:hover {
+        border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+        background: var(--accent-soft); color: var(--accent);
+      }
+      .check-item.is-model .hint {
+        display: block; margin-top: 2px; font-size: 10px; font-weight: 500;
+        color: var(--muted); line-height: 1.35;
+      }
+      /* Full-bleed channel/model panel (same idea as settings). */
       .model-pop {
-        position: absolute; left: 12px; right: 12px; bottom: 72px; z-index: 30;
-        background: var(--card); border: 1px solid var(--line);
-        border-radius: 12px; box-shadow: 0 8px 24px var(--shadow);
-        padding: 10px; max-height: min(420px, 62vh); overflow: auto;
+        position: absolute; inset: 0; z-index: 30;
+        background: var(--card);
+        border: 0; border-radius: 0; box-shadow: none;
+        padding: 0; max-height: none;
+        display: flex; flex-direction: column;
+        overflow: hidden;
       }
       .model-pop[hidden] { display: none !important; }
       .model-pop-hd {
-        display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
+        flex: none; display: flex; align-items: center; gap: 8px;
+        margin: 0; padding: 14px 14px 10px;
+        border-bottom: 1px solid var(--line);
       }
-      .model-pop-hd h2 { margin: 0; font-size: 13px; flex: 1; }
+      .model-pop-hd h2 { margin: 0; font-size: 15px; font-weight: 700; flex: 1; }
+      .model-pop-body {
+        flex: 1 1 auto; min-height: 0;
+        overflow-x: hidden; overflow-y: auto;
+        padding: 12px 14px 28px;
+        -webkit-overflow-scrolling: touch;
+      }
+      .lane-account {
+        margin-top: 14px; padding-top: 12px;
+        border-top: 1px solid var(--line);
+        display: flex; flex-direction: column; gap: 8px;
+      }
+      .lane-account .sheet-note { margin: 0; }
+      .lane-account .lane-acts { margin: 0; }
       .model-pop .sec { font-size: 11px; color: var(--muted); font-weight: 600; margin: 6px 0 4px; }
       .model-pop .sec:first-of-type { margin-top: 0; }
       .p-ico {
@@ -1404,7 +1702,10 @@
         margin-left: 18px; width: calc(100% - 18px); padding: 6px 10px;
         border-style: dashed;
       }
-      .check-item.is-model .hint { display: none; }
+      .check-item.is-model .hint {
+        display: block; margin-top: 2px; font-size: 10px; font-weight: 500;
+        color: var(--muted); line-height: 1.35;
+      }
       .check-item.is-model .name { font-weight: 500; font-size: 11.5px; }
       .lane-acts { display: flex; gap: 8px; flex-wrap: wrap; }
       .auth-overlay {
@@ -2979,9 +3280,13 @@
         font-size: 11px; font-weight: 600; color: var(--primary);
         min-width: 0;
       }
+      .sel-quote-hd .sel-quote-fav {
+        width: 12px; height: 12px; border-radius: 2px; flex: none; object-fit: cover;
+      }
       .sel-quote-hd .grow {
         flex: 1; min-width: 0;
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        color: var(--ink); font-weight: 600;
       }
       .sel-quote-act {
         appearance: none; border: 0; background: transparent;
@@ -3267,7 +3572,11 @@
       }
       .page-tip.is-on { display: flex; }
       .page-tip-hd {
-        display: flex; align-items: flex-start; gap: 8px;
+        display: flex; align-items: center; gap: 8px;
+      }
+      .page-tip-fav {
+        width: 14px; height: 14px; border-radius: 3px; flex: none; object-fit: cover;
+        margin-top: 1px;
       }
       .page-tip-title {
         flex: 1; min-width: 0; font-size: 12px; font-weight: 600; color: var(--ink);
@@ -3309,9 +3618,15 @@
         max-height: 7.5em; overflow: auto;
       }
       .msg-wrap .msg-quote-hd {
-        display: block; margin: 0 0 4px;
-        font-size: 10px; font-weight: 700; letter-spacing: .04em;
-        text-transform: uppercase; color: var(--primary);
+        display: flex; align-items: center; gap: 5px; margin: 0 0 4px;
+        font-size: 11px; font-weight: 600; letter-spacing: 0;
+        text-transform: none; color: var(--ink); min-width: 0;
+      }
+      .msg-wrap .msg-quote-hd .mq-fav {
+        width: 12px; height: 12px; border-radius: 2px; flex: none; object-fit: cover;
+      }
+      .msg-wrap .msg-quote-hd .mq-lab {
+        min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
       .msg-wrap.is-user .msg-quote {
         background: color-mix(in srgb, var(--accent) 18%, transparent);
@@ -3325,7 +3640,7 @@
       .perm-extra { margin-top: 8px; }
       .perm-extra .ghost { width: 100%; justify-content: center; }
     </style>
-    <script src="sidepanel-boot.js?v=0.11.26"></script>
+    <script src="sidepanel-boot.js?v=0.11.37"></script>
   </head>
   <body>
     <div class="app-top">
@@ -3346,6 +3661,126 @@
       </div>
     </div>
     <div class="log-shell">
+      <div class="bili-drawer" id="biliDrawer" hidden>
+        <p class="bili-status" id="biliStatus" hidden></p>
+        <details class="bili-subs" id="biliSubsDetails">
+          <summary>
+            <span class="bili-subs-label" id="biliSubsSummary" data-i18n="biliSubsEmpty">字幕（点开查看）</span>
+            <span class="bili-subs-acts">
+              <button type="button" id="btnBiliAuth" hidden data-i18n="biliAuth">授权</button>
+              <button type="button" id="btnBiliDigest" data-i18n="biliDigestBtn">总结</button>
+              <button type="button" class="bili-ico" id="btnBiliSave" data-i18n-title="biliSaveBtn" data-i18n-aria="biliSaveBtn" title="收藏到文件夹" aria-label="收藏到文件夹">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+              </button>
+              <label class="bili-auto" id="biliCatalogWrap" data-i18n-title="vidCatalogWrapTitle" title="字幕目录">
+                <span class="bili-auto-lab" data-i18n="biliCatalogBtn">目录</span>
+                <span class="bili-switch">
+                  <input type="checkbox" id="chkBiliCatalog" checked />
+                  <span class="bili-switch-ui" aria-hidden="true"></span>
+                </span>
+              </label>
+              <label class="bili-auto" id="biliAutoWrap" data-i18n-title="biliAutoDigestBtn" title="自动总结">
+                <span class="bili-auto-lab" data-i18n="biliAutoDigestBtn">自动</span>
+                <span class="bili-switch">
+                  <input type="checkbox" id="chkBiliAutoDigest" checked />
+                  <span class="bili-switch-ui" aria-hidden="true"></span>
+                </span>
+              </label>
+            </span>
+          </summary>
+          <div class="bili-learn-bar" id="biliLearnBar" hidden>
+            <div class="bili-learn-row">
+              <div class="bili-lang" id="biliLangMode" role="group" data-i18n-aria="vidLangGroup" aria-label="字幕语言">
+                <button type="button" data-mode="orig" class="is-on" aria-pressed="true" data-i18n="vidLangOrig">原文</button>
+                <button type="button" data-mode="zh" aria-pressed="false" data-i18n="vidLangZh">中文</button>
+                <button type="button" data-mode="bi" aria-pressed="false" data-i18n="vidLangBi">双语</button>
+              </div>
+            </div>
+            <div class="bili-learn-row">
+              <div class="bili-search">
+                <input id="biliSubSearch" type="search" placeholder="搜索字幕…" autocomplete="off" data-i18n-placeholder="vidSearchPh" />
+                <span class="bili-search-count" id="biliSubSearchCount"></span>
+                <button type="button" id="biliSubSearchPrev" title="上一条" data-i18n-title="vidSearchPrev">↑</button>
+                <button type="button" id="biliSubSearchNext" title="下一条" data-i18n-title="vidSearchNext">↓</button>
+              </div>
+            </div>
+            <p class="bili-search-meta" id="biliSubSearchMeta" hidden></p>
+          </div>
+          <div class="bili-notes" id="biliNotes" hidden>
+            <div class="bili-notes-hd">
+              <span class="bili-notes-title" data-i18n="vidNotesTitle">本视频笔记</span>
+              <span class="bili-notes-hint" data-i18n="vidNotesHintBili">时间戳保存在此；收藏写入收藏夹（B站）</span>
+            </div>
+            <div class="bili-notes-list" id="biliNotesList"></div>
+            <div class="bili-notes-compose">
+              <input id="biliNoteInput" type="text" placeholder="当前进度备注…" maxlength="500" data-i18n-placeholder="vidNotePh" />
+              <button type="button" id="btnBiliNoteAdd" data-i18n="vidNoteAdd">时间戳</button>
+              <button type="button" id="btnBiliNotesSave" title="收藏到侧栏收藏夹（B站标签）" data-i18n="vidNotesSave" data-i18n-title="vidNotesSaveTitleBili">收藏</button>
+            </div>
+          </div>
+          <div class="bili-sub-list" id="biliSubList" role="listbox" data-i18n-aria="vidCatalogAria" aria-label="字幕目录"></div>
+        </details>
+      </div>
+      <div class="bili-drawer" id="ytDrawer" hidden>
+        <p class="bili-status" id="ytStatus" hidden></p>
+        <details class="bili-subs" id="ytSubsDetails">
+          <summary>
+            <span class="bili-subs-label" id="ytSubsSummary" data-i18n="ytSubsEmpty">字幕（点开查看）</span>
+            <span class="bili-subs-acts">
+              <button type="button" id="btnYtAuth" hidden data-i18n="ytAuth">授权</button>
+              <button type="button" id="btnYtDigest" data-i18n="ytDigestBtn">总结</button>
+              <button type="button" class="bili-ico" id="btnYtSave" data-i18n-title="ytSaveBtn" data-i18n-aria="ytSaveBtn" title="收藏到文件夹" aria-label="收藏到文件夹">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+              </button>
+              <label class="bili-auto" id="ytCatalogWrap" data-i18n-title="vidCatalogWrapTitle" title="字幕目录">
+                <span class="bili-auto-lab" data-i18n="ytCatalogBtn">目录</span>
+                <span class="bili-switch">
+                  <input type="checkbox" id="chkYtCatalog" checked />
+                  <span class="bili-switch-ui" aria-hidden="true"></span>
+                </span>
+              </label>
+              <label class="bili-auto" id="ytAutoWrap" data-i18n-title="ytAutoDigestBtn" title="自动总结">
+                <span class="bili-auto-lab" data-i18n="ytAutoDigestBtn">自动</span>
+                <span class="bili-switch">
+                  <input type="checkbox" id="chkYtAutoDigest" checked />
+                  <span class="bili-switch-ui" aria-hidden="true"></span>
+                </span>
+              </label>
+            </span>
+          </summary>
+          <div class="bili-learn-bar" id="ytLearnBar" hidden>
+            <div class="bili-learn-row">
+              <div class="bili-lang" id="ytLangMode" role="group" data-i18n-aria="vidLangGroup" aria-label="字幕语言">
+                <button type="button" data-mode="orig" class="is-on" aria-pressed="true" data-i18n="vidLangOrig">原文</button>
+                <button type="button" data-mode="zh" aria-pressed="false" data-i18n="vidLangZh">中文</button>
+                <button type="button" data-mode="bi" aria-pressed="false" data-i18n="vidLangBi">双语</button>
+              </div>
+            </div>
+            <div class="bili-learn-row">
+              <div class="bili-search">
+                <input id="ytSubSearch" type="search" placeholder="搜索字幕…" autocomplete="off" data-i18n-placeholder="vidSearchPh" />
+                <span class="bili-search-count" id="ytSubSearchCount"></span>
+                <button type="button" id="ytSubSearchPrev" title="上一条" data-i18n-title="vidSearchPrev">↑</button>
+                <button type="button" id="ytSubSearchNext" title="下一条" data-i18n-title="vidSearchNext">↓</button>
+              </div>
+            </div>
+            <p class="bili-search-meta" id="ytSubSearchMeta" hidden></p>
+          </div>
+          <div class="bili-notes" id="ytNotes" hidden>
+            <div class="bili-notes-hd">
+              <span class="bili-notes-title" data-i18n="vidNotesTitle">本视频笔记</span>
+              <span class="bili-notes-hint" data-i18n="vidNotesHintYt">时间戳保存在此；收藏写入收藏夹（YouTube）</span>
+            </div>
+            <div class="bili-notes-list" id="ytNotesList"></div>
+            <div class="bili-notes-compose">
+              <input id="ytNoteInput" type="text" placeholder="当前进度备注…" maxlength="500" data-i18n-placeholder="vidNotePh" />
+              <button type="button" id="btnYtNoteAdd" data-i18n="vidNoteAdd">时间戳</button>
+              <button type="button" id="btnYtNotesSave" title="收藏到侧栏收藏夹（YouTube 标签）" data-i18n="vidNotesSave" data-i18n-title="vidNotesSaveTitleYt">收藏</button>
+            </div>
+          </div>
+          <div class="bili-sub-list" id="ytSubList" role="listbox" data-i18n-aria="vidCatalogAria" aria-label="字幕目录"></div>
+        </details>
+      </div>
       <div class="log-day-bar" id="logDayBar" hidden>
         <div class="log-day-filter" id="logDayFilter" role="toolbar" data-i18n-aria="logDayFilter" aria-label="按日筛选"></div>
         <button type="button" class="icon-btn log-day-clear" id="btnClear" title="清空对话" aria-label="清空" data-i18n-title="clearChat" data-i18n-aria="clearChat">
@@ -3363,11 +3798,12 @@
     <div class="composer">
       <div class="page-tip" id="pageTip" hidden>
         <div class="page-tip-hd">
+          <img class="page-tip-fav" id="pageTipFav" alt="" width="14" height="14" hidden decoding="async" />
           <div class="page-tip-title" id="pageTipTitle">当前页</div>
           <button type="button" class="page-tip-x" id="pageTipClose" aria-label="关闭">×</button>
         </div>
         <div class="page-tip-acts">
-          <button type="button" id="pageTipSummarize" data-i18n="pageTipSum">总结此页</button>
+          <button type="button" id="pageTipSummarize">总结此页</button>
           <button type="button" id="pageTipTranslate" data-i18n="pageTipZh">译成中文</button>
           <button type="button" class="is-ghost" id="pageTipDismiss" data-i18n="pageTipLater">稍后</button>
         </div>
@@ -3385,7 +3821,8 @@
       <div class="ask-box">
         <div class="sel-quote" id="selQuote" hidden>
           <div class="sel-quote-hd">
-            <span class="grow" data-i18n="selQuoteTitle">来自选区</span>
+            <img class="sel-quote-fav" id="selQuoteFav" alt="" width="12" height="12" hidden decoding="async" />
+            <span class="grow" id="selQuoteSrc" data-i18n="selQuoteTitle">来自选区</span>
             <button type="button" class="sel-quote-act" id="btnSelQuoteTr" data-i18n="qZh">译成中文</button>
             <button type="button" class="sel-quote-act" id="btnSelQuoteEx" data-i18n="qEli5">通俗讲解</button>
             <button type="button" class="sel-quote-x" id="btnSelQuoteClear" aria-label="清除" data-i18n-aria="selQuoteClear">×</button>
@@ -3401,8 +3838,8 @@
           <div class="plus-flyout-right" id="plusFlyoutRight"></div>
         </div>
         <div class="ask-tools">
-          <button type="button" class="icon-btn" id="btnSaved" title="对话" aria-label="对话">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+          <button type="button" class="icon-btn" id="btnSaved" title="对话" aria-label="对话" data-entry-icon="lookon" data-agent-family="">
+            <img class="saved-entry-ico is-lookon" src="icons/icon48.png" alt="" draggable="false" />
           </button>
           <button type="button" class="icon-btn" id="btnPlus" title="添加引用" aria-label="添加" data-i18n-title="plusMenuTitle" data-i18n-aria="plusMenuTitle" aria-haspopup="dialog" aria-expanded="false">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
@@ -3422,7 +3859,8 @@
               <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
             </button>
           </div>
-          <div class="maxout-dock" id="maxOutDock">
+          <!-- 回复上限改到通道/模型列表内选择，输入框旁不再弹出档位列表 -->
+          <div class="maxout-dock" id="maxOutDock" hidden>
             <button type="button" class="maxout-pick" id="btnMaxOut" title="回复长度上限" aria-haspopup="listbox" aria-expanded="false" data-i18n-title="maxOutTitle" data-i18n-aria="maxOutTitle">
               <span class="mo-lab" id="maxOutLab">4K</span>
               <span class="mo-chev" aria-hidden="true">▾</span>
@@ -3438,7 +3876,6 @@
           </button>
           <button type="button" class="stop-btn" id="btnStop" hidden title="停止解读" aria-label="停止解读" data-i18n-title="stopAsk" data-i18n-aria="stopAsk">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
-            <span data-i18n="stopAsk">停止</span>
           </button>
           <button type="button" class="send-btn is-empty" id="btnSend" title="发送" aria-label="发送" data-i18n-title="send" data-i18n-aria="send">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
@@ -3452,12 +3889,13 @@
         <h2 data-i18n="laneTitle">通道与模型</h2>
         <button type="button" class="ghost" id="btnModelPopClose" data-i18n="close">关闭</button>
       </div>
-      <div class="check-list" id="providerList"></div>
-      <div class="check-list" id="modelList" hidden></div>
-      <div class="lane-acts">
-        <button type="button" class="primary" id="btnConnect" data-i18n="connect">开通</button>
-        <button type="button" class="ghost" id="btnLaneManage" data-i18n="logoutLane">退出通道</button>
+      <div class="model-pop-body">
+        <div class="check-list" id="providerList"></div>
+        <div class="check-list" id="modelList" hidden></div>
+        <div class="lane-account" id="laneAccountActs"></div>
       </div>
+      <!-- Kept for programmatic connect from older paths; not shown in UI. -->
+      <button type="button" id="btnConnect" hidden tabindex="-1" aria-hidden="true"></button>
     </div>
 
     <div class="auth-overlay" id="authOverlay" hidden>
@@ -3526,10 +3964,10 @@
 
     <div class="sheet" id="sheetManage" hidden>
       <div class="sheet-card">
-        <div class="sheet-hd"><h2 data-i18n="manageTitle">通道管理</h2><button type="button" class="ghost" id="btnManageClose" data-i18n="close">关闭</button></div>
-        <p class="sheet-note" data-i18n="manageNote">退出后需重新开通才能继续对话</p>
+        <div class="sheet-hd"><h2 data-i18n="manageTitle">退出登录</h2><button type="button" class="ghost" id="btnManageClose" data-i18n="close">关闭</button></div>
+        <p class="sheet-note" data-i18n="manageNote">退出后需重新登录才能继续使用该通道。若要换账号：先退出，再点该通道重新登录。</p>
         <div class="lane-acts">
-          <button type="button" class="primary" id="btnLogoutConfirm" data-i18n="logoutConfirm">退出当前通道</button>
+          <button type="button" class="primary" id="btnLogoutConfirm" data-i18n="logoutConfirm">退出当前登录</button>
         </div>
       </div>
     </div>
@@ -4656,9 +5094,9 @@
       </div>
     </div>
     <div class="toast" id="toast" hidden></div>
-    <link rel="stylesheet" href="saved-panel.css?v=0.11.26" />
-    <script src="raccoon-qr.js?v=0.11.26"></script>
-    <script type="module" src="sidepanel.js?v=0.11.26"></script>
-    <script type="module" src="saved-panel.js?v=0.11.26"></script>
+    <link rel="stylesheet" href="saved-panel.css?v=0.11.37" />
+    <script src="raccoon-qr.js?v=0.11.37"></script>
+    <script type="module" src="sidepanel.js?v=0.11.37"></script>
+    <script type="module" src="saved-panel.js?v=0.11.37"></script>
   </body>
 </html>

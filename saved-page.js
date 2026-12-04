@@ -5189,12 +5189,12 @@
 
     const plusByLang = {
       zh: '自定义菜单',
-      'zh-TW': '自定义菜单',
+      'zh-TW': '自訂選單',
       en: 'Customize menu',
-      ja: 'テンプレート追加',
-      ko: '템플릿 추가',
-      es: 'Añadir plantilla',
-      ru: 'Добавить шаблон',
+      ja: 'メニューをカスタム',
+      ko: '메뉴 사용자 지정',
+      es: 'Personalizar menú',
+      ru: 'Настроить меню',
     };
     const plusLabel = plusByLang[lang] || plusByLang[String(lang || '').split(/[-_]/)[0]] || plusByLang.en;
     const plusBtn = mk(plusLabel, () => runAct('configure'), { muted: true });

@@ -4,8 +4,6 @@
 
 | 文件 | 用途 |
 |---|---|
-| `lookon-privacy.md` | 隐私政策文稿备份 / 对照 |
-| `community-post-draft.md` | 社区介绍草稿（可写 Apache-2.0；勿写成 MIT；品牌边界见根目录 NOTICE） |
-| `gemini-rpc-probe.md` | Gemini 探测笔记（开发用） |
+| `lookon-privacy.md` | 隐私政策文稿备份 / 对照（公开页：https://www.onetone.app/lookon-privacy.html） |
 
-`superpowers/` 等内部计划目录默认被 `.gitignore` 忽略，不必提交。
+`superpowers/` 等内部计划目录默认被 `.gitignore` 忽略，不必提交。社区发帖稿、探针笔记等草稿请放在仓库外，勿提交。

@@ -223,18 +223,21 @@ export function providerVisionMode(providerId, modelId) {
   if (id === 'kilo' || id === 'pollinations') return 'text_only';
   // Chrome Built-in Gemini Nano ≠ cloud Gemini vision.
   if (id === 'chrome_ai') return 'text_only';
+  // Kimi web login lane: model can see images, but Lookon still sends text only.
   if (id === 'kimi_web') return 'vision_model';
+  // OpenAI-compatible vision lanes: when the selected model looks multimodal,
+  // Lookon sends image_url parts (upload + screenshot).
   if (id === 'workbuddy') {
-    if (!mid) return 'vision_model'; // catalog often includes Gemini / GPT-4o / Claude
-    return modelLikelyVision(mid) ? 'vision_model' : 'text_only';
+    if (!mid) return 'vision_model'; // catalog mixes vision + text; inactive = summary
+    return modelLikelyVision(mid) ? 'vision' : 'text_only';
   }
   if (id === 'opencode_zen') {
     if (!mid) return 'text_only';
-    return modelLikelyVision(mid) ? 'vision_model' : 'text_only';
+    return modelLikelyVision(mid) ? 'vision' : 'text_only';
   }
   if (id === 'raccoon') {
     if (!mid) return 'text_only';
-    return modelLikelyVision(mid) ? 'vision_model' : 'text_only';
+    return modelLikelyVision(mid) ? 'vision' : 'text_only';
   }
   return 'text_only';
 }
@@ -301,7 +304,7 @@ export function providerVisionNote(providerId, labels, modelId) {
     );
   }
   if (mode === 'vision') {
-    return labels.visionLabel || '当前通道可看图';
+    return labels.visionLabel || '当前模型可看图：截图/图片会发给模型';
   }
   if (mode === 'vision_model') {
     return (

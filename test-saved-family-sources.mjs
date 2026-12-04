@@ -18,6 +18,10 @@ import {
 
 assert.ok(WEB_AGENT_REGISTRY.claude, 'Claude must be in web registry');
 assert.ok(WEB_AGENT_REGISTRY.chatgpt);
+assert.ok(WEB_AGENT_REGISTRY.youtube);
+assert.ok(WEB_AGENT_REGISTRY.bilibili);
+assert.equal(WEB_AGENT_REGISTRY.youtube.icon, 'youtube');
+assert.equal(WEB_AGENT_REGISTRY.bilibili.icon, 'bilibili');
 assert.deepEqual(FAMILY_LOCAL_SOURCE_TYPES.claude, ['claude']);
 assert.equal(familyForLocalType('claude'), 'claude');
 assert.ok(LOCAL_ONLY_FAMILIES.has('cursor'));

@@ -6,7 +6,7 @@ Chrome / Edge 扩展。侧栏读当前页；对话站可搜本机会话；可选
 
 | | |
 |---|---|
-| 版本 | `0.11.26`（`manifest.json`） |
+| 版本 | `0.11.37`（`manifest.json`） |
 | 仓库 | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | 更新 | [CHANGELOG.md](./CHANGELOG.md) |
 | 隐私 | https://www.onetone.app/lookon-privacy.html |
@@ -40,11 +40,11 @@ Chrome / Edge 扩展。侧栏读当前页；对话站可搜本机会话；可选
 | 本机 Agent 文件夹（Codex / Claude Code / WorkBuddy / DSH / MiniMax / Qwen 等） | 你主动连接 |
 | 跟随解读、过目站联动、Jina 抽文、公共通道备用 | 关 |
 
-**解读通道：** 公共一键 — Kilo、Pollinations（第三方免 Key，不是 Kimi 会员）；登录 — 小浣熊扫码、WorkBuddy、OpenCode Zen、Kimi 网页。本机 Gemini（Chrome Built-in AI）当前不在通道列表。
+**解读通道：** 公共一键 — Kilo、Pollinations（第三方免 Key，不是 Kimi 会员）；本机 — Gemini Nano（仅 Google Chrome，Built-in AI）；登录 — 小浣熊扫码、WorkBuddy、OpenCode Zen、Kimi 网页（可退出／换账号）。侧栏「通道与模型」全屏选择；划词输入支持 `@` 引用标签页／模板／附件。
 
 **对话站：** Kimi、ChatGPT、Gemini、DeepSeek、豆包、元宝、WorkBuddy、MiniMax、Claude、Qwen、Perplexity 等。开发侧载可含 `localhost:3080`（DeepSeek Harness）；**商店包会去掉该权限**。Claude / Gemini 可按需同步网页历史到本机。
 
-数据在本机 IndexedDB；卸载或清站点数据可能丢，请先导出。解读时正文会发往**你选的**第三方通道。扩展无自建解读服务器、无统计埋点。
+数据在本机 IndexedDB；卸载或清站点数据可能丢，请先导出。云端通道解读时正文会发往**你选的**第三方服务；本机 Gemini 在设备上推理。扩展无自建解读服务器、无统计埋点。
 
 界面可在设置里切：**简体中文 / 繁體中文 / English / 日本語 / 한국어 / Español / Русский**（也可跟浏览器语言）。
 
@@ -74,7 +74,7 @@ Fork 可以，但请换名称和图标，不要冒充官方「过目 / Lookon」
 3. 點工具列圖示 → 選 **Kilo** 或 **波利公共** → 一鍵啟用
 4. 開啟網頁，點 **總結**（`Alt+S`）
 
-免 Node、公共通道免 API Key。對話與收藏預設存在本機；解讀時內文會送到**你選擇的**第三方 AI 通道。擴充本身無自建解讀伺服器、無統計埋點。
+免 Node、公共通道免 API Key；Google Chrome 可選本機 Gemini Nano。對話與收藏預設存在本機；雲端通道解讀時內文會送到**你選擇的**第三方 AI；本機 Gemini 在裝置上推理。擴充本身無自建解讀伺服器、無統計埋點。
 
 介面語言（設定可改）：簡體中文 / 繁體中文 / English / 日本語 / 한국어 / Español / Русский。
 
@@ -94,7 +94,7 @@ Fork 可以，但请换名称和图标，不要冒充官方「过目 / Lookon」
 3. Open the side panel from the toolbar → choose **Kilo** or **Pollinations** → one-tap enable
 4. Open any page → **Summarize** (`Alt+S`)
 
-No Node. Public channels need no API key. Chat snapshots and bookmarks stay in the browser by default. Page text is sent only to the **channel you pick**. No Lookon-operated inference server; no analytics.
+No Node. Public channels need no API key. On Google Chrome you can also use on-device **Gemini Nano** (Chrome Built-in AI). Chat snapshots and bookmarks stay in the browser by default. Cloud channels receive page text only when you pick them; on-device Gemini runs locally. No Lookon-operated inference server; no analytics.
 
 **UI languages** (Settings, or follow the browser): 简体中文 · 繁體中文 · English · 日本語 · 한국어 · Español · Русский.
 
@@ -102,7 +102,7 @@ Shortcuts: `Alt+K` panel · `Alt+S` summarize · `Alt+T` translate.
 
 License: [Apache-2.0](./LICENSE). See [NOTICE](./NOTICE) for third-party and trademark notes. Forks must not use the Lookon / 过目 name or icons as if they were the official build. Contributing: [CONTRIBUTING.md](./CONTRIBUTING.md). Security: [SECURITY.md](./SECURITY.md).
 
-Version `0.11.26`. Store packaging strips `localhost` host permissions; details in the [简体中文](#zh) section and [STORE_LISTING.md](./STORE_LISTING.md).
+Version `0.11.37`. Store packaging strips `localhost` host permissions and all dotfiles (except `_locales`); details in the [简体中文](#zh) section and [STORE_LISTING.md](./STORE_LISTING.md).
 
 ---
 
@@ -118,7 +118,7 @@ Version `0.11.26`. Store packaging strips `localhost` host permissions; details 
 3. ツールバーアイコンでサイドパネル → **Kilo** または **Pollinations** をワンタップ有効化
 4. 任意のページで **要約**（`Alt+S`）
 
-Node 不要。公開チャンネルは API キー不要。会話・お気に入りは既定で端末内。解釈時の本文は**選んだ**第三者チャネルへだけ送られます。Lookon 独自の推論サーバや計測はありません。
+Node 不要。公開チャンネルは API キー不要。Google Chrome では端末内の Gemini Nano も選べます。会話・お気に入りは既定で端末内。クラウド解釈の本文は**選んだ**第三者チャネルへ；本機 Gemini は端末内で推論。Lookon 独自の推論サーバや計測はありません。
 
 UI 言語：简体中文 / 繁體中文 / English / 日本語 / 한국어 / Español / Русский（設定で変更可）。
 
@@ -138,7 +138,7 @@ UI 言語：简体中文 / 繁體中文 / English / 日本語 / 한국어 / Espa
 3. 툴바 아이콘으로 사이드 패널 → **Kilo** 또는 **Pollinations** 원탭 사용
 4. 아무 페이지에서 **요약**(`Alt+S`)
 
-Node 불필요. 공개 채널은 API 키 없음. 대화·북마크는 기본 로컬 저장. 해석 시 본문은 **선택한** 제3자 채널로만 전송. Lookon 자체 추론 서버·통계 없음.
+Node 불필요. 공개 채널은 API 키 없음. Google Chrome에서는 기기 내 Gemini Nano도 선택 가능. 대화·북마크는 기본 로컬 저장. 클라우드 해석 시 본문은 **선택한** 제3자 채널로; 본기 Gemini는 기기에서 추론. Lookon 자체 추론 서버·통계 없음.
 
 UI 언어: 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Español / Русский (설정에서 변경).
 
@@ -158,7 +158,7 @@ UI 언어: 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Espa�
 3. Icono de la barra → panel → **Kilo** o **Pollinations** → activar en un toque
 4. Abre una página → **Resumir** (`Alt+S`)
 
-Sin Node. Canales públicos sin API key. Chats y favoritos quedan en el equipo por defecto. El texto de la página solo va al **canal que elijas**. Sin servidor de inferencia propio ni analítica.
+Sin Node. Canales públicos sin API key. En Google Chrome también puedes usar Gemini Nano en el dispositivo. Chats y favoritos quedan en el equipo por defecto. Los canales en la nube reciben el texto solo si los eliges; Gemini local razona en el dispositivo. Sin servidor de inferencia propio ni analítica.
 
 Idiomas de la UI: 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Español / Русский.
 
@@ -178,7 +178,7 @@ Licencia: [Apache-2.0](./LICENSE). No uses el nombre o iconos de Lookon / 过目
 3. Иконка на панели → боковая панель → **Kilo** или **Pollinations** → включить в один шаг
 4. Откройте страницу → **Суммировать** (`Alt+S`)
 
-Node не нужен. Публичные каналы без API-ключа. Чаты и закладки по умолчанию на устройстве. Текст страницы уходит только в **выбранный** сторонний канал. Нет своего сервера вывода и аналитики.
+Node не нужен. Публичные каналы без API-ключа. В Google Chrome также доступен локальный Gemini Nano. Чаты и закладки по умолчанию на устройстве. Облачные каналы получают текст только если вы их выбрали; локальный Gemini работает на устройстве. Нет своего сервера вывода и аналитики.
 
 Языки интерфейса: 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Español / Русский.
 

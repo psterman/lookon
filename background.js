@@ -4,6 +4,28 @@ import { listProviders, providerById } from './providers.js';
 import { sanitizeUrlForJina } from './jina-url.js';
 import { UI_LANG_KEY, detectUiLang, normalizeUiLang, tIn } from './i18n.js';
 import './saved-background.js';
+import {
+  ensureBiliHosts,
+  hasBiliHostAccess,
+  loadActiveBiliTranscript,
+  seekBiliTab,
+  nowBiliTab,
+  packageMarkdownFromState,
+  categoryFolderTitle,
+  BILI_HOST_ORIGINS,
+} from './bili-fetch.js';
+import {
+  ensureYtHosts,
+  hasYtHostAccess,
+  loadActiveYtTranscript,
+  seekYtTab,
+  nowYtTab,
+  packageMarkdownFromState as packageYtMarkdownFromState,
+  categoryFolderTitle as ytCategoryFolderTitle,
+  YT_HOST_ORIGINS,
+} from './yt-fetch.js';
+import { createFolder, listFolders, saveRecord } from './saved-store.js';
+import { normalizeOverview } from './bili-core.js';
 
 async function resolveUiLang(payload) {
   const fromPayload = normalizeUiLang(payload && payload.uiLang);
@@ -62,6 +84,7 @@ import {
 import {
   AUTO_QUOTE_KEY,
   QUOTE_SELECTION_KEY,
+  QUOTE_SELECTION_META_KEY,
   MAX_OUT_TOKENS_KEY,
   autoQuoteEnabled,
   normalizeMaxOutTokens,
@@ -2123,8 +2146,22 @@ async function needsSelectionScript() {
     });
     const text = String((injected && injected[0] && injected[0].result) || '').trim();
     if (text.length < 2) return { ok: false, error: 'empty' };
-    await chrome.storage.local.set({ [QUOTE_SELECTION_KEY]: text });
-    return { ok: true, text };
+    let meta = { title: '', url: '', favIconUrl: '' };
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      meta = {
+        title: String((tab && tab.title) || '').trim(),
+        url: String((tab && tab.url) || '').trim(),
+        favIconUrl: String((tab && tab.favIconUrl) || '').trim(),
+      };
+    } catch {
+      /* ignore */
+    }
+    await chrome.storage.local.set({
+      [QUOTE_SELECTION_KEY]: text,
+      [QUOTE_SELECTION_META_KEY]: meta,
+    });
+    return { ok: true, text, meta };
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e || 'capture_failed') };
   }
@@ -2192,6 +2229,140 @@ async function registerPageFabContentScript() {
         persistAcrossSessions: true,
       },
     ]);
+  } catch {
+    /* ignore */
+  }
+}
+
+const BILI_RAIL_SCRIPT_ID = 'lookon_bili_rail';
+const YT_RAIL_SCRIPT_ID = 'lookon_yt_rail';
+const YT_RAIL_MATCHES = [
+  'https://www.youtube.com/watch*',
+  'https://youtube.com/watch*',
+  'https://www.youtube.com/shorts/*',
+  'https://m.youtube.com/watch*',
+  'https://youtu.be/*',
+];
+const YT_RAIL_TAB_URLS = [
+  '*://www.youtube.com/watch*',
+  '*://youtube.com/watch*',
+  '*://www.youtube.com/shorts/*',
+  '*://m.youtube.com/watch*',
+  '*://youtu.be/*',
+];
+
+function slimRailSegments(segments) {
+  return (Array.isArray(segments) ? segments : [])
+    .filter((s) => s && typeof s.from === 'number')
+    .map((s) => ({
+      from: s.from,
+      to: typeof s.to === 'number' ? s.to : undefined,
+      content: String(s.content || '').trim(),
+    }))
+    .filter((s) => s.content)
+    .slice(0, 400);
+}
+
+async function pushBiliRailToTab(tabId, segments) {
+  if (tabId == null) return;
+  try {
+    await chrome.tabs.sendMessage(tabId, {
+      type: 'bili_rail_push',
+      payload: { segments: slimRailSegments(segments) },
+    });
+  } catch {
+    /* content script may not be injected yet */
+  }
+}
+
+async function pushYtRailToTab(tabId, segments) {
+  if (tabId == null) return;
+  try {
+    await chrome.tabs.sendMessage(tabId, {
+      type: 'yt_rail_push',
+      payload: { segments: slimRailSegments(segments) },
+    });
+  } catch {
+    /* content script may not be injected yet */
+  }
+}
+
+async function registerBiliRailContentScript() {
+  if (!chrome.scripting || !chrome.scripting.registerContentScripts) return;
+  const granted = await hasBiliHostAccess().catch(() => false);
+  try {
+    await chrome.scripting.unregisterContentScripts({ ids: [BILI_RAIL_SCRIPT_ID] }).catch(() => {});
+  } catch {
+    /* ignore */
+  }
+  if (!granted) return;
+  try {
+    await chrome.scripting.registerContentScripts([
+      {
+        id: BILI_RAIL_SCRIPT_ID,
+        matches: ['https://www.bilibili.com/video/*', 'https://bilibili.com/video/*'],
+        js: ['video-rail-i18n.js', 'bili-rail.js'],
+        runAt: 'document_idle',
+        persistAcrossSessions: true,
+      },
+    ]);
+  } catch {
+    /* ignore */
+  }
+  // Inject into already-open B站 tabs (register alone only hits future loads).
+  try {
+    const tabs = await chrome.tabs.query({ url: ['*://www.bilibili.com/video/*', '*://bilibili.com/video/*'] });
+    for (const tab of tabs) {
+      if (tab.id == null) continue;
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          files: ['video-rail-i18n.js', 'bili-rail.js'],
+        });
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+async function registerYtRailContentScript() {
+  if (!chrome.scripting || !chrome.scripting.registerContentScripts) return;
+  const granted = await hasYtHostAccess().catch(() => false);
+  try {
+    await chrome.scripting.unregisterContentScripts({ ids: [YT_RAIL_SCRIPT_ID] }).catch(() => {});
+  } catch {
+    /* ignore */
+  }
+  if (!granted) return;
+  try {
+    await chrome.scripting.registerContentScripts([
+      {
+        id: YT_RAIL_SCRIPT_ID,
+        matches: YT_RAIL_MATCHES,
+        js: ['video-rail-i18n.js', 'yt-rail.js'],
+        runAt: 'document_idle',
+        persistAcrossSessions: true,
+      },
+    ]);
+  } catch {
+    /* ignore */
+  }
+  try {
+    const tabs = await chrome.tabs.query({ url: YT_RAIL_TAB_URLS });
+    for (const tab of tabs) {
+      if (tab.id == null) continue;
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          files: ['video-rail-i18n.js', 'yt-rail.js'],
+        });
+      } catch {
+        /* ignore */
+      }
+    }
   } catch {
     /* ignore */
   }
@@ -4338,6 +4509,49 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
 
 registerSelectionBarContentScript().catch(() => {});
 registerPageFabContentScript().catch(() => {});
+registerBiliRailContentScript().catch(() => {});
+registerYtRailContentScript().catch(() => {});
+
+try {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    if (changes.lookon_bili_sub_catalog) {
+      registerBiliRailContentScript()
+        .then(async () => {
+          const tabs = await chrome.tabs.query({
+            url: ['*://www.bilibili.com/video/*', '*://bilibili.com/video/*'],
+          });
+          for (const tab of tabs) {
+            if (tab.id == null) continue;
+            try {
+              await chrome.tabs.sendMessage(tab.id, { type: 'bili_rail_refresh' });
+            } catch {
+              /* ignore */
+            }
+          }
+        })
+        .catch(() => {});
+    }
+    if (changes.lookon_yt_sub_catalog) {
+      registerYtRailContentScript()
+        .then(async () => {
+          const tabs = await chrome.tabs.query({ url: YT_RAIL_TAB_URLS });
+          for (const tab of tabs) {
+            if (tab.id == null) continue;
+            try {
+              await chrome.tabs.sendMessage(tab.id, { type: 'yt_rail_refresh' });
+            } catch {
+              /* ignore */
+            }
+          }
+        })
+        .catch(() => {});
+    }
+  });
+} catch {
+  /* ignore */
+}
+
 // SW wake / after saved scrub: remount draggable FAB on open Doubao/DeepSeek/Yuanbao tabs.
 (async () => {
   if (!(await hasPageFabPref().catch(() => false))) return;
@@ -5457,6 +5671,187 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               : !!msg.payload.preferExtension,
         });
         return { id, ok: true, syncPref: pref };
+      }
+      if (type === 'bili_hosts_status') {
+        const granted = await hasBiliHostAccess();
+        return { id, ok: true, granted, origins: BILI_HOST_ORIGINS };
+      }
+      if (type === 'bili_hosts_enable') {
+        const out = await ensureBiliHosts({
+          alreadyGranted: !!(msg.payload && msg.payload.alreadyGranted),
+        });
+        if (out && out.ok) registerBiliRailContentScript().catch(() => {});
+        return { id, ...out };
+      }
+      if (type === 'bili_rail_load') {
+        const tabId = sender && sender.tab && sender.tab.id;
+        const out = await loadActiveBiliTranscript({
+          ...(msg.payload || {}),
+          tabId: tabId != null ? tabId : msg.payload && msg.payload.tabId,
+          url: (msg.payload && msg.payload.url) || (sender && sender.tab && sender.tab.url),
+          alreadyGranted: true,
+        });
+        if (out && out.ok && out.tabId != null) {
+          pushBiliRailToTab(out.tabId, out.segments).catch(() => {});
+        }
+        return {
+          id,
+          ok: !!(out && out.ok),
+          segments: (out && out.segments) || [],
+          error: out && out.error,
+          code: out && out.code,
+        };
+      }
+      if (type === 'bili_load') {
+        const out = await loadActiveBiliTranscript(msg.payload || {});
+        if (out && out.ok && out.tabId != null) {
+          pushBiliRailToTab(out.tabId, out.segments).catch(() => {});
+        }
+        return { id, ...out };
+      }
+      if (type === 'bili_seek') {
+        const tabId = msg.payload && msg.payload.tabId;
+        const seconds = msg.payload && msg.payload.seconds;
+        return { id, ...(await seekBiliTab(tabId, seconds)) };
+      }
+      if (type === 'bili_now') {
+        const tabId = msg.payload && msg.payload.tabId;
+        return { id, ...(await nowBiliTab(tabId)) };
+      }
+      if (type === 'bili_archive') {
+        const payload = msg.payload || {};
+        const video = payload.video || {};
+        const segments = Array.isArray(payload.segments) ? payload.segments : [];
+        const overview = normalizeOverview(payload.overview, segments);
+        if (!segments.length && !overview) {
+          return { id, ok: false, error: 'empty_pack', code: 'empty_pack' };
+        }
+        const cat = String(video.categoryName || '').trim() || '未分类';
+        const folderTitle = categoryFolderTitle(cat);
+        const folders = await listFolders();
+        let folder =
+          folders.find((f) => String(f.title || '') === folderTitle) || null;
+        if (!folder) {
+          folder = await createFolder({
+            title: folderTitle,
+            sourceUrl: video.bvid
+              ? `https://www.bilibili.com/video/${video.bvid}`
+              : null,
+          });
+        }
+        const md = packageMarkdownFromState({ video, segments, overview });
+        const out = await saveRecord({
+          answer: md,
+          question: `[B站·${cat}] ${String(video.title || video.bvid || '视频').slice(0, 160)}`,
+          title: String(video.title || ''),
+          url: video.bvid
+            ? `https://www.bilibili.com/video/${video.bvid}`
+            : String(payload.url || ''),
+          platform: 'selection',
+          kind: 'text',
+          folderId: folder.id,
+          completeness: 'stable',
+        });
+        return {
+          id,
+          ok: true,
+          folder,
+          folderId: folder.id,
+          record: out.record,
+          duplicate: !!out.duplicate,
+          markdown: md,
+        };
+      }
+      if (type === 'yt_hosts_status') {
+        const granted = await hasYtHostAccess();
+        return { id, ok: true, granted, origins: YT_HOST_ORIGINS };
+      }
+      if (type === 'yt_hosts_enable') {
+        const out = await ensureYtHosts({
+          alreadyGranted: !!(msg.payload && msg.payload.alreadyGranted),
+        });
+        if (out && out.ok) registerYtRailContentScript().catch(() => {});
+        return { id, ...out };
+      }
+      if (type === 'yt_rail_load') {
+        const tabId = sender && sender.tab && sender.tab.id;
+        const out = await loadActiveYtTranscript({
+          ...(msg.payload || {}),
+          tabId: tabId != null ? tabId : msg.payload && msg.payload.tabId,
+          url: (msg.payload && msg.payload.url) || (sender && sender.tab && sender.tab.url),
+          alreadyGranted: true,
+        });
+        if (out && out.ok && out.tabId != null) {
+          pushYtRailToTab(out.tabId, out.segments).catch(() => {});
+        }
+        return {
+          id,
+          ok: !!(out && out.ok),
+          segments: (out && out.segments) || [],
+          error: out && out.error,
+          code: out && out.code,
+        };
+      }
+      if (type === 'yt_load') {
+        const out = await loadActiveYtTranscript(msg.payload || {});
+        if (out && out.ok && out.tabId != null) {
+          pushYtRailToTab(out.tabId, out.segments).catch(() => {});
+        }
+        return { id, ...out };
+      }
+      if (type === 'yt_seek') {
+        const tabId = msg.payload && msg.payload.tabId;
+        const seconds = msg.payload && msg.payload.seconds;
+        return { id, ...(await seekYtTab(tabId, seconds)) };
+      }
+      if (type === 'yt_now') {
+        const tabId = msg.payload && msg.payload.tabId;
+        return { id, ...(await nowYtTab(tabId)) };
+      }
+      if (type === 'yt_archive') {
+        const payload = msg.payload || {};
+        const video = payload.video || {};
+        const segments = Array.isArray(payload.segments) ? payload.segments : [];
+        const overview = normalizeOverview(payload.overview, segments);
+        if (!segments.length && !overview) {
+          return { id, ok: false, error: 'empty_pack', code: 'empty_pack' };
+        }
+        const cat =
+          String(video.categoryName || video.author || '').trim() || '未分类';
+        const folderTitle = ytCategoryFolderTitle(cat);
+        const folders = await listFolders();
+        let folder =
+          folders.find((f) => String(f.title || '') === folderTitle) || null;
+        if (!folder) {
+          folder = await createFolder({
+            title: folderTitle,
+            sourceUrl: video.videoId
+              ? `https://www.youtube.com/watch?v=${video.videoId}`
+              : null,
+          });
+        }
+        const md = packageYtMarkdownFromState({ video, segments, overview });
+        const out = await saveRecord({
+          answer: md,
+          question: `[YouTube·${cat}] ${String(video.title || video.videoId || '视频').slice(0, 160)}`,
+          title: String(video.title || ''),
+          url: video.videoId
+            ? `https://www.youtube.com/watch?v=${video.videoId}`
+            : String(payload.url || ''),
+          platform: 'selection',
+          kind: 'text',
+          folderId: folder.id,
+          completeness: 'stable',
+        });
+        return {
+          id,
+          ok: true,
+          folder,
+          folderId: folder.id,
+          record: out.record,
+          duplicate: !!out.duplicate,
+          markdown: md,
+        };
       }
       if (type === 'active_page_meta') return { id, ...(await activePageMeta()) };
       if (type === 'active_page') return { id, ...(await activePage()) };

@@ -196,10 +196,15 @@ export function quoteTabsLabel(tabs) {
   return `${head} +${list.length - 1}`;
 }
 
-/** Max text files / bytes / chars for @ upload (current lanes are text-only). */
+/** Max text files / bytes / chars for @ upload. */
 export const MENTION_FILE_MAX_COUNT = 3;
 export const MENTION_FILE_MAX_BYTES = 200_000;
 export const MENTION_FILE_MAX_CHARS = 24_000;
+/** Max images for vision lanes (upload / screenshot chips). */
+export const MENTION_IMAGE_MAX_COUNT = 3;
+export const MENTION_IMAGE_MAX_BYTES = 2_000_000;
+
+const IMAGE_FILE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp']);
 
 const TEXT_FILE_EXTS = new Set([
   'txt',
@@ -269,6 +274,29 @@ export function isTextMentionFile(name, mime) {
     .pop();
   const ext = base && base.includes('.') ? base.split('.').pop() : '';
   return TEXT_FILE_EXTS.has(String(ext || ''));
+}
+
+/**
+ * @param {string} name
+ * @param {string} [mime]
+ */
+export function isImageMentionFile(name, mime) {
+  const m = String(mime || '').toLowerCase();
+  if (m.startsWith('image/')) return true;
+  const base = String(name || '')
+    .trim()
+    .toLowerCase()
+    .split(/[/\\]/)
+    .pop();
+  const ext = base && base.includes('.') ? base.split('.').pop() : '';
+  return IMAGE_FILE_EXTS.has(String(ext || ''));
+}
+
+/**
+ * @param {Array<{ name?: string }>} images
+ */
+export function quoteImagesLabel(images) {
+  return quoteFilesLabel(images);
 }
 
 /**

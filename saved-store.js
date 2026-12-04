@@ -172,9 +172,19 @@ export async function makeRecord(raw) {
   const wantPointer =
     (POINTER_PLATFORMS.has(raw.platform) || raw.kind === 'pointer') && !!url;
   const pointer = wantPointer;
+  const VIDEO_PLATFORMS = new Set(['youtube', 'bilibili']);
+  const rawPlat = String(raw.platform || '').trim().toLowerCase();
+  const videoPlat =
+    rawPlat === 'yt' || rawPlat === 'youtube'
+      ? 'youtube'
+      : rawPlat === 'bili' || rawPlat === 'bilibili'
+        ? 'bilibili'
+        : '';
   const platform = POINTER_PLATFORMS.has(raw.platform)
     ? raw.platform
-    : (pointer && globalThis.LookonSavedCore?.platformFromUrl?.(raw.url)) || 'selection';
+    : videoPlat ||
+      (pointer && globalThis.LookonSavedCore?.platformFromUrl?.(raw.url)) ||
+      'selection';
   if (!pointer && raw.answer.length > 2_000_000) throw Error('tooLarge');
   const str = (x, max = 2000) => (typeof x === 'string' ? x.slice(0, max) : null);
   const locator = raw.locator || {};
@@ -198,7 +208,11 @@ export async function makeRecord(raw) {
     schemaVersion: pointer ? 2 : 1,
     kind: pointer ? 'pointer' : 'text',
     id: crypto.randomUUID(),
-    platform: pointer ? platform : 'selection',
+    platform: pointer
+      ? platform
+      : VIDEO_PLATFORMS.has(platform)
+        ? platform
+        : 'selection',
     url,
     title: str(raw.title) || '',
     conversationId: str(raw.conversationId),

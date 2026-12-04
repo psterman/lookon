@@ -118,10 +118,11 @@ assert.equal(providerVisionMode('pollinations'), 'text_only');
 assert.equal(providerVisionMode('chrome_ai'), 'text_only');
 assert.equal(providerVisionMode('kimi_web'), 'vision_model');
 assert.equal(providerVisionMode('workbuddy'), 'vision_model');
-assert.equal(providerVisionMode('workbuddy', 'gemini-2.5-pro'), 'vision_model');
+assert.equal(providerVisionMode('workbuddy', 'gemini-2.5-pro'), 'vision');
 assert.equal(providerVisionMode('workbuddy', 'deepseek-v4-flash'), 'text_only');
 assert.equal(providerVisionMode('opencode_zen', 'big-pickle'), 'text_only');
-assert.equal(providerVisionMode('opencode_zen', 'claude-sonnet-4'), 'vision_model');
+assert.equal(providerVisionMode('opencode_zen', 'claude-sonnet-4'), 'vision');
+assert.equal(providerVisionMode('raccoon', 'claude-opus-4'), 'vision');
 assert.equal(providerVisionMode('kimi_vision'), 'vision');
 assert.equal(modelLikelyVision('gemini-2.0-flash'), true);
 assert.equal(modelLikelyVision('gpt-4o'), true);
@@ -131,16 +132,19 @@ assert.match(providerVisionNote('kilo'), /文字/);
 assert.match(providerVisionNote('kimi_web'), /可识图/);
 assert.match(providerVisionNote('chrome_ai'), /Nano/);
 assert.match(providerVisionNote('kimi_vision'), /看图/);
+assert.match(providerVisionNote('workbuddy', undefined, 'gemini-2.5-pro'), /看图|发给/);
 assert.equal(providerFileAccept('kilo').text, true);
 assert.equal(providerFileAccept('kilo').image, false);
 assert.equal(providerFileAccept('kilo').pdf, false);
-assert.equal(providerFileAccept('kimi_web').image, false); // wired=false until outbound sends images
+assert.equal(providerFileAccept('kimi_web').image, false); // web lane still text-outbound
 assert.equal(providerFileAccept('kimi_web').mode, 'vision_model');
+assert.equal(providerFileAccept('workbuddy', 'gemini-2.5-pro').image, true);
+assert.equal(providerFileAccept('workbuddy', 'gemini-2.5-pro').mode, 'vision');
 assert.equal(providerFileAccept('kimi_vision').image, true);
 assert.match(providerFileAcceptHint('kilo'), /不识图/);
 assert.match(providerFileAcceptHint('kimi_web'), /模型可识图/);
 assert.match(providerFileAcceptHint('chrome_ai'), /Nano/);
-assert.match(providerFileAcceptHint('workbuddy', {}, 'gemini-2.5-pro'), /模型可识图/);
+assert.match(providerFileAcceptHint('workbuddy', {}, 'gemini-2.5-pro'), /图片/);
 assert.match(providerFileAcceptHint('workbuddy', {}, 'deepseek-v4-flash'), /不识图/);
 assert.match(providerFileAcceptHint('kimi_vision'), /图片/);
 

@@ -162,7 +162,7 @@ assert.ok(
 assert.match(panel, /preferActiveTabAgentFilter|familyFromTabUrl/);
 assert.match(panel, /LookonSavedCore\.platformFromUrl/);
 assert.match(side, /paintSavedEntryIcon|refreshSavedEntryIcon/);
-assert.match(side, /SAVED_ENTRY_BOOKMARK_SVG|saved-entry-ico/);
+assert.match(side, /SAVED_ENTRY_LOOKON_HTML|saved-entry-ico/);
 assert.match(side, /queryActiveBrowserTab/);
 assert.match(side, /lastFocusedWindow/);
 assert.match(side, /lookon_active_tab/);

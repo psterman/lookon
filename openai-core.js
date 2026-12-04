@@ -11,7 +11,40 @@ function shouldSendAuth(apiKey) {
   return key;
 }
 
-/** Keep role/content; drop empty; cap length for trust boundary. */
+const MAX_IMAGE_DATA_URL_CHARS = 4_000_000;
+
+/** @param {unknown} url */
+function sanitizeImageUrl(url) {
+  const u = String(url || '').trim();
+  if (!u) return '';
+  if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(u)) {
+    return u.length <= MAX_IMAGE_DATA_URL_CHARS ? u : '';
+  }
+  if (/^https?:\/\//i.test(u) && u.length < 4000) return u;
+  return '';
+}
+
+/**
+ * Build OpenAI-compatible user content (string or multimodal parts).
+ * @param {string} text
+ * @param {string[]} [imageUrls] data: or https image urls
+ */
+export function buildVisionUserContent(text, imageUrls) {
+  const parts = [];
+  const t = String(text || '').trim();
+  if (t) parts.push({ type: 'text', text: t });
+  const urls = Array.isArray(imageUrls) ? imageUrls : [];
+  for (const raw of urls) {
+    const url = sanitizeImageUrl(raw);
+    if (!url) continue;
+    parts.push({ type: 'image_url', image_url: { url } });
+  }
+  if (!parts.length) return '';
+  if (parts.length === 1 && parts[0].type === 'text') return parts[0].text;
+  return parts;
+}
+
+/** Keep role/content; drop empty; cap length for trust boundary. Supports multimodal parts. */
 export function normalizeChatMessages(raw, maxChars = 48000) {
   const list = Array.isArray(raw) ? raw : [];
   const out = [];
@@ -20,6 +53,46 @@ export function normalizeChatMessages(raw, maxChars = 48000) {
     if (!m || typeof m !== 'object') continue;
     const role = String(m.role || '').trim();
     if (role !== 'system' && role !== 'user' && role !== 'assistant') continue;
+
+    if (Array.isArray(m.content)) {
+      const parts = [];
+      let hasImage = false;
+      for (const p of m.content) {
+        if (typeof p === 'string') {
+          const t = p.trim();
+          if (!t) continue;
+          total += t.length;
+          parts.push({ type: 'text', text: t });
+          continue;
+        }
+        if (!p || typeof p !== 'object') continue;
+        const typ = String(p.type || '').trim();
+        if (typ === 'text' || (typeof p.text === 'string' && !p.image_url)) {
+          const t = String(p.text || '').trim();
+          if (!t) continue;
+          total += t.length;
+          parts.push({ type: 'text', text: t });
+          continue;
+        }
+        if (typ === 'image_url' || p.image_url) {
+          const url = sanitizeImageUrl(
+            (p.image_url && (p.image_url.url || p.image_url)) || p.url || ''
+          );
+          if (!url) continue;
+          // Count lightly so large base64 does not exhaust the text budget alone.
+          total += Math.min(String(url).length, 2048);
+          hasImage = true;
+          parts.push({ type: 'image_url', image_url: { url } });
+        }
+      }
+      if (!parts.length) continue;
+      if (total > maxChars && !hasImage) break;
+      const content =
+        parts.length === 1 && parts[0].type === 'text' ? parts[0].text : parts;
+      out.push({ role, content });
+      continue;
+    }
+
     const content = String(m.content || '');
     if (!content) continue;
     total += content.length;

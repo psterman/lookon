@@ -74,6 +74,20 @@ export const AUTH_UI_EXTRA = {
     chromeAiNeedChrome: '谷歌本机通道仅支持 Google Chrome。请下载安装 Chrome 后再用。',
     chromeAiGetChrome: '下载安装 Chrome',
     chromeAiInstallHint: '请打开 https://www.google.com/chrome/ 下载安装 Chrome',
+    chromeAiChecking: '正在检测 Gemini（本机）…',
+    chromeAiDownloading: '正在下载 Gemini 本机模型…',
+    chromeAiDownloadingShort: '下载中…',
+    chromeAiNeedGesture:
+      '请在过目侧栏再点一次「检测并启用」以开始下载',
+    chromeAiNeedGestureNote: '请再点一次「检测并启用」以开始下载 Gemini',
+    chromeAiReadyMsg: 'Gemini 已就绪，可直接使用',
+    chromeAiEnabledReady: 'Gemini 已启用（模型已就绪）',
+    chromeAiEnabled: 'Gemini 已启用',
+    chromeAiUnsupportedDetail:
+      '当前 Chrome/设备不支持 Gemini 本机（Prompt:{prompt} / Summarizer:{summarizer}）。请升级桌面版 Chrome，或改用 Kilo / 波利公共。',
+    chromeAiUnsupportedShort:
+      '当前 Chrome/设备不支持 Gemini（Prompt:{prompt} / Summarizer:{summarizer}）',
+    lanePickAfterEnable: '通道未开通，开通后再选模型',
   },
   en: {
     authTitleDefault: 'Sign in',
@@ -147,6 +161,19 @@ export const AUTH_UI_EXTRA = {
     chromeAiNeedChrome: 'On-device Gemini works only in Google Chrome. Download Chrome first.',
     chromeAiGetChrome: 'Download Chrome',
     chromeAiInstallHint: 'Open https://www.google.com/chrome/ to install Chrome',
+    chromeAiChecking: 'Checking on-device Gemini…',
+    chromeAiDownloading: 'Downloading on-device Gemini model…',
+    chromeAiDownloadingShort: 'Downloading…',
+    chromeAiNeedGesture: 'Tap “Detect & enable” again in the Lookon side panel to start the download',
+    chromeAiNeedGestureNote: 'Tap “Detect & enable” again to start downloading Gemini',
+    chromeAiReadyMsg: 'Gemini is ready',
+    chromeAiEnabledReady: 'Gemini enabled (model ready)',
+    chromeAiEnabled: 'Gemini enabled',
+    chromeAiUnsupportedDetail:
+      'This Chrome/device cannot run on-device Gemini (Prompt:{prompt} / Summarizer:{summarizer}). Upgrade desktop Chrome, or use Kilo / Pollinations.',
+    chromeAiUnsupportedShort:
+      'This Chrome/device cannot run Gemini (Prompt:{prompt} / Summarizer:{summarizer})',
+    lanePickAfterEnable: 'Enable the channel before picking a model',
   },
   ja: {
     authTitleDefault: 'ログインして有効化',
@@ -220,6 +247,19 @@ export const AUTH_UI_EXTRA = {
     chromeAiNeedChrome: 'オンデバイス Gemini は Google Chrome 専用です。先に Chrome をインストールしてください。',
     chromeAiGetChrome: 'Chrome をダウンロード',
     chromeAiInstallHint: 'https://www.google.com/chrome/ を開いて Chrome を入れてください',
+    chromeAiChecking: '端末内 Gemini を確認中…',
+    chromeAiDownloading: '端末内 Gemini モデルをダウンロード中…',
+    chromeAiDownloadingShort: 'ダウンロード中…',
+    chromeAiNeedGesture: 'サイドパネルでもう一度「検出して有効化」をタップしてダウンロードを開始',
+    chromeAiNeedGestureNote: 'もう一度「検出して有効化」をタップして Gemini のダウンロードを開始',
+    chromeAiReadyMsg: 'Gemini の準備ができました',
+    chromeAiEnabledReady: 'Gemini を有効化しました（モデル準備完了）',
+    chromeAiEnabled: 'Gemini を有効化しました',
+    chromeAiUnsupportedDetail:
+      'この Chrome／端末では端末内 Gemini を使えません（Prompt:{prompt} / Summarizer:{summarizer}）。デスクトップ Chrome を更新するか、Kilo／Pollinations を使ってください。',
+    chromeAiUnsupportedShort:
+      'この Chrome／端末では Gemini を使えません（Prompt:{prompt} / Summarizer:{summarizer}）',
+    lanePickAfterEnable: 'チャネルを有効化してからモデルを選んでください',
   },
   ko: {
     authTitleDefault: '로그인·사용 설정',
@@ -293,6 +333,19 @@ export const AUTH_UI_EXTRA = {
     chromeAiNeedChrome: '온디바이스 Gemini는 Google Chrome 전용입니다. 먼저 Chrome을 설치하세요.',
     chromeAiGetChrome: 'Chrome 다운로드',
     chromeAiInstallHint: 'https://www.google.com/chrome/ 에서 Chrome을 설치하세요',
+    chromeAiChecking: '기기 Gemini 확인 중…',
+    chromeAiDownloading: '기기 Gemini 모델 다운로드 중…',
+    chromeAiDownloadingShort: '다운로드 중…',
+    chromeAiNeedGesture: '사이드패널에서 「감지 후 사용」을 다시 눌러 다운로드를 시작하세요',
+    chromeAiNeedGestureNote: '「감지 후 사용」을 다시 눌러 Gemini 다운로드를 시작하세요',
+    chromeAiReadyMsg: 'Gemini 준비됨',
+    chromeAiEnabledReady: 'Gemini 사용 설정됨（모델 준비됨）',
+    chromeAiEnabled: 'Gemini 사용 설정됨',
+    chromeAiUnsupportedDetail:
+      '이 Chrome/기기에서는 온디바이스 Gemini를 쓸 수 없습니다（Prompt:{prompt} / Summarizer:{summarizer}）. 데스크톱 Chrome을 업그레이드하거나 Kilo / Pollinations를 사용하세요.',
+    chromeAiUnsupportedShort:
+      '이 Chrome/기기에서는 Gemini를 쓸 수 없습니다（Prompt:{prompt} / Summarizer:{summarizer}）',
+    lanePickAfterEnable: '채널을 켠 뒤 모델을 선택하세요',
   },
   es: {
     authTitleDefault: 'Iniciar sesión',
@@ -366,6 +419,20 @@ export const AUTH_UI_EXTRA = {
     chromeAiNeedChrome: 'Gemini local solo funciona en Google Chrome. Descarga Chrome primero.',
     chromeAiGetChrome: 'Descargar Chrome',
     chromeAiInstallHint: 'Abre https://www.google.com/chrome/ para instalar Chrome',
+    chromeAiChecking: 'Comprobando Gemini local…',
+    chromeAiDownloading: 'Descargando el modelo Gemini local…',
+    chromeAiDownloadingShort: 'Descargando…',
+    chromeAiNeedGesture:
+      'Pulsa otra vez «Detectar y activar» en el panel lateral de Lookon para iniciar la descarga',
+    chromeAiNeedGestureNote: 'Pulsa otra vez «Detectar y activar» para descargar Gemini',
+    chromeAiReadyMsg: 'Gemini listo',
+    chromeAiEnabledReady: 'Gemini activado (modelo listo)',
+    chromeAiEnabled: 'Gemini activado',
+    chromeAiUnsupportedDetail:
+      'Este Chrome/dispositivo no puede usar Gemini local (Prompt:{prompt} / Summarizer:{summarizer}). Actualiza Chrome de escritorio o usa Kilo / Pollinations.',
+    chromeAiUnsupportedShort:
+      'Este Chrome/dispositivo no puede usar Gemini (Prompt:{prompt} / Summarizer:{summarizer})',
+    lanePickAfterEnable: 'Activa el canal antes de elegir un modelo',
   },
   ru: {
     authTitleDefault: 'Вход',
@@ -439,6 +506,20 @@ export const AUTH_UI_EXTRA = {
     chromeAiNeedChrome: 'Локальный Gemini только в Google Chrome. Сначала скачайте Chrome.',
     chromeAiGetChrome: 'Скачать Chrome',
     chromeAiInstallHint: 'Откройте https://www.google.com/chrome/ чтобы установить Chrome',
+    chromeAiChecking: 'Проверка локального Gemini…',
+    chromeAiDownloading: 'Скачивание локальной модели Gemini…',
+    chromeAiDownloadingShort: 'Скачивание…',
+    chromeAiNeedGesture:
+      'Снова нажмите «Проверить и включить» в боковой панели Lookon, чтобы начать загрузку',
+    chromeAiNeedGestureNote: 'Снова нажмите «Проверить и включить», чтобы скачать Gemini',
+    chromeAiReadyMsg: 'Gemini готов',
+    chromeAiEnabledReady: 'Gemini включён (модель готова)',
+    chromeAiEnabled: 'Gemini включён',
+    chromeAiUnsupportedDetail:
+      'Этот Chrome/устройство не поддерживает локальный Gemini (Prompt:{prompt} / Summarizer:{summarizer}). Обновите Chrome или используйте Kilo / Pollinations.',
+    chromeAiUnsupportedShort:
+      'Этот Chrome/устройство не поддерживает Gemini (Prompt:{prompt} / Summarizer:{summarizer})',
+    lanePickAfterEnable: 'Сначала включите канал, затем выберите модель',
   },
   'zh-TW': {
     authTitleDefault: '登入開通',
@@ -511,5 +592,18 @@ export const AUTH_UI_EXTRA = {
     chromeAiNeedChrome: '谷歌本機通道僅支援 Google Chrome。請先下載安裝 Chrome。',
     chromeAiGetChrome: '下載安裝 Chrome',
     chromeAiInstallHint: '請開啟 https://www.google.com/chrome/ 下載安裝 Chrome',
+    chromeAiChecking: '正在檢測 Gemini（本機）…',
+    chromeAiDownloading: '正在下載 Gemini 本機模型…',
+    chromeAiDownloadingShort: '下載中…',
+    chromeAiNeedGesture: '請在過目側欄再點一次「檢測並啟用」以開始下載',
+    chromeAiNeedGestureNote: '請再點一次「檢測並啟用」以開始下載 Gemini',
+    chromeAiReadyMsg: 'Gemini 已就緒，可直接使用',
+    chromeAiEnabledReady: 'Gemini 已啟用（模型已就緒）',
+    chromeAiEnabled: 'Gemini 已啟用',
+    chromeAiUnsupportedDetail:
+      '目前 Chrome/裝置不支援 Gemini 本機（Prompt:{prompt} / Summarizer:{summarizer}）。請升級桌面版 Chrome，或改用 Kilo / 波利公共。',
+    chromeAiUnsupportedShort:
+      '目前 Chrome/裝置不支援 Gemini（Prompt:{prompt} / Summarizer:{summarizer}）',
+    lanePickAfterEnable: '通道未開通，開通後再選模型',
   },
 };

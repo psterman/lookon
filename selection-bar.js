@@ -239,7 +239,21 @@
     if (s === lastQuoteSent) return;
     lastQuoteSent = s;
     try {
-      chrome.storage.local.set({ [QUOTE_KEY]: s.slice(0, 2000) });
+      var meta = {
+        title: String(document.title || '').trim(),
+        url: String(location.href || '').trim(),
+        favIconUrl: '',
+      };
+      try {
+        var icon = document.querySelector('link[rel~="icon"]');
+        if (icon && icon.href) meta.favIconUrl = String(icon.href);
+      } catch (_) {
+        /* ignore */
+      }
+      chrome.storage.local.set({
+        [QUOTE_KEY]: s.slice(0, 2000),
+        lookon_quoted_selection_meta: meta,
+      });
     } catch (_) {
       /* ignore */
     }
@@ -324,6 +338,8 @@
       '.chips.is-on{display:flex}' +
       '.chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:2px 6px;' +
       'border-radius:999px;background:#ecfdf3;color:#166534;font-size:11px}' +
+      '.chip img{width:12px;height:12px;border-radius:2px;flex:none;object-fit:cover}' +
+      '.chip .lab{min-width:0;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
       '.chip .x{border:0;background:transparent;color:#166534;cursor:pointer;padding:0 2px;font:inherit}' +
       '.mention{pointer-events:auto;display:none;position:fixed;z-index:1;min-width:220px;max-width:min(320px,92vw);' +
       'max-height:240px;overflow:auto;padding:6px;border-radius:10px;background:#fff;border:1px solid #d1e7dd;' +
@@ -501,7 +517,20 @@
       var chip = document.createElement('span');
       chip.className = 'chip';
       chip.title = tab.url || tab.title || '';
-      chip.textContent = (tab.title || tab.url || String(tab.id)).slice(0, 28);
+      if (tab.favIconUrl) {
+        var img = document.createElement('img');
+        img.src = tab.favIconUrl;
+        img.alt = '';
+        img.referrerPolicy = 'no-referrer';
+        img.addEventListener('error', function () {
+          img.remove();
+        });
+        chip.appendChild(img);
+      }
+      var lab = document.createElement('span');
+      lab.className = 'lab';
+      lab.textContent = (tab.title || tab.url || String(tab.id)).slice(0, 28);
+      chip.appendChild(lab);
       var x = document.createElement('button');
       x.type = 'button';
       x.className = 'x';
@@ -525,7 +554,10 @@
       var chip = document.createElement('span');
       chip.className = 'chip';
       chip.title = file.name || '';
-      chip.textContent = String(file.name || 'file').slice(0, 28);
+      var lab = document.createElement('span');
+      lab.className = 'lab';
+      lab.textContent = String(file.name || 'file').slice(0, 28);
+      chip.appendChild(lab);
       var x = document.createElement('button');
       x.type = 'button';
       x.className = 'x';

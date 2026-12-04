@@ -2,8 +2,8 @@
 
 与 Chrome 同源包（`node scripts/package-lookon-store.mjs --edge`）。Partner Center **只认**包内 `_locales` + `default_locale` + manifest 的 `__MSG_*__`；硬编码中文不会被识别成中文软件。
 
-- 版本：`0.11.26`（与 `manifest.json` / Chrome 文案一致）
-- 打包：`node scripts/package-lookon-store.mjs --edge` → `artifacts/lookon-edge-store/lookon-edge-0.11.26.zip`
+- 版本：`0.11.37`（与 `manifest.json` / Chrome 文案一致）
+- 打包：`node scripts/package-lookon-store.mjs --edge` → `artifacts/lookon-edge-store/lookon-edge-0.11.37.zip`
 - 上传：https://partner.microsoft.com/dashboard/microsoftedge
 - 隐私政策：`https://www.onetone.app/lookon-privacy.html`
 - Chrome 文案对照：[`STORE_LISTING.md`](STORE_LISTING.md)
@@ -26,9 +26,23 @@
 ## 功能更新清单（简要 · 与 Chrome 同口径）
 
 ```
+0.11.37
+• B站／YouTube 视频学习：字幕搜索跳播、原文／中文／双语、时间戳笔记、SRT／TXT 导出
+• 页内字幕 rail 同步搜索、语言模式与笔记；翻译结果本地缓存
+• 输入框「对话」默认过目图标；B站／YouTube／对话站自动切换品牌图标
+• （承接 0.11.27）全屏通道选择、@ 引用；本机会话记忆与多 Agent 源
+• 说明：本机 Gemini（Chrome Built-in AI）仅 Google Chrome 展示；Edge 通道列表不下发
+
+0.11.27
+• 通道与模型改为侧栏全屏；列表标注附件能力与回复长度档位
+• 登录通道提供「退出登录／换账号」；公共通道免登录、暂不支持多账号
+• 划词悬浮输入支持 @ 引用标签页／模板／文本附件
+• （承接 0.11.26）本机会话记忆、多 Agent 源、Claude／Gemini 网页历史同步、更多对话站 AI 目录
+• 说明：本机 Gemini（Chrome Built-in AI）仅 Google Chrome 展示；Edge 通道列表不下发
+
 0.11.26
 • 本机会话记忆：对话站快照、关键词搜索／来源时间筛选、导出 JSON／Markdown／纯文本
-• 多 Agent 源：可连接 Codex / Claude Code / WorkBuddy / MiniMax / Qwen / DSH 等本机会话文件夹（复制路径后在系统文件夹选择器中定位）
+• 多 Agent 源：可连接 Codex / Claude Code / WorkBuddy / MiniMax / Qwen / DSH 等本机会话文件夹
 • Claude、Gemini 支持主动同步网页历史到本机（可后台继续导入）
 • 对话站 AI 目录扩展：ChatGPT / Gemini / Claude / Kimi / DeepSeek / 豆包 / 元宝 / WorkBuddy / MiniMax / Qwen / Perplexity
 • 权限与隐私对齐：alarms、unlimitedStorage；商店包去除 localhost／宽 optional
@@ -36,13 +50,6 @@
 0.10.97
 • 对话站 AI 目录：适配 ChatGPT / Gemini / DeepSeek / 豆包 / 元宝 等
 • 补齐英中双语商店文案；目录行内收藏、复制、再问
-
-0.10.89
-• 中文名「过目」；可选划词工具栏、页面悬浮球（默认关）
-• AI 目录与本机单条收藏
-
-0.10.30
-• 首发侧栏解读；公共通道一键启用；跟随解读／Jina／公共备用／过目站联动默认关
 ```
 
 ## 详细描述（中文 · 粘贴到 Store Listings → Chinese Simplified）
@@ -177,7 +184,7 @@ Built-in on-device Gemini is not listed in the channel picker in this release.
 
 ## 素材
 
-1. 截图 ≥1 张（建议 1280×800），**中文 UI**，与 **0.11.26** 界面一致
+1. 截图 ≥1 张（建议 1280×800），**中文 UI**，与 **0.11.37** 界面一致
 2. Extension logo：`icons/icon128.png`（绿底眼形）
 3. 详情页显著说明：正文会发送给用户选择的第三方 AI；启用公共备用后还可能发往 Pollinations
 
@@ -188,8 +195,8 @@ Built-in on-device Gemini is not listed in the channel picker in this release.
 ## 与 Chrome 文案的冲突说明
 
 - 产品名、简介、单一用途、权限理由应与 Chrome 保持同口径；仅把「Chrome」改为「Edge / Microsoft Edge」。
-- 两边版本号必须同为 `0.11.26`；勿一边仍写 `0.10.98`。
-- Edge 包同样经打包脚本剥离 localhost；zip 应含 `LICENSE` / `NOTICE`。
+- 两边版本号必须同为 `0.11.37`；勿一边仍写 `0.11.27` / `0.11.26` / `0.10.98`。
+- Edge 包同样经打包脚本剥离 localhost 与点文件；zip 应含 `LICENSE` / `NOTICE`。
 
 ## 提交检查清单
 

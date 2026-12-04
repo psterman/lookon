@@ -1,8 +1,8 @@
 ﻿# 过目 Lookon（Chrome 扩展）隐私政策
 
 **适用产品**：过目 Lookon —— Chrome 应用商店上的 Chrome 扩展（Manifest V3）  
-**最近更新**：2026-12-01  
-**扩展版本**：0.11.26
+**最近更新**：2026-12-03  
+**扩展版本**：0.11.37
 
 > 本政策适用于过目 Lookon 这个 Chrome 扩展。它与「过目站」（my.onetone.app）和「一声 OneTone」桌面端
 > 是不同产品：桌面端的隐私政策见 https://www.onetone.app/privacy 。过目站与本扩展由同一开发者维护；
@@ -18,7 +18,7 @@
 
 过目 Lookon 是一款 Chrome AI 阅读扩展：以右侧栏解读网页为主，并可选手动开启划词工具栏、页面悬浮球；在支持的对话站可使用 AI 目录、本机会话记忆与单条收藏。你主动发起总结、解读、翻译、划词追问、悬浮球命令或截图提问时，扩展会读取完成请求所需的页面正文／选区（截图提问另见下文），并发送至你选择的第三方 AI 服务（当前可选：Kimi、WorkBuddy／CodeBuddy、小浣熊、OpenCode Zen、Kilo 公共、Pollinations 公共）。跟随解读、划词工具栏、页面悬浮球、公共通道自动备用与过目站联动默认关闭；开启并确认后按设置生效。公共备用启用后，若当前选用 Kilo 且请求失败／超时／401／403，会 **串行回落**到 Pollinations——相关请求内容可能发往 Pollinations。
 
-**扩展没有自建后端**，也不会把 AI 解读用的页面正文发给开发者用于广告、再销售或无关分析。商店发行版**不在通道列表下发**本机 Gemini／Chrome 内置 Nano 作为可选通道。
+**扩展没有自建后端**，也不会把 AI 解读用的页面正文发给开发者用于广告、再销售或无关分析。在支持的 **Google Chrome** 上，用户可选「Gemini 本机」通道（Chrome Built-in AI／Nano）：推理在本机完成，不经过过目服务器；不可用时扩展会提示改用公共或登录通道。
 
 ---
 
@@ -185,7 +185,7 @@ ChatGPT／DeepSeek／豆包／元宝／MiniMax／Qwen／Perplexity 等：打开�
 ## 10. 联系我们
 
 - 隐私／删除请求：psterman@gmail.com
-- 一般问题反馈：https://github.com/psterman/onetone/issues
+- 一般问题反馈：https://github.com/psterman/lookon/issues
 - 过目站：https://my.onetone.app/
 - 一声 OneTone 官网：https://www.onetone.app/
 - 本政策公开页：https://www.onetone.app/lookon-privacy.html

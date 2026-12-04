@@ -60,6 +60,10 @@ const BUILTIN_INSTR = {
       '请对以下网页做「页面解读」，用简洁中文给出：1) 页面在讲什么（总括）；2) 三到五点要点；3) 对读者的价值或可行动建议；4) 不确定处单独标出。不要编造页面没有的事实。',
     __mindmap__:
       '请把以下文章整理成脑图大纲。只用 Markdown 缩进列表（- ）表示层级：先写中心主题，再写一级分支，再写二级要点。每条尽量短（十来字内），不要写成长段落或开场白。',
+    __bili_digest__:
+      '以下正文是 B站视频字幕（行首 [mm:ss] 为时间）。请只输出一个 JSON 对象（不要 markdown 围栏），字段：summary（≤150字概要）、chapters（[{title,time}]，time 为秒数或 mm:ss，需覆盖全片且分段够细）、key_points（3–6条复习要点）、key_quotes（[{text,time}]，text 须为字幕原句）。不要编造字幕没有的内容。',
+    __yt_digest__:
+      '以下正文是 YouTube 视频字幕（行首 [mm:ss] 为时间）。请只输出一个 JSON 对象（不要 markdown 围栏），字段：summary（≤150字概要）、chapters（[{title,time}]，time 为秒数或 mm:ss，需覆盖全片且分段够细）、key_points（3–6条复习要点）、key_quotes（[{text,time}]，text 须为字幕原句）。不要编造字幕没有的内容。',
   },
   'zh-TW': {
     __summarize__: '請總結以下文章，給出要點與結構清晰的摘要。',
@@ -70,6 +74,10 @@ const BUILTIN_INSTR = {
       '請對以下網頁做「頁面解讀」，用簡潔繁體中文給出：1) 頁面在講什麼（總括）；2) 三到五點要點；3) 對讀者的價值或可行動建議；4) 不確定處單獨標出。不要編造頁面沒有的事實。',
     __mindmap__:
       '請把以下文章整理成腦圖大綱。只用 Markdown 縮排列表（- ）表示層級：先寫中心主題，再寫一級分支，再寫二級要點。每條盡量短（十來字內），不要寫成長段落或開場白。',
+    __bili_digest__:
+      '以下正文是 B站影片字幕（行首 [mm:ss] 為時間）。請只輸出一個 JSON 物件（不要 markdown 圍欄），欄位：summary、chapters（[{title,time}]）、key_points、key_quotes（[{text,time}]）。time 用秒數或 mm:ss。不要編造字幕沒有的內容。',
+    __yt_digest__:
+      '以下正文是 YouTube 影片字幕（行首 [mm:ss] 為時間）。請只輸出一個 JSON 物件（不要 markdown 圍欄），欄位：summary、chapters（[{title,time}]）、key_points、key_quotes（[{text,time}]）。time 用秒數或 mm:ss。不要編造字幕沒有的內容。',
   },
   en: {
     __summarize__: 'Summarize the article below with clear structure and key points.',
@@ -81,6 +89,10 @@ const BUILTIN_INSTR = {
       'Interpret this page in concise English: 1) what it is about; 2) 3–5 key points; 3) value or next actions for the reader; 4) uncertainties separately. Do not invent facts.',
     __mindmap__:
       'Turn the article into a mind-map outline. Use Markdown indented lists (- ) only: center topic, then branches, then sub-points. Keep each line short; no long paragraphs or preamble.',
+    __bili_digest__:
+      'The article below is a Bilibili transcript ([mm:ss] prefixes). Output ONLY one JSON object (no markdown fences) with: summary, chapters ([{title,time}]), key_points (3–6), key_quotes ([{text,time}]). time as seconds or mm:ss. Do not invent content.',
+    __yt_digest__:
+      'The article below is a YouTube transcript ([mm:ss] prefixes). Output ONLY one JSON object (no markdown fences) with: summary, chapters ([{title,time}]), key_points (3–6), key_quotes ([{text,time}]). time as seconds or mm:ss. Do not invent content.',
   },
   ja: {
     __summarize__: '次の記事を要約し、要点が分かる構成でまとめてください。',
@@ -92,6 +104,10 @@ const BUILTIN_INSTR = {
       'このページを簡潔な日本語で解説してください：1) 何についてのページか 2) 3〜5の要点 3) 読者への価値や次の行動 4) 不確かな点は分けて。事実がないことは書かないでください。',
     __mindmap__:
       '次の記事をマインドマップのアウトラインにしてください。Markdownのインデントリスト（- ）のみ：中心→枝→要点。各行は短く、前置きや長文は不要です。',
+    __bili_digest__:
+      '以下は Bilibili 字幕です（行頭 [mm:ss]）。markdown フェンスなしの JSON のみ出力：summary、chapters（[{title,time}]）、key_points、key_quotes（[{text,time}]）。字幕にない内容は書かないでください。',
+    __yt_digest__:
+      '以下は YouTube 字幕です（行頭 [mm:ss]）。markdown フェンスなしの JSON のみ出力：summary、chapters（[{title,time}]）、key_points、key_quotes（[{text,time}]）。字幕にない内容は書かないでください。',
   },
   ko: {
     __summarize__: '다음 글을 요약하고, 핵심이 드러나는 구조로 정리해 주세요.',
@@ -103,6 +119,10 @@ const BUILTIN_INSTR = {
       '이 페이지를 간결한 한국어로 해설해 주세요: 1) 무엇에 관한 페이지인지 2) 3~5개 요점 3) 독자에게 주는 가치나 다음 행동 4) 불확실한 점은 따로. 없는 사실은 만들지 마세요.',
     __mindmap__:
       '다음 글을 마인드맵 개요로 정리해 주세요. Markdown 들여쓰기 목록(- )만 사용: 중심→가지→요점. 각 줄은 짧게, 서론이나 긴 문단은 쓰지 마세요.',
+    __bili_digest__:
+      '아래는 Bilibili 자막입니다([mm:ss]). 마크다운 펜스 없이 JSON만: summary, chapters([{title,time}]), key_points, key_quotes([{text,time}]). 자막에 없는 내용은 만들지 마세요.',
+    __yt_digest__:
+      '아래는 YouTube 자막입니다([mm:ss]). 마크다운 펜스 없이 JSON만: summary, chapters([{title,time}]), key_points, key_quotes([{text,time}]). 자막에 없는 내용은 만들지 마세요.',
   },
   es: {
     __summarize__: 'Resume el artículo con estructura clara y puntos clave.',
@@ -114,6 +134,10 @@ const BUILTIN_INSTR = {
       'Interpreta esta página en español conciso: 1) de qué trata; 2) 3–5 puntos clave; 3) valor o siguientes pasos para el lector; 4) incertidumbres aparte. No inventes hechos.',
     __mindmap__:
       'Convierte el artículo en un mapa mental. Solo listas Markdown con sangría (- ): tema central, ramas y subpuntos. Frases cortas; sin preámbulos ni párrafos largos.',
+    __bili_digest__:
+      'El texto es una transcripción de Bilibili ([mm:ss]). Devuelve SOLO un JSON (sin fences) con: summary, chapters ([{title,time}]), key_points, key_quotes ([{text,time}]). No inventes contenido.',
+    __yt_digest__:
+      'El texto es una transcripción de YouTube ([mm:ss]). Devuelve SOLO un JSON (sin fences) con: summary, chapters ([{title,time}]), key_points, key_quotes ([{text,time}]). No inventes contenido.',
   },
   ru: {
     __summarize__: 'Кратко изложите статью с ясной структурой и ключевыми пунктами.',
@@ -125,6 +149,10 @@ const BUILTIN_INSTR = {
       'Разберите страницу кратко по-русски: 1) о чём она; 2) 3–5 пунктов; 3) ценность или следующие шаги; 4) неясности отдельно. Не выдумывайте факты.',
     __mindmap__:
       'Сделайте ментальную карту статьи. Только Markdown-списки с отступами (- ): центр → ветви → пункты. Короткие строки, без длинных абзацев и предисловий.',
+    __bili_digest__:
+      'Ниже субтитры Bilibili ([mm:ss]). Верните ТОЛЬКО JSON без markdown-ограждений: summary, chapters ([{title,time}]), key_points, key_quotes ([{text,time}]). Не выдумывайте.',
+    __yt_digest__:
+      'Ниже субтитры YouTube ([mm:ss]). Верните ТОЛЬКО JSON без markdown-ограждений: summary, chapters ([{title,time}]), key_points, key_quotes ([{text,time}]). Не выдумывайте.',
   },
 };
 

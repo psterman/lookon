@@ -44,7 +44,7 @@ import {
   localTypesForFamily,
 } from './saved-family-sources.js';
 import { decompress as zstdDecompress } from './fzstd.mjs';
-import { loadUiLang, getUiLang } from './i18n.js';
+import { loadUiLang, getUiLang, t as uiT } from './i18n.js';
 import {
   CATALOG_STYLE_KEY,
   normalizeCatalogStyle,
@@ -187,7 +187,15 @@ const tr = (key) => {
   const raw = String(getUiLang() || 'en');
   const base = raw.split(/[-_]/)[0];
   const pack = LookonSavedStrings[raw] || LookonSavedStrings[base] || LookonSavedStrings.en;
-  return (pack && pack[key]) || key;
+  if (pack && pack[key] != null && pack[key] !== '') return pack[key];
+  // Fall back to main UI i18n (Doubao / Yuanbao agent names, etc.).
+  try {
+    const v = uiT(key);
+    if (v && v !== key) return v;
+  } catch {
+    /* ignore */
+  }
+  return key;
 };
 
 const SVG = {
@@ -210,6 +218,10 @@ const SVG = {
   perplexity:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8 12h8M9.5 8.5 14.5 15.5M14.5 8.5 9.5 15.5"/></svg>',
   selection: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 5h6v6H5zM13 13h6v6h-6z"/><path d="M9 15H7a2 2 0 0 1-2-2V7"/></svg>',
+  youtube:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="m10 9 6 3-6 3V9z"/></svg>',
+  bilibili:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="12" rx="2"/><path d="m8 4 2 3M16 4l-2 3M8 12h.01M16 12h.01"/></svg>',
   folder:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M15 6 9 12l6 6"/></svg>',
@@ -245,9 +257,21 @@ const PLATFORM_META = {
   gemini: { label: 'Gemini', icon: () => providerIconHtml('gemini') },
   deepseek: { label: 'DeepSeek', icon: () => providerIconHtml('deepseek') },
   dsh: { label: 'DeepSeek Harness', icon: () => providerIconHtml('dsh') },
-  doubao: { label: '豆包', icon: () => providerIconHtml('doubao') },
-  doubao_agent: { label: '豆包客户端', icon: () => providerIconHtml('doubao_agent') },
-  yuanbao: { label: '元宝', icon: () => providerIconHtml('yuanbao') },
+  doubao: {
+    labelKey: 'catalogAgentDoubao',
+    label: '豆包',
+    icon: () => providerIconHtml('doubao'),
+  },
+  doubao_agent: {
+    labelKey: 'catalogAgentDoubaoAgent',
+    label: '豆包客户端',
+    icon: () => providerIconHtml('doubao_agent'),
+  },
+  yuanbao: {
+    labelKey: 'catalogAgentYuanbao',
+    label: '元宝',
+    icon: () => providerIconHtml('yuanbao'),
+  },
   codex: { label: 'Codex', icon: () => providerIconHtml('codex') },
   workbuddy: { label: 'WorkBuddy', icon: () => providerIconHtml('workbuddy') },
   minimax: { label: 'MiniMax', icon: () => providerIconHtml('minimax') },
@@ -258,6 +282,8 @@ const PLATFORM_META = {
   perplexity: { label: 'Perplexity', icon: () => providerIconHtml('perplexity') },
   custom: { labelKey: 'customAgentCustom', icon: () => providerIconHtml('codex') },
   selection: { labelKey: 'selection', icon: () => SVG.selection },
+  youtube: { label: 'YouTube', icon: () => providerIconHtml('youtube') },
+  bilibili: { label: 'Bilibili', icon: () => providerIconHtml('bilibili') },
 };
 
 async function request(type, payload = {}) {
@@ -709,11 +735,15 @@ async function paintStorageUsage() {
   const manageLabel = tr('agentHeroManage') || '管理';
   try {
     const bytes = await chrome.storage.local.getBytesInUse(null);
-    const tip = `${manageLabel} · ${formatStorageBytes(bytes)} · ${conversations.length} 会话 · ${records.length} 收藏`;
+    const sess = tr('memorySessions') || '会话';
+    const marks = tr('memoryBookmarks') || '收藏';
+    const tip = `${manageLabel} · ${formatStorageBytes(bytes)} · ${conversations.length} ${sess} · ${records.length} ${marks}`;
     manageBtn.title = tip;
     manageBtn.setAttribute('aria-label', manageLabel);
   } catch {
-    manageBtn.title = `${manageLabel} · ${conversations.length} 会话 · ${records.length} 收藏`;
+    const sess = tr('memorySessions') || '会话';
+    const marks = tr('memoryBookmarks') || '收藏';
+    manageBtn.title = `${manageLabel} · ${conversations.length} ${sess} · ${records.length} ${marks}`;
     manageBtn.setAttribute('aria-label', manageLabel);
   }
   paintMemoryStats().catch(() => {});
@@ -912,19 +942,31 @@ const MEMORY_AGENT_FAMILIES = {
     id: 'doubao',
     platforms: ['doubao', 'doubao_agent'],
     icon: () => providerIconHtml('doubao'),
-    label: () => PLATFORM_META.doubao.label,
+    label: () => platformLabel('doubao'),
   },
   yuanbao: {
     id: 'yuanbao',
     platforms: ['yuanbao'],
     icon: () => providerIconHtml('yuanbao'),
-    label: () => PLATFORM_META.yuanbao.label,
+    label: () => platformLabel('yuanbao'),
   },
   perplexity: {
     id: 'perplexity',
     platforms: ['perplexity'],
     icon: () => providerIconHtml('perplexity'),
     label: () => PLATFORM_META.perplexity.label,
+  },
+  youtube: {
+    id: 'youtube',
+    platforms: ['youtube'],
+    icon: () => providerIconHtml('youtube'),
+    label: () => PLATFORM_META.youtube.label,
+  },
+  bilibili: {
+    id: 'bilibili',
+    platforms: ['bilibili'],
+    icon: () => providerIconHtml('bilibili'),
+    label: () => PLATFORM_META.bilibili.label,
   },
   custom: {
     id: 'custom',
@@ -954,8 +996,22 @@ const CUSTOM_AGENT_BINDINGS = [
   { id: 'chatgpt', platform: 'chatgpt', family: 'chatgpt', label: 'ChatGPT', icon: 'chatgpt' },
   { id: 'gemini', platform: 'gemini', family: 'gemini', label: 'Gemini', icon: 'gemini' },
   { id: 'deepseek', platform: 'deepseek', family: 'deepseek', label: 'DeepSeek', icon: 'deepseek' },
-  { id: 'doubao', platform: 'doubao', family: 'doubao', label: '豆包', icon: 'doubao' },
-  { id: 'yuanbao', platform: 'yuanbao', family: 'yuanbao', label: '元宝', icon: 'yuanbao' },
+  {
+    id: 'doubao',
+    platform: 'doubao',
+    family: 'doubao',
+    labelKey: 'catalogAgentDoubao',
+    label: '豆包',
+    icon: 'doubao',
+  },
+  {
+    id: 'yuanbao',
+    platform: 'yuanbao',
+    family: 'yuanbao',
+    labelKey: 'catalogAgentYuanbao',
+    label: '元宝',
+    icon: 'yuanbao',
+  },
   { id: 'perplexity', platform: 'perplexity', family: 'perplexity', label: 'Perplexity', icon: 'perplexity' },
   { id: 'custom', platform: 'custom', family: 'custom', labelKey: 'customAgentCustom', subKey: 'customAgentCustomSub', icon: 'codex' },
 ];
@@ -1496,6 +1552,9 @@ function presentMemoryFamilies() {
       plat === 'codex' ? 'chatgpt' : familyOfAgentId(plat) || familyForSourceType(plat);
     if (fam) seen.add(fam);
   }
+  // Video platforms always stay discoverable (subtitle notes / management).
+  seen.add('youtube');
+  seen.add('bilibili');
   if (memoryAgentFilter !== 'all' && MEMORY_AGENT_FAMILIES[memoryAgentFilter]) {
     seen.add(memoryAgentFilter);
   }
@@ -1514,6 +1573,8 @@ function presentMemoryFamilies() {
     'gemini',
     'doubao',
     'yuanbao',
+    'youtube',
+    'bilibili',
     'custom',
   ];
   return order.filter((id) => seen.has(id) && MEMORY_AGENT_FAMILIES[id]);

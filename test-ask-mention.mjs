@@ -11,8 +11,12 @@ import {
   joinQuotedTabTexts,
   quoteTabsLabel,
   isTextMentionFile,
+  isImageMentionFile,
   joinQuotedFileTexts,
   quoteFilesLabel,
+  quoteImagesLabel,
+  MENTION_IMAGE_MAX_COUNT,
+  MENTION_IMAGE_MAX_BYTES,
 } from './ask-mention-core.js';
 
 assert.deepEqual(findAtQuery('hello @tab', 10), { start: 6, end: 10, query: 'tab' });
@@ -87,7 +91,14 @@ assert.match(quoteTabsLabel([{ title: 'First' }, { title: 'Second' }]), /\+1$/);
 assert.equal(isTextMentionFile('notes.md', ''), true);
 assert.equal(isTextMentionFile('a.pdf', 'application/pdf'), false);
 assert.equal(isTextMentionFile('x.txt', 'text/plain'), true);
+assert.equal(isImageMentionFile('shot.png', 'image/png'), true);
+assert.equal(isImageMentionFile('photo.JPEG', ''), true);
+assert.equal(isImageMentionFile('a.pdf', 'application/pdf'), false);
+assert.equal(isImageMentionFile('notes.md', 'text/markdown'), false);
+assert.ok(MENTION_IMAGE_MAX_COUNT >= 1);
+assert.ok(MENTION_IMAGE_MAX_BYTES >= 100_000);
 assert.match(joinQuotedFileTexts([{ name: 'a.txt', text: 'hello' }]), /【文件 a\.txt】/);
 assert.equal(quoteFilesLabel([{ name: 'a.txt' }, { name: 'b.txt' }]), 'a.txt +1');
+assert.equal(quoteImagesLabel([{ name: 'a.png' }, { name: 'b.jpg' }]), 'a.png +1');
 
 console.log('ask-mention ok');

@@ -23,6 +23,8 @@
     { id: 'codebuddy', label: 'CodeBuddy', icon: 'workbuddy.png' },
     { id: 'qwen', label: 'Qwen Code', icon: 'Qwen.png' },
     { id: 'perplexity', label: 'Perplexity', icon: 'Perplexity.png' },
+    { id: 'youtube', label: 'YouTube', icon: 'YouTube.png' },
+    { id: 'bilibili', label: 'Bilibili', icon: 'Bilibili.png' },
   ].map(Object.freeze);
   Object.freeze(AGENTS);
   const AGENT_PLATFORMS = AGENTS.map((agent) => agent.id);
@@ -51,6 +53,13 @@
       if (/^(www\.)?claude\.ai$/.test(host)) return 'claude';
       if (/^(www\.)?chat\.qwen\.ai$/.test(host)) return 'qwen';
       if (/^(www\.)?perplexity\.ai$/.test(host)) return 'perplexity';
+      if (
+        /^(www\.)?youtube\.com$|^m\.youtube\.com$|^music\.youtube\.com$|^youtu\.be$/.test(host)
+      ) {
+        return 'youtube';
+      }
+      // www / m / live / space share *.bilibili.com; b23.tv is the short-link host.
+      if (/(^|\.)bilibili\.com$|^b23\.tv$/.test(host)) return 'bilibili';
     } catch {
       /* ignore */
     }
@@ -60,10 +69,17 @@
   /** Prefer stored agent id; recover legacy CN pointers that were coerced to selection. */
   function resolvePlatform(record) {
     if (AGENT_PLATFORMS.includes(record?.platform)) return record.platform;
+    // Explicit selection stays selection for text bookmarks; only pointers recover from URL.
+    if (record?.platform === 'selection') {
+      if (record?.kind === 'pointer' || record?.completeness === 'pointer') {
+        return platformFromUrl(record?.url) || 'selection';
+      }
+      return 'selection';
+    }
     if (record?.kind === 'pointer' || record?.completeness === 'pointer') {
       return platformFromUrl(record?.url) || 'selection';
     }
-    return 'selection';
+    return platformFromUrl(record?.url) || 'selection';
   }
 
   function search(records, { query = '', platform = '', since = 0, until = 0, newestFirst = true } = {}) {

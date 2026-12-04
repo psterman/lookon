@@ -8,13 +8,8 @@ try {
   await import('fake-indexeddb/auto');
   loaded = true;
 } catch {
-  try {
-    await import('file:///C:/Users/pstem/AppData/Local/Temp/lookon-idb-test/node_modules/fake-indexeddb/auto/index.mjs');
-    loaded = true;
-  } catch {
-    console.log('test-saved-memory-idb: skip (no fake-indexeddb)');
-    process.exit(0);
-  }
+  console.log('test-saved-memory-idb: skip (no fake-indexeddb)');
+  process.exit(0);
 }
 void loaded;
 

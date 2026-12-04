@@ -23,7 +23,16 @@ assert.equal(platformFromUrl('https://chat.deepseek.com/a/chat/s/x'), 'deepseek'
 assert.equal(platformFromUrl('https://www.doubao.com/chat/x'), 'doubao');
 assert.equal(platformFromUrl('https://claude.ai/chat/x'), 'claude');
 assert.equal(platformFromUrl('https://chat.qwen.ai/c/x'), 'qwen');
+assert.equal(platformFromUrl('https://www.youtube.com/watch?v=x'), 'youtube');
+assert.equal(platformFromUrl('https://music.youtube.com/watch?v=x'), 'youtube');
+assert.equal(platformFromUrl('https://www.bilibili.com/video/BVxxxxx'), 'bilibili');
+assert.equal(platformFromUrl('https://live.bilibili.com/1'), 'bilibili');
+assert.equal(platformFromUrl('https://b23.tv/abc'), 'bilibili');
+assert.ok(LookonSavedCore.AGENT_PLATFORMS.includes('youtube'));
+assert.ok(LookonSavedCore.AGENT_PLATFORMS.includes('bilibili'));
 assert.equal(platformFromUrl('http://127.0.0.1:7890/'), null);
+assert.equal(resolvePlatform({ platform: 'youtube', url: 'https://www.youtube.com/watch?v=x' }), 'youtube');
+assert.equal(resolvePlatform({ platform: 'bilibili', url: 'https://www.bilibili.com/video/BVxxxxx' }), 'bilibili');
 assert.equal(
   resolvePlatform({ platform: 'selection', kind: 'pointer', url: 'https://yuanbao.tencent.com/chat/x' }),
   'yuanbao',
@@ -61,8 +70,8 @@ const dsRec = await makeRecord({
 });
 assert.equal(dsRec.platform, 'deepseek');
 assert.equal(dsRec.kind, 'pointer');
-assert.equal(LookonSavedStrings.zh.saved, '收藏');
-assert.equal(LookonSavedStrings.en.saved, 'Favorites');
+assert.equal(LookonSavedStrings.zh.saved, '对话');
+assert.equal(LookonSavedStrings.en.saved, 'Conversations');
 assert.ok(record.answer.length <= POINTER_QUOTE_MAX);
 assert.ok(record.question.length <= 500);
 assert.match(record.answer, /Rust/);
@@ -136,7 +145,8 @@ const selection = await makeRecord({
 assert.equal(selection.kind, 'text');
 assert.equal(selection.schemaVersion, 1);
 
-await assert.rejects(makeRecord({ ...raw, url: 'javascript:alert(1)' }));
+const badUrl = await makeRecord({ ...raw, url: 'javascript:alert(1)' });
+assert.equal(badUrl.url, '');
 await assert.rejects(makeRecord({ ...raw, answer: '' }));
 
 for (const [lang, strings] of Object.entries(LookonSavedStrings)) {

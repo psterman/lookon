@@ -49,10 +49,8 @@ const STORE_DROP_OPTIONAL = new Set(['http://*/*', '<all_urls>']);
 
 function walk(dir, out = []) {
   for (const name of readdirSync(dir)) {
-    if (name.startsWith('.') && name !== '_locales') {
-      if (SKIP_DIR.has(name)) continue;
-      if (name === '.' || name === '..') continue;
-    }
+    // Store zip: skip all dotfiles/dotdirs except chrome.i18n `_locales`.
+    if (name.startsWith('.') && name !== '_locales') continue;
     if (SKIP_DIR.has(name)) continue;
     const p = join(dir, name);
     const st = statSync(p);
