@@ -1,0 +1,50 @@
+{"convId":"c_redis","platform":"chatgpt","title":"Redis 持久化选型","messages":[{"role":"user","text":"Redis 持久化怎么选 RDB 还是 AOF"},{"role":"assistant","text":"RDB 是快照，AOF 是追加日志，可按可靠性需求选择"},{"role":"user","text":"那内存呢"},{"role":"assistant","text":"内存策略可用 maxmemory 与淘汰算法"}]}
+{"convId":"c_hallu","platform":"claude","title":"减少模型胡说","messages":[{"role":"user","text":"如何减少幻觉"},{"role":"assistant","text":"引用资料、降低温度、要求逐步核对事实"}]}
+{"convId":"c_rag","platform":"cursor","title":"检索增强生成入门","messages":[{"role":"user","text":"检索增强生成怎么落地"},{"role":"assistant","text":"先做文档切分与 embedding，再向量召回喂给模型"}]}
+{"convId":"c_cache","platform":"codex","title":"HTTP 缓存","messages":[{"role":"user","text":"浏览器 cache 控制头有哪些"},{"role":"assistant","text":"Cache-Control、ETag、Last-Modified"}]}
+{"convId":"c_embed","platform":"opencode","title":"向量嵌入","messages":[{"role":"user","text":"文本嵌入模型怎么选"},{"role":"assistant","text":"看语言支持与维度，常见 bge 与 embeddinggemma"}]}
+{"convId":"c_err","platform":"chatgpt","title":"Python 异常排查","messages":[{"role":"user","text":"python 出现异常怎么定位"},{"role":"assistant","text":"看 traceback，加日志，缩小复现路径"}]}
+{"convId":"c_prompt","platform":"claude","title":"提示词工程","messages":[{"role":"user","text":"怎么写更好的 prompt"},{"role":"assistant","text":"明确角色、约束输出格式、给示例"}]}
+{"convId":"c_stream","platform":"kimi","title":"流式输出","messages":[{"role":"user","text":"streaming 接口怎么接"},{"role":"assistant","text":"按 SSE 或 chunk 回调拼接 token"}]}
+{"convId":"c_ctx","platform":"gemini","title":"长上下文","messages":[{"role":"user","text":"上下文窗口不够怎么办"},{"role":"assistant","text":"摘要压缩、检索裁剪、分块对话"}]}
+{"convId":"c_finetune","platform":"cursor","title":"模型微调","messages":[{"role":"user","text":"要不要做微调"},{"role":"assistant","text":"多数场景 RAG 与好的提示词更划算"}]}
+{"convId":"c_token","platform":"marvis","title":"计费与令牌","messages":[{"role":"user","text":"token 消耗怎么估算"},{"role":"assistant","text":"按字符近似，中文通常更贵"}]}
+{"convId":"c_infer","platform":"workbuddy","title":"本地推理","messages":[{"role":"user","text":"本机推理速度慢"},{"role":"assistant","text":"量化、批处理、减少上下文长度"}]}
+{"convId":"c_noise","platform":"chatgpt","title":"无关天气闲聊","messages":[{"role":"user","text":"今天天气怎么样"},{"role":"assistant","text":"我无法实时查天气，建议看气象 App"}]}
+{"convId":"c_and_long","platform":"claude","title":"多词技术讨论","messages":[{"role":"user","text":"transformer translation 与 alignment"},{"role":"assistant","text":"讨论了 translation 与 alignment，未涉及量子"}]}
+{"convId":"c_follow2","platform":"codex","title":"Postgres 备份","messages":[{"role":"user","text":"Postgres 备份用 pg_dump 还是 WAL"},{"role":"assistant","text":"逻辑备份用 pg_dump，连续归档看 WAL"},{"role":"user","text":"那恢复呢"},{"role":"assistant","text":"按时间点恢复需要 base backup + WAL"}]}
+{"convId":"c_zh_en","platform":"cursor","title":"Agent 工具调用","messages":[{"role":"user","text":"function calling 和工具调用区别"},{"role":"assistant","text":"本质相近，协议与供应商封装不同"}]}
+{"convId":"c_bm25","platform":"opencode","title":"BM25 与倒排","messages":[{"role":"user","text":"BM25 比 TF-IDF 好在哪"},{"role":"assistant","text":"词频饱和与长度归一更稳"}]}
+{"convId":"c_privacy","platform":"chatgpt","title":"本机隐私","messages":[{"role":"user","text":"会话能不能不上传服务器"},{"role":"assistant","text":"本机索引与本地存储可避免同步正文"}]}
+{"convId":"c_export","platform":"claude","title":"批量导出","messages":[{"role":"user","text":"怎么导出全部对话为 Markdown"},{"role":"assistant","text":"可按会话打包 JSON 或 MD"}]}
+{"convId":"c_cross","platform":"gemini","title":"跨源对比","messages":[{"role":"user","text":"同一问题 ChatGPT 和 Claude 答案差在哪"},{"role":"assistant","text":"风格、拒答边界与工具能力不同"}]}
+{"convId":"c_kv_store","platform":"chatgpt","title":"键值存储选型","messages":[{"role":"user","text":"Redis 和 Memcached 怎么选"},{"role":"assistant","text":"Redis 数据结构更丰富，Memcached 更简单"},{"role":"user","text":"持久化呢"},{"role":"assistant","text":"Memcached 不持久化，Redis 可 RDB/AOF"}]}
+{"convId":"c_docker","platform":"claude","title":"容器化部署","messages":[{"role":"user","text":"Dockerfile 怎么写多阶段构建"},{"role":"assistant","text":"builder 阶段编译，runtime 只拷贝产物"}]}
+{"convId":"c_k8s","platform":"cursor","title":"Kubernetes 排错","messages":[{"role":"user","text":"Pod CrashLoopBackOff 怎么查"},{"role":"assistant","text":"看 events、logs、liveness 探针"}]}
+{"convId":"c_sql","platform":"codex","title":"SQL 优化","messages":[{"role":"user","text":"慢查询怎么优化"},{"role":"assistant","text":"加索引、避免全表扫描、看 explain"}]}
+{"convId":"c_auth","platform":"opencode","title":"认证授权","messages":[{"role":"user","text":"OAuth2 和 JWT 区别"},{"role":"assistant","text":"OAuth 是授权协议，JWT 是令牌格式"}]}
+{"convId":"c_css","platform":"gemini","title":"布局与响应式","messages":[{"role":"user","text":"flex 和 grid 何时用"},{"role":"assistant","text":"一维用 flex，二维用 grid"}]}
+{"convId":"c_ts","platform":"kimi","title":"TypeScript 类型","messages":[{"role":"user","text":"unknown 和 any 区别"},{"role":"assistant","text":"unknown 需收窄，any 关闭检查"}]}
+{"convId":"c_git","platform":"marvis","title":"Git 工作流","messages":[{"role":"user","text":"rebase 还是 merge"},{"role":"assistant","text":"本地整理用 rebase，共享分支谨慎"}]}
+{"convId":"c_obs","platform":"chatgpt","title":"可观测性","messages":[{"role":"user","text":"metrics logs traces 怎么配合"},{"role":"assistant","text":"黄金信号加链路追踪定位延迟"}]}
+{"convId":"c_queue","platform":"claude","title":"消息队列","messages":[{"role":"user","text":"Kafka 和 RabbitMQ 选型"},{"role":"assistant","text":"吞吐选 Kafka，复杂路由选 RabbitMQ"}]}
+{"convId":"c_mlops","platform":"cursor","title":"模型部署","messages":[{"role":"user","text":"ONNX 推理有什么好处"},{"role":"assistant","text":"跨框架导出，推理引擎可优化"}]}
+{"convId":"c_eval","platform":"codex","title":"评测集设计","messages":[{"role":"user","text":"怎么做离线评测"},{"role":"assistant","text":"固定查询与期望，算 recall mrr ndcg"}]}
+{"convId":"c_i18n","platform":"opencode","title":"国际化文案","messages":[{"role":"user","text":"中英文切换怎么做"},{"role":"assistant","text":"键值表分语言包，避免硬编码"}]}
+{"convId":"c_a11y","platform":"gemini","title":"无障碍","messages":[{"role":"user","text":"aria-label 什么时候用"},{"role":"assistant","text":"无可见文本的控件需要可读名称"}]}
+{"convId":"c_sec","platform":"kimi","title":"安全基础","messages":[{"role":"user","text":"XSS 怎么防"},{"role":"assistant","text":"转义输出、CSP、避免 innerHTML"}]}
+{"convId":"c_http2","platform":"marvis","title":"HTTP 协议","messages":[{"role":"user","text":"HTTP/2 multiplexing 是什么"},{"role":"assistant","text":"单连接并行多流，减少队头阻塞"}]}
+{"convId":"c_wasm","platform":"chatgpt","title":"WebAssembly","messages":[{"role":"user","text":"wasm 适合什么场景"},{"role":"assistant","text":"计算密集、跨语言库进浏览器"}]}
+{"convId":"c_debounce","platform":"claude","title":"前端性能","messages":[{"role":"user","text":"debounce 和 throttle 区别"},{"role":"assistant","text":"debounce 等停，throttle 限频"}]}
+{"convId":"c_lru","platform":"cursor","title":"缓存淘汰","messages":[{"role":"user","text":"LRU 怎么实现"},{"role":"assistant","text":"哈希表加双向链表 O(1)"}]}
+{"convId":"c_bloom","platform":"codex","title":"布隆过滤器","messages":[{"role":"user","text":"bloom filter 误判率"},{"role":"assistant","text":"可能假阳性，无假阴性"}]}
+{"convId":"c_zh_rag","platform":"opencode","title":"中文检索","messages":[{"role":"user","text":"中文分词对 BM25 影响"},{"role":"assistant","text":"字与词双轨可提升召回"}]}
+{"convId":"c_syn_hallu","platform":"gemini","title":"事实核对","messages":[{"role":"user","text":"怎样核对模型编造的引用"},{"role":"assistant","text":"要求原文出处并人工抽检"}]}
+{"convId":"c_agent_tool","platform":"kimi","title":"Agent 工具","messages":[{"role":"user","text":"tool use protocol 怎么设计"},{"role":"assistant","text":"JSON schema、超时与权限边界"}]}
+{"convId":"c_follow_db","platform":"marvis","title":"数据库迁移","messages":[{"role":"user","text":"怎么做零停机 migration"},{"role":"assistant","text":"先扩列再双写最后删旧列"},{"role":"user","text":"回滚呢"},{"role":"assistant","text":"保留向前兼容窗口再切回"}]}
+{"convId":"c_follow_net","platform":"chatgpt","title":"网络延迟","messages":[{"role":"user","text":"p99 延迟突然升高"},{"role":"assistant","text":"查 GC、锁竞争、下游超时"},{"role":"user","text":"怎么验证"},{"role":"assistant","text":"对比 flamegraph 与依赖 SLA"}]}
+{"convId":"c_and_miss2","platform":"claude","title":"量子计算入门","messages":[{"role":"user","text":"qubit superposition 基础"},{"role":"assistant","text":"叠加与测量，未提神经网络"}]}
+{"convId":"c_and_miss3","platform":"cursor","title":"图神经网络","messages":[{"role":"user","text":"GNN message passing"},{"role":"assistant","text":"邻居聚合，未提 kafka 吞吐"}]}
+{"convId":"c_cross_jp","platform":"codex","title":"日英术语","messages":[{"role":"user","text":"過学習 means overfitting"},{"role":"assistant","text":"过拟合：训练集好测集差"}]}
+{"convId":"c_cross_ko","platform":"opencode","title":"韩英术语","messages":[{"role":"user","text":"임베딩 is embedding"},{"role":"assistant","text":"向量嵌入表示文本语义"}]}
+{"convId":"c_session_agg","platform":"gemini","title":"会话摘要","messages":[{"role":"user","text":"如何做多轮对话摘要"},{"role":"assistant","text":"保留用户目标与决策点"},{"role":"user","text":"那引用呢"},{"role":"assistant","text":"摘要里挂消息 id"}]}

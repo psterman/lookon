@@ -13,11 +13,22 @@ function assert(cond, msg) {
 assert(/purgeChatsNamed/.test(core), 'purgeChatsNamed missing');
 assert(/scrubBlankLookonChats/.test(bg), 'scrub helper missing');
 assert(/loadPersistedKimiChatId\(\)/.test(bg), 'warm must only load persisted id');
-assert(
-  !/warmKimiSession[\s\S]{0,1200}ensureLookonChatId/.test(bg),
-  'warm must not ensureLookonChatId (creates blank chats)',
-);
+// warmKimiSession body must not mint chats; chatKimi.once() may call ensureLookonChatId after warm.
+{
+  const warmFn = bg.match(
+    /async function warmKimiSession\b[\s\S]*?\nasync function chatKimi\b/,
+  );
+  assert(warmFn, 'warmKimiSession block missing');
+  assert(
+    !/ensureLookonChatId/.test(warmFn[0]),
+    'warm must not ensureLookonChatId (creates blank chats)',
+  );
+}
 assert(/ensureLookonChatId\(warm\.accessToken/.test(bg), 'real chat still creates lazily');
+assert(
+  /chat_stream_empty/.test(bg),
+  'empty Kimi SSE should recreate chat like 404',
+);
 assert(!/KIMI_CHAT_TTL_MS/.test(bg), 'TTL recreate must stay gone');
 
 console.log('kimi chat reuse: acceptance markers passed');

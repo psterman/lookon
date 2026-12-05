@@ -273,9 +273,87 @@ export function promptFromMessages(messages) {
   return truncateBody(body);
 }
 
+/**
+ * Whether a Kimi stream/API error string looks like auth / session expiry.
+ * @param {unknown} msg
+ */
+export function isKimiAuthFailureMessage(msg) {
+  const s = String(msg || '');
+  return /401|403|unauth|unauthorized|not[_\s-]?login|not[_\s-]?logged|login[_\s-]?required|token|session|expired|凭证|登录|未登录|鉴权|过期/i.test(
+    s,
+  );
+}
+
+/**
+ * Best-effort human message from a Kimi SSE error object.
+ * @param {object} j
+ */
+export function kimiSseErrorMessage(j) {
+  if (!j || typeof j !== 'object') return 'kimi_stream_error';
+  const errObj = j.error && typeof j.error === 'object' ? j.error : null;
+  const candidates = [
+    typeof j.error === 'string' ? j.error : '',
+    errObj && errObj.message,
+    errObj && errObj.msg,
+    errObj && errObj.detail,
+    errObj && errObj.code,
+    j.message,
+    j.msg,
+    j.detail,
+    j.code,
+    j.reason,
+  ]
+    .map((x) => String(x || '').trim())
+    .filter(Boolean);
+  if (candidates.length) return candidates[0];
+  try {
+    const raw = JSON.stringify(j);
+    if (raw && raw !== '{}' && raw !== '{"event":"error"}') {
+      return raw.length > 160 ? `${raw.slice(0, 160)}…` : raw;
+    }
+  } catch {
+    /* ignore */
+  }
+  return 'kimi_stream_error';
+}
+
+/**
+ * Pull text / error / done from one Kimi SSE JSON object.
+ * Primary path: event===cmpl + text. Also surface event===error.
+ * @param {object} j
+ * @returns {{ text: string, error: string, done: boolean, authLikely: boolean }}
+ */
+export function parseKimiSseJson(j) {
+  if (!j || typeof j !== 'object') {
+    return { text: '', error: '', done: false, authLikely: false };
+  }
+  const ev = String(j.event || '');
+  if (ev === 'all_done' || ev === 'done') {
+    return { text: '', error: '', done: true, authLikely: false };
+  }
+  if (ev === 'error' || j.error != null) {
+    const error = kimiSseErrorMessage(j);
+    return {
+      text: '',
+      error,
+      done: true,
+      authLikely: isKimiAuthFailureMessage(error) || isKimiAuthFailureMessage(JSON.stringify(j)),
+    };
+  }
+  if (ev === 'cmpl' && typeof j.text === 'string') {
+    return { text: j.text, error: '', done: false, authLikely: false };
+  }
+  // Rare variants: plain text field without cmpl
+  if (!ev && typeof j.text === 'string' && j.text) {
+    return { text: j.text, error: '', done: false, authLikely: false };
+  }
+  return { text: '', error: '', done: false, authLikely: false };
+}
+
 /** Parse Kimi SSE JSON lines; event===cmpl carries incremental text. */
 export function accumulateSseText(raw) {
   let out = '';
+  let lastError = '';
   const chunks = String(raw || '').split(/\n+/);
   for (const line of chunks) {
     const s = line.trim();
@@ -283,20 +361,28 @@ export function accumulateSseText(raw) {
     const payload = s.slice(5).trim();
     if (!payload || payload === '[DONE]') continue;
     try {
-      const j = JSON.parse(payload);
-      if (j && j.event === 'cmpl' && typeof j.text === 'string') out += j.text;
+      const piece = parseKimiSseJson(JSON.parse(payload));
+      if (piece.text) out += piece.text;
+      if (piece.error) lastError = piece.error;
     } catch {
       /* ignore non-JSON keep-alives */
     }
   }
+  if (!out && lastError) {
+    const err = new Error(lastError);
+    err.code = isKimiAuthFailureMessage(lastError) ? 'not_logged_in' : 'kimi_stream_error';
+    if (err.code === 'not_logged_in') err.status = 401;
+    throw err;
+  }
   return out;
 }
 
-/** @returns {{ text: string, done: boolean }} */
+/** @returns {{ text: string, done: boolean, error: string, rest: string }} */
 export function consumeSseBuffer(buf) {
   let rest = String(buf || '');
   let text = '';
   let done = false;
+  let error = '';
   for (;;) {
     const nl = rest.indexOf('\n');
     if (nl < 0) break;
@@ -311,13 +397,18 @@ export function consumeSseBuffer(buf) {
       continue;
     }
     try {
-      const j = JSON.parse(payload);
-      if (j && j.event === 'cmpl' && typeof j.text === 'string') text += j.text;
+      const piece = parseKimiSseJson(JSON.parse(payload));
+      if (piece.text) text += piece.text;
+      if (piece.error) {
+        error = piece.error;
+        done = true;
+      }
+      if (piece.done) done = true;
     } catch {
       /* keep-alive */
     }
   }
-  return { text, rest, done };
+  return { text, rest, done, error };
 }
 
 export async function refreshAccessToken(refreshToken, fetchImpl = fetch) {
@@ -483,7 +574,9 @@ export async function streamCompletion(
     if (!onDelta || !res.body || typeof res.body.getReader !== 'function') {
       const raw = await res.text();
       const text = accumulateSseText(raw);
-      if (!text) throw new Error('chat_stream_empty');
+      if (!text) {
+        throw Object.assign(new Error('chat_stream_empty'), { code: 'chat_stream_empty' });
+      }
       return text;
     }
 
@@ -491,6 +584,8 @@ export async function streamCompletion(
     const dec = new TextDecoder();
     let buf = '';
     let out = '';
+    let streamError = '';
+    let authLikely = false;
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
@@ -501,6 +596,10 @@ export async function streamCompletion(
         out += step.text;
         onDelta(out);
       }
+      if (step.error) {
+        streamError = step.error;
+        if (isKimiAuthFailureMessage(step.error)) authLikely = true;
+      }
       if (step.done) break;
     }
     if (buf.trim()) {
@@ -509,8 +608,22 @@ export async function streamCompletion(
         out += step.text;
         onDelta(out);
       }
+      if (step.error) {
+        streamError = step.error;
+        if (isKimiAuthFailureMessage(step.error)) authLikely = true;
+      }
     }
-    if (!out) throw new Error('chat_stream_empty');
+    if (!out) {
+      if (streamError) {
+        const err = new Error(streamError);
+        err.code = authLikely || isKimiAuthFailureMessage(streamError)
+          ? 'not_logged_in'
+          : 'kimi_stream_error';
+        if (err.code === 'not_logged_in') err.status = 401;
+        throw err;
+      }
+      throw Object.assign(new Error('chat_stream_empty'), { code: 'chat_stream_empty' });
+    }
     return out;
   } catch (e) {
     if (

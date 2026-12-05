@@ -20,6 +20,8 @@ export const FAMILY_ORDER = [
   'qwen',
   'cursor',
   'codebuddy',
+  'opencode',
+  'orca',
   'perplexity',
   'kimi',
   'deepseek',
@@ -193,17 +195,20 @@ export const FAMILY_LOCAL_SOURCE_TYPES = {
   qwen: ['qwen'],
   cursor: ['cursor'],
   codebuddy: ['codebuddy'],
+  opencode: ['opencode'],
+  orca: ['orca'],
   custom: ['custom'],
 };
 
 /** Families that are local-only (no web auto-save surface). */
-export const LOCAL_ONLY_FAMILIES = new Set(['cursor', 'codebuddy', 'marvis']);
+export const LOCAL_ONLY_FAMILIES = new Set(['cursor', 'codebuddy', 'marvis', 'opencode', 'orca']);
 
 /**
  * Local-only families that no longer offer「连接电脑版」/ catalog entry in 添加 AI.
- * Existing linked folders still appear under「我的 Agent」and can sync/update.
+ * Empty — Cursor / CodeBuddy / Marvis are all addable again.
  */
-export const LOCAL_CONNECT_RETIRED = new Set(['cursor', 'codebuddy', 'marvis']);
+/** Local connect retired: Trae ModularData needs a process key Chrome cannot obtain. */
+export const LOCAL_CONNECT_RETIRED = new Set(['trae']);
 
 /**
  * Normalize a web-runtime status row.
@@ -304,6 +309,8 @@ export function familyOfPlatform(platform, isFamily) {
   if (!p) return '';
   if (p === 'codex') return 'chatgpt';
   if (p === 'doubao_agent') return 'doubao';
+  // Retired local connect (e.g. Trae) — keep family id so already-imported sessions still group.
+  if (LOCAL_CONNECT_RETIRED.has(p)) return p;
   if (typeof isFamily === 'function' && isFamily(p)) return p;
   if (WEB_AGENT_REGISTRY[p] || FAMILY_LOCAL_SOURCE_TYPES[p] || LOCAL_ONLY_FAMILIES.has(p)) {
     return p;
@@ -504,8 +511,7 @@ export function buildFamilySourcesView(input = {}) {
   };
 
   // Seed every known web + local-capable family into the catalog pool.
-  // Skip retired desktop-connect locals (Cursor / CodeBuddy) — they only appear
-  // when already linked or when sessions already exist (mine).
+  // LOCAL_CONNECT_RETIRED (if any) stay out of catalog until linked / have sessions.
   for (const id of Object.keys(WEB_AGENT_REGISTRY)) ensure(id);
   for (const id of Object.keys(FAMILY_LOCAL_SOURCE_TYPES)) {
     if (LOCAL_CONNECT_RETIRED.has(id)) continue;
@@ -590,7 +596,7 @@ export function buildFamilySourcesView(input = {}) {
   const catalog = all.filter((r) => {
     if (r.inMine) return false;
     if (r.family === 'custom' && !r.locals.length) return false;
-    // Cursor / CodeBuddy: no「连接电脑版」entry in 添加 AI.
+    // Retired local-only families: no「连接电脑版」entry in 添加 AI.
     if (LOCAL_CONNECT_RETIRED.has(r.family) && !r.web) return false;
     return !!(r.web || localTypesForFamily(r.family).length);
   });
@@ -599,10 +605,70 @@ export function buildFamilySourcesView(input = {}) {
 }
 
 /**
+ * Format sync lastResult counters for agent cards.
+ * @param {object|null|undefined} lastResult
+ * @param {(key: string) => string} tr
+ * @param {{ fillTpl?: (tpl: string, vars: object) => string }} [opts]
+ */
+export function formatLastResultSummary(lastResult, tr, opts = {}) {
+  const r = lastResult && typeof lastResult === 'object' ? lastResult : null;
+  if (!r) return '';
+  const fill =
+    typeof opts.fillTpl === 'function'
+      ? opts.fillTpl
+      : (tpl, vars) => {
+          let s = String(tpl || '');
+          for (const [k, v] of Object.entries(vars || {})) {
+            s = s.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v));
+          }
+          return s;
+        };
+  const parts = [];
+  const added = Number(r.addedSessions) || 0;
+  const updated = Number(r.updatedSessions) || 0;
+  const failed = Number(r.failedFiles) || 0;
+  const skipped = Number(r.skippedUnchanged) || 0;
+  if (added > 0) {
+    parts.push(
+      fill(tr('agentSyncAdded') || '新增 {n}', { n: String(added) }),
+    );
+  }
+  if (updated > 0) {
+    parts.push(
+      fill(tr('agentSyncUpdated') || '更新 {n}', { n: String(updated) }),
+    );
+  }
+  if (failed > 0) {
+    parts.push(
+      fill(tr('agentSyncFailed') || '{n} 个失败', { n: String(failed) }),
+    );
+  }
+  if (skipped > 0 && !added && !updated) {
+    parts.push(tr('agentSyncUnchanged') || '无变化');
+  }
+  const consistency = String(r.consistency || '');
+  if (consistency === 'wal-fallback' || r.fellBackMainOnly) {
+    parts.push(tr('agentSyncWalFallback') || 'WAL 回退（可能不完整）');
+  } else if (consistency === 'main-only' && r.hasWal === false) {
+    parts.push(tr('agentSyncMainOnly') || '仅主库');
+  }
+  const completeness = String(r.completeness || '');
+  if (completeness === 'partial') {
+    parts.push(tr('agentSyncPartial') || '部分完整');
+  } else if (completeness === 'visible_only') {
+    parts.push(tr('agentSyncVisibleOnly') || '可见快照');
+  }
+  if (r.error) {
+    parts.push(String(r.error).slice(0, 80));
+  }
+  return parts.filter(Boolean).join(' · ');
+}
+
+/**
  * Resolve user-facing summary text from summarizeAgentState result.
  * @param {ReturnType<typeof summarizeAgentState>} summary
  * @param {(key: string) => string} tr
- * @param {{ formatAgo?: (ts: number) => string }} [opts]
+ * @param {{ formatAgo?: (ts: number) => string, lastResult?: object|null, fillTpl?: Function }} [opts]
  */
 export function formatAgentSummaryText(summary, tr, opts = {}) {
   const lines = [];
@@ -632,6 +698,8 @@ export function formatAgentSummaryText(summary, tr, opts = {}) {
     const tpl = tr('agentSummaryLastUpdate') || '最近更新 {ago}';
     lines.push(tpl.replace('{ago}', ago));
   }
+  const resultLine = formatLastResultSummary(opts.lastResult, tr, { fillTpl: opts.fillTpl });
+  if (resultLine) lines.push(resultLine);
   return lines.filter(Boolean).join(' · ');
 }
 
@@ -666,6 +734,7 @@ const api = {
   summarizeAgentState,
   buildFamilySourcesView,
   formatAgentSummaryText,
+  formatLastResultSummary,
   primaryActionLabel,
 };
 

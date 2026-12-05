@@ -18,6 +18,25 @@ import {
   AUTO_FOLLOW_CONSENT_V2_KEY,
   resolveAutoFollowPref,
 } from '../shared/auto-follow-pref.js';
+import { resolveStorageBadge } from '../saved/saved-memory-ux.js';
+import { buildRequestPrivacy, defaultProviderLabel } from '../privacy/request-privacy.js';
+import {
+  makePrivacyT,
+  privacyChipText,
+  privacyDetailRows,
+  privacyConfirmSummary,
+} from '../privacy/privacy-copy.js';
+import {
+  loadPrivacyAcks,
+  rememberPrivacyFromState,
+  clearPrivacyAcks,
+  bumpPrivacyMetric,
+  shouldConfirm as shouldConfirmWithAck,
+} from '../privacy/privacy-state.js';
+import {
+  isFallbackRequiresConfirmation,
+  parseFallbackPayload,
+} from '../privacy/privacy-fallback.js';
 import {
   getUiLang,
   loadUiLang,
@@ -383,9 +402,15 @@ const sheetManage = document.getElementById('sheetManage');
 const sheetPrefs = document.getElementById('sheetPrefs');
 const sheetHistory = document.getElementById('sheetHistory');
 const sheetSilent = document.getElementById('sheetSilent');
+const sheetPrivacyConfirm = document.getElementById('sheetPrivacyConfirm');
+const sheetPrivacyFallback = document.getElementById('sheetPrivacyFallback');
 const sheetNetOnboard = document.getElementById('sheetNetOnboard');
 const sheetFabOnboard = document.getElementById('sheetFabOnboard');
 const sheetWelcome = document.getElementById('sheetWelcome');
+/** @type {object|null} privacy state for the in-flight ask() */
+let activeRequestPrivacy = null;
+/** Last successfully used provider — detects local→cloud switches. */
+let prevPrivacyProviderId = '';
 const FAB_ONBOARD_KEY = 'lookon_fab_onboarded';
 /** 引导卡：悬浮球 / AI目录 分两屏轮播（无标签页）。 */
 function bootFabOnboardDemo() {
@@ -3213,7 +3238,9 @@ function laneDisplayName(providerId) {
 function friendlyLaneError(msg, providerId) {
   const m = String(msg || '').trim();
   const lane = laneDisplayName(providerId);
-  const codeMatch = m.match(/openai_chat_\d{3}|openai_chat_[a-z_]+|chat_stream_timeout/i);
+  const codeMatch = m.match(
+    /openai_chat_\d{3}|openai_chat_[a-z_]+|chat_stream_timeout|chat_stream_empty|kimi_stream_error/i,
+  );
   const code = codeMatch ? codeMatch[0] : '';
   let tip = '';
   if (/openai_chat_429|\b429\b/i.test(m)) {
@@ -3222,7 +3249,7 @@ function friendlyLaneError(msg, providerId) {
     tip = t('laneErrQuota', { lane });
   } else if (/openai_chat_401|openai_chat_403|\b401\b|\b403\b/i.test(m)) {
     tip = t('laneErrAuth', { lane });
-  } else if (/openai_chat_empty/i.test(m)) {
+  } else if (/openai_chat_empty|chat_stream_empty|kimi_stream_error/i.test(m)) {
     tip = t('laneErrEmpty', { lane });
   } else if (/openai_chat_timeout|chat_stream_timeout/i.test(m)) {
     tip = t('laneErrTimeout', { lane });
@@ -4713,6 +4740,34 @@ function paintFollowPrefs() {
   paintChatPrefs();
   paintTtsVoiceSelect();
   paintBoostMaster();
+  paintPrivacyAckClearStatus().catch(() => {});
+}
+
+async function paintPrivacyAckClearStatus() {
+  const el = document.getElementById('privacyAckClearStatus');
+  const btn = document.getElementById('btnPrivacyAckClear');
+  if (!el) return;
+  const acks = await loadPrivacyAcks();
+  const keys = Object.keys(acks || {});
+  if (!keys.length) {
+    el.setAttribute('data-i18n', 'privacyAckClearEmpty');
+    el.textContent = t('privacyAckClearEmpty');
+    if (btn) btn.disabled = true;
+    return;
+  }
+  el.removeAttribute('data-i18n');
+  const modes = [];
+  if (acks['mode:cloud']) modes.push(t('privacyDetailModeCloud'));
+  if (acks['mode:public']) modes.push(t('privacyDetailModePublic'));
+  for (const k of keys) {
+    if (k === 'mode:cloud' || k === 'mode:public' || k === 'mode:local') continue;
+    modes.push(k);
+  }
+  const sep = t('privacyAckClearModeSep') || '、';
+  el.textContent = t('privacyAckClearStatus', {
+    modes: (modes.length ? modes : keys).join(sep),
+  });
+  if (btn) btn.disabled = false;
 }
 
 function fabCmdLabel(id, labelHint) {
@@ -8941,6 +8996,140 @@ function bindHistTimePop() {
   });
 }
 
+function privacyTr() {
+  return makePrivacyT(t, getUiLang() === 'zh' || getUiLang() === 'zh-TW' ? 'zh' : 'en');
+}
+
+function attachPrivacyChip(wrap, privacy, outcome = 'ok') {
+  if (!wrap || !privacy) return;
+  wrap.querySelectorAll('.privacy-chip').forEach((el) => el.remove());
+  const tr = privacyTr();
+  const mode = String(privacy.processingMode || 'unknown');
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = `privacy-chip is-${mode === 'local' || mode === 'cloud' || mode === 'public' ? mode : 'unknown'}`;
+  btn.setAttribute('aria-expanded', 'false');
+  const detailId = `privacyDetail_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  btn.setAttribute('aria-controls', detailId);
+  const line = document.createElement('span');
+  line.className = 'privacy-chip-line';
+  const dot = document.createElement('span');
+  dot.className = 'privacy-chip-dot';
+  dot.setAttribute('aria-hidden', 'true');
+  const textEl = document.createElement('span');
+  textEl.className = 'privacy-chip-text';
+  textEl.textContent = privacyChipText(privacy, tr, outcome);
+  line.append(dot, textEl);
+  btn.appendChild(line);
+
+  const detail = document.createElement('div');
+  detail.className = 'privacy-chip-detail';
+  detail.id = detailId;
+  detail.hidden = true;
+  detail.setAttribute('aria-describedby', detailId);
+  const dl = document.createElement('dl');
+  for (const row of privacyDetailRows(privacy, tr)) {
+    const dt = document.createElement('dt');
+    dt.textContent = row.label;
+    const dd = document.createElement('dd');
+    dd.textContent = row.value;
+    dl.append(dt, dd);
+  }
+  detail.appendChild(dl);
+  const policy = document.createElement('a');
+  policy.className = 'privacy-chip-policy';
+  policy.href = 'https://www.onetone.app/lookon-privacy.html';
+  policy.target = '_blank';
+  policy.rel = 'noopener noreferrer';
+  policy.textContent = tr('privacyDetailPolicy');
+  detail.appendChild(policy);
+
+  btn.addEventListener('click', () => {
+    const open = detail.hidden;
+    detail.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) bumpPrivacyMetric('detailExpand').catch(() => {});
+  });
+
+  const bubble = wrap.querySelector('.msg');
+  if (bubble) wrap.insertBefore(btn, bubble);
+  else wrap.insertBefore(btn, wrap.firstChild);
+  wrap.appendChild(detail);
+}
+
+/**
+ * First-time privacy confirm sheet.
+ * @returns {Promise<{ continue: boolean, remember: boolean }>}
+ */
+function openPrivacyConfirmSheet(privacy) {
+  return new Promise((resolve) => {
+    const sheet = sheetPrivacyConfirm;
+    if (!sheet) {
+      resolve({ continue: true, remember: true });
+      return;
+    }
+    const tr = privacyTr();
+    const sum = privacyConfirmSummary(privacy, tr);
+    const title = document.getElementById('privacyConfirmTitle');
+    const sub = document.getElementById('privacyConfirmSub');
+    const lineEl = document.getElementById('privacyConfirmLine');
+    const rememberEl = document.getElementById('privacyConfirmRemember');
+    if (title) title.textContent = tr('privacyConfirmTitle');
+    if (sub) sub.textContent = tr('privacyConfirmSub');
+    if (lineEl) lineEl.textContent = sum.line;
+    // Default remember on — one calm confirm, then stay out of the way.
+    if (rememberEl) rememberEl.checked = true;
+    const done = (cont) => {
+      const remember = rememberEl ? !!rememberEl.checked : true;
+      closeSheet(sheet);
+      btnCancel?.removeEventListener('click', onCancel);
+      btnContinue?.removeEventListener('click', onContinue);
+      resolve({ continue: cont, remember });
+    };
+    const onCancel = () => done(false);
+    const onContinue = () => done(true);
+    const btnCancel = document.getElementById('btnPrivacyCancel');
+    const btnContinue = document.getElementById('btnPrivacyContinue');
+    btnCancel?.addEventListener('click', onCancel);
+    btnContinue?.addEventListener('click', onContinue);
+    openSheet(sheet);
+  });
+}
+
+/**
+ * Public failover confirm (panel gate — no silent pollinations hop).
+ * @returns {Promise<boolean>}
+ */
+function openPrivacyFallbackSheet(payload) {
+  return new Promise((resolve) => {
+    const sheet = sheetPrivacyFallback;
+    if (!sheet) {
+      resolve(false);
+      return;
+    }
+    const tr = privacyTr();
+    const fromLabel = defaultProviderLabel(payload.requestedProviderId);
+    const toLabel = defaultProviderLabel(payload.fallbackProviderId);
+    const body = document.getElementById('privacyFallbackBody');
+    if (body) {
+      body.textContent = tr('privacyFallbackBody', { from: fromLabel, to: toLabel });
+    }
+    const done = (cont) => {
+      closeSheet(sheet);
+      btnCancel?.removeEventListener('click', onCancel);
+      btnContinue?.removeEventListener('click', onContinue);
+      resolve(cont);
+    };
+    const onCancel = () => done(false);
+    const onContinue = () => done(true);
+    const btnCancel = document.getElementById('btnPrivacyFallbackCancel');
+    const btnContinue = document.getElementById('btnPrivacyFallbackContinue');
+    btnCancel?.addEventListener('click', onCancel);
+    btnContinue?.addEventListener('click', onContinue);
+    openSheet(sheet);
+  });
+}
+
 function finishStreamBubble(finalText) {
   clearStreamIdleWatch();
   if (thinkTimer) {
@@ -8949,13 +9138,23 @@ function finishStreamBubble(finalText) {
   }
   const empty = t('emptyReply');
   const text = String(finalText || '').trim() || empty;
+  let wrapRef = null;
   if (streamBubble) {
+    wrapRef = streamBubble.wrap;
     streamBubble.bubble.classList.remove('is-thinking', 'is-streaming');
     fillMsgBubble(streamBubble.bubble, text, 'assistant', false);
     bindMsgActions(streamBubble.wrap, 'assistant', text);
     streamBubble = null;
   } else {
-    addChat(text, 'assistant');
+    wrapRef = addChat(text, 'assistant');
+  }
+  if (activeRequestPrivacy && wrapRef) {
+    attachPrivacyChip(wrapRef, activeRequestPrivacy, 'ok');
+    bumpPrivacyMetric('completes', {
+      requestedProviderId: activeRequestPrivacy.requestedProviderId,
+      actualProviderId: activeRequestPrivacy.actualProviderId,
+    }).catch(() => {});
+    prevPrivacyProviderId = String(activeRequestPrivacy.actualProviderId || '');
   }
   activeStreamToken = '';
   paintLogNav();
@@ -9116,6 +9315,59 @@ async function ask(question, opts) {
     }
   }
 
+  // Privacy gate must run before setBusy, session persistence and network dispatch.
+  const requestedProviderId = String((providerEl && providerEl.value) || '').trim();
+  const providerLabel =
+    (lastStatus?.providers || []).find((p) => p.id === requestedProviderId)?.shortLabel ||
+    (lastStatus?.providers || []).find((p) => p.id === requestedProviderId)?.label ||
+    defaultProviderLabel(requestedProviderId);
+  const storageBadge = resolveStorageBadge({
+    vaultSyncStatus: opts.vaultSyncStatus,
+    vaultSyncProbeFailed: !!opts.vaultSyncProbeFailed,
+  });
+  let privacy = buildRequestPrivacy({
+    providerId: requestedProviderId,
+    requestedProviderId,
+    actualProviderId: requestedProviderId,
+    providerLabel,
+    prevProviderId: prevPrivacyProviderId || opts.prevProviderId,
+    selectionText,
+    groundPage,
+    freeAsk,
+    transcript: !!(opts.biliTranscript || opts.ytTranscript || opts.openvidTranscript),
+    biliTranscript: !!opts.biliTranscript,
+    ytTranscript: !!opts.ytTranscript,
+    openvidTranscript: !!opts.openvidTranscript,
+    quoteFiles,
+    quoteTabs,
+    fromMemory: !!opts.fromMemory,
+    historyQuote: !!opts.historyQuote,
+    images: quoteImages,
+    portalBridge: !!opts.portalBridge,
+    sentToLookonServer: !!opts.sentToLookonServer || !!opts.portalBridge,
+    storageBadge,
+    isAuto: !!opts.auto,
+    autoFollowConsented: !!autoFollowEnabled,
+    isPublicFallback: !!opts.allowPublicFallback,
+  });
+  await bumpPrivacyMetric('attempts').catch(() => {});
+  if (!opts.auto && !opts.skipPrivacyConfirm && !opts.allowPublicFallback) {
+    const acks = await loadPrivacyAcks();
+    if (shouldConfirmWithAck(privacy, acks, { isAuto: false })) {
+      await bumpPrivacyMetric('confirmShown').catch(() => {});
+      const decision = await openPrivacyConfirmSheet(privacy);
+      if (!decision.continue) {
+        await bumpPrivacyMetric('confirmCancel', { cancelReason: 'user' }).catch(() => {});
+        note(t('privacyCancelled') || privacyTr()('privacyCancelled'), 'sys');
+        activeRequestPrivacy = null;
+        return;
+      }
+      await bumpPrivacyMetric('confirmContinue').catch(() => {});
+      if (decision.remember) await rememberPrivacyFromState(privacy).catch(() => {});
+    }
+  }
+  activeRequestPrivacy = privacy;
+
   setBusy(true);
   btnSend.classList.add('is-sending');
   const label =
@@ -9134,6 +9386,66 @@ async function ask(question, opts) {
   startThinkBubble(!!opts.auto);
   const streamToken = `s_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   activeStreamToken = streamToken;
+
+  const rebuildPrivacyForProvider = (providerId, extra = {}) => {
+    const id = String(providerId || '').trim();
+    const label =
+      (lastStatus?.providers || []).find((p) => p.id === id)?.shortLabel ||
+      (lastStatus?.providers || []).find((p) => p.id === id)?.label ||
+      defaultProviderLabel(id);
+    return buildRequestPrivacy({
+      providerId: id,
+      requestedProviderId: extra.requestedProviderId || requestedProviderId,
+      actualProviderId: id,
+      providerLabel: label,
+      prevProviderId: prevPrivacyProviderId,
+      selectionText,
+      groundPage,
+      freeAsk,
+      transcript: !!(opts.biliTranscript || opts.ytTranscript || opts.openvidTranscript),
+      biliTranscript: !!opts.biliTranscript,
+      ytTranscript: !!opts.ytTranscript,
+      openvidTranscript: !!opts.openvidTranscript,
+      quoteFiles,
+      quoteTabs,
+      fromMemory: !!opts.fromMemory,
+      historyQuote: !!opts.historyQuote,
+      images: quoteImages,
+      portalBridge: !!opts.portalBridge,
+      sentToLookonServer: !!opts.sentToLookonServer || !!opts.portalBridge,
+      storageBadge,
+      isAuto: !!opts.auto,
+      autoFollowConsented: !!autoFollowEnabled,
+      isPublicFallback: !!extra.isPublicFallback,
+    });
+  };
+
+  /** Sidebar AI chat with public-failover panel confirmation. */
+  const dispatchChat = async (payload) => {
+    let res = await send('chat', payload);
+    if (!isFallbackRequiresConfirmation(res)) return res;
+    const fb = parseFallbackPayload(res);
+    await bumpPrivacyMetric('fallbackShown').catch(() => {});
+    const ok = await openPrivacyFallbackSheet(fb);
+    if (!ok) {
+      await bumpPrivacyMetric('fallbackCancel', { cancelReason: 'fallback_denied' }).catch(() => {});
+      throw Object.assign(new Error('privacy_fallback_cancelled'), {
+        code: 'privacy_fallback_cancelled',
+      });
+    }
+    await bumpPrivacyMetric('fallbackContinue').catch(() => {});
+    privacy = rebuildPrivacyForProvider(fb.fallbackProviderId, {
+      requestedProviderId: fb.requestedProviderId || requestedProviderId,
+      isPublicFallback: true,
+    });
+    activeRequestPrivacy = privacy;
+    return send('chat', {
+      ...payload,
+      providerId: fb.fallbackProviderId,
+      allowPublicFallback: true,
+    });
+  };
+
   try {
     let pageTitle = '';
     let pageUrl = '';
@@ -9325,7 +9637,7 @@ async function ask(question, opts) {
           quoteImages.map((_, i) => ({ name: t('mentionImageChip') || `图片${i + 1}` }))
         );
       }
-      const res = await send('chat', {
+      const res = await dispatchChat({
         messages: [{ role: 'user', content }],
         title: pageTitle,
         text: '',
@@ -9335,12 +9647,19 @@ async function ask(question, opts) {
         uiLang: getUiLang(),
         freeAsk: true,
         streamToken,
+        allowPublicFallback: !!opts.allowPublicFallback,
       });
       if (opts.auto && !autoGenStillCurrent()) return;
-      if (!res.ok) throw new Error(res.error || 'chat_failed');
+      if (!res.ok) {
+        const err = new Error(res.error || 'chat_failed');
+        if (res.code) err.code = res.code;
+        if (res.requestedProviderId) err.requestedProviderId = res.requestedProviderId;
+        if (res.fallbackProviderId) err.fallbackProviderId = res.fallbackProviderId;
+        throw err;
+      }
       answer = res.answer;
     } else {
-      const res = await send('chat', {
+      const res = await dispatchChat({
         title: pageTitle,
         text: pageText,
         question: freeAsk ? question : question || '__summarize__',
@@ -9349,9 +9668,16 @@ async function ask(question, opts) {
         uiLang: getUiLang(),
         freeAsk,
         streamToken,
+        allowPublicFallback: !!opts.allowPublicFallback,
       });
       if (opts.auto && !autoGenStillCurrent()) return;
-      if (!res.ok) throw new Error(res.error || 'chat_failed');
+      if (!res.ok) {
+        const err = new Error(res.error || 'chat_failed');
+        if (res.code) err.code = res.code;
+        if (res.requestedProviderId) err.requestedProviderId = res.requestedProviderId;
+        if (res.fallbackProviderId) err.fallbackProviderId = res.fallbackProviderId;
+        throw err;
+      }
       answer = res.answer;
     }
     if (myAskGen !== askGen) return;
@@ -9406,6 +9732,32 @@ async function ask(question, opts) {
     if (myAskGen !== askGen) return;
     if (opts.auto && !autoGenStillCurrent()) return;
     const msg = String(e && e.message ? e.message : e);
+    if (
+      msg === 'privacy_fallback_cancelled' ||
+      (e && e.code === 'privacy_fallback_cancelled')
+    ) {
+      if (streamBubble) {
+        clearStreamIdleWatch();
+        if (thinkTimer) {
+          clearInterval(thinkTimer);
+          thinkTimer = 0;
+        }
+        streamBubble.bubble.classList.remove('is-thinking', 'is-streaming');
+        fillMsgBubble(
+          streamBubble.bubble,
+          t('privacyCancelled') || privacyTr()('privacyCancelled'),
+          'assistant',
+          false,
+        );
+        if (activeRequestPrivacy) {
+          attachPrivacyChip(streamBubble.wrap, activeRequestPrivacy, 'cancelled');
+        }
+        streamBubble = null;
+        activeStreamToken = '';
+      }
+      note(t('privacyCancelled') || privacyTr()('privacyCancelled'), 'sys');
+      return;
+    }
     if (msg === 'chat_aborted' || (e && e.code === 'chat_aborted')) {
       const partial =
         streamBubble && streamBubble.gotText
@@ -9430,6 +9782,24 @@ async function ask(question, opts) {
           partial,
         });
       }
+    } else if (streamBubble) {
+      clearStreamIdleWatch();
+      if (thinkTimer) {
+        clearInterval(thinkTimer);
+        thinkTimer = 0;
+      }
+      streamBubble.bubble.classList.remove('is-thinking', 'is-streaming');
+      fillMsgBubble(
+        streamBubble.bubble,
+        t('privacyOutcomeFailed') || privacyTr()('privacyOutcomeFailed'),
+        'assistant',
+        false,
+      );
+      if (activeRequestPrivacy) {
+        attachPrivacyChip(streamBubble.wrap, activeRequestPrivacy, 'failed');
+      }
+      streamBubble = null;
+      activeStreamToken = '';
     } else {
       dropStreamBubble();
     }
@@ -11146,6 +11516,20 @@ if (chkPublicFailover) {
     publicFailover = !!chkPublicFailover.checked;
     await chrome.storage.local.set({ [PUBLIC_FAILOVER_KEY]: publicFailover });
     toast(publicFailover ? t('failoverOnToast') : t('failoverOffToast'));
+  });
+}
+const btnPrivacyAckClear = document.getElementById('btnPrivacyAckClear');
+if (btnPrivacyAckClear) {
+  btnPrivacyAckClear.addEventListener('click', async () => {
+    btnPrivacyAckClear.disabled = true;
+    try {
+      const n = await clearPrivacyAcks();
+      toast(n > 0 ? t('privacyAckClearToast') : t('privacyAckClearEmptyToast'));
+      await paintPrivacyAckClearStatus();
+    } catch (e) {
+      note(String((e && e.message) || e), 'err');
+      await paintPrivacyAckClearStatus();
+    }
   });
 }
 async function finishHostAccessAndRetry(access) {

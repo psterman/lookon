@@ -88,7 +88,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 | 侧栏解读当前页 | 开（先开通通道） |
 | 划词工具栏 / 页面悬浮球 | 关 |
 | 对话页 AI 目录、会话记忆与收藏 | 侧栏「会话记忆」；网页自动入库可关 |
-| 本机 Agent 文件夹（Codex / Claude Code / WorkBuddy / DSH / MiniMax / Qwen 等） | 你主动连接 |
+| 本机 Agent 文件夹（Codex / Claude Code / WorkBuddy / DSH / MiniMax / Qwen / Cursor / OpenCode / Marvis / Orca 等） | 你主动连接 |
 | B 站 / YouTube / TED / Khan 字幕学习轨 | 在支持的视频页可用 |
 | 跟随解读、过目站联动、Jina 抽文、公共通道备用 | 关 |
 
@@ -105,9 +105,10 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 ### 隐私要点
 
 - **无自建解读服务器、无统计埋点**：扩展不把 AI 解读用的页面正文发给开发者做广告或画像。
-- **会话记忆 / 收藏默认本机保存**：IndexedDB 与你授权的本机 Agent 目录，不同步到过目服务器；卸载或清站点数据可能丢失，请先导出。「本机保存」指过目侧存储位置，不等于内容从未离开设备。
+- **会话记忆 / 收藏默认本机保存**：IndexedDB 与你授权的本机 Agent 目录，不同步到过目服务器；卸载或清站点数据可能丢失，请先导出。「本机保存」指过目侧存储位置，不等于内容从未离开设备。Orca `agent-session-journal.db` 为只读本地导入（从不写入 lease／record_json）；无该库时仍可用 Claude／Codex／OpenCode 源。
 - **你主动才出站**：总结、追问、跟随解读（默认关）时，正文与提示只发往**你选定的**第三方通道；本机 Gemini 在设备上推理。
 - **增强项默认关**：划词工具栏、悬浮球、跟随解读、Jina、公共备用、过目站联动等需你手动开启并确认。
+- **请求级透明**：侧栏回答旁显示通道／内容范围／本机存储标签；高风险组合首次确认；公共备用失败回落需再次确认（不静默切换）。
 - **完整政策**：[lookon-privacy.html](https://www.onetone.app/lookon-privacy.html) · [docs/lookon-privacy.md](./docs/lookon-privacy.md)
 
 源码按域放在 `src/`（`page` / `saved` / `video` / `providers` / `i18n` / `ui` / `shared`）；根目录只留 `manifest`、`background.js` 与 HTML 入口。贡献见 [CONTRIBUTING.md](./CONTRIBUTING.md)；漏洞见 [SECURITY.md](./SECURITY.md)。

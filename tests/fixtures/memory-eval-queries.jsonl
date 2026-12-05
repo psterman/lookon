@@ -1,0 +1,68 @@
+{"q":"怎么让模型不乱编","expect":["c_hallu"],"type":"synonym","lang":"zh"}
+{"q":"幻觉","expect":["c_hallu"],"type":"synonym","lang":"zh"}
+{"q":"RAG","expect":["c_rag"],"type":"crosslang","lang":"en"}
+{"q":"embedding","expect":["c_embed","c_rag"],"type":"crosslang","lang":"en"}
+{"q":"那内存呢","expect":["c_redis"],"type":"followup","needConv":"c_redis","lang":"zh"}
+{"q":"Redis 内存","expect":["c_redis"],"type":"followup","lang":"zh"}
+{"q":"那恢复呢","expect":["c_follow2"],"type":"followup","needConv":"c_follow2","lang":"zh"}
+{"q":"缓存 控制","expect":["c_cache"],"type":"synonym","lang":"zh"}
+{"q":"cache headers","expect":["c_cache"],"type":"literal","lang":"en"}
+{"q":"python 报错","expect":["c_err"],"type":"synonym","lang":"zh"}
+{"q":"提示词","expect":["c_prompt"],"type":"synonym","lang":"zh"}
+{"q":"prompt engineering","expect":["c_prompt"],"type":"crosslang","lang":"en"}
+{"q":"流式输出 SSE","expect":["c_stream"],"type":"literal","lang":"zh"}
+{"q":"streaming token","expect":["c_stream"],"type":"literal","lang":"en"}
+{"q":"上下文不够","expect":["c_ctx"],"type":"literal","lang":"zh"}
+{"q":"微调 还是 RAG","expect":["c_finetune","c_rag"],"type":"literal","lang":"zh"}
+{"q":"token 消耗","expect":["c_token"],"type":"literal","lang":"zh"}
+{"q":"本机推理 量化","expect":["c_infer"],"type":"literal","lang":"zh"}
+{"q":"transformer quantum","expect":[],"type":"and_miss","lang":"en"}
+{"q":"transformer translation","expect":["c_and_long"],"type":"literal","lang":"en"}
+{"q":"不上传服务器","expect":["c_privacy"],"type":"literal","lang":"zh"}
+{"q":"导出 Markdown","expect":["c_export"],"type":"literal","lang":"zh"}
+{"q":"跨源对比 ChatGPT Claude","expect":["c_cross"],"type":"literal","lang":"zh"}
+{"q":"BM25 倒排","expect":["c_bm25"],"type":"literal","lang":"zh"}
+{"q":"function calling 工具调用","expect":["c_zh_en"],"type":"literal","lang":"zh"}
+{"q":"天气","expect":["c_noise"],"type":"literal","lang":"zh"}
+{"q":"检索增强","expect":["c_rag"],"type":"literal","lang":"zh"}
+{"q":"嵌入 模型","expect":["c_embed"],"type":"synonym","lang":"zh"}
+{"q":"RDB AOF","expect":["c_redis"],"type":"literal","lang":"en"}
+{"q":"maxmemory 淘汰","expect":["c_redis"],"type":"literal","lang":"zh"}
+{"q":"overfitting","expect":["c_cross_jp"],"type":"crosslang","lang":"en"}
+{"q":"過学習","expect":["c_cross_jp"],"type":"crosslang","lang":"ja"}
+{"q":"임베딩","expect":["c_cross_ko"],"type":"crosslang","lang":"ko"}
+{"q":"ONNX inference","expect":["c_mlops"],"type":"crosslang","lang":"en"}
+{"q":"CrashLoopBackOff","expect":["c_k8s"],"type":"crosslang","lang":"en"}
+{"q":"multiplexing","expect":["c_http2"],"type":"crosslang","lang":"en"}
+{"q":"function calling","expect":["c_zh_en","c_agent_tool"],"type":"crosslang","lang":"en"}
+{"q":"持久化呢","expect":["c_kv_store"],"type":"followup","needConv":"c_kv_store","lang":"zh"}
+{"q":"回滚呢","expect":["c_follow_db"],"type":"followup","needConv":"c_follow_db","lang":"zh"}
+{"q":"怎么验证","expect":["c_follow_net"],"type":"followup","needConv":"c_follow_net","lang":"zh"}
+{"q":"那引用呢","expect":["c_session_agg"],"type":"followup","needConv":"c_session_agg","lang":"zh"}
+{"q":"零停机 migration","expect":["c_follow_db"],"type":"followup","lang":"zh"}
+{"q":"p99 延迟","expect":["c_follow_net"],"type":"followup","lang":"zh"}
+{"q":"多轮对话摘要","expect":["c_session_agg"],"type":"followup","lang":"zh"}
+{"q":"kafka quantum","expect":[],"type":"and_miss","lang":"en"}
+{"q":"transformer kafka","expect":[],"type":"and_miss","lang":"en"}
+{"q":"bloom quantum","expect":[],"type":"and_miss","lang":"en"}
+{"q":"wasm qubit","expect":[],"type":"and_miss","lang":"en"}
+{"q":"编造 引用","expect":["c_syn_hallu","c_hallu"],"type":"synonym","lang":"zh"}
+{"q":"键值 存储","expect":["c_kv_store"],"type":"literal","lang":"zh"}
+{"q":"多阶段构建","expect":["c_docker"],"type":"literal","lang":"zh"}
+{"q":"慢查询 索引","expect":["c_sql"],"type":"literal","lang":"zh"}
+{"q":"OAuth2 JWT","expect":["c_auth"],"type":"literal","lang":"en"}
+{"q":"flex grid","expect":["c_css"],"type":"literal","lang":"en"}
+{"q":"unknown any","expect":["c_ts"],"type":"literal","lang":"en"}
+{"q":"rebase merge","expect":["c_git"],"type":"literal","lang":"en"}
+{"q":"metrics traces","expect":["c_obs"],"type":"literal","lang":"en"}
+{"q":"Kafka RabbitMQ","expect":["c_queue"],"type":"literal","lang":"en"}
+{"q":"离线评测 recall","expect":["c_eval"],"type":"literal","lang":"zh"}
+{"q":"语言包 硬编码","expect":["c_i18n"],"type":"literal","lang":"zh"}
+{"q":"aria-label","expect":["c_a11y"],"type":"literal","lang":"en"}
+{"q":"XSS CSP","expect":["c_sec"],"type":"literal","lang":"en"}
+{"q":"debounce throttle","expect":["c_debounce"],"type":"literal","lang":"en"}
+{"q":"LRU 链表","expect":["c_lru"],"type":"literal","lang":"zh"}
+{"q":"bloom filter","expect":["c_bloom"],"type":"literal","lang":"en"}
+{"q":"中文分词 BM25","expect":["c_zh_rag","c_bm25"],"type":"literal","lang":"zh"}
+{"q":"tool use protocol","expect":["c_agent_tool"],"type":"synonym","lang":"en"}
+{"q":"wasm 计算密集","expect":["c_wasm"],"type":"literal","lang":"zh"}

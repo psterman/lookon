@@ -17,6 +17,9 @@ import {
   loadNotesBag,
   deleteNoteForVideo,
   paintNotesList,
+  renderNoSubtitleEmptyHtml,
+  bindNoSubtitleEmpty,
+  escapeHtml,
 } from './video-transcript-panel.js';
 
 let state = null;
@@ -189,7 +192,14 @@ async function setSubCatalogPref(on) {
 function runDigest({ auto = false } = {}) {
   if (!apiRef?.sendAsk) return;
   if (!state?.segments?.length) {
-    setStatus(apiRef.t('openvidNoSubtitle') || '没有字幕，无法总结', 'err');
+    if (!auto) {
+      setStatus('');
+      const details = el('openvidSubsDetails');
+      if (details) details.open = true;
+      paintSegments();
+      paintNotesVisibility();
+      apiRef?.toast?.(apiRef.t('openvidNoSubtitle') || '没有字幕，无法总结');
+    }
     return;
   }
   const key = digestKey(state);
@@ -284,7 +294,25 @@ async function loadTranscript({ force = false, quiet = false } = {}) {
       force: !!force,
     });
     if (!out || !out.ok) {
-      if (!quiet) setStatus(apiRef?.t('openvidNoSubtitle') || '无法读取字幕', 'err');
+      if (!quiet) {
+        const needYt =
+          out?.code === 'yt_permission_denied' ||
+          (!!out?.video?.youtubeId && out?.code === 'no_subtitle');
+        if (needYt) {
+          setStatus(
+            apiRef?.t('openvidNeedYtPerm') ||
+              '未读到页内字幕；请授权 YouTube 后重试（公开课常用 YT 字幕）',
+            'err',
+          );
+        } else {
+          setStatus('');
+          const details = el('openvidSubsDetails');
+          if (details) details.open = true;
+        }
+      }
+      paintSummary();
+      paintSegments();
+      paintNotesVisibility();
       return null;
     }
     state = {
@@ -299,24 +327,53 @@ async function loadTranscript({ force = false, quiet = false } = {}) {
         const needYt =
           out?.code === 'yt_permission_denied' ||
           (!!out?.video?.youtubeId && out?.code === 'no_subtitle');
-        setStatus(
-          needYt
-            ? apiRef?.t('openvidNeedYtPerm') ||
-                '未读到页内字幕；请授权 YouTube 后重试（公开课常用 YT 字幕）'
-            : apiRef?.t('openvidNoSubtitle') || '没有字幕',
-          'err',
-        );
+        if (needYt) {
+          setStatus(
+            apiRef?.t('openvidNeedYtPerm') ||
+              '未读到页内字幕；请授权 YouTube 后重试（公开课常用 YT 字幕）',
+            'err',
+          );
+        } else {
+          setStatus('');
+          const details = el('openvidSubsDetails');
+          if (details) details.open = true;
+        }
       }
+    } else {
+      setStatus('');
     }
     paintSummary();
-    const notes = el('openvidNotes');
-    if (notes) notes.hidden = !state.segments.length;
+    paintSegments();
+    paintNotesVisibility();
     refreshNotesUi().catch(() => {});
     return state;
   } catch {
     if (!quiet) setStatus(apiRef?.t('openvidNoSubtitle') || '读取失败', 'err');
+    paintSegments();
     return null;
   }
+}
+
+function paintNotesVisibility() {
+  const notes = el('openvidNotes');
+  if (!notes) return;
+  notes.hidden = !openvidVideoKey();
+}
+
+function applyImportedSegments(segs) {
+  const list = Array.isArray(segs) ? segs : [];
+  if (!list.length) return;
+  if (!state) {
+    state = { url: '', tabId: null, video: {}, segments: [], overview: null };
+  }
+  state = { ...state, segments: list.slice(0, 2500), overview: null };
+  paintSummary();
+  paintSegments();
+  paintNotesVisibility();
+  setStatus('');
+  apiRef?.toast?.(
+    (apiRef.t('vidNoSubApplied') || '已导入 {n} 条字幕').replace('{n}', String(list.length)),
+  );
 }
 
 export async function ensureOpenvidTranscript(opts = {}) {
@@ -407,7 +464,13 @@ export function initOpenvidPanel(api) {
     }
     const st = await loadTranscript({ force: false, quiet: true });
     if (st?.segments?.length) maybeAutoDigest();
-    else setStatus(apiRef?.t('openvidNoSubtitle') || '无字幕', 'err');
+    else {
+      setStatus('');
+      const details = el('openvidSubsDetails');
+      if (details) details.open = true;
+      paintSegments();
+      paintNotesVisibility();
+    }
   });
 
   el('btnOpenvidNoteAdd')?.addEventListener('click', async (e) => {
@@ -431,9 +494,20 @@ export function initOpenvidPanel(api) {
   });
 
   const subList = el('openvidSubList');
+  bindNoSubtitleEmpty(subList, {
+    t: (k, v) => apiRef?.t?.(k, v) || k,
+    onRetry: () => {
+      loadTranscript({ force: true }).then((st) => {
+        if (st?.segments?.length) maybeAutoDigest();
+      });
+    },
+    onApply: (segs) => applyImportedSegments(segs),
+    onError: (msg) => apiRef?.toast?.(msg),
+  });
   subList?.addEventListener('click', (e) => {
     const row = e.target.closest('[data-from]');
     if (!row) return;
+    if (e.target.closest('[data-nosub]')) return;
     const idx = Number(row.dataset.index);
     if (Number.isFinite(idx)) markActiveSegment(idx);
     seekTo(Number(row.dataset.from) || 0);
@@ -511,6 +585,13 @@ function paintSegments() {
   if (!list) return;
   list.replaceChildren();
   const segs = state?.segments || [];
+  if (!segs.length) {
+    list.innerHTML = renderNoSubtitleEmptyHtml(apiRef?.t?.bind(apiRef) || apiRef?.t, {
+      reason: apiRef?.t?.('openvidNoSubtitle') || '',
+    });
+    paintNotesVisibility();
+    return;
+  }
   const frag = document.createDocumentFragment();
   const n = Math.min(segs.length, 400);
   for (let i = 0; i < n; i += 1) {
@@ -521,11 +602,12 @@ function paintSegments() {
     row.dataset.from = String(s.from);
     row.dataset.index = String(i);
     row.setAttribute('aria-selected', i === activeSegIndex ? 'true' : 'false');
-    row.innerHTML = `<span class="bili-cat-t">${secondsToTimestamp(s.from)}</span><span class="bili-cat-c"></span>`;
+    row.innerHTML = `<span class="bili-cat-t">${escapeHtml(secondsToTimestamp(s.from))}</span><span class="bili-cat-c"></span>`;
     row.querySelector('.bili-cat-c').textContent = s.content;
     frag.appendChild(row);
   }
   list.appendChild(frag);
+  paintNotesVisibility();
   if (activeSegIndex >= 0) {
     const on = list.querySelector(`[data-index="${activeSegIndex}"]`);
     try {
@@ -604,6 +686,8 @@ export async function refreshOpenvidPanelForUrl(url) {
   const st = await loadTranscript({ quiet: true, force: true });
   if (!st?.segments?.length) {
     paintSummary();
+    paintSegments();
+    paintNotesVisibility();
     return;
   }
   if (tabId != null && state) state = { ...state, tabId };

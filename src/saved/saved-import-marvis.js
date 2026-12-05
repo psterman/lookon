@@ -112,7 +112,57 @@
       .replace(/\\/g, '/')
       .replace(/^.*\//, '')
       .toLowerCase();
+    // Exclude WAL/SHM sidecars — those are companions, not the main DB.
+    if (/\.(db|sqlite3?)-(wal|shm)$/i.test(name)) return false;
     return name === 'data.db' || /\.db$/i.test(name) || /\.sqlite3?$/i.test(name);
+  }
+
+  function looksLikeMarvisWalName(fileName = '') {
+    const name = String(fileName || '')
+      .replace(/\\/g, '/')
+      .replace(/^.*\//, '')
+      .toLowerCase();
+    return /-(wal)$/i.test(name) || name.endsWith('.db-wal') || name.endsWith('.sqlite-wal');
+  }
+
+  function looksLikeMarvisShmName(fileName = '') {
+    const name = String(fileName || '')
+      .replace(/\\/g, '/')
+      .replace(/^.*\//, '')
+      .toLowerCase();
+    return /-(shm)$/i.test(name) || name.endsWith('.db-shm') || name.endsWith('.sqlite-shm');
+  }
+
+  /**
+   * Group a FileList / array into { main, wal, shm } for wa-sqlite import.
+   * Prefers data.db when several .db files are present.
+   * @param {ArrayLike<{ name?: string, size?: number }>} fileList
+   */
+  function resolveMarvisDbBundle(fileList) {
+    const list = Array.from(fileList || []).filter(Boolean);
+    const mains = [];
+    let wal = null;
+    let shm = null;
+    for (const f of list) {
+      const name = f.name || f.handle?.name || '';
+      if (looksLikeMarvisWalName(name)) {
+        if (!wal || Number(f.size) > Number(wal.size || 0)) wal = f;
+      } else if (looksLikeMarvisShmName(name)) {
+        if (!shm || Number(f.size) > Number(shm.size || 0)) shm = f;
+      } else if (looksLikeMarvisDbName(name)) {
+        mains.push(f);
+      }
+    }
+    mains.sort((a, b) => {
+      const an = String(a.name || a.handle?.name || '').toLowerCase();
+      const bn = String(b.name || b.handle?.name || '').toLowerCase();
+      const ap = an === 'data.db' || an.endsWith('/data.db') ? 2 : 1;
+      const bp = bn === 'data.db' || bn.endsWith('/data.db') ? 2 : 1;
+      if (ap !== bp) return bp - ap;
+      return Number(b.size || 0) - Number(a.size || 0);
+    });
+    const main = mains[0] || null;
+    return { main, wal, shm, extras: mains.slice(1) };
   }
 
   /**
@@ -187,11 +237,16 @@
         if (!createdAt || t < createdAt) createdAt = t;
         if (t > lastActivityAt) lastActivityAt = t;
       }
+      const externalId = convId || `derived:${simpleHash(title)}`;
       payloads.push({
         conversation: {
           source: 'agent',
           platform: 'marvis',
-          externalId: convId || `derived:${simpleHash(title)}`,
+          externalId,
+          nativeSessionId: convId || externalId,
+          identityConfidence: convId ? 'native' : 'fallback',
+          sourceKind: 'local_transcript',
+          completeness: 'full',
           title,
           sourceUrl: null,
           createdAt: createdAt || undefined,
@@ -296,6 +351,10 @@
             source: 'agent',
             platform: 'marvis',
             externalId: session.sessionId,
+            nativeSessionId: session.sessionId,
+            identityConfidence: 'native',
+            sourceKind: 'local_transcript',
+            completeness: 'full',
             title: session.title,
             sourceUrl: null,
             createdAt: createdAt || undefined,
@@ -314,6 +373,51 @@
       void built;
     }
     return { payloads, stats };
+  }
+
+  /**
+   * Build Q/A pairs for one conversation from message rows (shared by sql.js / wa-sqlite).
+   * @param {object} conv
+   * @param {object[]} rows
+   */
+  function pairsFromConversationRows(conv, rows) {
+    /** @type {Map<string, { user: object|null, assistant: object[] }>} */
+    const groups = new Map();
+    for (const row of rows || []) {
+      const key = String(row.response_id ?? '');
+      let g = groups.get(key);
+      if (!g) {
+        g = { user: null, assistant: [] };
+        groups.set(key, g);
+      }
+      if (row.role === 'user' && !g.user) g.user = row;
+      else if (row.role === 'assistant') g.assistant.push(row);
+    }
+    const pairs = [];
+    const convId = String(conv?.conversation_id || rows?.[0]?.conversation_id || '');
+    for (const [respId, g] of groups) {
+      if (!g.user) continue;
+      const { answer, source, row: assistant } = pickAnswer(g.assistant);
+      pairs.push({
+        conversation_id: convId,
+        conversation_title: conv?.title || '(无标题)',
+        conversation_created_at: conv?.created_at,
+        response_id: respId,
+        question: questionText(g.user),
+        answer,
+        answer_source: source,
+        question_time: g.user.created_at,
+        answer_time: assistant?.created_at || null,
+        assistant_message_id: assistant?.message_id || null,
+      });
+    }
+    pairs.sort((a, b) => {
+      const qa = String(a.question_time || '');
+      const qb = String(b.question_time || '');
+      if (qa !== qb) return qa < qb ? -1 : 1;
+      return String(a.response_id).localeCompare(String(b.response_id));
+    });
+    return pairs;
   }
 
   /**
@@ -430,6 +534,9 @@
     payloadsFromPairs,
     looksLikeMarvisJsonl,
     looksLikeMarvisDbName,
+    looksLikeMarvisWalName,
+    looksLikeMarvisShmName,
+    resolveMarvisDbBundle,
     pickAnswer,
     questionText,
     simpleHash,

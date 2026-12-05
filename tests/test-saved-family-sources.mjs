@@ -10,6 +10,7 @@ import {
   buildFamilySourcesView,
   summarizeAgentState,
   formatAgentSummaryText,
+  formatLastResultSummary,
   primaryActionLabel,
   familyOfPlatform,
   familyForLocalType,
@@ -28,11 +29,20 @@ assert.equal(WEB_AGENT_REGISTRY.ted.icon, 'ted');
 assert.equal(WEB_AGENT_REGISTRY.khan.icon, 'khan');
 assert.deepEqual(FAMILY_LOCAL_SOURCE_TYPES.claude, ['claude']);
 assert.deepEqual(FAMILY_LOCAL_SOURCE_TYPES.marvis, ['marvis']);
+assert.deepEqual(FAMILY_LOCAL_SOURCE_TYPES.opencode, ['opencode']);
+assert.deepEqual(FAMILY_LOCAL_SOURCE_TYPES.orca, ['orca']);
+assert.equal(FAMILY_LOCAL_SOURCE_TYPES.trae, undefined);
 assert.equal(familyForLocalType('claude'), 'claude');
 assert.equal(familyForLocalType('marvis'), 'marvis');
+assert.equal(familyForLocalType('opencode'), 'opencode');
+assert.equal(familyForLocalType('orca'), 'orca');
+assert.equal(familyForLocalType('trae'), '');
 assert.ok(LOCAL_ONLY_FAMILIES.has('cursor'));
 assert.ok(LOCAL_ONLY_FAMILIES.has('marvis'));
-assert.ok(LOCAL_CONNECT_RETIRED.has('marvis'));
+assert.ok(LOCAL_ONLY_FAMILIES.has('opencode'));
+assert.ok(LOCAL_ONLY_FAMILIES.has('orca'));
+assert.ok(!LOCAL_ONLY_FAMILIES.has('trae'));
+assert.ok(LOCAL_CONNECT_RETIRED.has('trae'));
 {
   const view = buildFamilySourcesView({
     memorySources: [],
@@ -40,10 +50,16 @@ assert.ok(LOCAL_CONNECT_RETIRED.has('marvis'));
     visitedAgents: [],
     pinnedAgents: [],
   });
-  assert.ok(!view.catalog.some((r) => r.family === 'marvis'), 'Marvis must leave 添加 AI');
+  assert.ok(view.catalog.some((r) => r.family === 'marvis'), 'Marvis must appear in 添加 AI');
+  assert.ok(view.catalog.some((r) => r.family === 'cursor'), 'Cursor must appear in 添加 AI');
+  assert.ok(view.catalog.some((r) => r.family === 'codebuddy'), 'CodeBuddy must appear in 添加 AI');
+  assert.ok(view.catalog.some((r) => r.family === 'opencode'), 'OpenCode must appear in 添加 AI');
+  assert.ok(view.catalog.some((r) => r.family === 'orca'), 'Orca must appear in 添加 AI');
+  assert.ok(!view.catalog.some((r) => r.family === 'trae'), 'Trae must not appear in 添加 AI');
+  const ocIdx = view.catalog.findIndex((r) => r.family === 'opencode');
+  const orcaIdx = view.catalog.findIndex((r) => r.family === 'orca');
+  assert.ok(ocIdx >= 0 && orcaIdx > ocIdx, 'Orca should sort after OpenCode');
 }
-assert.ok(LOCAL_CONNECT_RETIRED.has('cursor'));
-assert.ok(LOCAL_CONNECT_RETIRED.has('codebuddy'));
 assert.equal(familyForLocalType('codex'), 'chatgpt');
 assert.equal(familyOfPlatform('codex'), 'chatgpt');
 assert.equal(familyOfPlatform('claude'), 'claude');
@@ -195,15 +211,15 @@ assert.equal(familyOfPlatform('claude'), 'claude');
   assert.equal(s.code, 'need_login');
 }
 
-// Cursor / CodeBuddy: no longer offered in 添加 AI (desktop connect retired).
+// Cursor / CodeBuddy: offered again in 添加 AI.
 {
   const view = buildFamilySourcesView({
     memorySources: [],
     conversations: [],
     visitedAgents: [],
   });
-  assert.ok(!view.catalog.some((r) => r.family === 'cursor'), 'Cursor must leave 添加 AI');
-  assert.ok(!view.catalog.some((r) => r.family === 'codebuddy'), 'CodeBuddy must leave 添加 AI');
+  assert.ok(view.catalog.some((r) => r.family === 'cursor'), 'Cursor in 添加 AI');
+  assert.ok(view.catalog.some((r) => r.family === 'codebuddy'), 'CodeBuddy in 添加 AI');
 }
 
 // Already-linked Cursor still appears under 我的 Agent (no connect CTA in catalog sense).
@@ -277,6 +293,49 @@ assert.equal(familyOfPlatform('claude'), 'claude');
   assert.doesNotMatch(text, /no_tabs|localTruth|source:/);
   assert.equal(primaryActionLabel('update', tr), '更新');
   assert.equal(primaryActionLabel('login', tr), '去登录');
+
+  const withResult = formatAgentSummaryText(
+    { lines: ['local_connected'], lastSyncAt: Date.now(), primaryAction: 'update' },
+    (k) =>
+      ({
+        agentSummaryLocalConnected: '已连接电脑版',
+        agentSummaryLastUpdate: '最近更新 {ago}',
+        agentSyncAdded: '新增 {n}',
+        agentSyncUpdated: '更新 {n}',
+        agentSyncWalFallback: 'WAL 回退（可能不完整）',
+      })[k] || k,
+    {
+      formatAgo: () => '3 分钟前',
+      lastResult: {
+        addedSessions: 4,
+        updatedSessions: 2,
+        consistency: 'wal-fallback',
+        fellBackMainOnly: true,
+      },
+      fillTpl: (tpl, vars) => {
+        let s = String(tpl || '');
+        for (const [k, v] of Object.entries(vars || {})) s = s.replace(`{${k}}`, String(v));
+        return s;
+      },
+    },
+  );
+  assert.match(withResult, /新增 4/);
+  assert.match(withResult, /更新 2/);
+  assert.match(withResult, /WAL 回退/);
+
+  const lr = formatLastResultSummary(
+    { addedSessions: 1, completeness: 'partial' },
+    (k) => ({ agentSyncAdded: '新增 {n}', agentSyncPartial: '部分完整' })[k] || k,
+    {
+      fillTpl: (tpl, vars) => {
+        let s = String(tpl || '');
+        for (const [k, v] of Object.entries(vars || {})) s = s.replace(`{${k}}`, String(v));
+        return s;
+      },
+    },
+  );
+  assert.match(lr, /新增 1/);
+  assert.match(lr, /部分完整/);
 }
 
 // First-user path: empty mine, catalog has web agents without「数据源」jargon in codes.

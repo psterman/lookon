@@ -18,6 +18,8 @@ import {
   translationCacheKey,
   readTranslationCacheEntry,
   writeTranslationCacheEntry,
+  parseSubtitleImport,
+  parseSubtitleClock,
 } from '../src/video/video-transcript-core.js';
 
 assert.equal(normalizeLangMode('zh'), 'zh');
@@ -130,5 +132,41 @@ assert.equal(exportFilenameStem(''), 'subtitles');
 let cache = {};
 cache = writeTranslationCacheEntry(cache, 'yt:1', { 0: '译' });
 assert.equal(readTranslationCacheEntry(cache, 'yt:1')['0'], '译');
+
+assert.equal(parseSubtitleClock('00:01:02,500'), 62.5);
+assert.equal(parseSubtitleClock('1:02.5'), 62.5);
+assert.equal(parseSubtitleClock('bad'), null);
+
+const srtIn = parseSubtitleImport(`1
+00:00:01,000 --> 00:00:03,000
+Hello there
+
+2
+00:00:04,000 --> 00:00:06,500
+Second line`);
+assert.equal(srtIn.length, 2);
+assert.equal(srtIn[0].from, 1);
+assert.equal(srtIn[0].content, 'Hello there');
+assert.equal(srtIn[1].to, 6.5);
+
+const vttIn = parseSubtitleImport(`WEBVTT
+
+00:00:01.000 --> 00:00:02.500
+Cue one`);
+assert.equal(vttIn.length, 1);
+assert.equal(vttIn[0].content, 'Cue one');
+
+const bracketIn = parseSubtitleImport(`[00:12] First\n[00:18] Second`);
+assert.equal(bracketIn.length, 2);
+assert.equal(bracketIn[0].from, 12);
+assert.equal(bracketIn[1].from, 18);
+
+const plainIn = parseSubtitleImport('Alpha line\nBeta line');
+assert.equal(plainIn.length, 2);
+assert.equal(plainIn[0].content, 'Alpha line');
+assert.ok(plainIn[1].from > plainIn[0].from);
+
+assert.deepEqual(parseSubtitleImport(''), []);
+assert.deepEqual(parseSubtitleImport('   '), []);
 
 console.log('test-video-transcript-core: ok');

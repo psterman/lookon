@@ -29,6 +29,8 @@ import {
   secondsToTimestamp,
   VIDEO_LANG_MODE_KEY,
   VIDEO_NOTES_KEY,
+  renderNoSubtitleEmptyHtml,
+  bindNoSubtitleEmpty,
 } from './video-transcript-panel.js';
 
 /** @type {null | {
@@ -115,13 +117,37 @@ function setStatus(text, tone = '') {
 function paintLearnChrome(on) {
   const bar = el('biliLearnBar');
   const notes = el('biliNotes');
-  const show = !!on && !!state?.segments?.length && subCatalogOn;
-  if (bar) bar.hidden = !show;
-  if (notes) notes.hidden = !show;
-  if (show) {
-    paintLangModeButtons(el('biliLangMode'), getSharedLangMode());
-    refreshNotesUi().catch(() => {});
+  const hasSegs = !!state?.segments?.length;
+  const hasVideo = !!biliVideoKey();
+  const showBar = !!on && hasSegs && subCatalogOn;
+  const showNotes = !!on && hasVideo && subCatalogOn;
+  if (bar) bar.hidden = !showBar;
+  if (notes) notes.hidden = !showNotes;
+  if (showBar) paintLangModeButtons(el('biliLangMode'), getSharedLangMode());
+  if (showNotes) refreshNotesUi().catch(() => {});
+}
+
+function applyImportedSegments(segs) {
+  const list = Array.isArray(segs) ? segs : [];
+  if (!list.length) return;
+  if (!state) {
+    state = {
+      url: '',
+      tabId: null,
+      video: {},
+      segments: [],
+      overview: null,
+      folderTitle: '',
+    };
   }
+  state = { ...state, segments: list.slice(0, 2500), overview: null };
+  paintSummary();
+  paintSegments();
+  revealCatalogIfReady();
+  setStatus('');
+  apiRef?.toast?.(
+    (apiRef.t('vidNoSubApplied') || '已导入 {n} 条字幕').replace('{n}', String(list.length)),
+  );
 }
 
 function paintDrawerVisibility(on) {
@@ -253,7 +279,14 @@ async function setSubCatalogPref(on) {
 function runDigest({ auto = false } = {}) {
   if (!apiRef?.sendAsk) return;
   if (!state?.segments?.length) {
-    setStatus(apiRef.t('biliNoSubtitle') || '没有字幕，无法总结', 'err');
+    if (!auto) {
+      setStatus('');
+      const details = el('biliSubsDetails');
+      if (details) details.open = true;
+      paintSegments();
+      paintLearnChrome(true);
+      apiRef?.toast?.(apiRef.t('biliNoSubtitle') || '没有字幕，无法总结');
+    }
     return;
   }
   const key = digestKey(state);
@@ -292,9 +325,10 @@ function paintSegments() {
     return;
   }
   if (!segs.length) {
-    list.innerHTML = `<p class="bili-empty">${escapeHtml(
-      apiRef?.t('biliNoSubtitle') || '暂无字幕（需登录且视频有 CC/AI 字幕）',
-    )}</p>`;
+    list.innerHTML = renderNoSubtitleEmptyHtml(apiRef?.t?.bind(apiRef) || apiRef?.t, {
+      reason: apiRef?.t?.('biliNoSubtitle') || '',
+    });
+    paintLearnChrome(true);
     return;
   }
   const mode = getSharedLangMode();
@@ -544,9 +578,14 @@ async function loadTranscript({ force = false, quiet = false } = {}) {
     revealCatalogIfReady();
     refreshNotesUi().catch(() => {});
     if (res.empty || !state.segments.length) {
-      const msg = apiRef?.t('biliNoSubtitle') || '无字幕：确认已登录且视频有 CC/AI 字幕';
-      if (!quiet) setStatus(msg, 'err');
-      else apiRef?.toast?.(msg);
+      if (!quiet) {
+        setStatus('');
+        const details = el('biliSubsDetails');
+        if (details) details.open = true;
+        paintLearnChrome(true);
+      } else {
+        apiRef?.toast?.(apiRef?.t('biliNoSubtitle') || '暂无字幕');
+      }
     } else {
       setStatus('');
     }
@@ -807,11 +846,28 @@ export function initBiliPanel(api) {
     }
     const st = await loadTranscript({ force: false, quiet: true });
     if (st?.segments?.length) maybeAutoDigest();
-    else setStatus(apiRef?.t('biliNoSubtitle') || '无字幕', 'err');
+    else {
+      setStatus('');
+      const details = el('biliSubsDetails');
+      if (details) details.open = true;
+      paintSegments();
+      paintLearnChrome(true);
+    }
   });
 
   const subList = el('biliSubList');
+  bindNoSubtitleEmpty(subList, {
+    t: (k, v) => apiRef?.t?.(k, v) || k,
+    onRetry: () => {
+      loadTranscript({ force: true }).then((st) => {
+        if (st?.segments?.length) maybeAutoDigest();
+      });
+    },
+    onApply: (segs) => applyImportedSegments(segs),
+    onError: (msg) => apiRef?.toast?.(msg),
+  });
   subList?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-nosub]')) return;
     const row = e.target.closest('[data-from]');
     if (!row || !subCatalogOn) return;
     const idx = Number(row.dataset.index);

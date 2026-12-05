@@ -10,7 +10,41 @@ import './saved-import-qwen.js';
 import './saved-import-cursor.js';
 import './saved-import-codebuddy.js';
 import './saved-import-marvis.js';
+import {
+  openMarvisDbFromBlobs,
+  iterateMarvisPayloads,
+  closeMarvisDb,
+} from './marvis-wa-sqlite.js';
+import {
+  openCursorDbFromBlobs,
+  iterateCursorPayloads,
+  closeCursorDb,
+} from './cursor-wa-sqlite.js';
+import {
+  openOpencodeDbFromBlobs,
+  iterateOpencodePayloads,
+  closeOpencodeDb,
+  resolveOpencodeDbBundle,
+  looksLikeOpencodeDbName,
+  looksLikeOpencodeWalName,
+  looksLikeOpencodeShmName,
+} from './opencode-wa-sqlite.js';
+import {
+  openOrcaDbFromBlobs,
+  iterateOrcaPayloads,
+  closeOrcaDb,
+  resolveOrcaDbBundle,
+  looksLikeOrcaDbName,
+  looksLikeOrcaWalName,
+  looksLikeOrcaShmName,
+  ORCA_PARSER_VERSION,
+} from './orca-wa-sqlite.js';
 import { renderMarkdownLite } from '../shared/md-lite.js';
+import {
+  summarizeSearchOutcome,
+  recordSearchQuery,
+  recordSearchExpand,
+} from '../privacy/search-metrics.js';
 import { resolveCodexSessionsRoot } from './saved-codex-resolve.js';
 import { acceptPickedSessionDir, pickedDirStatusKey } from './saved-dir-pick.js';
 import {
@@ -41,6 +75,7 @@ import {
   pinAgent,
   buildFamilySourcesView,
   formatAgentSummaryText,
+  formatLastResultSummary,
   primaryActionLabel,
   familyOfPlatform,
   localTypesForFamily,
@@ -67,6 +102,14 @@ import {
   isGeminiRetryablePause,
   mergeGeminiImportProgress,
 } from './saved-gemini-api.js';
+import { resolveSqliteSource } from './sqlite-source-resolver.js';
+import { applyOpenConsistency, DB_PARSER_VERSION, JSONL_PARSER_VERSION } from './sync-payload.js';
+import {
+  checkDbBundleUnchanged,
+  saveDbFingerprint,
+  resolveJsonlFileFingerprint,
+} from './sync-fingerprint.js';
+import { resolveUiSourceKind } from './session-identity.js';
 
 const panel = document.getElementById('sheetSaved');
 const entry = document.getElementById('btnSaved');
@@ -137,6 +180,10 @@ const AUTO_CODEBUDDY_JSONL_KEY = 'lookon_memory_auto_codebuddy_jsonl';
 const AUTO_CODEBUDDY_JSONL_AT_KEY = 'lookon_memory_auto_codebuddy_jsonl_at';
 const AUTO_MARVIS_JSONL_KEY = 'lookon_memory_auto_marvis_jsonl';
 const AUTO_MARVIS_JSONL_AT_KEY = 'lookon_memory_auto_marvis_jsonl_at';
+const AUTO_OPENCODE_JSONL_KEY = 'lookon_memory_auto_opencode_jsonl';
+const AUTO_OPENCODE_JSONL_AT_KEY = 'lookon_memory_auto_opencode_jsonl_at';
+const AUTO_ORCA_JSONL_KEY = 'lookon_memory_auto_orca_jsonl';
+const AUTO_ORCA_JSONL_AT_KEY = 'lookon_memory_auto_orca_jsonl_at';
 /** Per-file size:mtime map so quiet/manual jsonl sync only re-reads changed sessions. */
 const JSONL_FP_KEY = 'lookon_jsonl_import_fp_v1';
 /** Lightweight Codex connection summary (not a full memorySources store). */
@@ -172,6 +219,8 @@ let autoQwenJsonl = true;
 let autoCursorJsonl = true;
 let autoCodebuddyJsonl = true;
 let autoMarvisJsonl = true;
+let autoOpencodeJsonl = true;
+let autoOrcaJsonl = true;
 /** @type {{ connected?: boolean, displayName?: string, permission?: string, lastSyncAt?: number, lastResult?: object, autoEnabled?: boolean, needsReauth?: boolean }} */
 let codexSource = {};
 /**
@@ -191,7 +240,7 @@ let pinnedAgents = [];
 /** Expanded agent family id in 「管理 AI」. */
 let expandedAgentFamily = '';
 /** Families whose local folder is the sync source of truth (skip web DOM on update). */
-const LOCAL_TRUTH_TYPES = new Set(['dsh', 'minimax', 'workbuddy', 'marvis']);
+const LOCAL_TRUTH_TYPES = new Set(['dsh', 'minimax', 'workbuddy', 'marvis', 'opencode', 'orca']);
 
 const tr = (key) => {
   const raw = String(getUiLang() || 'en');
@@ -250,6 +299,9 @@ const PROVIDER_ICON_FILE = {
   cursor: 'Cursor.png',
   codebuddy: 'workbuddy.png',
   marvis: 'Marvis.png',
+  trae: 'Trae.png',
+  opencode: 'opencode.png',
+  orca: 'orca.png',
 };
 
 function providerIconHtml(id) {
@@ -286,6 +338,9 @@ const PLATFORM_META = {
   codex: { label: 'Codex', icon: () => providerIconHtml('codex') },
   workbuddy: { label: 'WorkBuddy', icon: () => providerIconHtml('workbuddy') },
   marvis: { label: 'Marvis', icon: () => providerIconHtml('marvis') },
+  trae: { label: 'Trae', icon: () => providerIconHtml('trae') },
+  opencode: { label: 'OpenCode', icon: () => providerIconHtml('opencode') },
+  orca: { label: 'Orca', icon: () => providerIconHtml('orca') },
   minimax: { label: 'MiniMax', icon: () => providerIconHtml('minimax') },
   claude: { label: 'Claude', icon: () => providerIconHtml('claude') },
   qwen: { label: 'Qwen Code', icon: () => providerIconHtml('qwen') },
@@ -441,6 +496,7 @@ function openManage({ focusFamily = '', openPicker = false } = {}) {
 
 function closeManage() {
   closeSourcePicker();
+  closeConnectGuide();
   closeCustomSetup();
   closeSourceMenu();
   const m = document.getElementById('savedManageStatus');
@@ -704,6 +760,9 @@ function paintLabels() {
   setText('lblSourceManualSep', tr('sourcesOr'));
   setText('lblSourcePickerManual', tr('sourcesImportFiles'));
   setText('lblSourcePickerManualSub', tr('sourcesImportFilesSub'));
+  if (connectGuideType && !document.getElementById('savedConnectGuide')?.hidden) {
+    paintConnectGuide();
+  }
   setText('lblSrcActSync', tr('sourcesSyncNow'));
   setText('lblSrcActChange', tr('codexChangeDir'));
   setText('lblSrcActCopy', tr('copyCodexPath'));
@@ -975,11 +1034,29 @@ const MEMORY_AGENT_FAMILIES = {
     icon: () => providerIconHtml('cursor'),
     label: () => PLATFORM_META.cursor.label,
   },
+  opencode: {
+    id: 'opencode',
+    platforms: ['opencode'],
+    icon: () => providerIconHtml('opencode'),
+    label: () => PLATFORM_META.opencode.label,
+  },
+  orca: {
+    id: 'orca',
+    platforms: ['orca'],
+    icon: () => providerIconHtml('orca'),
+    label: () => PLATFORM_META.orca.label,
+  },
   codebuddy: {
     id: 'codebuddy',
     platforms: ['codebuddy'],
     icon: () => providerIconHtml('codebuddy'),
     label: () => PLATFORM_META.codebuddy.label,
+  },
+  trae: {
+    id: 'trae',
+    platforms: ['trae'],
+    icon: () => providerIconHtml('trae'),
+    label: () => PLATFORM_META.trae.label,
   },
   kimi: {
     id: 'kimi',
@@ -1160,6 +1237,8 @@ function sourceTypeForFamily(family) {
   if (family === 'cursor') return 'cursor';
   if (family === 'codebuddy') return 'codebuddy';
   if (family === 'marvis') return 'marvis';
+  if (family === 'opencode') return 'opencode';
+  if (family === 'orca') return 'orca';
   if (family === 'custom') return 'custom';
   return '';
 }
@@ -1175,6 +1254,8 @@ function familyForSourceType(type) {
   if (type === 'cursor') return 'cursor';
   if (type === 'codebuddy') return 'codebuddy';
   if (type === 'marvis') return 'marvis';
+  if (type === 'opencode') return 'opencode';
+  if (type === 'orca') return 'orca';
   if (type === 'custom') return 'custom';
   return '';
 }
@@ -1632,6 +1713,7 @@ function presentMemoryFamilies() {
   const order = [
     'chatgpt',
     'workbuddy',
+    'marvis',
     'minimax',
     'claude',
     'qwen',
@@ -1648,7 +1730,14 @@ function presentMemoryFamilies() {
     'bilibili',
     'custom',
   ];
-  return order.filter((id) => seen.has(id) && MEMORY_AGENT_FAMILIES[id]);
+  const ranked = order.filter((id) => seen.has(id) && MEMORY_AGENT_FAMILIES[id]);
+  // Any family with sessions/sources but missing from `order` still appears
+  // (avoids silent drops when a new agent is added to MEMORY_AGENT_FAMILIES).
+  for (const id of seen) {
+    if (!MEMORY_AGENT_FAMILIES[id] || ranked.includes(id)) continue;
+    ranked.push(id);
+  }
+  return ranked;
 }
 
 function paintAgentTabs() {
@@ -3440,6 +3529,10 @@ let memorySearchTimer = 0;
 let memorySearchGen = 0;
 /** Scroll/highlight target after opening a search hit. */
 let focusMessageId = null;
+/** Last local search metric id (no query text stored). */
+let lastMemorySearchId = '';
+/** True when the latest search used relaxed / OR matching. */
+let lastMemorySearchRelaxed = false;
 
 function matchesSourceKindFilter(conv) {
   if (!sourceKindFilter) return true;
@@ -3537,30 +3630,74 @@ async function openConversationToMessage(conversationId, messageId) {
   });
 }
 
-/** Debounced: search titles + message bodies for memory mode. */
+/** Apply a memorySearch response into panel state + metrics. */
+function applyMemorySearchOut(out, { gen, t0, panelClientFallback = false } = {}) {
+  if (gen != null && gen !== memorySearchGen) return false;
+  if (viewMode !== 'memory') return false;
+  if (panelClientFallback) {
+    memorySearchHitIds = null;
+    memorySearchHits = null;
+    lastMemorySearchRelaxed = false;
+  } else {
+    memorySearchHitIds = new Set((out.conversations || []).map((c) => c.id));
+    memorySearchHits = Array.isArray(out.hits) ? out.hits : [];
+    lastMemorySearchRelaxed = !!out.relaxed;
+  }
+  const summary = summarizeSearchOutcome({
+    hits: memorySearchHits || [],
+    conversations: out?.conversations || [],
+    panelClientFallback: !!panelClientFallback,
+    relaxed: lastMemorySearchRelaxed,
+    latencyMs: Date.now() - (t0 || Date.now()),
+  });
+  recordSearchQuery(summary)
+    .then((m) => {
+      if (gen == null || gen === memorySearchGen) lastMemorySearchId = m.searchId || '';
+    })
+    .catch(() => {});
+  paintResults();
+  return true;
+}
+
+/** Explicit relaxed search (user CTA only — never silent). */
+async function runRelaxedMemorySearch() {
+  const qRaw = query.trim();
+  if (viewMode !== 'memory' || !qRaw) return;
+  const gen = ++memorySearchGen;
+  if (memorySearchTimer) {
+    clearTimeout(memorySearchTimer);
+    memorySearchTimer = 0;
+  }
+  const t0 = Date.now();
+  try {
+    const out = await request('memorySearch', { query: qRaw, limit: 100, mode: 'relaxed' });
+    applyMemorySearchOut(out, { gen, t0 });
+  } catch {
+    applyMemorySearchOut(null, { gen, t0, panelClientFallback: true });
+  }
+}
+
+/** Debounced: search titles + message bodies for memory mode (strict by default). */
 async function scheduleMemorySearch() {
   if (memorySearchTimer) clearTimeout(memorySearchTimer);
   const qRaw = query.trim();
   if (viewMode !== 'memory' || !qRaw) {
     memorySearchHitIds = null;
     memorySearchHits = null;
+    lastMemorySearchId = '';
+    lastMemorySearchRelaxed = false;
     memorySearchGen += 1;
     return;
   }
   const gen = ++memorySearchGen;
   memorySearchTimer = setTimeout(async () => {
     memorySearchTimer = 0;
+    const t0 = Date.now();
     try {
-      const out = await request('memorySearch', { query: qRaw, limit: 100 });
-      if (gen !== memorySearchGen || viewMode !== 'memory') return;
-      memorySearchHitIds = new Set((out.conversations || []).map((c) => c.id));
-      memorySearchHits = Array.isArray(out.hits) ? out.hits : [];
-      paintResults();
+      const out = await request('memorySearch', { query: qRaw, limit: 100, mode: 'strict' });
+      applyMemorySearchOut(out, { gen, t0 });
     } catch {
-      if (gen !== memorySearchGen) return;
-      memorySearchHitIds = null;
-      memorySearchHits = null;
-      paintResults();
+      applyMemorySearchOut(null, { gen, t0, panelClientFallback: true });
     }
   }, 180);
 }
@@ -3573,26 +3710,8 @@ function familyLabel(conv) {
 }
 
 function sourceKind(conv) {
-  if (conv?.source === 'web' || (conv?.platform === 'chatgpt' && conv?.source !== 'agent')) {
-    return 'web';
-  }
-  if (
-    conv?.source === 'agent' ||
-    conv?.platform === 'codex' ||
-    conv?.platform === 'dsh' ||
-    conv?.platform === 'doubao_agent' ||
-    conv?.platform === 'qwen' ||
-    conv?.platform === 'cursor' ||
-    conv?.platform === 'codebuddy' ||
-    // Local Claude Code / WorkBuddy / MiniMax; web upserts set source:'web' above.
-    ((conv?.platform === 'claude' ||
-      conv?.platform === 'workbuddy' ||
-      conv?.platform === 'minimax') &&
-      conv?.source !== 'web')
-  ) {
-    return 'local';
-  }
-  return '';
+  // Persisted sourceKind → legacy source/platform inference → empty
+  return resolveUiSourceKind(conv) || '';
 }
 
 function sourceLabel(conv) {
@@ -3672,8 +3791,11 @@ function emptyMemoryHint() {
   if (f === 'claude') return tr('emptyMemoryClaude');
   if (f === 'qwen') return tr('emptyMemoryQwen');
   if (f === 'cursor') return tr('emptyMemoryCursor');
+  if (f === 'opencode') return tr('emptyMemoryOpencode');
+  if (f === 'orca') return tr('emptyMemoryOrca');
   if (f === 'codebuddy') return tr('emptyMemoryCodebuddy');
   if (f === 'marvis') return tr('emptyMemoryMarvis');
+  if (f === 'trae') return tr('emptyMemoryTrae') || '过目不再同步 Trae（会话库加密，Chrome 无法取钥）。';
   if (f === 'perplexity') return tr('emptyMemoryPerplexity');
   if (f === 'deepseek') return tr('emptyMemoryDeepseek');
   if (f === 'dsh') return tr('emptyMemoryDsh');
@@ -3964,6 +4086,31 @@ function paintTranscriptMeta(conv, visibleCount, hiddenCount) {
     src.textContent = srcLab;
     meta.append(src);
   }
+  {
+    const completeness = String(conv?.completeness || '').trim();
+    const completenessLabel =
+      completeness === 'full'
+        ? tr('completenessFull') || '完整'
+        : completeness === 'partial'
+          ? tr('completenessPartial') || '部分'
+          : completeness === 'visible_only'
+            ? tr('completenessVisibleOnly') || '可见快照'
+            : completeness === 'metadata_only'
+              ? tr('completenessMetadataOnly') || '仅元数据'
+              : '';
+    if (completenessLabel) {
+      const c = document.createElement('span');
+      c.className = 'saved-transcript-meta-item is-completeness';
+      c.textContent = completenessLabel;
+      if (conv?.consistency === 'wal-fallback' || conv?.consistency === 'main-only') {
+        c.title =
+          conv.consistency === 'wal-fallback'
+            ? tr('agentSyncWalFallback') || 'WAL 回退（可能不完整）'
+            : tr('agentSyncMainOnly') || '仅主库';
+      }
+      meta.append(c);
+    }
+  }
   appendStorageBadge(meta, conv, 'saved-storage-badge');
   const count = document.createElement('span');
   count.className = 'saved-transcript-meta-item';
@@ -4253,6 +4400,8 @@ function localReauthProductForType(type) {
   if (type === 'cursor') return 'Cursor';
   if (type === 'codebuddy') return 'CodeBuddy';
   if (type === 'marvis') return 'Marvis';
+  if (type === 'opencode') return 'OpenCode';
+  if (type === 'orca') return 'Orca';
   return SOURCE_ADAPTERS[type]?.label || type || '';
 }
 
@@ -4296,7 +4445,16 @@ function syncErrorStatus(err, { product = '' } = {}) {
   ) {
     return localReauthStatus(product);
   }
+  if (/unable to open database|SQLITE_CANTOPEN|CANTOPEN/i.test(key)) {
+    const label = String(product || '').trim() || 'SQLite';
+    return `${label} 数据库打开失败，请重选 db（可连同 WAL）后重试`;
+  }
   if (LookonSavedStrings?.en && key in LookonSavedStrings.en) return tr(key);
+  // Local DB imports: surface the real error — never the web「请确认已登录」copy.
+  const label = String(product || '').trim();
+  if (label && /opencode|orca|cursor|marvis|sqlite|database|vfs|blob|journal/i.test(`${label} ${key}`)) {
+    return `${label}：${key.slice(0, 120)}`;
+  }
   // Sync/import default — never the bookmark storage「操作失败」copy.
   return tr('agentSyncFailed') || '同步失败，请确认已登录后重试';
 }
@@ -4337,6 +4495,8 @@ async function loadDirHandleForSourceType(type) {
   if (type === 'claude') return loadClaudeDirHandle();
   if (type === 'qwen') return loadQwenDirHandle();
   if (type === 'cursor') return loadCursorDirHandle();
+  if (type === 'opencode') return loadOpencodeDirHandle();
+  if (type === 'orca') return loadOrcaDirHandle();
   if (type === 'codebuddy') return loadCodebuddyDirHandle();
   if (type === 'marvis') return loadMarvisDirHandle();
   return null;
@@ -4691,10 +4851,38 @@ function paintSessionList() {
   const snap = captureScroll(list);
   list.replaceChildren();
   const rows = filteredConversations();
+  const qRaw = query.trim();
+  const strictEmpty =
+    !!qRaw &&
+    memorySearchHitIds instanceof Set &&
+    memorySearchHitIds.size === 0 &&
+    !lastMemorySearchRelaxed;
+
+  if (lastMemorySearchRelaxed && rows.length) {
+    const banner = document.createElement('div');
+    banner.className = 'saved-search-relaxed-banner';
+    banner.setAttribute('role', 'status');
+    banner.textContent = tr('searchRelaxedBanner') || '已放宽匹配';
+    list.append(banner);
+  }
+
   if (!rows.length) {
-    if (shouldShowMemoryOnboard()) {
+    if (shouldShowMemoryOnboard() && !qRaw) {
       // First-visit banner already guides; keep the rail quiet.
-    } else {
+    } else if (strictEmpty) {
+      const note = document.createElement('p');
+      note.className = 'saved-session-empty';
+      note.textContent = tr('searchStrictEmpty') || '严格匹配无结果。可放宽为命中任一关键词。';
+      list.append(note);
+      const cta = document.createElement('button');
+      cta.type = 'button';
+      cta.className = 'saved-sources-btn is-agent is-primary saved-memory-empty-cta';
+      cta.textContent = tr('searchRelaxedTry') || '放宽匹配试试';
+      cta.addEventListener('click', () => {
+        runRelaxedMemorySearch().catch(() => {});
+      });
+      list.append(cta);
+    } else if (!shouldShowMemoryOnboard()) {
       const note = document.createElement('p');
       note.className = 'saved-session-empty';
       note.textContent = emptyMemoryHint();
@@ -4921,6 +5109,15 @@ async function openConversation(id, { keepFocusMessage = false } = {}) {
   focusId = null;
   if (!keepFocusMessage) focusMessageId = null;
   if (!reuse) conversationMessages = [];
+  // Search → expand: only when the opened conversation was a search hit.
+  if (
+    lastMemorySearchId &&
+    query.trim() &&
+    memorySearchHitIds &&
+    memorySearchHitIds.has(id)
+  ) {
+    recordSearchExpand(lastMemorySearchId).catch(() => {});
+  }
   paintLabels();
   paintMemoryResults();
   // Keep the selected row visible in long lists (selection paint alone is easy to lose).
@@ -5233,10 +5430,16 @@ function renderAgentDetail(row) {
           ? tr('agentLocalClaudeTitle') || 'Claude Code'
           : local.name || tr('agentLocalChannelTitle') || '电脑版会话'
     );
+    const resultLine = formatLastResultSummary(src?.lastResult, tr, { fillTpl });
     const connectedMeta = local.connected
-      ? fillTpl(tr('agentLocalChannelConnected') || '已连接 · 最近更新 {ago}', {
-          ago: ago || '—',
-        })
+      ? [
+          fillTpl(tr('agentLocalChannelConnected') || '已连接 · 最近更新 {ago}', {
+            ago: ago || '—',
+          }),
+          resultLine,
+        ]
+          .filter(Boolean)
+          .join(' · ')
       : tr('agentSummaryCatalogConnect') || '';
     const reauth = sourceNeedsHardReauth(src);
     const path = sourcePath(src);
@@ -5267,7 +5470,6 @@ function renderAgentDetail(row) {
     </div>`);
   }
   // Offer connect when family supports local but no local channel row yet.
-  // Cursor / CodeBuddy / Marvis no longer advertise「连接电脑版」.
   const localTypes = LOCAL_CONNECT_RETIRED.has(row.family)
     ? []
     : localTypesForFamily(row.family);
@@ -5304,8 +5506,13 @@ function geminiAgentImportMetaLine() {
 }
 
 function agentCardSummary(row) {
+  const lastResult =
+    (row.locals || []).map((l) => l.source?.lastResult).find((r) => r && typeof r === 'object') ||
+    null;
   let summary = formatAgentSummaryText(row.summary, tr, {
     formatAgo: formatCodexSyncAgo,
+    lastResult,
+    fillTpl,
   });
   if (row.family === 'gemini') {
     const gemLine = geminiAgentImportMetaLine();
@@ -5428,6 +5635,8 @@ function syncLegacyDirNamesFromSources() {
     if (type === 'cursor') cursorDirName = name;
     if (type === 'codebuddy') codebuddyDirName = name;
     if (type === 'marvis') marvisDirName = name;
+    if (type === 'opencode') opencodeDirName = name;
+    if (type === 'orca') orcaDirName = name;
     if (type === 'codex' && src) {
       autoLocalJsonl = src.autoSync !== false;
       // Only honor explicit deny — status==='need_auth' was often a false positive
@@ -5452,6 +5661,8 @@ function syncLegacyDirNamesFromSources() {
     if (type === 'cursor' && src) autoCursorJsonl = src.autoSync !== false;
     if (type === 'codebuddy' && src) autoCodebuddyJsonl = src.autoSync !== false;
     if (type === 'marvis' && src) autoMarvisJsonl = src.autoSync !== false;
+    if (type === 'opencode' && src) autoOpencodeJsonl = src.autoSync !== false;
+    if (type === 'orca' && src) autoOrcaJsonl = src.autoSync !== false;
   }
 }
 
@@ -5543,10 +5754,14 @@ function openSourcePicker() {
       const sub = linked
         ? fillTpl(tr('sourcesAlreadyLinked'), { name: existing.displayName })
         : tr(adapter.detectBlurbKey);
+      const label =
+        adapter.id === 'custom'
+          ? tr('customSetupTitle') || tr('customAgentCustom') || adapter.label
+          : adapter.label;
       return `<button type="button" class="saved-manage-row" data-add-type="${adapter.id}">
         <span class="saved-manage-ico" aria-hidden="true">${providerIconHtml(adapter.icon || adapter.id)}</span>
         <span class="saved-manage-text">
-          <strong>${escapeHtml(adapter.label)}</strong>
+          <strong>${escapeHtml(label)}</strong>
           <small>${escapeHtml(sub)}</small>
         </span>
         <span class="saved-manage-chev" aria-hidden="true">›</span>
@@ -5560,6 +5775,203 @@ function openSourcePicker() {
 function closeSourcePicker() {
   const host = document.getElementById('savedSourcePicker');
   if (host) host.hidden = true;
+}
+
+/** @type {string} */
+let connectGuideType = '';
+/** @type {'connect'|'change'} */
+let connectGuideIntent = 'connect';
+
+function closeConnectGuide() {
+  connectGuideType = '';
+  connectGuideIntent = 'connect';
+  const host = document.getElementById('savedConnectGuide');
+  if (host) host.hidden = true;
+}
+
+function setConnectGuideStatus(text) {
+  const el = document.getElementById('savedConnectGuideStatus');
+  if (el) el.textContent = String(text || '');
+}
+
+async function resolveConnectGuidePath(type) {
+  const adapter = getSourceAdapter(type);
+  if (!adapter) return '';
+  if (type === 'marvis') {
+    try {
+      const data = await chrome.storage.local.get('lookon_marvis_source_path');
+      const cached = String(data.lookon_marvis_source_path || '').trim();
+      if (/^[A-Za-z]:\\/.test(cached) && /Marvis|marvis-database/i.test(cached)) return cached;
+    } catch {
+      /* fall through */
+    }
+    return marvisExportPathHint();
+  }
+  if (type === 'cursor') return cursorGlobalStoragePathHint();
+  if (type === 'opencode') return opencodeDataPathHint();
+  if (type === 'orca') return orcaDataPathHint();
+  return adapter.pathHint || '';
+}
+
+async function copyConnectGuidePath() {
+  const path = await resolveConnectGuidePath(connectGuideType);
+  if (!path) return false;
+  try {
+    await navigator.clipboard.writeText(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function paintConnectGuide() {
+  const adapter = getSourceAdapter(connectGuideType);
+  const guide = adapter?.connectGuide;
+  const title = document.getElementById('savedConnectGuideTitle');
+  const lead = document.getElementById('savedConnectGuideLead');
+  const stepsEl = document.getElementById('savedConnectGuideSteps');
+  const pathEl = document.getElementById('savedConnectGuidePath');
+  const hintEl = document.getElementById('savedConnectGuideSelectHint');
+  const btnFiles = document.getElementById('btnConnectGuidePickFiles');
+  const btnFolder = document.getElementById('btnConnectGuidePickFolder');
+  const name = adapter?.label || connectGuideType || '';
+  if (title) {
+    title.textContent = fillTpl(
+      tr(connectGuideIntent === 'change' ? 'connectGuideTitleChange' : 'connectGuideTitle') ||
+        (connectGuideIntent === 'change' ? '更换 {name} 数据' : '连接 {name}'),
+      { name },
+    );
+  }
+  if (lead) {
+    lead.textContent =
+      tr('connectGuideLead') || '按步骤操作；打开本页时会默认复制路径到剪贴板。';
+  }
+  const stepsRaw = guide?.stepsKey ? tr(guide.stepsKey) : tr('connectGuideStepsDir');
+  const steps = String(stepsRaw || '')
+    .split(/\n+/)
+    .map((s) => s.replace(/^\d+[\.\、]\s*/, '').trim())
+    .filter(Boolean);
+  if (stepsEl) {
+    stepsEl.innerHTML = steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('');
+  }
+  if (hintEl) {
+    hintEl.textContent = guide?.selectHintKey
+      ? tr(guide.selectHintKey) || ''
+      : tr('connectGuideSelectDir') || '';
+  }
+  void resolveConnectGuidePath(connectGuideType).then((path) => {
+    if (pathEl) pathEl.textContent = path || '—';
+  });
+  const allowFiles = guide?.allowFiles !== false;
+  const allowFolder = !!guide?.allowFolder;
+  const mode = guide?.mode || (allowFolder ? 'directory' : 'files');
+  if (btnFiles) {
+    btnFiles.hidden = !allowFiles;
+    btnFiles.classList.toggle('is-primary-act', mode === 'files');
+  }
+  if (btnFolder) {
+    btnFolder.hidden = !allowFolder;
+    btnFolder.classList.toggle('is-primary-act', mode === 'directory');
+  }
+  setText('btnConnectGuideBack', tr('folderBack'));
+  setText('btnConnectGuideCopy', tr('connectGuideCopyPath') || tr('copyCodexPath') || '复制路径');
+  setText('lblConnectGuidePickFiles', tr('connectGuidePickFiles') || '选择文件');
+  setText(
+    'lblConnectGuidePickFilesSub',
+    tr('connectGuidePickFilesSub') || '在文件对话框地址栏粘贴路径后多选',
+  );
+  setText('lblConnectGuidePickFolder', tr('connectGuidePickFolder') || '选择文件夹');
+  setText(
+    'lblConnectGuidePickFolderSub',
+    tr('connectGuidePickFolderSub') || '在文件夹对话框地址栏粘贴路径后确认',
+  );
+}
+
+/**
+ * Guided connect / change-dir: copy path first, then user picks files or folder.
+ * Avoids burning the click gesture on clipboard before the native picker opens.
+ */
+async function openConnectGuide(type, { intent = 'connect' } = {}) {
+  const adapter = getSourceAdapter(type);
+  if (!adapter?.connectGuide) return false;
+  connectGuideType = type;
+  connectGuideIntent = intent === 'change' ? 'change' : 'connect';
+  closeSourcePicker();
+  closeCustomSetup();
+  paintConnectGuide();
+  const host = document.getElementById('savedConnectGuide');
+  if (host) host.hidden = false;
+  const copied = await copyConnectGuidePath().catch(() => false);
+  setConnectGuideStatus(
+    copied
+      ? tr('connectGuidePathCopied') || '路径已复制 — 在选择器地址栏 Ctrl+V 后回车'
+      : tr('connectGuideCopyFailed') || '无法自动复制，请手动复制下方路径',
+  );
+  return true;
+}
+
+/** Trigger file multi-select without awaiting clipboard (gesture-safe). */
+function connectGuidePickFiles() {
+  const type = connectGuideType;
+  if (!type) return;
+  const input = pickManualImportInput(type);
+  if (!input) {
+    const manual = document.getElementById('savedSourcesManual');
+    if (manual) manual.hidden = false;
+    setConnectGuideStatus(tr('codexDirUnsupported') || tr('failed'));
+    return;
+  }
+  try {
+    input.value = '';
+  } catch {
+    /* ignore */
+  }
+  input.click();
+  setConnectGuideStatus(
+    tr('connectGuideOpeningFiles') || '已打开文件选择器 — 粘贴路径后多选目标文件',
+  );
+}
+
+/** Trigger directory picker / import flow (gesture must stay on this click). */
+async function connectGuidePickFolder() {
+  const type = connectGuideType;
+  if (!type) return;
+  setConnectGuideStatus(tr('connectGuideOpeningFolder') || '正在打开文件夹选择器…');
+  try {
+    if (type === 'codex') await importCodexDirectoryFlow({ forcePick: true });
+    else if (type === 'workbuddy') await importWorkbuddyDirectoryFlow({ forcePick: true });
+    else if (type === 'dsh') await importDshDirectoryFlow({ forcePick: true });
+    else if (type === 'minimax') await importMinimaxDirectoryFlow({ forcePick: true });
+    else if (type === 'claude') await importClaudeDirectoryFlow({ forcePick: true });
+    else if (type === 'qwen') await importQwenDirectoryFlow({ forcePick: true });
+    else if (type === 'codebuddy') await importCodebuddyDirectoryFlow({ forcePick: true });
+    else if (type === 'marvis') {
+      await importMarvisDirPickFlow({ fileFallbackOnCancel: false });
+    } else if (type === 'opencode') {
+      await importOpencodeDirPickFlow({ fileFallbackOnCancel: false });
+    } else if (type === 'orca') {
+      await importOrcaDirPickFlow({ fileFallbackOnCancel: false });
+    } else if (type === 'cursor') {
+      // AppData folder picker is blocked — fall back to files.
+      connectGuidePickFiles();
+      return;
+    } else {
+      setConnectGuideStatus(tr('failed'));
+      return;
+    }
+    // Success closes via saveNamedDirHandle / mark*Linked; cancel keeps the guide open.
+    if (connectGuideType === type) {
+      setConnectGuideStatus(
+        tr('connectGuideCancelled') || '已取消选择 — 可再次点下方按钮重试',
+      );
+    }
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      setConnectGuideStatus(tr('connectGuideCancelled') || '已取消选择');
+      return;
+    }
+    setConnectGuideStatus(syncErrorStatus(err, { product: getSourceAdapter(type)?.label || type }));
+  }
 }
 
 function openSourceMenu(sourceId) {
@@ -5630,6 +6042,10 @@ async function syncSourceById(sourceId, { forcePick = false, quiet = false, with
       await importCodebuddyDirectoryFlow({ forcePick, quiet });
     } else if (source.type === 'marvis') {
       await importMarvisDirectoryFlow({ forcePick, quiet });
+    } else if (source.type === 'opencode') {
+      await importOpencodeDirectoryFlow({ forcePick, quiet });
+    } else if (source.type === 'orca') {
+      await importOrcaDirectoryFlow({ forcePick, quiet });
     } else if (source.type === 'custom') {
       await importCustomDirectoryFlow(source, { forcePick, quiet });
     }
@@ -5690,8 +6106,6 @@ async function addSourceOfType(type) {
     await addCustomSource();
     return;
   }
-  // Cursor / CodeBuddy / Marvis desktop connect retired from 添加 AI.
-  if (type === 'cursor' || type === 'codebuddy' || type === 'marvis') return;
   const adapter = getSourceAdapter(type);
   if (!adapter) return;
   // One-shot merge hint when connecting desktop alongside existing web sessions.
@@ -5703,15 +6117,18 @@ async function addSourceOfType(type) {
   const fam = familyForSourceType(type) || type;
   await pinAgent(fam).catch(() => {});
   pinnedAgents = await loadPinnedAgents().catch(() => pinnedAgents);
-  if (type === 'codex') await importCodexDirectoryFlow({ forcePick: true });
-  else if (type === 'workbuddy') await importWorkbuddyDirectoryFlow({ forcePick: true });
-  else if (type === 'dsh') await importDshDirectoryFlow({ forcePick: true });
-  else if (type === 'minimax') await importMinimaxDirectoryFlow({ forcePick: true });
-  else if (type === 'claude') await importClaudeDirectoryFlow({ forcePick: true });
-  else if (type === 'qwen') await importQwenDirectoryFlow({ forcePick: true });
-  else if (type === 'cursor') await importCursorDirectoryFlow({ forcePick: true });
-  else if (type === 'codebuddy') await importCodebuddyDirectoryFlow({ forcePick: true });
-  else if (type === 'marvis') await importMarvisConnectFlow();
+  // Guided flow: default-copy path + pick files/folder (AppData-safe for Cursor/Marvis).
+  if (adapter.connectGuide) {
+    await openConnectGuide(type, { intent: 'connect' });
+  } else if (type === 'cursor') {
+    await importCursorConnectFlow();
+  } else if (type === 'marvis') {
+    await importMarvisConnectFlow();
+  } else if (type === 'opencode') {
+    await importOpencodeConnectFlow();
+  } else if (type === 'orca') {
+    await importOrcaConnectFlow();
+  }
   await refreshMemorySourcesUi();
 }
 
@@ -5726,6 +6143,8 @@ async function disconnectSource(source) {
   else if (source.type === 'cursor') await clearCursorDirHandle();
   else if (source.type === 'codebuddy') await clearCodebuddyDirHandle();
   else if (source.type === 'marvis') await clearMarvisDirHandle();
+  else if (source.type === 'opencode') await clearOpencodeDirHandle();
+  else if (source.type === 'orca') await clearOrcaDirHandle();
   else if (source.type === 'custom') {
     await clearCustomDirHandle(source);
     memorySources = await removeMemorySource(source.id);
@@ -5773,6 +6192,8 @@ function pickManualImportInput(type) {
   if (type === 'claude') return document.getElementById('savedClaudeFiles');
   if (type === 'qwen') return document.getElementById('savedQwenFiles');
   if (type === 'cursor') return document.getElementById('savedCursorFiles');
+  if (type === 'opencode') return document.getElementById('savedOpencodeFiles');
+  if (type === 'orca') return document.getElementById('savedOrcaFiles');
   if (type === 'codebuddy') return document.getElementById('savedCodebuddyFiles');
   if (type === 'marvis') return document.getElementById('savedMarvisFiles');
   if (type === 'custom') return document.getElementById('savedCustomFiles');
@@ -5789,10 +6210,16 @@ async function runSourceAction(source, act) {
   if (!source || !act) return;
   if (act === 'sync') await syncSourceById(source.id, { forcePick: false, withWeb: true });
   else if (act === 'toggleAuto') await toggleSourceAutoSync(source);
-  else if (act === 'changeDir' || act === 'reauth') await syncSourceById(source.id, { forcePick: true });
-  else if (act === 'copyPath') await copySourcePath(source);
-  else if (act === 'importFiles') pickManualImportInput(source.type)?.click();
-  else if (act === 'rename') await renameSource(source);
+  else if (act === 'changeDir' || act === 'reauth') {
+    const adapter = getSourceAdapter(source.type);
+    if (adapter?.connectGuide) await openConnectGuide(source.type, { intent: 'change' });
+    else await syncSourceById(source.id, { forcePick: true });
+  } else if (act === 'copyPath') await copySourcePath(source);
+  else if (act === 'importFiles') {
+    const adapter = getSourceAdapter(source.type);
+    if (adapter?.connectGuide?.allowFiles) await openConnectGuide(source.type, { intent: 'change' });
+    else pickManualImportInput(source.type)?.click();
+  } else if (act === 'rename') await renameSource(source);
   else if (act === 'disconnect') await disconnectSource(source);
 }
 
@@ -6071,6 +6498,8 @@ async function reviveLocalJsonlPermissions() {
   await reviveStoredDirPermission(loadCursorDirHandle);
   await reviveStoredDirPermission(loadCodebuddyDirHandle);
   await reviveStoredDirPermission(loadMarvisDirHandle);
+  await reviveStoredDirPermission(loadOpencodeDirHandle);
+  await reviveStoredDirPermission(loadOrcaDirHandle);
 }
 
 async function ensureCodexDirPermission(handle, { interactive = true } = {}) {
@@ -6388,6 +6817,8 @@ function platformsForStampKey(stampKey) {
   if (stampKey === AUTO_CLAUDE_JSONL_AT_KEY) return ['claude'];
   if (stampKey === AUTO_QWEN_JSONL_AT_KEY) return ['qwen'];
   if (stampKey === AUTO_CURSOR_JSONL_AT_KEY) return ['cursor'];
+  if (stampKey === AUTO_OPENCODE_JSONL_AT_KEY) return ['opencode'];
+  if (stampKey === AUTO_ORCA_JSONL_AT_KEY) return ['orca'];
   if (stampKey === AUTO_CODEBUDDY_JSONL_AT_KEY) return ['codebuddy'];
   if (stampKey === AUTO_MARVIS_JSONL_AT_KEY) return ['marvis'];
   return null;
@@ -6427,6 +6858,8 @@ async function clearJsonlFpMaps() {
       AUTO_CURSOR_JSONL_AT_KEY,
       AUTO_CODEBUDDY_JSONL_AT_KEY,
       AUTO_MARVIS_JSONL_AT_KEY,
+      AUTO_OPENCODE_JSONL_AT_KEY,
+      AUTO_ORCA_JSONL_AT_KEY,
     ]);
   } catch {
     /* ignore */
@@ -6434,19 +6867,10 @@ async function clearJsonlFpMaps() {
 }
 
 /** Bump when jsonl parsers change shape so unchanged files re-import. */
-const JSONL_PARSE_REV = 'c3';
+const JSONL_PARSE_REV = JSONL_PARSER_VERSION;
 
 async function resolveJsonlFingerprint(file) {
-  try {
-    if (typeof file?.meta === 'function') {
-      const m = await file.meta();
-      if (m && m.size != null) return `${m.size}:${m.lastModified || 0}:${JSONL_PARSE_REV}`;
-    }
-    if (file && file.size != null) return `${file.size}:${file.lastModified || 0}:${JSONL_PARSE_REV}`;
-  } catch {
-    /* fall through — treat as changed */
-  }
-  return null;
+  return resolveJsonlFileFingerprint(file, JSONL_PARSE_REV);
 }
 
 /** Wrap a directory entry so sync can skip unchanged files via size+mtime. */
@@ -6746,13 +7170,17 @@ async function markSourceSyncedFromStamp(stampKey, patch = {}) {
                 ? 'qwen'
                 : stampKey === AUTO_CURSOR_JSONL_AT_KEY
                   ? 'cursor'
+                : stampKey === AUTO_OPENCODE_JSONL_AT_KEY
+                  ? 'opencode'
+                  : stampKey === AUTO_ORCA_JSONL_AT_KEY
+                    ? 'orca'
                   : stampKey === AUTO_CODEBUDDY_JSONL_AT_KEY
                     ? 'codebuddy'
                     : stampKey === AUTO_MARVIS_JSONL_AT_KEY
                       ? 'marvis'
-                      : stampKey.startsWith('lookon_memory_auto_custom_')
-                        ? 'custom'
-                        : '';
+                        : stampKey.startsWith('lookon_memory_auto_custom_')
+                          ? 'custom'
+                          : '';
   if (type === 'codex') {
     await saveCodexSource({
       permission: 'granted',
@@ -6801,7 +7229,11 @@ async function markSourceSyncedFromStamp(stampKey, patch = {}) {
                 ? codebuddyDirName
                 : type === 'marvis'
                   ? marvisDirName
-                  : '';
+                  : type === 'opencode'
+                    ? opencodeDirName
+                    : type === 'orca'
+                      ? orcaDirName
+                    : '';
   const linkedName = dirName || existing?.displayName || '';
   await ensureBuiltinSourceRecord(type, {
     displayName: linkedName,
@@ -6867,28 +7299,6 @@ async function importMinimaxFiles(fileList, { quiet = false } = {}) {
   });
 }
 
-let sqlJsLoaderPromise = null;
-
-async function ensureSqlJs() {
-  if (typeof globalThis.initSqlJs === 'function') return globalThis.initSqlJs;
-  if (sqlJsLoaderPromise) return sqlJsLoaderPromise;
-  sqlJsLoaderPromise = new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = chrome.runtime.getURL('src/vendor/sqljs/sql-wasm.js');
-    s.async = true;
-    s.onload = () => {
-      if (typeof globalThis.initSqlJs === 'function') resolve(globalThis.initSqlJs);
-      else reject(new Error('sqljs_load'));
-    };
-    s.onerror = () => reject(new Error('sqljs_load'));
-    (document.documentElement || document.head).appendChild(s);
-  }).catch((err) => {
-    sqlJsLoaderPromise = null;
-    throw err;
-  });
-  return sqlJsLoaderPromise;
-}
-
 async function markMarvisLinked(displayName) {
   const name = String(displayName || marvisDirName || 'data.db').trim() || 'data.db';
   marvisDirName = name;
@@ -6903,41 +7313,123 @@ async function markMarvisLinked(displayName) {
     lastSyncAt: Date.now(),
   }).catch(() => {});
   await markAgentVisited('marvis').catch(() => {});
+  if (connectGuideType === 'marvis') closeConnectGuide();
   paintSourcesCenter();
 }
 
+/** @param {File|Blob|{ getFile?: Function, name?: string }} entry */
+async function asMarvisBlob(entry) {
+  if (!entry) return null;
+  if (typeof entry.getFile === 'function') {
+    try {
+      return await entry.getFile();
+    } catch {
+      return null;
+    }
+  }
+  if (typeof entry.arrayBuffer === 'function') return entry;
+  if (typeof Blob !== 'undefined' && entry instanceof Blob) return entry;
+  return null;
+}
+
 /**
- * Import one Marvis SQLite data.db via sql.js (file picker can open AppData files).
- * Soft-cap ~1.4GB — larger profiles may OOM; surface a clear error.
+ * Resolve product DB files via unified SqliteSourceResolver (pairs WAL/SHM by basename).
+ * @param {'cursor'|'marvis'|'opencode'|'orca'} product
+ * @param {ArrayLike} files
  */
-async function importMarvisDbFile(file, { quiet = false } = {}) {
+function resolveProductDbSource(product, files) {
+  return resolveSqliteSource({ product, files });
+}
+
+/**
+ * Upsert one DB payload with open-time consistency / cover metadata.
+ * @param {object} payload
+ * @param {{ consistency: string, databasePath: string }} meta
+ */
+async function upsertDbPayload(payload, meta) {
+  const enriched = applyOpenConsistency(payload, {
+    consistency: meta.consistency,
+    databasePath: meta.databasePath,
+    parserVersion: DB_PARSER_VERSION,
+  });
+  if (enriched.consistency === 'changed-during-read') {
+    return { skippedCover: true, created: false };
+  }
+  return request('memoryUpsert', {
+    conversation: enriched.conversation,
+    messages: enriched.messages,
+    replaceMessages: true,
+  });
+}
+
+/**
+ * Import Marvis SQLite via wa-sqlite Blob VFS (page reads; >1GB OK).
+ * Pass wal/shm from the same database folder when available.
+ */
+async function importMarvisDbBundle(bundle, { quiet = false } = {}) {
   const parseApi = globalThis.LookonMarvisImport;
-  if (!parseApi?.buildMarvisDbImportPayloads) {
+  if (!parseApi?.payloadsFromPairs || !parseApi?.pickAnswer) {
     if (!quiet) status(tr('failed'));
     return { sessions: 0 };
   }
-  const name = file?.name || file?.handle?.name || 'data.db';
-  const size = Number(file?.size) || 0;
+  const mainFile = await asMarvisBlob(bundle?.main);
+  if (!mainFile) {
+    if (!quiet) status(tr('marvisDirEmpty') || tr('failed'));
+    return { sessions: 0, failedFiles: 1 };
+  }
+  const walFile = await asMarvisBlob(bundle?.wal);
+  const shmFile = await asMarvisBlob(bundle?.shm);
+  const name = String(bundle?.fileName || mainFile.name || 'data.db');
+  const size = Number(mainFile.size) || 0;
+  const walSize = Number(walFile?.size) || 0;
   const mb = Math.round(size / (1024 * 1024));
-  // Soft cap: ~1.1GB+ profiles often OOM in sql.js; refuse above 1.0GB with clear copy.
-  if (size > 1024 * 1024 * 1024) {
+  const hasWal = walSize > 0;
+
+  const fpCheck = await checkDbBundleUnchanged({
+    product: 'marvis',
+    main: mainFile,
+    wal: walFile,
+    shm: shmFile,
+    parserVersion: DB_PARSER_VERSION,
+  });
+  if (fpCheck.skipped) {
+    const now = Date.now();
+    await markSourceSyncedFromStamp(AUTO_MARVIS_JSONL_AT_KEY, {
+      lastSyncAt: now,
+      lastResult: {
+        addedSessions: 0,
+        updatedSessions: 0,
+        scannedFiles: 1,
+        skippedUnchanged: 1,
+        hasWal,
+        consistency: hasWal ? 'paired' : 'main-only',
+      },
+    });
     if (!quiet) {
+      status(tr('importDoneShort') || '已同步', { force: true });
+    }
+    return { sessions: 0, added: 0, updated: 0, scannedFiles: 1, skippedUnchanged: 1, hasWal };
+  }
+
+  if (!quiet) {
+    status(
+      fillTpl(
+        tr(hasWal ? 'marvisDbReadingWal' : 'marvisDbReading') ||
+          (hasWal
+            ? '正在按页读取 Marvis database（data.db ≈ {mb} MB + WAL）…'
+            : '正在按页读取 Marvis data.db（约 {mb} MB）…'),
+        { mb: String(mb || '?') },
+      ),
+      { force: true },
+    );
+    if (!hasWal && size > 200 * 1024 * 1024) {
+      // Soft hint only — still import; latest WAL messages may be missing.
       status(
-        fillTpl(tr('marvisDbTooLarge') || 'data.db 过大（{mb} MB），请先复制到桌面并用导出脚本，或选较小用户目录的库', {
-          mb: String(mb),
-        }),
+        tr('marvisDbNoWalHint') ||
+          '未找到 data.db-wal：最新未落盘消息可能缺失。建议复制整个 database 文件夹后再导入。',
         { force: true },
       );
     }
-    return { sessions: 0, failedFiles: 1 };
-  }
-  if (!quiet) {
-    status(
-      fillTpl(tr('marvisDbReading') || '正在读取 Marvis data.db（约 {mb} MB）…', {
-        mb: String(mb || '?'),
-      }),
-      { force: true },
-    );
   }
   if (importBusy) {
     if (quiet) return { sessions: 0 };
@@ -6962,32 +7454,35 @@ async function importMarvisDbFile(file, { quiet = false } = {}) {
   let createdSessions = 0;
   let updatedSessions = 0;
   let sessions = 0;
+  let opened = null;
   try {
-    const initSqlJs = await ensureSqlJs();
-    setImportChip({
-      text: fillTpl(tr('marvisDbParsing') || '正在解析 Marvis 会话…', {}),
-      ratio: 0.35,
-    });
-    let bytes;
-    if (typeof file.arrayBuffer === 'function') bytes = await file.arrayBuffer();
-    else if (typeof file.readBuffer === 'function') bytes = await file.readBuffer();
-    else throw new Error('no_buffer');
-    const built = await parseApi.buildMarvisDbImportPayloads(bytes, {
-      initSqlJs,
-      wasmUrl: chrome.runtime.getURL('src/vendor/sqljs/sql-wasm.wasm'),
+    opened = await openMarvisDbFromBlobs({
+      main: mainFile,
+      wal: walFile,
+      shm: shmFile,
       fileName: name,
     });
-    bytes = null;
-    const payloads = built.payloads || [];
+    const openConsistency = opened.consistency || (opened.openedWithWal ? 'paired' : hasWal ? 'wal-fallback' : 'main-only');
+    setImportChip({
+      text: fillTpl(tr('marvisDbParsing') || '正在解析 Marvis 会话…', {}),
+      ratio: 0.2,
+    });
     const MSG_CAP = 120_000;
     viewMode = 'memory';
     if (!quiet) closeManage();
-    for (let i = 0; i < payloads.length; i++) {
-      setImportChip({
-        text: fillTpl(tr('importRunning'), { i: i + 1, n: payloads.length }),
-        ratio: 0.4 + (0.55 * (i + 1)) / Math.max(1, payloads.length),
-      });
-      const payload = payloads[i];
+    let seen = 0;
+    for await (const payload of iterateMarvisPayloads(opened.sqlite3, opened.db, {
+      pickAnswer: parseApi.pickAnswer,
+      questionText: parseApi.questionText,
+      payloadsFromPairs: parseApi.payloadsFromPairs,
+      onProgress: (i, n) => {
+        setImportChip({
+          text: fillTpl(tr('importRunning'), { i, n }),
+          ratio: 0.2 + (0.7 * i) / Math.max(1, n),
+        });
+      },
+    })) {
+      seen += 1;
       const messages = (payload.messages || []).map((m) => ({
         ...m,
         content:
@@ -6996,17 +7491,18 @@ async function importMarvisDbFile(file, { quiet = false } = {}) {
             : m.content,
       }));
       try {
-        const out = await request('memoryUpsert', {
-          conversation: payload.conversation,
-          messages,
-          replaceMessages: true,
-        });
+        const out = await upsertDbPayload(
+          { conversation: payload.conversation, messages },
+          { consistency: openConsistency, databasePath: name },
+        );
+        if (out?.skippedCover) continue;
         sessions += 1;
         if (out.created) createdSessions += 1;
         else updatedSessions += 1;
       } catch {
         /* continue */
       }
+      if (seen % 3 === 0) await new Promise((r) => setTimeout(r, 0));
     }
     const now = Date.now();
     try {
@@ -7014,6 +7510,7 @@ async function importMarvisDbFile(file, { quiet = false } = {}) {
     } catch {
       /* ignore */
     }
+    await saveDbFingerprint('marvis', fpCheck.current);
     await markMarvisLinked(name);
     await markSourceSyncedFromStamp(AUTO_MARVIS_JSONL_AT_KEY, {
       lastSyncAt: now,
@@ -7021,6 +7518,10 @@ async function importMarvisDbFile(file, { quiet = false } = {}) {
         addedSessions: createdSessions,
         updatedSessions: updatedSessions,
         scannedFiles: 1,
+        hasWal: !!opened.openedWithWal,
+        consistency: openConsistency,
+        completeness: openConsistency === 'paired' ? 'full' : 'partial',
+        fellBackMainOnly: !!opened.fellBackMainOnly,
       },
     });
     if (!quiet) {
@@ -7032,17 +7533,26 @@ async function importMarvisDbFile(file, { quiet = false } = {}) {
       );
     }
     await refresh().catch(() => {});
-    return { sessions, added: createdSessions, updated: updatedSessions, scannedFiles: 1 };
+    return {
+      sessions,
+      added: createdSessions,
+      updated: updatedSessions,
+      scannedFiles: 1,
+      hasWal: !!opened.openedWithWal,
+      consistency: openConsistency,
+    };
   } catch (err) {
     if (!quiet) {
       const msg = String(err?.message || err || '');
-      if (/sqljs|wasm|WebAssembly/i.test(msg)) {
+      if (/wasm|WebAssembly|wa-sqlite|sqljs/i.test(msg)) {
         status(tr('marvisDbSqlFail') || '无法加载 SQLite 解析器', { force: true });
       } else if (/memory|array buffer|allocation|oom/i.test(msg)) {
         status(
-          fillTpl(tr('marvisDbTooLarge') || 'data.db 过大（{mb} MB），浏览器无法直接解析', {
-            mb: String(mb),
-          }),
+          fillTpl(
+            tr('marvisDbTooLarge') ||
+              '读取失败（约 {mb} MB）。请确认已同时选中 data.db 与 data.db-wal，然后重试。',
+            { mb: String(mb) },
+          ),
           { force: true },
         );
       } else {
@@ -7051,9 +7561,15 @@ async function importMarvisDbFile(file, { quiet = false } = {}) {
     }
     return { sessions: 0, failedFiles: 1 };
   } finally {
+    if (opened) await closeMarvisDb(opened.sqlite3, opened.db);
     importBusy = false;
     setImportChip({ text: '', ratio: 0 });
   }
+}
+
+/** @deprecated use importMarvisDbBundle — kept for single-file call sites */
+async function importMarvisDbFile(file, { quiet = false } = {}) {
+  return importMarvisDbBundle({ main: file, wal: null, shm: null }, { quiet });
 }
 
 async function importMarvisFiles(fileList, { quiet = false } = {}) {
@@ -7065,22 +7581,39 @@ async function importMarvisFiles(fileList, { quiet = false } = {}) {
   const files = [...(fileList || [])];
   if (!files.length) return { sessions: 0 };
 
-  const dbFiles = [];
   const jsonlFiles = [];
+  const other = [];
   for (const file of files) {
     const name = file?.name || file?.handle?.name || '';
-    if (parseApi.looksLikeMarvisDbName?.(name) || /\.(db|sqlite3?)$/i.test(name)) {
-      dbFiles.push(file);
-    } else {
+    if (/\.jsonl$/i.test(name)) {
       jsonlFiles.push(file);
+    } else {
+      other.push(file);
     }
   }
 
   let totalSessions = 0;
   let added = 0;
   let updated = 0;
-  for (const dbFile of dbFiles) {
-    const out = await importMarvisDbFile(dbFile, { quiet });
+  const resolved = resolveProductDbSource('marvis', other);
+  if (resolved.error === 'ambiguous_main' && !quiet) {
+    status(tr('marvisDirEmpty') || '找到多个数据库，请只选择 data.db', { force: true });
+  } else if (resolved.error === 'main_missing_for_sidecar' && !quiet) {
+    status(
+      tr('marvisDbNoWalHint') ||
+        '只选了 WAL/SHM：请同时选中 data.db（或整个目录）。',
+      { force: true },
+    );
+  } else if (resolved.mainFile) {
+    const out = await importMarvisDbBundle(
+      {
+        main: resolved.mainFile,
+        wal: resolved.walFile,
+        shm: resolved.shmFile,
+        fileName: resolved.mainFile.name || 'data.db',
+      },
+      { quiet },
+    );
     totalSessions += out?.sessions || 0;
     added += out?.added || 0;
     updated += out?.updated || 0;
@@ -7117,6 +7650,8 @@ async function loadAutoLocalJsonlPref() {
       AUTO_CURSOR_JSONL_KEY,
       AUTO_CODEBUDDY_JSONL_KEY,
       AUTO_MARVIS_JSONL_KEY,
+      AUTO_OPENCODE_JSONL_KEY,
+      AUTO_ORCA_JSONL_KEY,
     ]);
     autoLocalJsonl = data?.[AUTO_LOCAL_JSONL_KEY] !== false;
     autoWbJsonl = data?.[AUTO_WB_JSONL_KEY] !== false;
@@ -7127,6 +7662,8 @@ async function loadAutoLocalJsonlPref() {
     autoCursorJsonl = data?.[AUTO_CURSOR_JSONL_KEY] !== false;
     autoCodebuddyJsonl = data?.[AUTO_CODEBUDDY_JSONL_KEY] !== false;
     autoMarvisJsonl = data?.[AUTO_MARVIS_JSONL_KEY] !== false;
+    autoOpencodeJsonl = data?.[AUTO_OPENCODE_JSONL_KEY] !== false;
+    autoOrcaJsonl = data?.[AUTO_ORCA_JSONL_KEY] !== false;
     // Prefer per-source autoSync once memorySources is loaded.
     const codex = findSourceByType(memorySources, 'codex');
     const wb = findSourceByType(memorySources, 'workbuddy');
@@ -7137,6 +7674,8 @@ async function loadAutoLocalJsonlPref() {
     const cursor = findSourceByType(memorySources, 'cursor');
     const codebuddy = findSourceByType(memorySources, 'codebuddy');
     const marvis = findSourceByType(memorySources, 'marvis');
+    const opencode = findSourceByType(memorySources, 'opencode');
+    const orca = findSourceByType(memorySources, 'orca');
     if (codex) autoLocalJsonl = codex.autoSync !== false;
     if (wb) autoWbJsonl = wb.autoSync !== false;
     if (dsh) autoDshJsonl = dsh.autoSync !== false;
@@ -7146,6 +7685,8 @@ async function loadAutoLocalJsonlPref() {
     if (cursor) autoCursorJsonl = cursor.autoSync !== false;
     if (codebuddy) autoCodebuddyJsonl = codebuddy.autoSync !== false;
     if (marvis) autoMarvisJsonl = marvis.autoSync !== false;
+    if (opencode) autoOpencodeJsonl = opencode.autoSync !== false;
+    if (orca) autoOrcaJsonl = orca.autoSync !== false;
   } catch {
     autoLocalJsonl = true;
     autoWbJsonl = true;
@@ -7962,7 +8503,7 @@ const QWEN_DIR_KEY = 'qwen-projects-v1';
 const QWEN_PICKER_ID = 'lookon-qwen-projects-v1';
 let qwenDirName = '';
 const CURSOR_DIR_KEY = 'cursor-projects-v1';
-const CURSOR_PICKER_ID = 'lookon-cursor-projects-v1';
+const CURSOR_PICKER_ID = 'lookon-cursor-globalstorage-v1';
 let cursorDirName = '';
 const CODEBUDDY_DIR_KEY = 'codebuddy-projects-v1';
 const CODEBUDDY_PICKER_ID = 'lookon-codebuddy-projects-v1';
@@ -7979,19 +8520,44 @@ function qwenProjectsPathHint() {
 }
 
 function cursorProjectsPathHint() {
+  // Legacy JSONL tree — kept for fallback when globalStorage is unavailable.
   return '%USERPROFILE%\\.cursor\\projects';
+}
+function cursorGlobalStoragePathHint() {
+  // Primary: state.vscdb (+ WAL). Chrome may block showDirectoryPicker on AppData;
+  // classic <input type=file> can still multi-select the DB files in place.
+  return '%APPDATA%\\Cursor\\User\\globalStorage';
+}
+async function copyCursorGlobalStoragePath() {
+  const path = cursorGlobalStoragePathHint();
+  try {
+    await navigator.clipboard.writeText(path);
+    return true;
+  } catch {
+    return false;
+  }
 }
 function codebuddyProjectsPathHint() {
   return '%USERPROFILE%\\.codebuddy\\projects';
 }
 function marvisExportPathHint() {
-  // AppData is blocked by Chrome pickers. Paste a Desktop path instead:
-  // jsonl from scripts/export-marvis-qa.py, or a copied data.db.
-  return '%USERPROFILE%\\Desktop\\marvis_qa_export';
+  // In-place AppData path. Chrome blocks showDirectoryPicker here, but the classic
+  // <input type=file> dialog can still open files under AppData — paste this into
+  // the file dialog address bar, open the largest user\database\, multi-select
+  // data.db + data.db-wal. No Desktop copy required.
+  return '%APPDATA%\\Tencent\\Marvis\\User';
 }
 
 async function copyMarvisExportPath() {
-  const path = marvisExportPathHint();
+  let path = marvisExportPathHint();
+  try {
+    const data = await chrome.storage.local.get('lookon_marvis_source_path');
+    const cached = String(data.lookon_marvis_source_path || '').trim();
+    // Absolute path remembered from LOOKON_IMPORT_PATH.txt or a prior note.
+    if (/^[A-Za-z]:\\/.test(cached) && /Marvis|marvis-database/i.test(cached)) path = cached;
+  } catch {
+    /* ignore */
+  }
   try {
     await navigator.clipboard.writeText(path);
     return true;
@@ -8017,7 +8583,14 @@ function isLikelyQwenName(name) {
 }
 function isLikelyCursorName(name) {
   const n = String(name || '').trim().toLowerCase();
-  return n === 'projects' || n === '.cursor' || n === 'cursor' || n === 'agent-transcripts';
+  return (
+    n === 'projects' ||
+    n === '.cursor' ||
+    n === 'cursor' ||
+    n === 'agent-transcripts' ||
+    n === 'globalstorage' ||
+    n === 'user'
+  );
 }
 function isLikelyCodebuddyName(name) {
   const n = String(name || '').trim().toLowerCase();
@@ -8029,6 +8602,7 @@ function isLikelyMarvisName(name) {
     n === 'marvis' ||
     n === 'marvis_qa_export' ||
     n === 'marvis-qa-export' ||
+    n === 'marvis-database' ||
     n.includes('marvis') ||
     n === 'user' ||
     n === 'database'
@@ -8079,6 +8653,7 @@ async function saveNamedDirHandle(dirKey, type, nameKey, nameRef, handle, pathHi
   });
   const fam = familyForSourceType(type) || familyOfAgentId(type);
   if (fam) await markAgentVisited(fam).catch(() => {});
+  if (connectGuideType === type) closeConnectGuide();
   paintLabels();
 }
 
@@ -8311,6 +8886,67 @@ async function collectQwenChatsJsonl(dirHandle, out = [], depth = 0, pathPrefix 
   return out;
 }
 
+/**
+ * Collect state.vscdb (+ wal/shm) under globalStorage (or a parent that contains it).
+ * @returns {Promise<{ db: object[], wal: object[], shm: object[] }>}
+ */
+async function collectCursorGlobalStorageFiles(
+  dirHandle,
+  out = { db: [], wal: [], shm: [] },
+  depth = 0,
+  pathPrefix = '',
+) {
+  if (!dirHandle || depth > 6) return out;
+  if (out.db.length >= 4) return out;
+  const parseApi = globalThis.LookonCursorImport;
+  const subdirs = [];
+  for await (const [name, handle] of dirHandle.entries()) {
+    if (handle.kind === 'file') {
+      const rel = pathPrefix ? `${pathPrefix}/${name}` : name;
+      if (parseApi?.looksLikeCursorWalName?.(name) || /state\.vscdb-wal$/i.test(name)) {
+        out.wal.push({ name: rel, handle, path: rel });
+      } else if (parseApi?.looksLikeCursorShmName?.(name) || /state\.vscdb-shm$/i.test(name)) {
+        out.shm.push({ name: rel, handle, path: rel });
+      } else if (parseApi?.looksLikeCursorDbName?.(name) || /^state\.vscdb$/i.test(name)) {
+        out.db.push({ name: rel, handle, path: rel, prefer: 2 });
+      }
+    } else if (handle.kind === 'directory') {
+      if (
+        name === 'node_modules' ||
+        name === '.git' ||
+        name === 'Cache' ||
+        name === 'GPUCache' ||
+        name === 'Code Cache' ||
+        name === 'CachedData' ||
+        name === 'logs'
+      ) {
+        continue;
+      }
+      subdirs.push([name, handle]);
+    }
+  }
+  out.db.sort((a, b) => (b.prefer || 0) - (a.prefer || 0));
+  for (const [name, handle] of subdirs) {
+    if (out.db.length >= 4) break;
+    await collectCursorGlobalStorageFiles(
+      handle,
+      out,
+      depth + 1,
+      pathPrefix ? `${pathPrefix}/${name}` : name,
+    );
+  }
+  return out;
+}
+
+async function dirHasCursorDbQuick(dirHandle) {
+  try {
+    const found = await collectCursorGlobalStorageFiles(dirHandle);
+    return found.db.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Cursor: prefer agent-transcripts nested jsonl under projects/. */
 async function collectCursorTranscriptJsonl(dirHandle, out = [], depth = 0, pathPrefix = '', inTranscripts = false) {
   if (!dirHandle || depth > 10 || out.length >= 2000) return out;
@@ -8374,6 +9010,7 @@ async function pickNamedDirectory({
   clearHandle,
   likelyName,
   validate,
+  hasSessionFiles,
 }) {
   if (typeof showDirectoryPicker !== 'function') {
     const manual = document.getElementById('savedSourcesManual');
@@ -8384,11 +9021,13 @@ async function pickNamedDirectory({
   // Never auto-copy path — resolvers + optional overflow copy only.
   status(tr(pasteKey) || tr('codexAutoLocateHint'));
   const opts = { id: pickerId, mode: 'read' };
+  const contentCheck =
+    typeof hasSessionFiles === 'function' ? hasSessionFiles : dirHasJsonlQuick;
   const prev = await loadPrev();
   if (
     prev &&
     !isLikelyDocumentsFolder(prev.name) &&
-    ((typeof likelyName === 'function' && likelyName(prev.name)) || (await dirHasJsonlQuick(prev)))
+    ((typeof likelyName === 'function' && likelyName(prev.name)) || (await contentCheck(prev)))
   ) {
     opts.startIn = prev;
   }
@@ -8396,7 +9035,7 @@ async function pickNamedDirectory({
   // Name alone is never enough — session files (or product validate) required.
   // Reject without clearHandle so a wrong pick keeps the previous connection.
   const verdict = await acceptPickedSessionDir(handle, {
-    hasSessionFiles: dirHasJsonlQuick,
+    hasSessionFiles: contentCheck,
     validate,
     isDocuments: isLikelyDocumentsFolder,
   });
@@ -8432,17 +9071,319 @@ async function importQwenFiles(fileList, { quiet = false } = {}) {
     stampKey: AUTO_QWEN_JSONL_AT_KEY,
   });
 }
+async function markCursorLinked(displayName) {
+  const name = String(displayName || cursorDirName || 'globalStorage').trim() || 'globalStorage';
+  cursorDirName = name;
+  await chrome.storage.local.set({ lookon_cursor_dir_name: name }).catch(() => {});
+  await ensureBuiltinSourceRecord('cursor', {
+    displayName: name,
+    rootPath: SOURCE_ADAPTERS.cursor.pathHintDisplay,
+    status: 'connected',
+    needsReauth: false,
+    permission: 'granted',
+    error: null,
+    lastSyncAt: Date.now(),
+  }).catch(() => {});
+  await markAgentVisited('cursor').catch(() => {});
+  if (connectGuideType === 'cursor') closeConnectGuide();
+  paintSourcesCenter();
+}
+
+/**
+ * Import Cursor state.vscdb via wa-sqlite Blob VFS (page reads; multi-GB OK).
+ * Pass wal/shm from the same globalStorage folder when available.
+ */
+async function importCursorDbBundle(bundle, { quiet = false } = {}) {
+  const mainFile = await asMarvisBlob(bundle?.main);
+  if (!mainFile) {
+    if (!quiet) status(tr('cursorDirEmpty') || tr('failed'));
+    return { sessions: 0, failedFiles: 1 };
+  }
+  const walFile = await asMarvisBlob(bundle?.wal);
+  const shmFile = await asMarvisBlob(bundle?.shm);
+  const name = String(bundle?.fileName || mainFile.name || 'state.vscdb');
+  const size = Number(mainFile.size) || 0;
+  const walSize = Number(walFile?.size) || 0;
+  const mb = Math.round(size / (1024 * 1024));
+  const hasWal = walSize > 0;
+
+  const fpCheck = await checkDbBundleUnchanged({
+    product: 'cursor',
+    main: mainFile,
+    wal: walFile,
+    shm: shmFile,
+    parserVersion: DB_PARSER_VERSION,
+  });
+  if (fpCheck.skipped) {
+    const now = Date.now();
+    await markSourceSyncedFromStamp(AUTO_CURSOR_JSONL_AT_KEY, {
+      lastSyncAt: now,
+      lastResult: {
+        addedSessions: 0,
+        updatedSessions: 0,
+        scannedFiles: 1,
+        skippedUnchanged: 1,
+        hasWal,
+        consistency: hasWal ? 'paired' : 'main-only',
+      },
+    });
+    if (!quiet) status(tr('importDoneShort') || '已同步', { force: true });
+    return { sessions: 0, added: 0, updated: 0, scannedFiles: 1, skippedUnchanged: 1, hasWal };
+  }
+
+  if (!quiet) {
+    status(
+      fillTpl(
+        tr(hasWal ? 'cursorDbReadingWal' : 'cursorDbReading') ||
+          (hasWal
+            ? '正在按页读取 Cursor database（state.vscdb ≈ {mb} MB + WAL）…'
+            : '正在按页读取 Cursor state.vscdb（约 {mb} MB）…'),
+        { mb: String(mb || '?') },
+      ),
+      { force: true },
+    );
+    if (!hasWal && size > 200 * 1024 * 1024) {
+      status(
+        tr('cursorDbNoWalHint') ||
+          '未找到 state.vscdb-wal：最新未落盘消息可能缺失。请同时选中 WAL。',
+        { force: true },
+      );
+    }
+  }
+  if (importBusy) {
+    if (quiet) return { sessions: 0 };
+    const idle = await waitForImportIdle();
+    if (!idle || importBusy) {
+      status(tr('loading'), { force: true });
+      return { sessions: 0 };
+    }
+  }
+  if (!quiet) await releaseMemoryClearHold();
+  else if (await isMemoryClearHoldActive()) return { sessions: 0 };
+
+  importBusy = true;
+  importChipHidden = false;
+  setImportChip({
+    text: fillTpl(tr('cursorDbReading') || '正在读取 Cursor state.vscdb（约 {mb} MB）…', {
+      mb: String(mb || '?'),
+    }),
+    ratio: 0.05,
+    forceShow: true,
+  });
+  let createdSessions = 0;
+  let updatedSessions = 0;
+  let sessions = 0;
+  let opened = null;
+  try {
+    opened = await openCursorDbFromBlobs({
+      main: mainFile,
+      wal: walFile,
+      shm: shmFile,
+      fileName: name,
+    });
+    const openConsistency =
+      opened.consistency ||
+      (opened.openedWithWal ? 'paired' : hasWal ? 'wal-fallback' : 'main-only');
+    if (opened.fellBackMainOnly && !quiet) {
+      status(
+        tr('cursorDbNoWalHint') ||
+          '带 WAL 打开失败，改用仅 state.vscdb（可能缺少最新消息）…',
+        { force: true },
+      );
+    }
+    setImportChip({
+      text: fillTpl(tr('cursorDbParsing') || '正在解析 Cursor 会话…', {}),
+      ratio: 0.2,
+    });
+    const MSG_CAP = 120_000;
+    viewMode = 'memory';
+    if (!quiet) closeManage();
+    let seen = 0;
+    for await (const payload of iterateCursorPayloads(opened.sqlite3, opened.db, {
+      onProgress: (i, n) => {
+        setImportChip({
+          text: fillTpl(tr('importRunning'), { i, n }),
+          ratio: 0.2 + (0.7 * i) / Math.max(1, n),
+        });
+      },
+    })) {
+      seen += 1;
+      const messages = (payload.messages || []).map((m) => ({
+        ...m,
+        content:
+          String(m.content || '').length > MSG_CAP
+            ? `${String(m.content).slice(0, MSG_CAP)}\n…`
+            : m.content,
+      }));
+      try {
+        const out = await upsertDbPayload(
+          { conversation: payload.conversation, messages },
+          { consistency: openConsistency, databasePath: name },
+        );
+        if (out?.skippedCover) continue;
+        sessions += 1;
+        if (out.created) createdSessions += 1;
+        else updatedSessions += 1;
+      } catch {
+        /* continue */
+      }
+      if (seen % 3 === 0) await new Promise((r) => setTimeout(r, 0));
+    }
+    const now = Date.now();
+    try {
+      await chrome.storage.local.set({ [AUTO_CURSOR_JSONL_AT_KEY]: now });
+    } catch {
+      /* ignore */
+    }
+    await saveDbFingerprint('cursor', fpCheck.current);
+    await markCursorLinked(name);
+    await markSourceSyncedFromStamp(AUTO_CURSOR_JSONL_AT_KEY, {
+      lastSyncAt: now,
+      lastResult: {
+        addedSessions: createdSessions,
+        updatedSessions: updatedSessions,
+        scannedFiles: 1,
+        hasWal: !!opened.openedWithWal,
+        consistency: openConsistency,
+        completeness: openConsistency === 'paired' ? 'full' : 'partial',
+        fellBackMainOnly: !!opened.fellBackMainOnly,
+      },
+    });
+    if (!quiet) {
+      status(
+        fillTpl(tr('importDoneShort') || '已同步 {sessions} 个会话', {
+          sessions: String(sessions),
+        }),
+        { force: true },
+      );
+    }
+    await refresh().catch(() => {});
+    return {
+      sessions,
+      added: createdSessions,
+      updated: updatedSessions,
+      scannedFiles: 1,
+      hasWal: !!opened.openedWithWal,
+      consistency: openConsistency,
+    };
+  } catch (err) {
+    if (!quiet) {
+      const msg = String(err?.message || err || '');
+      if (/wasm|WebAssembly|wa-sqlite|sqljs/i.test(msg)) {
+        status(tr('cursorDbSqlFail') || tr('marvisDbSqlFail') || '无法加载 SQLite 解析器', {
+          force: true,
+        });
+      } else if (/memory|array buffer|allocation|oom/i.test(msg)) {
+        status(
+          fillTpl(
+            tr('cursorDbTooLarge') ||
+              '读取失败（约 {mb} MB）。请确认已同时选中 state.vscdb 与 state.vscdb-wal。',
+            { mb: String(mb) },
+          ),
+          { force: true },
+        );
+      } else {
+        status(syncErrorStatus(err, { product: 'Cursor' }), { force: true });
+      }
+    }
+    return { sessions: 0, failedFiles: 1 };
+  } finally {
+    if (opened) await closeCursorDb(opened.sqlite3, opened.db);
+    importBusy = false;
+    setImportChip({ text: '', ratio: 0 });
+  }
+}
+
 async function importCursorFiles(fileList, { quiet = false } = {}) {
   const parseApi = globalThis.LookonCursorImport;
-  if (!parseApi?.buildCursorImportPayloads) {
-    if (!quiet) status(tr('failed'));
-    return;
+  if (!parseApi?.buildCursorImportPayloads && !parseApi?.resolveCursorDbBundle) {
+    if (!quiet) status(tr('failed'), { force: true });
+    return { sessions: 0 };
   }
-  return importAgentJsonlFiles(fileList, {
-    quiet,
-    buildPayloads: (files) => parseApi.buildCursorImportPayloads(files),
-    stampKey: AUTO_CURSOR_JSONL_AT_KEY,
-  });
+  // Snapshot FileList immediately — clearing the input later must not lose refs.
+  const files = Array.from(fileList || []);
+  if (!files.length) {
+    if (!quiet) status(tr('cursorDirEmpty') || '未选择文件', { force: true });
+    return { sessions: 0 };
+  }
+
+  const jsonlFiles = [];
+  const other = [];
+  const names = [];
+  for (const file of files) {
+    const name = String(file?.name || file?.handle?.name || '');
+    names.push(name || '(unnamed)');
+    if (/\.jsonl$/i.test(name)) jsonlFiles.push(file);
+    else other.push(file);
+  }
+
+  if (!quiet) {
+    status(
+      fillTpl(tr('cursorDbReading') || '正在读取 Cursor 文件（{n}）…', {
+        mb: String(Math.round((Number(files[0]?.size) || 0) / (1024 * 1024)) || '?'),
+        n: String(files.length),
+      }).replace('{n}', String(files.length)),
+      { force: true },
+    );
+  }
+
+  let totalSessions = 0;
+  let added = 0;
+  let updated = 0;
+  const resolved = resolveProductDbSource('cursor', other);
+  if (resolved.error === 'ambiguous_main' && !quiet) {
+    status(tr('cursorDirEmpty') || '找到多个数据库，请只选择 state.vscdb', { force: true });
+  } else if (resolved.error === 'main_missing_for_sidecar' && !quiet) {
+    status(
+      tr('cursorDbNoWalHint') ||
+        '只选了 WAL/SHM：请同时选中 state.vscdb（或整个目录）。',
+      { force: true },
+    );
+  } else if (resolved.mainFile) {
+    const out = await importCursorDbBundle(
+      {
+        main: resolved.mainFile,
+        wal: resolved.walFile,
+        shm: resolved.shmFile,
+        fileName: resolved.mainFile.name || 'state.vscdb',
+      },
+      { quiet },
+    );
+    totalSessions += out?.sessions || 0;
+    added += out?.added || 0;
+    updated += out?.updated || 0;
+  } else if (other.length && !quiet) {
+    status(
+      (tr('cursorDirEmpty') || '未识别到 state.vscdb') +
+        ` · 已选：${names.slice(0, 6).join(', ')}`,
+      { force: true },
+    );
+  }
+  if (jsonlFiles.length && parseApi.buildCursorImportPayloads) {
+    const result = await importAgentJsonlFiles(jsonlFiles, {
+      quiet,
+      buildPayloads: (rows) => parseApi.buildCursorImportPayloads(rows),
+      stampKey: AUTO_CURSOR_JSONL_AT_KEY,
+    });
+    totalSessions += result?.sessions || 0;
+    added += result?.added || 0;
+    updated += result?.updated || 0;
+    const touched =
+      (result?.sessions || 0) +
+        (result?.added || 0) +
+        (result?.updated || 0) +
+        (result?.skippedUnchanged || 0) >
+      0;
+    if (touched) await markCursorLinked(cursorDirName || 'agent-transcripts');
+  }
+  if (!totalSessions && !bundle.main && !jsonlFiles.length && !quiet) {
+    status(
+      (tr('cursorDirEmpty') || '未找到 Cursor 会话') +
+        ` · 已选：${names.slice(0, 6).join(', ')}`,
+      { force: true },
+    );
+  }
+  return { sessions: totalSessions, added, updated, scannedFiles: files.length };
 }
 async function importCodebuddyFiles(fileList, { quiet = false } = {}) {
   const parseApi = globalThis.LookonCodebuddyImport;
@@ -8494,10 +9435,47 @@ async function importQwenFromDirectory(dirHandle, { quiet = false } = {}) {
   }
   await importQwenFiles(entries.map((entry) => wrapJsonlDirEntry(entry)), { quiet });
 }
+function pickSiblingCursorSidecar(list, mainName, kind) {
+  const base = String(mainName || 'state.vscdb')
+    .replace(/\\/g, '/')
+    .replace(/^.*\//, '');
+  const want = `${base}-${kind}`.toLowerCase();
+  const hits = (list || []).filter((e) => {
+    const n = String(e.name || '')
+      .replace(/\\/g, '/')
+      .replace(/^.*\//, '')
+      .toLowerCase();
+    return n === want || n.endsWith(`-${kind}`);
+  });
+  return hits[0] || null;
+}
+
 async function importCursorFromDirectory(dirHandle, { quiet = false } = {}) {
   if (isLikelyDocumentsFolder(dirHandle?.name)) {
     await clearCursorDirHandle();
     if (!quiet) status(tr('codexDirWrong'));
+    return;
+  }
+  // Prefer state.vscdb (+ WAL) when present; otherwise agent-transcripts JSONL.
+  const found = await collectCursorGlobalStorageFiles(dirHandle);
+  if (found.db.length) {
+    const dbEntry = found.db[0];
+    const walEntry = pickSiblingCursorSidecar(found.wal, dbEntry.name, 'wal');
+    const shmEntry = pickSiblingCursorSidecar(found.shm, dbEntry.name, 'shm');
+    await importCursorDbBundle(
+      {
+        main: dbEntry.handle,
+        wal: walEntry?.handle || null,
+        shm: shmEntry?.handle || null,
+        fileName: dbEntry.name || 'state.vscdb',
+      },
+      { quiet },
+    );
+    try {
+      await saveCursorDirHandle(dirHandle);
+    } catch {
+      /* ignore */
+    }
     return;
   }
   const entries = await collectCursorTranscriptJsonl(dirHandle);
@@ -8505,7 +9483,51 @@ async function importCursorFromDirectory(dirHandle, { quiet = false } = {}) {
     if (!quiet) status(tr('cursorDirEmpty'));
     return;
   }
-  await importCursorFiles(entries.map((entry) => wrapJsonlDirEntry(entry)), { quiet });
+  await importCursorFiles(
+    entries.map((entry) => wrapJsonlDirEntry(entry)),
+    { quiet },
+  );
+}
+
+/** AppData in-place multi-select for state.vscdb + WAL. */
+async function importCursorFilePickFlow() {
+  // Click FIRST — any await (clipboard) burns the user gesture and Chrome
+  // silently ignores input.click(), so the picker never opens.
+  const input = pickManualImportInput('cursor');
+  if (input) {
+    try {
+      input.value = '';
+    } catch {
+      /* ignore */
+    }
+    input.click();
+  } else {
+    const manual = document.getElementById('savedSourcesManual');
+    if (manual) manual.hidden = false;
+  }
+  const copied = await copyCursorGlobalStoragePath().catch(() => false);
+  status(
+    copied
+      ? tr('cursorDirPasteHint')
+      : tr('sourceDetectCursor') || tr('cursorDirPasteHint'),
+    { force: true },
+  );
+  if (!input) {
+    status(tr('codexDirUnsupported') || tr('cursorDirPasteHint'), { force: true });
+  }
+}
+
+/** First connect: file multi-select only (Chrome blocks AppData directory picker). */
+async function importCursorConnectFlow() {
+  await importCursorFilePickFlow();
+}
+
+/**
+ * Cursor interactive pick — file multi-select only.
+ * Never call showDirectoryPicker: Chrome blocks AppData with「含有系统文件」.
+ */
+async function importCursorDirPickFlow() {
+  await importCursorFilePickFlow();
 }
 async function importCodebuddyFromDirectory(dirHandle, { quiet = false } = {}) {
   if (isLikelyDocumentsFolder(dirHandle?.name)) {
@@ -8631,37 +9653,29 @@ async function importQwenDirectoryFlow({ forcePick = false, quiet = false } = {}
   }
 }
 async function importCursorDirectoryFlow({ forcePick = false, quiet = false } = {}) {
-  if (!quiet) status(tr('loading'));
   try {
-    let handle = forcePick ? null : await loadCursorDirHandle();
-    if (handle && isLikelyDocumentsFolder(handle.name)) {
-      await clearCursorDirHandle();
-      handle = null;
+    if (quiet) {
+      const handle = await loadCursorDirHandle();
+      if (!handle || isLikelyDocumentsFolder(handle.name)) return;
+      if (!(await ensureDirPermission(handle, { interactive: false }))) return;
+      await importCursorFromDirectory(handle, { quiet: true });
+      return;
     }
-    if (handle && !(await ensureDirPermission(handle, { interactive: !quiet }))) {
-      if (quiet) return;
-      if (!forcePick) {
-        statusLocalReauth('Cursor', 'cursor');
-        await ensureBuiltinSourceRecord('cursor', { status: 'need_auth', error: 'need_auth' }).catch(() => {});
-        return;
+
+    // Re-sync from a previously linked non-AppData folder when possible.
+    if (!forcePick) {
+      const handle = await loadCursorDirHandle();
+      if (handle && !isLikelyDocumentsFolder(handle.name)) {
+        if (await ensureDirPermission(handle, { interactive: true })) {
+          await importCursorFromDirectory(handle, { quiet: false });
+          return;
+        }
       }
-      handle = null;
     }
-    if (!handle) {
-      if (quiet) return;
-      handle = await pickNamedDirectory({
-        pickerId: CURSOR_PICKER_ID,
-        pathHint: cursorProjectsPathHint,
-        pasteKey: 'cursorDirPasteHint',
-        loadPrev: loadCursorDirHandle,
-        saveHandle: saveCursorDirHandle,
-        clearHandle: clearCursorDirHandle,
-        likelyName: isLikelyCursorName,
-        validate: async (h) => (await collectCursorTranscriptJsonl(h)).length > 0,
-      });
-      if (!handle) return;
-    }
-    await importCursorFromDirectory(handle, { quiet });
+
+    // Connect / change-dir / reauth: always file multi-select for AppData state.vscdb.
+    // showDirectoryPicker is never used — Chrome rejects AppData as「系统文件」.
+    await importCursorFilePickFlow();
   } catch (err) {
     if (err?.name === 'AbortError') {
       if (!quiet) status('');
@@ -8750,6 +9764,902 @@ async function maybeAutoSyncQwen() {
   if (!(await ensureDirPermission(handle, { interactive: false }))) return;
   await importQwenDirectoryFlow({ forcePick: false, quiet: true }).catch(() => {});
 }
+
+const OPENCODE_DIR_KEY = 'opencode-db-v1';
+let opencodeDirName = '';
+const opencodeNameRef = {
+  get value() {
+    return opencodeDirName;
+  },
+  set value(v) {
+    opencodeDirName = v;
+  },
+};
+
+function opencodeDataPathHint() {
+  return '%USERPROFILE%\\.local\\share\\opencode';
+}
+
+async function copyOpencodeDataPath() {
+  const path = opencodeDataPathHint();
+  try {
+    await navigator.clipboard.writeText(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isLikelyOpencodeName(name) {
+  const n = String(name || '')
+    .trim()
+    .toLowerCase();
+  return n === 'opencode' || n === 'share' || n.includes('opencode');
+}
+
+async function clearOpencodeDirHandle() {
+  return clearNamedDirHandle(OPENCODE_DIR_KEY, 'opencode', 'lookon_opencode_dir_name', opencodeNameRef);
+}
+async function saveOpencodeDirHandle(handle) {
+  return saveNamedDirHandle(
+    OPENCODE_DIR_KEY,
+    'opencode',
+    'lookon_opencode_dir_name',
+    opencodeNameRef,
+    handle,
+    SOURCE_ADAPTERS.opencode.pathHintDisplay,
+  );
+}
+async function loadOpencodeDirHandle() {
+  return loadNamedDirHandle(OPENCODE_DIR_KEY);
+}
+
+async function markOpencodeLinked(displayName) {
+  const name = String(displayName || opencodeDirName || 'opencode').trim() || 'opencode';
+  opencodeDirName = name;
+  await chrome.storage.local.set({ lookon_opencode_dir_name: name }).catch(() => {});
+  await ensureBuiltinSourceRecord('opencode', {
+    displayName: name,
+    rootPath: SOURCE_ADAPTERS.opencode.pathHintDisplay,
+    status: 'connected',
+    needsReauth: false,
+    permission: 'granted',
+    error: null,
+    lastSyncAt: Date.now(),
+  }).catch(() => {});
+  await markAgentVisited('opencode').catch(() => {});
+  if (connectGuideType === 'opencode') closeConnectGuide();
+  paintSourcesCenter();
+}
+
+/**
+ * Import OpenCode opencode.db via wa-sqlite Blob VFS (same pattern as Cursor).
+ */
+async function importOpencodeDbBundle(bundle, { quiet = false } = {}) {
+  const mainFile = await asMarvisBlob(bundle?.main);
+  if (!mainFile) {
+    if (!quiet) status(tr('opencodeDirEmpty') || tr('failed'));
+    return { sessions: 0, failedFiles: 1 };
+  }
+  const walFile = await asMarvisBlob(bundle?.wal);
+  const shmFile = await asMarvisBlob(bundle?.shm);
+  const name = String(bundle?.fileName || mainFile.name || 'opencode.db');
+  const size = Number(mainFile.size) || 0;
+  const walSize = Number(walFile?.size) || 0;
+  const mb = Math.round(size / (1024 * 1024));
+  const hasWal = walSize > 0;
+
+  const fpCheck = await checkDbBundleUnchanged({
+    product: 'opencode',
+    main: mainFile,
+    wal: walFile,
+    shm: shmFile,
+    parserVersion: DB_PARSER_VERSION,
+  });
+  if (fpCheck.skipped) {
+    const now = Date.now();
+    await markSourceSyncedFromStamp(AUTO_OPENCODE_JSONL_AT_KEY, {
+      lastSyncAt: now,
+      lastResult: {
+        addedSessions: 0,
+        updatedSessions: 0,
+        scannedFiles: 1,
+        skippedUnchanged: 1,
+        hasWal,
+        consistency: hasWal ? 'paired' : 'main-only',
+      },
+    });
+    if (!quiet) status(tr('importDoneShort') || '已同步', { force: true });
+    return { sessions: 0, added: 0, updated: 0, scannedFiles: 1, skippedUnchanged: 1, hasWal };
+  }
+
+  if (!quiet) {
+    status(
+      fillTpl(
+        tr(hasWal ? 'opencodeDbReadingWal' : 'opencodeDbReading') ||
+          (hasWal
+            ? '正在按页读取 OpenCode database（opencode.db ≈ {mb} MB + WAL）…'
+            : '正在按页读取 OpenCode opencode.db（约 {mb} MB）…'),
+        { mb: String(mb || '?') },
+      ),
+      { force: true },
+    );
+    if (!hasWal && size > 50 * 1024 * 1024) {
+      status(
+        tr('opencodeDbNoWalHint') ||
+          '未找到 opencode.db-wal：最新未落盘消息可能缺失。请同时选中 WAL。',
+        { force: true },
+      );
+    }
+  }
+  if (importBusy) {
+    if (quiet) return { sessions: 0 };
+    const idle = await waitForImportIdle();
+    if (!idle || importBusy) {
+      status(tr('loading'), { force: true });
+      return { sessions: 0 };
+    }
+  }
+  if (!quiet) await releaseMemoryClearHold();
+  else if (await isMemoryClearHoldActive()) return { sessions: 0 };
+
+  importBusy = true;
+  importChipHidden = false;
+  setImportChip({
+    text: fillTpl(tr('opencodeDbReading') || '正在读取 OpenCode opencode.db（约 {mb} MB）…', {
+      mb: String(mb || '?'),
+    }),
+    ratio: 0.05,
+    forceShow: true,
+  });
+  let createdSessions = 0;
+  let updatedSessions = 0;
+  let sessions = 0;
+  let opened = null;
+  try {
+    opened = await openOpencodeDbFromBlobs({
+      main: mainFile,
+      wal: walFile,
+      shm: shmFile,
+      fileName: name,
+    });
+    const openConsistency =
+      opened.consistency ||
+      (opened.openedWithWal ? 'paired' : hasWal ? 'wal-fallback' : 'main-only');
+    if (opened.fellBackMainOnly && !quiet) {
+      status(
+        tr('opencodeDbNoWalHint') ||
+          '带 WAL 打开失败，改用仅 opencode.db（可能缺少最新消息）…',
+        { force: true },
+      );
+    }
+    setImportChip({
+      text: fillTpl(tr('opencodeDbParsing') || '正在解析 OpenCode 会话…', {}),
+      ratio: 0.2,
+    });
+    const MSG_CAP = 120_000;
+    viewMode = 'memory';
+    if (!quiet) closeManage();
+    let seen = 0;
+    for await (const payload of iterateOpencodePayloads(opened.sqlite3, opened.db, {
+      fileName: name,
+      onProgress: (i, n) => {
+        setImportChip({
+          text: fillTpl(tr('importRunning'), { i, n }),
+          ratio: 0.2 + (0.7 * i) / Math.max(1, n),
+        });
+      },
+    })) {
+      seen += 1;
+      const messages = (payload.messages || []).map((m) => ({
+        ...m,
+        content:
+          String(m.content || '').length > MSG_CAP
+            ? `${String(m.content).slice(0, MSG_CAP)}\n…`
+            : m.content,
+      }));
+      try {
+        const out = await upsertDbPayload(
+          { conversation: payload.conversation, messages },
+          { consistency: openConsistency, databasePath: name },
+        );
+        if (out?.skippedCover) continue;
+        sessions += 1;
+        if (out.created) createdSessions += 1;
+        else updatedSessions += 1;
+      } catch {
+        /* continue */
+      }
+      if (seen % 3 === 0) await new Promise((r) => setTimeout(r, 0));
+    }
+    const now = Date.now();
+    try {
+      await chrome.storage.local.set({ [AUTO_OPENCODE_JSONL_AT_KEY]: now });
+    } catch {
+      /* ignore */
+    }
+    await saveDbFingerprint('opencode', fpCheck.current);
+    await markOpencodeLinked(name);
+    await markSourceSyncedFromStamp(AUTO_OPENCODE_JSONL_AT_KEY, {
+      lastSyncAt: now,
+      lastResult: {
+        addedSessions: createdSessions,
+        updatedSessions: updatedSessions,
+        scannedFiles: 1,
+        hasWal: !!opened.openedWithWal,
+        consistency: openConsistency,
+        completeness: openConsistency === 'paired' ? 'full' : 'partial',
+        fellBackMainOnly: !!opened.fellBackMainOnly,
+      },
+    });
+    if (!quiet) {
+      if (!sessions) {
+        status(
+          hasWal
+            ? tr('opencodeDirEmpty') ||
+                '未解析到 OpenCode 会话（请确认选的是 .local\\share\\opencode 下的库）'
+            : tr('opencodeDbNoWalHint') ||
+                '未找到会话。请同时多选 opencode.db 与 opencode.db-wal 后重试。',
+          { force: true },
+        );
+      } else {
+        status(
+          fillTpl(tr('importDoneShort') || '已同步 {sessions} 个会话', {
+            sessions: String(sessions),
+          }),
+          { force: true },
+        );
+      }
+    }
+    await refresh().catch(() => {});
+    return {
+      sessions,
+      added: createdSessions,
+      updated: updatedSessions,
+      scannedFiles: 1,
+      hasWal: !!opened.openedWithWal,
+      consistency: openConsistency,
+    };
+  } catch (err) {
+    if (!quiet) {
+      const msg = String(err?.message || err || '');
+      if (/wasm|WebAssembly|wa-sqlite|sqljs/i.test(msg)) {
+        status(tr('opencodeDbSqlFail') || tr('cursorDbSqlFail') || '无法加载 SQLite 解析器', {
+          force: true,
+        });
+      } else {
+        status(syncErrorStatus(err, { product: 'OpenCode' }), { force: true });
+      }
+    }
+    return { sessions: 0, failedFiles: 1 };
+  } finally {
+    if (opened) await closeOpencodeDb(opened.sqlite3, opened.db);
+    importBusy = false;
+    setImportChip({ text: '', ratio: 0 });
+  }
+}
+
+async function importOpencodeFiles(fileList, { quiet = false } = {}) {
+  const files = Array.from(fileList || []);
+  if (!files.length) {
+    if (!quiet) status(tr('opencodeDirEmpty') || '未选择文件', { force: true });
+    return { sessions: 0 };
+  }
+  const resolved = resolveProductDbSource('opencode', files);
+  if (resolved.error === 'ambiguous_main' && !quiet) {
+    status(tr('opencodeDirEmpty') || '找到多个数据库，请只选择 opencode.db', { force: true });
+    return { sessions: 0, failedFiles: 1 };
+  }
+  if (resolved.error === 'main_missing_for_sidecar' && !quiet) {
+    status(
+      tr('opencodeDbNoWalHint') ||
+        '只选了 WAL/SHM：请同时选中 opencode.db（或整个目录）。',
+      { force: true },
+    );
+    return { sessions: 0, failedFiles: 1 };
+  }
+  if (!resolved.mainFile) {
+    if (!quiet) {
+      const names = files.map((f) => f?.name || '(unnamed)').slice(0, 6).join(', ');
+      status((tr('opencodeDirEmpty') || '未识别到 opencode.db') + ` · 已选：${names}`, {
+        force: true,
+      });
+    }
+    return { sessions: 0, failedFiles: 1 };
+  }
+  return importOpencodeDbBundle(
+    {
+      main: resolved.mainFile,
+      wal: resolved.walFile,
+      shm: resolved.shmFile,
+      fileName: resolved.mainFile.name || 'opencode.db',
+    },
+    { quiet },
+  );
+}
+
+async function collectOpencodeLocalFiles(dirHandle, out = { db: [], wal: [], shm: [] }, depth = 0) {
+  if (!dirHandle || depth > 4) return out;
+  for await (const [name, handle] of dirHandle.entries()) {
+    if (handle.kind === 'file') {
+      if (looksLikeOpencodeDbName(name)) out.db.push({ name, handle });
+      else if (looksLikeOpencodeWalName(name)) out.wal.push({ name, handle });
+      else if (looksLikeOpencodeShmName(name)) out.shm.push({ name, handle });
+    } else if (handle.kind === 'directory' && name !== 'node_modules' && name !== '.git') {
+      await collectOpencodeLocalFiles(handle, out, depth + 1);
+    }
+  }
+  return out;
+}
+
+async function importOpencodeFromDirectory(dirHandle, { quiet = false } = {}) {
+  if (isLikelyDocumentsFolder(dirHandle?.name)) {
+    await clearOpencodeDirHandle();
+    if (!quiet) status(tr('codexDirWrong'));
+    return;
+  }
+  const found = await collectOpencodeLocalFiles(dirHandle);
+  if (!found.db.length) {
+    if (!quiet) status(tr('opencodeDirEmpty'));
+    return { sessions: 0 };
+  }
+  const main = found.db[0];
+  const wal = found.wal[0] || null;
+  const shm = found.shm[0] || null;
+  const out = await importOpencodeDbBundle(
+    {
+      main: main.handle,
+      wal: wal?.handle || null,
+      shm: shm?.handle || null,
+      fileName: main.name || 'opencode.db',
+    },
+    { quiet },
+  );
+  try {
+    await saveOpencodeDirHandle(dirHandle);
+  } catch {
+    /* ignore */
+  }
+  return out;
+}
+
+async function importOpencodeFilePickFlow() {
+  const input = pickManualImportInput('opencode');
+  if (input) {
+    try {
+      input.value = '';
+    } catch {
+      /* ignore */
+    }
+    input.click();
+  } else {
+    const manual = document.getElementById('savedSourcesManual');
+    if (manual) manual.hidden = false;
+  }
+  const copied = await copyOpencodeDataPath().catch(() => false);
+  status(
+    copied ? tr('opencodeDirPasteHint') : tr('sourceDetectOpencode') || tr('opencodeDirPasteHint'),
+    { force: true },
+  );
+  if (!input) {
+    status(tr('codexDirUnsupported') || tr('opencodeDirPasteHint'), { force: true });
+  }
+}
+
+async function dirHasOpencodeDbQuick(dirHandle) {
+  try {
+    const found = await collectOpencodeLocalFiles(dirHandle);
+    return !!found.db.length;
+  } catch {
+    return false;
+  }
+}
+
+async function importOpencodeConnectFlow() {
+  await importOpencodeFilePickFlow();
+}
+
+/**
+ * OpenCode interactive pick — file multi-select (opencode.db + WAL), same as Cursor.
+ * Never prefer showDirectoryPicker: sync was burning the click gesture and
+ * surfacing a false「电脑版需要重新授权」with 正在同步 1/1 and no sessions.
+ */
+async function importOpencodeDirPickFlow() {
+  await importOpencodeFilePickFlow();
+}
+
+async function importOpencodeDirectoryFlow({ forcePick = false, quiet = false } = {}) {
+  try {
+    if (quiet) {
+      const handle = await loadOpencodeDirHandle();
+      if (!handle || isLikelyDocumentsFolder(handle.name)) return;
+      if (!(await ensureDirPermission(handle, { interactive: false }))) return;
+      await importOpencodeFromDirectory(handle, { quiet: true });
+      return;
+    }
+
+    // Re-sync from a previously linked folder when possible.
+    if (!forcePick) {
+      const handle = await loadOpencodeDirHandle();
+      if (handle && !isLikelyDocumentsFolder(handle.name)) {
+        if (await ensureDirPermission(handle, { interactive: true })) {
+          await importOpencodeFromDirectory(handle, { quiet: false });
+          return;
+        }
+      }
+    }
+
+    // Connect / sync / reauth: always file multi-select for opencode.db + WAL.
+    await importOpencodeFilePickFlow();
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      if (!quiet) status('');
+      return;
+    }
+    if (quiet) return;
+    status(syncErrorStatus(err, { product: 'OpenCode' }));
+  }
+}
+
+async function maybeAutoSyncOpencode() {
+  if (!autoOpencodeJsonl || viewMode !== 'memory') return;
+  try {
+    const stamp = await chrome.storage.local.get(AUTO_OPENCODE_JSONL_AT_KEY);
+    const last = Number(stamp?.[AUTO_OPENCODE_JSONL_AT_KEY]) || 0;
+    if (Date.now() - last < AUTO_LOCAL_JSONL_MIN_MS) return;
+  } catch {
+    /* continue */
+  }
+  const handle = await loadOpencodeDirHandle();
+  if (!handle || isLikelyDocumentsFolder(handle.name)) return;
+  if (!(await ensureDirPermission(handle, { interactive: false }))) return;
+  await importOpencodeDirectoryFlow({ forcePick: false, quiet: true }).catch(() => {});
+}
+
+
+const ORCA_DIR_KEY = 'orca-journal-v1';
+let orcaDirName = '';
+const orcaNameRef = {
+  get value() {
+    return orcaDirName;
+  },
+  set value(v) {
+    orcaDirName = v;
+  },
+};
+
+function orcaDataPathHint() {
+  return '%APPDATA%\\orca';
+}
+
+async function copyOrcaDataPath() {
+  const path = orcaDataPathHint();
+  try {
+    await navigator.clipboard.writeText(path);
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+function isLikelyOrcaName(name) {
+  const n = String(name || '')
+    .trim()
+    .toLowerCase();
+  return n === 'orca' || n === 'orca-dev' || n.includes('orca');
+}
+
+async function clearOrcaDirHandle() {
+  return clearNamedDirHandle(ORCA_DIR_KEY, 'orca', 'lookon_orca_dir_name', orcaNameRef);
+}
+async function saveOrcaDirHandle(handle) {
+  return saveNamedDirHandle(
+    ORCA_DIR_KEY,
+    'orca',
+    'lookon_orca_dir_name',
+    orcaNameRef,
+    handle,
+    SOURCE_ADAPTERS.orca.pathHintDisplay,
+  );
+}
+async function loadOrcaDirHandle() {
+  return loadNamedDirHandle(ORCA_DIR_KEY);
+}
+
+async function markOrcaLinked(displayName) {
+  const name = String(displayName || orcaDirName || 'orca').trim() || 'orca';
+  orcaDirName = name;
+  await chrome.storage.local.set({ lookon_orca_dir_name: name }).catch(() => {});
+  await ensureBuiltinSourceRecord('orca', {
+    displayName: name,
+    rootPath: SOURCE_ADAPTERS.orca.pathHintDisplay,
+    status: 'connected',
+    needsReauth: false,
+    permission: 'granted',
+    error: null,
+    lastSyncAt: Date.now(),
+  }).catch(() => {});
+  await markAgentVisited('orca').catch(() => {});
+  if (connectGuideType === 'orca') closeConnectGuide();
+  paintSourcesCenter();
+}
+
+/**
+ * Import Orca agent-session-journal.db via wa-sqlite Blob VFS (read-only).
+ * Missing journal is soft: caller should fall back to Claude/Codex/OpenCode adapters.
+ */
+async function importOrcaDbBundle(bundle, { quiet = false } = {}) {
+  const mainFile = await asMarvisBlob(bundle?.main);
+  if (!mainFile) {
+    if (!quiet) status(tr('orcaDirEmpty') || tr('failed'));
+    return { sessions: 0, failedFiles: 1 };
+  }
+  const walFile = await asMarvisBlob(bundle?.wal);
+  const shmFile = await asMarvisBlob(bundle?.shm);
+  const name = String(bundle?.fileName || mainFile.name || 'agent-session-journal.db');
+  const size = Number(mainFile.size) || 0;
+  const walSize = Number(walFile?.size) || 0;
+  const mb = Math.round(size / (1024 * 1024));
+  const hasWal = walSize > 0;
+
+  const fpCheck = await checkDbBundleUnchanged({
+    product: 'orca',
+    main: mainFile,
+    wal: walFile,
+    shm: shmFile,
+    parserVersion: ORCA_PARSER_VERSION,
+  });
+  if (fpCheck.skipped) {
+    const now = Date.now();
+    await markSourceSyncedFromStamp(AUTO_ORCA_JSONL_AT_KEY, {
+      lastSyncAt: now,
+      lastResult: {
+        addedSessions: 0,
+        updatedSessions: 0,
+        scannedFiles: 1,
+        skippedUnchanged: 1,
+        hasWal,
+        consistency: hasWal ? 'paired' : 'main-only',
+      },
+    });
+    if (!quiet) status(tr('importDoneShort') || '已同步', { force: true });
+    return { sessions: 0, added: 0, updated: 0, scannedFiles: 1, skippedUnchanged: 1, hasWal };
+  }
+
+  if (!quiet) {
+    status(
+      fillTpl(
+        tr(hasWal ? 'orcaDbReadingWal' : 'orcaDbReading') ||
+          (hasWal
+            ? '正在按页读取 Orca database（agent-session-journal.db ≈ {mb} MB + WAL）…'
+            : '正在按页读取 Orca agent-session-journal.db（约 {mb} MB）…'),
+        { mb: String(mb || '?') },
+      ),
+      { force: true },
+    );
+    if (!hasWal && size > 50 * 1024 * 1024) {
+      status(
+        tr('orcaDbNoWalHint') ||
+          '未找到 agent-session-journal.db-wal：最新未落盘消息可能缺失。请同时选中 WAL。',
+        { force: true },
+      );
+    }
+  }
+  if (importBusy) {
+    if (quiet) return { sessions: 0 };
+    const idle = await waitForImportIdle();
+    if (!idle || importBusy) {
+      status(tr('loading'), { force: true });
+      return { sessions: 0 };
+    }
+  }
+  if (!quiet) await releaseMemoryClearHold();
+  else if (await isMemoryClearHoldActive()) return { sessions: 0 };
+
+  importBusy = true;
+  importChipHidden = false;
+  setImportChip({
+    text: fillTpl(tr('orcaDbReading') || '正在读取 Orca agent-session-journal.db（约 {mb} MB）…', {
+      mb: String(mb || '?'),
+    }),
+    ratio: 0.05,
+    forceShow: true,
+  });
+  let createdSessions = 0;
+  let updatedSessions = 0;
+  let sessions = 0;
+  let opened = null;
+  try {
+    opened = await openOrcaDbFromBlobs({
+      main: mainFile,
+      wal: walFile,
+      shm: shmFile,
+      fileName: name,
+    });
+    const openConsistency =
+      opened.consistency ||
+      (opened.openedWithWal ? 'paired' : hasWal ? 'wal-fallback' : 'main-only');
+    if (opened.fellBackMainOnly && !quiet) {
+      status(
+        tr('orcaDbNoWalHint') ||
+          '带 WAL 打开失败，改用仅 agent-session-journal.db（可能缺少最新消息）…',
+        { force: true },
+      );
+    }
+    setImportChip({
+      text: fillTpl(tr('orcaDbParsing') || '正在解析 Orca 会话…', {}),
+      ratio: 0.2,
+    });
+    const MSG_CAP = 120_000;
+    viewMode = 'memory';
+    if (!quiet) closeManage();
+    let seen = 0;
+    for await (const payload of iterateOrcaPayloads(opened.sqlite3, opened.db, {
+      fileName: name,
+      consistency: openConsistency,
+      onProgress: (i, n) => {
+        setImportChip({
+          text: fillTpl(tr('importRunning'), { i, n }),
+          ratio: 0.2 + (0.7 * i) / Math.max(1, n),
+        });
+      },
+    })) {
+      seen += 1;
+      const messages = (payload.messages || []).map((m) => ({
+        ...m,
+        content:
+          String(m.content || '').length > MSG_CAP
+            ? `${String(m.content).slice(0, MSG_CAP)}\n…`
+            : m.content,
+      }));
+      try {
+        const out = await upsertDbPayload(
+          { conversation: payload.conversation, messages },
+          { consistency: openConsistency, databasePath: name },
+        );
+        if (out?.skippedCover) continue;
+        sessions += 1;
+        if (out.created) createdSessions += 1;
+        else updatedSessions += 1;
+      } catch {
+        /* continue */
+      }
+      if (seen % 3 === 0) await new Promise((r) => setTimeout(r, 0));
+    }
+    const now = Date.now();
+    try {
+      await chrome.storage.local.set({ [AUTO_ORCA_JSONL_AT_KEY]: now });
+    } catch {
+      /* ignore */
+    }
+    await saveDbFingerprint('orca', fpCheck.current);
+    await markOrcaLinked(name);
+    await markSourceSyncedFromStamp(AUTO_ORCA_JSONL_AT_KEY, {
+      lastSyncAt: now,
+      lastResult: {
+        addedSessions: createdSessions,
+        updatedSessions: updatedSessions,
+        scannedFiles: 1,
+        hasWal: !!opened.openedWithWal,
+        consistency: openConsistency,
+        completeness: openConsistency === 'paired' ? 'full' : 'partial',
+        fellBackMainOnly: !!opened.fellBackMainOnly,
+      },
+    });
+    if (!quiet) {
+      if (!sessions) {
+        status(
+          hasWal
+            ? tr('orcaDirEmpty') ||
+                '未解析到 Orca 会话（请确认选的是 %APPDATA%\\orca 下的 journal）'
+            : tr('orcaDbNoWalHint') ||
+                '未找到会话。请同时多选 agent-session-journal.db 与 agent-session-journal.db-wal 后重试。',
+          { force: true },
+        );
+      } else {
+        status(
+          fillTpl(tr('importDoneShort') || '已同步 {sessions} 个会话', {
+            sessions: String(sessions),
+          }),
+          { force: true },
+        );
+      }
+    }
+    await refresh().catch(() => {});
+    return {
+      sessions,
+      added: createdSessions,
+      updated: updatedSessions,
+      scannedFiles: 1,
+      hasWal: !!opened.openedWithWal,
+      consistency: openConsistency,
+    };
+  } catch (err) {
+    if (!quiet) {
+      const msg = String(err?.message || err || '');
+      if (/wasm|WebAssembly|wa-sqlite|sqljs/i.test(msg)) {
+        status(tr('orcaDbSqlFail') || tr('cursorDbSqlFail') || '无法加载 SQLite 解析器', {
+          force: true,
+        });
+      } else {
+        status(syncErrorStatus(err, { product: 'Orca' }), { force: true });
+      }
+    }
+    return { sessions: 0, failedFiles: 1 };
+  } finally {
+    if (opened) await closeOrcaDb(opened.sqlite3, opened.db);
+    importBusy = false;
+    setImportChip({ text: '', ratio: 0 });
+  }
+}
+
+async function importOrcaFiles(fileList, { quiet = false } = {}) {
+  const files = Array.from(fileList || []);
+  if (!files.length) {
+    if (!quiet) status(tr('orcaDirEmpty') || '未选择文件', { force: true });
+    return { sessions: 0 };
+  }
+  const resolved = resolveProductDbSource('orca', files);
+  if (resolved.error === 'ambiguous_main' && !quiet) {
+    status(tr('orcaDirEmpty') || '找到多个数据库，请只选择 agent-session-journal.db', {
+      force: true,
+    });
+    return { sessions: 0, failedFiles: 1 };
+  }
+  if (resolved.error === 'main_missing_for_sidecar' && !quiet) {
+    status(
+      tr('orcaDbNoWalHint') ||
+        '只选了 WAL/SHM：请同时选中 agent-session-journal.db（或整个目录）。',
+      { force: true },
+    );
+    return { sessions: 0, failedFiles: 1 };
+  }
+  if (!resolved.mainFile) {
+    if (!quiet) {
+      const names = files.map((f) => f?.name || '(unnamed)').slice(0, 6).join(', ');
+      status((tr('orcaDirEmpty') || '未识别到 agent-session-journal.db') + ` · 已选：${names}`, {
+        force: true,
+      });
+    }
+    return { sessions: 0, failedFiles: 1 };
+  }
+  return importOrcaDbBundle(
+    {
+      main: resolved.mainFile,
+      wal: resolved.walFile,
+      shm: resolved.shmFile,
+      fileName: resolved.mainFile.name || 'agent-session-journal.db',
+    },
+    { quiet },
+  );
+}
+
+async function collectOrcaLocalFiles(dirHandle, out = { db: [], wal: [], shm: [] }, depth = 0) {
+  if (!dirHandle || depth > 4) return out;
+  for await (const [name, handle] of dirHandle.entries()) {
+    if (handle.kind === 'file') {
+      if (looksLikeOrcaDbName(name)) out.db.push({ name, handle });
+      else if (looksLikeOrcaWalName(name)) out.wal.push({ name, handle });
+      else if (looksLikeOrcaShmName(name)) out.shm.push({ name, handle });
+    } else if (handle.kind === 'directory' && name !== 'node_modules' && name !== '.git') {
+      // Prefer orca / orca-dev leaves but still recurse shallowly.
+      await collectOrcaLocalFiles(handle, out, depth + 1);
+    }
+  }
+  return out;
+}
+
+async function importOrcaFromDirectory(dirHandle, { quiet = false } = {}) {
+  if (isLikelyDocumentsFolder(dirHandle?.name)) {
+    await clearOrcaDirHandle();
+    if (!quiet) status(tr('codexDirWrong'));
+    return;
+  }
+  const found = await collectOrcaLocalFiles(dirHandle);
+  if (!found.db.length) {
+    // Soft miss: journal may be absent when experimentalStructuredNativeChat is off.
+    if (!quiet) status(tr('orcaDirEmpty') || tr('emptyMemoryOrca'));
+    return { sessions: 0, missingJournal: true };
+  }
+  const main = found.db[0];
+  const wal = found.wal[0] || null;
+  const shm = found.shm[0] || null;
+  const out = await importOrcaDbBundle(
+    {
+      main: main.handle,
+      wal: wal?.handle || null,
+      shm: shm?.handle || null,
+      fileName: main.name || 'agent-session-journal.db',
+    },
+    { quiet },
+  );
+  try {
+    await saveOrcaDirHandle(dirHandle);
+  } catch {
+    /* ignore */
+  }
+  return out;
+}
+
+async function importOrcaFilePickFlow() {
+  const input = pickManualImportInput('orca');
+  if (input) {
+    try {
+      input.value = '';
+    } catch {
+      /* ignore */
+    }
+    input.click();
+  } else {
+    const manual = document.getElementById('savedSourcesManual');
+    if (manual) manual.hidden = false;
+  }
+  const copied = await copyOrcaDataPath().catch(() => false);
+  status(copied ? tr('orcaDirPasteHint') : tr('sourceDetectOrca') || tr('orcaDirPasteHint'), {
+    force: true,
+  });
+  if (!input) {
+    status(tr('codexDirUnsupported') || tr('orcaDirPasteHint'), { force: true });
+  }
+}
+
+async function importOrcaConnectFlow() {
+  await importOrcaFilePickFlow();
+}
+
+async function importOrcaDirPickFlow() {
+  await importOrcaFilePickFlow();
+}
+
+async function importOrcaDirectoryFlow({ forcePick = false, quiet = false } = {}) {
+  try {
+    if (quiet) {
+      const handle = await loadOrcaDirHandle();
+      if (!handle || isLikelyDocumentsFolder(handle.name)) return;
+      if (!(await ensureDirPermission(handle, { interactive: false }))) return;
+      await importOrcaFromDirectory(handle, { quiet: true });
+      return;
+    }
+
+    if (!forcePick) {
+      const handle = await loadOrcaDirHandle();
+      if (handle && !isLikelyDocumentsFolder(handle.name)) {
+        if (await ensureDirPermission(handle, { interactive: true })) {
+          await importOrcaFromDirectory(handle, { quiet: false });
+          return;
+        }
+      }
+    }
+
+    await importOrcaFilePickFlow();
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      if (!quiet) status('');
+      return;
+    }
+    if (quiet) return;
+    status(syncErrorStatus(err, { product: 'Orca' }));
+  }
+}
+
+async function maybeAutoSyncOrca() {
+  if (!autoOrcaJsonl || viewMode !== 'memory') return;
+  try {
+    const stamp = await chrome.storage.local.get(AUTO_ORCA_JSONL_AT_KEY);
+    const last = Number(stamp?.[AUTO_ORCA_JSONL_AT_KEY]) || 0;
+    if (Date.now() - last < AUTO_LOCAL_JSONL_MIN_MS) return;
+  } catch {
+    /* continue */
+  }
+  const handle = await loadOrcaDirHandle();
+  if (!handle || isLikelyDocumentsFolder(handle.name)) return;
+  if (!(await ensureDirPermission(handle, { interactive: false }))) return;
+  await importOrcaDirectoryFlow({ forcePick: false, quiet: true }).catch(() => {});
+}
+
+
+
+
 async function maybeAutoSyncCursor() {
   if (!autoCursorJsonl || viewMode !== 'memory') return;
   try {
@@ -8780,17 +10690,31 @@ async function maybeAutoSyncCodebuddy() {
 }
 
 /**
- * Collect Marvis data.db (preferred) and optional marvis_qa.jsonl under a folder.
- * @returns {Promise<{ db: object[], jsonl: object[] }>}
+ * Collect Marvis data.db (+ wal/shm) and optional marvis_qa.jsonl under a folder.
+ * @returns {Promise<{ db: object[], wal: object[], shm: object[], jsonl: object[] }>}
  */
-async function collectMarvisLocalFiles(dirHandle, out = { db: [], jsonl: [] }, depth = 0, pathPrefix = '') {
+async function collectMarvisLocalFiles(
+  dirHandle,
+  out = { db: [], wal: [], shm: [], jsonl: [] },
+  depth = 0,
+  pathPrefix = '',
+) {
   if (!dirHandle || depth > 8) return out;
   if (out.db.length >= 8 && out.jsonl.length >= 40) return out;
+  const parseApi = globalThis.LookonMarvisImport;
   const subdirs = [];
   for await (const [name, handle] of dirHandle.entries()) {
     if (handle.kind === 'file') {
       const rel = pathPrefix ? `${pathPrefix}/${name}` : name;
-      if (/^data\.db$/i.test(name) || /\.(db|sqlite3?)$/i.test(name)) {
+      if (parseApi?.looksLikeMarvisWalName?.(name) || /-(wal)$/i.test(name)) {
+        out.wal.push({ name: rel, handle, path: rel });
+      } else if (parseApi?.looksLikeMarvisShmName?.(name) || /-(shm)$/i.test(name)) {
+        out.shm.push({ name: rel, handle, path: rel });
+      } else if (
+        parseApi?.looksLikeMarvisDbName?.(name) ||
+        /^data\.db$/i.test(name) ||
+        /\.(db|sqlite3?)$/i.test(name)
+      ) {
         out.db.push({
           name: rel,
           handle,
@@ -8835,7 +10759,39 @@ async function collectMarvisLocalFiles(dirHandle, out = { db: [], jsonl: [] }, d
 
 async function collectMarvisQaJsonl(dirHandle) {
   const found = await collectMarvisLocalFiles(dirHandle);
-  return [...found.db, ...found.jsonl];
+  return [...found.db, ...found.wal, ...found.shm, ...found.jsonl];
+}
+
+function pickSiblingSidecar(list, mainName, kind) {
+  const base = String(mainName || 'data.db')
+    .replace(/\\/g, '/')
+    .replace(/^.*\//, '');
+  const want = `${base}-${kind}`.toLowerCase();
+  const hits = (list || []).filter((e) => {
+    const n = String(e.name || '')
+      .replace(/\\/g, '/')
+      .replace(/^.*\//, '')
+      .toLowerCase();
+    return n === want || n.endsWith(`-${kind}`);
+  });
+  return hits[0] || null;
+}
+
+async function rememberMarvisSourcePath(dirHandle) {
+  if (!dirHandle) return;
+  try {
+    // Optional marker (Desktop copy script only). Prefer AppData in-place picks.
+    const fh = await dirHandle.getFileHandle('LOOKON_IMPORT_PATH.txt');
+    const file = await fh.getFile();
+    const text = String((await file.text()) || '')
+      .trim()
+      .split(/\r?\n/)[0] || '';
+    if (/^[A-Za-z]:\\/.test(text)) {
+      await chrome.storage.local.set({ lookon_marvis_source_path: text });
+    }
+  } catch {
+    /* marker optional */
+  }
 }
 
 async function importMarvisFromDirectory(dirHandle, { quiet = false } = {}) {
@@ -8849,11 +10805,26 @@ async function importMarvisFromDirectory(dirHandle, { quiet = false } = {}) {
     if (!quiet) status(tr('marvisDirEmpty'));
     return;
   }
-  // Prefer data.db; fall back to marvis_qa.jsonl only if no db.
+  // Prefer data.db + sibling wal/shm; fall back to marvis_qa.jsonl only if no db.
   if (found.db.length) {
     const dbEntry = found.db[0];
-    const file = await dbEntry.handle.getFile();
-    await importMarvisDbFile(file, { quiet });
+    const walEntry = pickSiblingSidecar(found.wal, dbEntry.name, 'wal');
+    const shmEntry = pickSiblingSidecar(found.shm, dbEntry.name, 'shm');
+    await importMarvisDbBundle(
+      {
+        main: dbEntry.handle,
+        wal: walEntry?.handle || null,
+        shm: shmEntry?.handle || null,
+        fileName: dbEntry.name || 'data.db',
+      },
+      { quiet },
+    );
+    try {
+      await saveMarvisDirHandle(dirHandle);
+      await rememberMarvisSourcePath(dirHandle);
+    } catch {
+      /* ignore */
+    }
     return;
   }
   const preferred = found.jsonl.filter((e) => e.prefer);
@@ -8865,46 +10836,99 @@ async function importMarvisFromDirectory(dirHandle, { quiet = false } = {}) {
 }
 
 /**
- * Interactive Marvis import via classic <input type=file> only.
+ * Interactive Marvis import — in place AppData file multi-select.
  *
- * Do NOT use showOpenFilePicker / showDirectoryPicker: Chromium blocks both on
- * AppData ("含有系统文件" / "无法打开此文件夹内的文件"). The classic file input
- * and drag-drop from Explorer can still reach data.db; if even that fails, the
- * user must copy data.db out of AppData (e.g. Desktop) first.
+ * Chrome blocks showDirectoryPicker on AppData, but classic <input type=file>
+ * can still open AppData files. User pastes %APPDATA%\Tencent\Marvis\User,
+ * opens the largest profile's database\, multi-selects data.db + data.db-wal.
+ * wa-sqlite pages the Blobs directly; nothing is written to Desktop.
  */
 async function importMarvisFilePickFlow() {
-  const copied = await copyMarvisExportPath();
+  // Click FIRST — await clipboard would burn the user gesture.
+  const input = pickManualImportInput('marvis');
+  if (input) {
+    try {
+      input.value = '';
+    } catch {
+      /* ignore */
+    }
+    // multiple=true — pick data.db + data.db-wal (+ optional -shm) together.
+    input.click();
+  } else {
+    const manual = document.getElementById('savedSourcesManual');
+    if (manual) manual.hidden = false;
+  }
+  const copied = await copyMarvisExportPath().catch(() => false);
   status(
     copied
       ? tr('marvisDirPasteHint')
       : tr('sourceDetectMarvis') || tr('marvisDirPasteHint'),
     { force: true },
   );
+  if (!input) {
+    status(tr('codexDirUnsupported') || tr('marvisDirPasteHint'), { force: true });
+  }
+}
 
-  const input = pickManualImportInput('marvis');
-  if (input) {
-    // Reset so picking the same path again still fires change.
-    try {
-      input.value = '';
-    } catch {
-      /* ignore */
-    }
-    input.click();
+async function dirHasMarvisDbQuick(dirHandle) {
+  try {
+    const found = await collectMarvisLocalFiles(dirHandle);
+    return !!(found.db.length || found.jsonl.length);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Directory picker for Marvis database/ (non-AppData).
+ * Cancel → optional AppData file multi-select. Wrong folder keeps status (no auto file spam).
+ */
+async function importMarvisDirPickFlow({ fileFallbackOnCancel = true } = {}) {
+  if (typeof showDirectoryPicker !== 'function') {
+    await importMarvisFilePickFlow();
     return;
   }
-  const manual = document.getElementById('savedSourcesManual');
-  if (manual) manual.hidden = false;
-  status(tr('codexDirUnsupported') || tr('marvisDirPasteHint'), { force: true });
+  try {
+    await copyMarvisExportPath().catch(() => false);
+    const handle = await pickNamedDirectory({
+      pickerId: SOURCE_ADAPTERS.marvis.pickerId,
+      pathHint: marvisExportPathHint,
+      pasteKey: 'codexAutoLocateHint',
+      loadPrev: loadMarvisDirHandle,
+      saveHandle: saveMarvisDirHandle,
+      clearHandle: clearMarvisDirHandle,
+      likelyName: isLikelyMarvisName,
+      hasSessionFiles: dirHasMarvisDbQuick,
+    });
+    if (handle) {
+      await importMarvisFromDirectory(handle, { quiet: false });
+      return;
+    }
+    // Wrong/empty pick — status already set by pickNamedDirectory; do not force file dialog.
+    status(
+      (tr('marvisDirEmpty') || '该目录下未找到 Marvis data.db') +
+        ' · AppData 请取消文件夹选择后改用多选 data.db + WAL',
+      { force: true },
+    );
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      if (fileFallbackOnCancel) await importMarvisFilePickFlow();
+      else status('');
+      return;
+    }
+    throw err;
+  }
 }
 
 async function importMarvisConnectFlow() {
+  // First connect: AppData in-place file pick (directory picker cannot open AppData).
   await importMarvisFilePickFlow();
 }
 
 /**
  * Sync / change-dir for Marvis.
- * Interactive: file-pick data.db only (no folder picker — AppData is blocked).
- * Quiet auto-sync: only if a non-AppData directory handle was previously granted.
+ * Interactive change-dir prefers a real directory picker; quiet uses stored handle.
+ * File multi-select remains the AppData fallback.
  */
 async function importMarvisDirectoryFlow({ forcePick = false, quiet = false } = {}) {
   try {
@@ -8926,8 +10950,8 @@ async function importMarvisDirectoryFlow({ forcePick = false, quiet = false } = 
       }
     }
 
-    // Connect / sync / 换目录：一律文件选择器，禁止目录选择器。
-    await importMarvisFilePickFlow();
+    // Change directory / reauth: open folder picker (not file-only).
+    await importMarvisDirPickFlow();
   } catch (err) {
     if (err?.name === 'AbortError') {
       if (!quiet) status('');
@@ -9235,11 +11259,11 @@ function readCustomSetupDraft() {
 async function addCustomSourceFromSetup({ mode = 'dir' } = {}) {
   const draft = readCustomSetupDraft();
   if (!draft.platform) {
-    status(tr('customNeedAgent'));
+    status(tr('customNeedAgent'), { force: true });
     return;
   }
-  closeCustomSetup();
   if (mode === 'files') {
+    closeCustomSetup();
     const id = defaultSourceId('custom');
     const source = normalizeSource({
       id,
@@ -9257,17 +11281,22 @@ async function addCustomSourceFromSetup({ mode = 'dir' } = {}) {
     if (input) {
       input.dataset.customSourceId = source.id;
       input.click();
+    } else {
+      status(tr('failed'), { force: true });
     }
     return;
   }
   if (typeof showDirectoryPicker !== 'function') {
     const manual = document.getElementById('savedSourcesManual');
     if (manual) manual.hidden = false;
+    status(tr('codexDirUnsupported'), { force: true });
     await addCustomSourceFromSetup({ mode: 'files' });
-    status(tr('codexDirUnsupported'));
     return;
   }
   try {
+    // Keep setup sheet open until the pick succeeds — otherwise cancel/reject
+    // looks like「添加了没有反应」.
+    status(tr('customSetupDir') || tr('loading'), { force: true });
     const handle = await showDirectoryPicker({
       id: SOURCE_ADAPTERS.custom.pickerId,
       mode: 'read',
@@ -9278,10 +11307,16 @@ async function addCustomSourceFromSetup({ mode = 'dir' } = {}) {
         isDocuments: isLikelyDocumentsFolder,
       });
       if (!verdict.ok) {
-        status(tr(pickedDirStatusKey(verdict.reason)) || tr('codexDirWrong'));
+        status(
+          tr(pickedDirStatusKey(verdict.reason)) ||
+            tr('codexDirWrong') ||
+            '该目录下未找到 JSONL 会话文件',
+          { force: true },
+        );
         return;
       }
     }
+    closeCustomSetup();
     const id = defaultSourceId('custom');
     const source = normalizeSource({
       id,
@@ -9297,13 +11332,18 @@ async function addCustomSourceFromSetup({ mode = 'dir' } = {}) {
     });
     await saveCustomDirHandle(source, handle);
     memorySources = await upsertMemorySource(source);
+    await pinAgent(draft.family).catch(() => {});
+    pinnedAgents = await loadPinnedAgents().catch(() => pinnedAgents);
     paintSourcesCenter();
     await importCustomFromDirectory(handle, source, { quiet: false });
     await markAgentVisited(draft.family).catch(() => {});
     await refreshMemorySourcesUi();
   } catch (err) {
-    if (err?.name === 'AbortError') return;
-    status(tr('failed'));
+    if (err?.name === 'AbortError') {
+      status(tr('customSetupLead') || '', { force: true });
+      return;
+    }
+    status(tr('failed'), { force: true });
   }
 }
 
@@ -9329,6 +11369,8 @@ async function runQuietLocalJsonlSyncs() {
   await maybeAutoSyncClaude();
   await maybeAutoSyncQwen();
   await maybeAutoSyncCursor();
+  await maybeAutoSyncOpencode();
+  await maybeAutoSyncOrca();
   await maybeAutoSyncCodebuddy();
   await maybeAutoSyncMarvis();
   for (const source of memorySources.filter((s) => s.type === 'custom' && s.displayName && s.autoSync !== false)) {
@@ -9480,7 +11522,10 @@ function bind() {
     closeSourcePicker();
   });
   document.getElementById('btnSourcePickerManual')?.addEventListener('click', () => {
-    openCustomSetup();
+    // One-shot JSONL import — do not bury the user in「配置自定义数据源」.
+    closeSourcePicker();
+    customSetupDraft = { agentId: 'custom', icon: 'codex', name: '' };
+    addCustomSourceFromSetup({ mode: 'files' }).catch(() => {});
   });
   document.getElementById('btnSourcesImportFiles')?.addEventListener('click', () => {
     openCustomSetup();
@@ -9488,6 +11533,23 @@ function bind() {
   document.getElementById('btnCustomSetupBack')?.addEventListener('click', () => {
     closeCustomSetup();
     openSourcePicker();
+  });
+  document.getElementById('btnConnectGuideBack')?.addEventListener('click', () => {
+    closeConnectGuide();
+  });
+  document.getElementById('btnConnectGuideCopy')?.addEventListener('click', async () => {
+    const copied = await copyConnectGuidePath().catch(() => false);
+    setConnectGuideStatus(
+      copied
+        ? tr('connectGuidePathCopied') || '路径已复制 — 在选择器地址栏 Ctrl+V 后回车'
+        : tr('connectGuideCopyFailed') || '无法自动复制，请手动复制下方路径',
+    );
+  });
+  document.getElementById('btnConnectGuidePickFiles')?.addEventListener('click', () => {
+    connectGuidePickFiles();
+  });
+  document.getElementById('btnConnectGuidePickFolder')?.addEventListener('click', () => {
+    connectGuidePickFolder().catch(() => {});
   });
   document.getElementById('customSetupAgents')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-custom-agent]');
@@ -9633,9 +11695,30 @@ function bind() {
   });
   document.getElementById('savedCursorFiles')?.addEventListener('change', (e) => {
     const input = e.target;
-    importCursorFiles(input.files).finally(() => {
-      input.value = '';
-    });
+    const picked = Array.from(input.files || []);
+    importCursorFiles(picked)
+      .catch((err) => status(syncErrorStatus(err, { product: 'Cursor' }), { force: true }))
+      .finally(() => {
+        input.value = '';
+      });
+  });
+  document.getElementById('savedOpencodeFiles')?.addEventListener('change', (e) => {
+    const input = e.target;
+    const picked = Array.from(input.files || []);
+    importOpencodeFiles(picked)
+      .catch((err) => status(syncErrorStatus(err, { product: 'OpenCode' }), { force: true }))
+      .finally(() => {
+        input.value = '';
+      });
+  });
+  document.getElementById('savedOrcaFiles')?.addEventListener('change', (e) => {
+    const input = e.target;
+    const picked = Array.from(input.files || []);
+    importOrcaFiles(picked)
+      .catch((err) => status(syncErrorStatus(err, { product: 'Orca' }), { force: true }))
+      .finally(() => {
+        input.value = '';
+      });
   });
   document.getElementById('savedCodebuddyFiles')?.addEventListener('change', (e) => {
     const input = e.target;
@@ -9845,11 +11928,21 @@ function bind() {
     if ([...e.dataTransfer.items].some((i) => i.kind === 'file')) e.preventDefault();
   });
   body?.addEventListener('drop', async (e) => {
-    const file = e.dataTransfer?.files?.[0];
+    const dropped = [...(e.dataTransfer?.files || [])];
+    const file = dropped[0];
     if (!file) return;
-    if (globalThis.LookonMarvisImport?.looksLikeMarvisDbName?.(file.name)) {
+    const marvisApi = globalThis.LookonMarvisImport;
+    const marvisBundleFiles = dropped.filter((f) => {
+      const n = f.name || '';
+      return (
+        marvisApi?.looksLikeMarvisDbName?.(n) ||
+        marvisApi?.looksLikeMarvisWalName?.(n) ||
+        marvisApi?.looksLikeMarvisShmName?.(n)
+      );
+    });
+    if (marvisBundleFiles.length) {
       e.preventDefault();
-      importMarvisFiles([file]);
+      importMarvisFiles(marvisBundleFiles);
       return;
     }
     if (isSessionJsonlName(file.name) || isDshSessionLogName(file.name)) {
@@ -9918,6 +12011,14 @@ panel?.addEventListener('keydown', (e) => {
   }
   if (!document.getElementById('savedSourcePicker')?.hidden) {
     closeSourcePicker();
+    return;
+  }
+  if (!document.getElementById('savedConnectGuide')?.hidden) {
+    closeConnectGuide();
+    return;
+  }
+  if (!document.getElementById('savedCustomSetup')?.hidden) {
+    closeCustomSetup();
     return;
   }
   if (!document.getElementById('savedExportPop')?.hidden) {

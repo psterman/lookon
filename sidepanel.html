@@ -366,6 +366,43 @@
         -webkit-line-clamp: 6;
       }
       .bili-empty { margin: 6px 12px 10px; font-size: 12px; color: var(--muted); }
+      .bili-nosub {
+        margin: 8px 12px 12px;
+        padding: 12px 12px 10px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--card) 88%, var(--hover));
+      }
+      .bili-nosub-title {
+        margin: 0 0 4px; font-size: 13px; font-weight: 700; color: var(--text);
+      }
+      .bili-nosub-desc {
+        margin: 0 0 10px; font-size: 12px; line-height: 1.45; color: var(--muted);
+      }
+      .bili-nosub-hint {
+        margin: 8px 0 0; font-size: 11px; line-height: 1.4; color: var(--muted);
+      }
+      .bili-nosub-acts {
+        display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+      }
+      .bili-nosub-btn {
+        border: 1px solid var(--line); background: var(--card); color: var(--text);
+        font-size: 11px; font-weight: 650; padding: 5px 10px; border-radius: 7px;
+        cursor: pointer;
+      }
+      .bili-nosub-btn:hover { background: var(--hover); }
+      .bili-nosub-btn.is-primary {
+        background: var(--primary); color: #fff; border-color: transparent;
+      }
+      .bili-nosub-btn.is-primary:hover { filter: brightness(1.05); }
+      .bili-nosub-file { display: inline-flex; align-items: center; cursor: pointer; }
+      .bili-nosub-import { margin-top: 10px; }
+      .bili-nosub-ta {
+        width: 100%; box-sizing: border-box; min-height: 110px; resize: vertical;
+        margin-bottom: 8px; padding: 8px 10px; border-radius: 8px;
+        border: 1px solid var(--line); background: var(--bg); color: var(--text);
+        font-size: 12px; line-height: 1.4; font-family: inherit;
+      }
       .bili-learn-bar {
         display: flex; flex-direction: column; gap: 10px;
         padding: 10px 12px 10px; border-top: 1px solid var(--line);
@@ -819,6 +856,106 @@
       }
       .msg-wrap { display: flex; flex-direction: column; gap: 6px; max-width: 100%; }
       .msg-wrap.is-user { align-items: flex-end; }
+      .privacy-chip {
+        align-self: flex-start;
+        max-width: 100%;
+        border: 0;
+        background: transparent;
+        padding: 0;
+        margin: 0 0 2px;
+        text-align: left;
+        cursor: pointer;
+        font: inherit;
+      }
+      .privacy-chip-line {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        max-width: 100%;
+        padding: 3px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        line-height: 1.35;
+        color: var(--muted);
+        box-shadow: inset 0 0 0 1px var(--line);
+        background: color-mix(in srgb, var(--bg) 88%, transparent);
+      }
+      .privacy-chip.is-local .privacy-chip-line {
+        color: #166534;
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, #22c55e 45%, var(--line));
+        background: color-mix(in srgb, #dcfce7 55%, var(--bg));
+      }
+      .privacy-chip.is-cloud .privacy-chip-line {
+        color: #1d4ed8;
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, #3b82f6 40%, var(--line));
+        background: color-mix(in srgb, #dbeafe 50%, var(--bg));
+      }
+      .privacy-chip.is-public .privacy-chip-line {
+        color: #9a3412;
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, #f97316 40%, var(--line));
+        background: color-mix(in srgb, #ffedd5 55%, var(--bg));
+      }
+      .privacy-chip.is-unknown .privacy-chip-line {
+        color: var(--muted);
+      }
+      .privacy-chip-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+        flex: none;
+      }
+      .privacy-chip-text {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .privacy-chip-detail {
+        margin-top: 6px;
+        padding: 8px 10px;
+        border-radius: var(--radius-sm);
+        box-shadow: inset 0 0 0 1px var(--line);
+        background: color-mix(in srgb, var(--bg) 92%, transparent);
+        font-size: 12px;
+        color: var(--text);
+      }
+      .privacy-chip-detail[hidden] { display: none !important; }
+      .privacy-chip-detail dl {
+        margin: 0;
+        display: grid;
+        gap: 6px;
+      }
+      .privacy-chip-detail dt {
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .privacy-chip-detail dd {
+        margin: 0;
+        line-height: 1.4;
+      }
+      .privacy-chip-policy {
+        display: inline-block;
+        margin-top: 8px;
+        font-size: 11px;
+        color: var(--accent, #2563eb);
+      }
+      .privacy-confirm-line {
+        margin: 12px 0 10px;
+        padding: 10px 12px;
+        border-radius: var(--radius-sm);
+        box-shadow: inset 0 0 0 1px var(--line);
+        font-size: 13px;
+        line-height: 1.45;
+        color: var(--text);
+      }
+      .privacy-remember {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 12px;
+        font-size: 12px;
+        color: var(--muted);
+      }
       .msg {
         padding: 2px 0; border-radius: 0;
         background: transparent; border: 0;
@@ -3705,7 +3842,7 @@
       .perm-extra { margin-top: 8px; }
       .perm-extra .ghost { width: 100%; justify-content: center; }
     </style>
-    <script src="src/ui/sidepanel-boot.js?v=0.11.37"></script>
+    <script src="src/ui/sidepanel-boot.js?v=0.11.38-oc3"></script>
   </head>
   <body>
     <div class="app-top">
@@ -4298,6 +4435,22 @@
               </label>
             </div>
           </div>
+          <section class="pref-group" style="margin-top:14px">
+            <h4 class="pref-group-title" data-i18n="prefGroupPrivacy">隐私确认</h4>
+            <div class="pref-field">
+              <div class="pref-label" data-i18n="privacyAckClearTitle">清除隐私确认记忆</div>
+              <p class="pref-hint" data-i18n="privacyAckClearEffect">
+                执行后：忘掉你勾过的「下次不再问」（云端通道一档、公共通道一档）。不清对话记录、通道登录、跟随解读或公共备用开关；本机 Gemini 本来就不会弹确认。
+              </p>
+              <p class="pref-hint" data-i18n="privacyAckClearAgain">
+                再次开启：清除后，下一次发往云端或公共通道会再弹出「确认发送」；若再勾选「下次不再问」，该档会重新记住，直到再次清除。改用公共备用时仍会每次单独确认。
+              </p>
+              <p class="pref-hint" id="privacyAckClearStatus" data-i18n="privacyAckClearEmpty">当前没有已记住的确认</p>
+              <div class="pref-row" style="margin-top:10px">
+                <button type="button" class="ghost" id="btnPrivacyAckClear" data-i18n="privacyAckClearBtn">清除记忆</button>
+              </div>
+            </div>
+          </section>
           <p class="sheet-note" id="autoFollowHint" hidden></p>
           <p class="sheet-note" id="bgTabExtractHint" hidden></p>
           <div id="readingBoostPrefs" hidden></div>
@@ -4311,27 +4464,34 @@
             </div>
           </div>
           <div id="prefSilentPortal" style="margin-top:12px">
-            <label class="pref-toggle" for="chkPortalIntegration">
-              <input type="checkbox" id="chkPortalIntegration" />
-              <span class="pref-toggle-body">
-                <span class="pref-toggle-title" data-i18n="portalTitle">过目站联动</span>
-                <span class="pref-hint" id="portalIntegrationHint" data-i18n="portalHint">想把文章收藏进过目网站时再开。打开Chrome 会问是否允许 my.onetone.app</span>
-              </span>
-            </label>
-            <div id="portalAccountChip" class="portal-account-chip" hidden>
-              <div class="portal-account-avatar" id="portalAccountAvatar" aria-hidden="true">过</div>
-              <div class="portal-account-meta">
-                <div class="portal-account-name" id="portalAccountName">—</div>
-                <div class="portal-account-email" id="portalAccountEmail"></div>
+            <div class="pref-field">
+              <div class="pref-label" data-i18n="portalTitle">过目站联动</div>
+              <p class="pref-hint" data-i18n="portalComingSoon">正在开发，稍后开放。</p>
+            </div>
+            <!-- WIP: hide interactive portal sync until ready -->
+            <div id="portalIntegrationLive" hidden>
+              <label class="pref-toggle" for="chkPortalIntegration">
+                <input type="checkbox" id="chkPortalIntegration" />
+                <span class="pref-toggle-body">
+                  <span class="pref-toggle-title" data-i18n="portalTitle">过目站联动</span>
+                  <span class="pref-hint" id="portalIntegrationHint" data-i18n="portalHint">想把文章收藏进过目网站时再开。打开Chrome 会问是否允许 my.onetone.app</span>
+                </span>
+              </label>
+              <div id="portalAccountChip" class="portal-account-chip" hidden>
+                <div class="portal-account-avatar" id="portalAccountAvatar" aria-hidden="true">过</div>
+                <div class="portal-account-meta">
+                  <div class="portal-account-name" id="portalAccountName">—</div>
+                  <div class="portal-account-email" id="portalAccountEmail"></div>
+                </div>
               </div>
+              <div id="portalIntegrationPrefs" class="pref-row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
+                <button type="button" class="primary" id="btnPortalAccount" data-i18n="portalAccountBtn">登录 / 注册过目站账号</button>
+                <button type="button" class="ghost" id="btnPortalSync" data-i18n="portalSyncBtn">打开同步页</button>
+              </div>
+              <p class="pref-hint" id="portalAccountHint" data-i18n="portalAccountHint" style="margin-top:8px">
+                过目站网络账号在官网注册登录；与扩展 AI 通道账号相互独立。开启联动后，已登录官网的数据写入该账号。
+              </p>
             </div>
-            <div id="portalIntegrationPrefs" class="pref-row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
-              <button type="button" class="primary" id="btnPortalAccount" data-i18n="portalAccountBtn">登录 / 注册过目站账号</button>
-              <button type="button" class="ghost" id="btnPortalSync" data-i18n="portalSyncBtn">打开同步页</button>
-            </div>
-            <p class="pref-hint" id="portalAccountHint" data-i18n="portalAccountHint" style="margin-top:8px">
-              过目站网络账号在官网注册登录；与扩展 AI 通道账号相互独立。开启联动后，已登录官网的数据写入该账号。
-            </p>
           </div>
             </div>
             <div class="pref-page" data-pref-page="ui" hidden>
@@ -4685,9 +4845,11 @@
                 <input type="file" id="savedMmFiles" accept=".jsonl,application/jsonl,text/plain" multiple hidden />
                 <input type="file" id="savedClaudeFiles" accept=".jsonl,application/jsonl,text/plain" multiple hidden />
                 <input type="file" id="savedQwenFiles" accept=".jsonl,application/jsonl,text/plain" multiple hidden />
-                <input type="file" id="savedCursorFiles" accept=".jsonl,application/jsonl,text/plain" multiple hidden />
+                <input type="file" id="savedCursorFiles" accept="*/*,.vscdb,.jsonl,application/octet-stream" multiple hidden />
                 <input type="file" id="savedCodebuddyFiles" accept=".jsonl,application/jsonl,text/plain" multiple hidden />
-                <input type="file" id="savedMarvisFiles" accept=".db,.sqlite,.sqlite3,.jsonl,application/x-sqlite3,application/octet-stream,application/jsonl,text/plain" multiple hidden />
+                <input type="file" id="savedOpencodeFiles" accept="*/*,.db,.sqlite,.sqlite3,.db-wal,.db-shm,application/x-sqlite3,application/octet-stream" multiple hidden />
+                <input type="file" id="savedOrcaFiles" accept="*/*,.db,.sqlite,.sqlite3,.db-wal,.db-shm,application/x-sqlite3,application/octet-stream" multiple hidden />
+                <input type="file" id="savedMarvisFiles" accept=".db,.sqlite,.sqlite3,.db-wal,.db-shm,.jsonl,application/x-sqlite3,application/octet-stream,application/jsonl,text/plain" multiple hidden />
                 <input type="file" id="savedCustomFiles" accept=".jsonl,.zst,.jsonl.zst,.jsonl.zstd,application/jsonl,application/zstd,text/plain" multiple hidden />
                 <div class="saved-source-picker" id="savedSourcePicker" hidden>
                   <div class="saved-source-picker-sheet" role="dialog" aria-modal="true" aria-labelledby="savedSourcePickerTitle">
@@ -4739,6 +4901,41 @@
                           <span class="saved-manage-chev" aria-hidden="true">›</span>
                         </button>
                       </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="saved-source-picker" id="savedConnectGuide" hidden>
+                  <div class="saved-source-picker-sheet" role="dialog" aria-modal="true" aria-labelledby="savedConnectGuideTitle">
+                    <header class="saved-manage-nav">
+                      <button type="button" class="saved-manage-done" id="btnConnectGuideBack">返回</button>
+                      <h3 id="savedConnectGuideTitle">连接电脑版</h3>
+                      <span class="saved-manage-nav-spacer"></span>
+                    </header>
+                    <div class="saved-manage-body saved-connect-guide-body">
+                      <p class="saved-manage-foot" id="savedConnectGuideLead">按步骤操作；路径会默认复制到剪贴板。</p>
+                      <ol class="saved-connect-steps" id="savedConnectGuideSteps"></ol>
+                      <div class="saved-connect-path" id="savedConnectGuidePathRow">
+                        <code class="saved-connect-path-code" id="savedConnectGuidePath"></code>
+                        <button type="button" class="saved-sources-btn is-agent" id="btnConnectGuideCopy">复制路径</button>
+                      </div>
+                      <p class="saved-manage-foot" id="savedConnectGuideSelectHint"></p>
+                      <div class="saved-manage-group" id="savedConnectGuideActions">
+                        <button type="button" class="saved-manage-row is-primary-act" id="btnConnectGuidePickFiles" hidden>
+                          <span class="saved-manage-text">
+                            <strong id="lblConnectGuidePickFiles">选择文件</strong>
+                            <small id="lblConnectGuidePickFilesSub">多选数据库与 WAL</small>
+                          </span>
+                          <span class="saved-manage-chev" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="saved-manage-row is-primary-act" id="btnConnectGuidePickFolder" hidden>
+                          <span class="saved-manage-text">
+                            <strong id="lblConnectGuidePickFolder">选择文件夹</strong>
+                            <small id="lblConnectGuidePickFolderSub">连接后可自动同步</small>
+                          </span>
+                          <span class="saved-manage-chev" aria-hidden="true">›</span>
+                        </button>
+                      </div>
+                      <p class="saved-manage-status" id="savedConnectGuideStatus" role="status" aria-live="polite"></p>
                     </div>
                   </div>
                 </div>
@@ -5076,6 +5273,48 @@
       </div>
     </div>
 
+    <div class="sheet is-center" id="sheetPrivacyConfirm" hidden>
+      <div class="sheet-card is-perm is-privacy">
+        <div class="perm-brand">
+          <span class="perm-ico" aria-hidden="true">
+            <img src="icons/icon48.png" alt="" width="40" height="40" />
+          </span>
+          <span>
+            <strong id="privacyConfirmTitle" data-i18n="privacyConfirmTitle">确认发送</strong>
+            <span id="privacyConfirmSub" data-i18n="privacyConfirmSub">只问一次，可记住</span>
+          </span>
+        </div>
+        <p class="privacy-confirm-line" id="privacyConfirmLine"></p>
+        <label class="privacy-remember">
+          <input type="checkbox" id="privacyConfirmRemember" checked />
+          <span data-i18n="privacyConfirmRemember">下次不再问</span>
+        </label>
+        <div class="lane-acts">
+          <button type="button" class="ghost" id="btnPrivacyCancel" data-i18n="privacyConfirmCancel">取消</button>
+          <button type="button" class="primary" id="btnPrivacyContinue" data-i18n="privacyConfirmContinue">继续</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sheet is-center" id="sheetPrivacyFallback" hidden>
+      <div class="sheet-card is-perm is-privacy">
+        <div class="perm-brand">
+          <span class="perm-ico" aria-hidden="true">
+            <img src="icons/icon48.png" alt="" width="40" height="40" />
+          </span>
+          <span>
+            <strong data-i18n="privacyFallbackTitle">改用公共通道？</strong>
+            <span data-i18n="privacyFallbackSub">当前通道暂不可用</span>
+          </span>
+        </div>
+        <div class="perm-list" id="privacyFallbackBody"></div>
+        <div class="lane-acts">
+          <button type="button" class="ghost" id="btnPrivacyFallbackCancel" data-i18n="privacyConfirmCancel">取消</button>
+          <button type="button" class="primary" id="btnPrivacyFallbackContinue" data-i18n="privacyConfirmContinue">继续</button>
+        </div>
+      </div>
+    </div>
+
     <div class="sheet is-center" id="sheetNetOnboard" hidden>
       <div class="sheet-card is-perm">
         <div class="perm-brand">
@@ -5220,9 +5459,9 @@
       </div>
     </div>
     <div class="toast" id="toast" hidden></div>
-    <link rel="stylesheet" href="src/saved/saved-panel.css?v=0.11.37" />
-    <script src="src/providers/raccoon-qr.js?v=0.11.37"></script>
-    <script type="module" src="src/ui/sidepanel.js?v=0.11.37"></script>
-    <script type="module" src="src/saved/saved-panel.js?v=0.11.37"></script>
+    <link rel="stylesheet" href="src/saved/saved-panel.css?v=0.11.38-oc3" />
+    <script src="src/providers/raccoon-qr.js?v=0.11.38-oc3"></script>
+    <script type="module" src="src/ui/sidepanel.js?v=0.11.38-oc5"></script>
+    <script type="module" src="src/saved/saved-panel.js?v=0.11.38-oc3"></script>
   </body>
 </html>

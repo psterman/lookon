@@ -1,6 +1,10 @@
 import { chatOnce, refreshAccessToken, createChat, purgeChatsNamed } from './src/providers/kimi-core.js';
 import { openaiChatOnce, normalizeChatMessages } from './src/providers/openai-core.js';
 import { listProviders, providerById } from './src/providers/providers.js';
+import {
+  allowPublicFallback,
+  makeFallbackConfirmationError,
+} from './src/privacy/privacy-fallback.js';
 import { sanitizeUrlForJina } from './src/providers/jina-url.js';
 import { UI_LANG_KEY, detectUiLang, normalizeUiLang, tIn } from './src/i18n/i18n.js';
 import './src/saved/saved-background.js';
@@ -5736,7 +5740,7 @@ async function chatKimi(payload) {
     const msg = String((e && e.message) || e);
     const authFail =
       (e && (e.status === 401 || e.code === 'not_logged_in')) ||
-      /401|token_refresh_/i.test(msg);
+      /401|token_refresh_|unauth|未登录|登录|鉴权|过期/i.test(msg);
     if (authFail) {
       clearKimiSession();
       await saveRefresh('');
@@ -5747,15 +5751,26 @@ async function chatKimi(payload) {
       }
     }
     // Deleted / stale Lookon chat → mint one replacement, not a new one every warm.
-    const chatGone =
+    // Empty / opaque stream errors are often the same class of failure.
+    const streamSoftFail =
       (e && (e.status === 404 || e.status === 410)) ||
-      /chat_.*_(404|410)|not.?found|chat_create_/i.test(msg);
-    if (chatGone) {
+      (e && (e.code === 'chat_stream_empty' || e.code === 'kimi_stream_error')) ||
+      /chat_.*_(404|410)|not.?found|chat_create_|chat_stream_empty|kimi_stream_error/i.test(msg);
+    if (streamSoftFail) {
       await forgetKimiChatId();
       try {
         return await once(false);
-      } catch {
-        /* fall through */
+      } catch (e2) {
+        // Still broken — force re-sync tokens; if that fails, ask the user to log in again.
+        clearKimiSession();
+        try {
+          return await once(true);
+        } catch {
+          throw Object.assign(new Error('not_logged_in'), {
+            code: 'not_logged_in',
+            cause: e2,
+          });
+        }
       }
     }
     throw e;
@@ -5985,7 +6000,7 @@ async function chatOpenai(provider, model, payload, depth = 0) {
     };
   } catch (e) {
     const m = String((e && e.message) || e) + ' ' + String((e && e.code) || '');
-    // Kilo 失败 / 拒答：自动改用 Pollinations
+    // Kilo 失败 / 拒答：需面板确认后再改用 Pollinations（禁止静默公网回落）
     if (e && e.code === 'chat_aborted') throw e;
     if (
       depth === 0 &&
@@ -5995,6 +6010,13 @@ async function chatOpenai(provider, model, payload, depth = 0) {
     ) {
       const alt = providerById('pollinations');
       if (alt) {
+        if (!allowPublicFallback(payload)) {
+          throw makeFallbackConfirmationError({
+            requestedProviderId: 'kilo',
+            fallbackProviderId: 'pollinations',
+            reason: 'kilo_unavailable',
+          });
+        }
         await setProviderReady('pollinations', true);
         if (onDelta) {
           try {
@@ -6079,6 +6101,17 @@ async function chat(payload) {
       ) {
         for (const id of ['kilo', 'pollinations', 'raccoon', 'opencode_zen', 'workbuddy']) {
           if (await isProviderReady(id)) {
+            // Public lanes require panel confirmation before silent failover.
+            if (
+              (id === 'kilo' || id === 'pollinations') &&
+              !allowPublicFallback(payload)
+            ) {
+              throw makeFallbackConfirmationError({
+                requestedProviderId: 'kimi_web',
+                fallbackProviderId: id,
+                reason: 'kimi_not_logged_in',
+              });
+            }
             return chat({ ...payload, providerId: id, _kimiFallback: true });
           }
         }
@@ -7007,6 +7040,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         code: e && e.code,
         url: e && e.url,
         host: e && e.host,
+        requestedProviderId: e && e.requestedProviderId,
+        fallbackProviderId: e && e.fallbackProviderId,
+        reason: e && e.reason,
       };
     }
   };

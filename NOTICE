@@ -17,6 +17,12 @@ fzstd.mjs
   License: MIT
   Copyright (c) 2020 Arjun Barrett
 
+wa-sqlite (src/vendor/wa-sqlite)
+  Origin: https://github.com/rhashimoto/wa-sqlite
+  License: MIT (as of 2023-02-10; earlier releases were GPLv3)
+  Copyright 2021–2024 Roy T. Hashimoto
+  Used for page-oriented read of large Marvis SQLite databases in the browser.
+
 circle-flags (Spain UI flag SVG adapted into sidepanel LANG_FLAG_SVG.es)
   Origin: https://github.com/HatScripts/circle-flags (flags/es.svg)
   License: MIT

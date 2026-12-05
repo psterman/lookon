@@ -405,14 +405,18 @@ const FAMILY_WEB_PLATFORMS = {
   qwen: ['qwen'],
 };
 
-/** Platforms whose connected local folder is the source of truth (skip auto web DOM). */
-const LOCAL_TRUTH_PLATFORMS = new Set(['workbuddy', 'minimax', 'dsh']);
+/** Platforms whose connected local folder is the source of truth (skip auto web DOM).
+ * Keep in sync with LOCAL_TRUTH_TYPES in saved-panel.js (includes marvis/opencode). */
+const LOCAL_TRUTH_PLATFORMS = new Set(['workbuddy', 'minimax', 'dsh', 'marvis', 'opencode', 'orca']);
 const MEMORY_SOURCES_KEY = 'lookon_memory_sources_v1';
 /** Map web platform → local source type that owns localTruth. */
 const LOCAL_TRUTH_SOURCE_TYPE = {
   workbuddy: 'workbuddy',
   minimax: 'minimax',
   dsh: 'dsh',
+  marvis: 'marvis',
+  opencode: 'opencode',
+  orca: 'orca',
 };
 
 async function isLocalTruthPlatformConnected(platform) {
@@ -3155,6 +3159,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         platform: msg.platform || '',
         source: msg.source || '',
         limit: msg.limit || 100,
+        mode: msg.mode || 'strict',
+        expand: msg.expand !== false,
+        roleBoost: msg.roleBoost !== false,
       });
     }
     if (msg.type === 'saved:memoryDelete') {

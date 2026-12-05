@@ -29,6 +29,7 @@ import {
   translationBatches,
   buildTranslateBatchPrompt,
   parseTranslateBatchAnswer,
+  parseSubtitleImport,
 } from './video-transcript-core.js';
 import { secondsToTimestamp } from './bili-subtitle.js';
 import { t } from '../i18n/i18n.js';
@@ -51,6 +52,7 @@ export {
   downloadTextFile,
   videoNotesKey,
   translationCacheKey,
+  parseSubtitleImport,
 };
 
 /** @type {LangMode} */
@@ -279,6 +281,141 @@ export async function addNoteForVideo(videoKey, note) {
   const next = upsertVideoNote(bag, videoKey, note);
   await saveNotesBag(next);
   return next[videoKey] || [];
+}
+
+/**
+ * Empty-state HTML when a video has no extractable CC track.
+ * Actions: retry fetch, paste/import SRT·VTT·timed text, keep using timestamp notes.
+ * @param {(key: string, vars?: object) => string} [tFn]
+ * @param {{ reason?: string }} [opts]
+ */
+export function renderNoSubtitleEmptyHtml(tFn = t, opts = {}) {
+  const tr = typeof tFn === 'function' ? tFn : t;
+  const title = escapeHtml(tr('vidNoSubTitle') || '暂无可用字幕轨');
+  const reason = escapeHtml(
+    String(opts.reason || '').trim() ||
+      tr('vidNoSubReason') ||
+      '画面烧录字幕无法识别。请开启 CC / 自动字幕后重试，或手动导入字幕文件。',
+  );
+  const retry = escapeHtml(tr('vidNoSubRetry') || '重新拉取');
+  const paste = escapeHtml(tr('vidNoSubPaste') || '粘贴字幕');
+  const file = escapeHtml(tr('vidNoSubFile') || '导入文件');
+  const apply = escapeHtml(tr('vidNoSubApply') || '应用');
+  const cancel = escapeHtml(tr('vidNoSubCancel') || '取消');
+  const hint = escapeHtml(
+    tr('vidNoSubHint') ||
+      '也可先在下方写时间戳笔记；导入支持 SRT / VTT / [分:秒] 文本。',
+  );
+  const ph = escapeHtml(
+    tr('vidNoSubPastePh') ||
+      '粘贴 SRT、VTT，或形如：\n[00:12] 第一句\n[00:18] 第二句',
+  );
+  return `<div class="bili-nosub" data-nosub>
+  <p class="bili-nosub-title">${title}</p>
+  <p class="bili-nosub-desc">${reason}</p>
+  <div class="bili-nosub-acts">
+    <button type="button" class="bili-nosub-btn" data-nosub-act="retry">${retry}</button>
+    <button type="button" class="bili-nosub-btn" data-nosub-act="paste">${paste}</button>
+    <label class="bili-nosub-btn bili-nosub-file">
+      ${file}
+      <input type="file" accept=".srt,.vtt,.txt,text/plain,text/vtt" data-nosub-file hidden />
+    </label>
+  </div>
+  <p class="bili-nosub-hint">${hint}</p>
+  <div class="bili-nosub-import" data-nosub-import hidden>
+    <textarea class="bili-nosub-ta" data-nosub-ta rows="7" placeholder="${ph}"></textarea>
+    <div class="bili-nosub-acts">
+      <button type="button" class="bili-nosub-btn is-primary" data-nosub-act="apply">${apply}</button>
+      <button type="button" class="bili-nosub-btn" data-nosub-act="cancel">${cancel}</button>
+    </div>
+  </div>
+</div>`;
+}
+
+/**
+ * Bind once on the subtitle list host. Safe to call repeatedly.
+ * @param {HTMLElement | null} host
+ * @param {{
+ *   onRetry?: () => void | Promise<void>,
+ *   onApply?: (segments: Array<{from:number,to:number,content:string}>) => void | Promise<void>,
+ *   onError?: (msg: string) => void,
+ *   t?: (key: string, vars?: object) => string,
+ * }} handlers
+ */
+export function bindNoSubtitleEmpty(host, handlers = {}) {
+  if (!host || host.dataset.nosubBound === '1') return;
+  host.dataset.nosubBound = '1';
+  const tr = typeof handlers.t === 'function' ? handlers.t : t;
+
+  const showImport = (open, seed = '') => {
+    const box = host.querySelector('[data-nosub-import]');
+    const ta = /** @type {HTMLTextAreaElement|null} */ (host.querySelector('[data-nosub-ta]'));
+    if (!box) return;
+    box.hidden = !open;
+    if (open && ta) {
+      if (seed) ta.value = seed;
+      ta.focus();
+    }
+  };
+
+  const applyText = async (raw) => {
+    const segs = parseSubtitleImport(raw);
+    if (!segs.length) {
+      handlers.onError?.(
+        tr('vidNoSubParseFail') || '无法解析：请粘贴 SRT / VTT / [分:秒] 文本',
+      );
+      return;
+    }
+    await handlers.onApply?.(segs);
+  };
+
+  host.addEventListener('click', (e) => {
+    const tEl = /** @type {HTMLElement|null} */ (e.target instanceof Element ? e.target : null);
+    if (!tEl) return;
+    const actBtn = tEl.closest('[data-nosub-act]');
+    if (!actBtn || !host.contains(actBtn)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const act = actBtn.getAttribute('data-nosub-act');
+    if (act === 'retry') {
+      handlers.onRetry?.();
+      return;
+    }
+    if (act === 'paste') {
+      showImport(true);
+      return;
+    }
+    if (act === 'cancel') {
+      showImport(false);
+      return;
+    }
+    if (act === 'apply') {
+      const ta = /** @type {HTMLTextAreaElement|null} */ (host.querySelector('[data-nosub-ta]'));
+      applyText(ta?.value || '').catch(() => {});
+    }
+  });
+
+  host.addEventListener('change', (e) => {
+    const input = /** @type {HTMLInputElement|null} */ (
+      e.target instanceof HTMLInputElement && e.target.matches('[data-nosub-file]')
+        ? e.target
+        : null
+    );
+    if (!input || !host.contains(input)) return;
+    const file = input.files && input.files[0];
+    input.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '');
+      showImport(true, text);
+      applyText(text).catch(() => {});
+    };
+    reader.onerror = () => {
+      handlers.onError?.(tr('vidNoSubFileFail') || '读取文件失败');
+    };
+    reader.readAsText(file);
+  });
 }
 
 export async function deleteNoteForVideo(videoKey, noteId) {

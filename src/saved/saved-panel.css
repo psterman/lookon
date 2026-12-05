@@ -64,8 +64,12 @@
 #sheetSaved .saved-agent-tabs {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   margin: 0 0 10px;
+  /* Must not shrink: body is overflow:hidden flex column; otherwise icons clip. */
+  flex: 0 0 auto;
+  min-height: 32px;
 }
 #sheetSaved .saved-agent-tabs[hidden] {
   display: none !important;
@@ -74,14 +78,18 @@
   appearance: none;
   display: inline-grid;
   place-items: center;
+  flex: 0 0 auto;
   width: 32px;
   height: 32px;
+  min-width: 32px;
+  min-height: 32px;
   padding: 0;
   border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--muted);
   cursor: pointer;
+  overflow: visible;
 }
 #sheetSaved .saved-agent-tab svg {
   width: 16px;
@@ -119,6 +127,7 @@ html[data-theme='dark'] #savedSourcePicker .saved-provider-ico.is-mono-ink {
   gap: 6px;
   margin: 0 0 10px;
   align-items: center;
+  flex: 0 0 auto;
 }
 #sheetSaved .saved-search-row .hist-search {
   margin: 0;
@@ -350,6 +359,7 @@ html[data-theme="dark"] #sheetSaved .saved-date-input {
   flex-wrap: wrap;
   gap: 6px;
   margin: 0 0 10px;
+  flex: 0 0 auto;
 }
 /* Specificity of .saved-tabs { display:flex } beats UA [hidden] — must hide explicitly. */
 #sheetSaved .saved-tabs[hidden] {
@@ -1150,6 +1160,7 @@ html[data-theme="dark"] #sheetSaved .saved-date-input {
   display: flex;
   gap: 6px;
   margin: 0 0 10px;
+  flex: 0 0 auto;
 }
 #sheetSaved .saved-storage-hint {
   margin: -4px 0 10px;
@@ -1157,6 +1168,7 @@ html[data-theme="dark"] #sheetSaved .saved-date-input {
   font-size: 11px;
   line-height: 1.45;
   color: var(--muted);
+  flex: 0 0 auto;
 }
 #sheetSaved .saved-storage-hint[hidden] {
   display: none !important;
@@ -2003,6 +2015,7 @@ html[data-theme="dark"] #sheetSaved .saved-date-input {
 }
 #sheetSaved .saved-codex-reauth {
   margin: 0 0 8px;
+  flex: 0 0 auto;
 }
 #sheetSaved .saved-memory-onboard {
   margin: 0 0 10px;
@@ -2013,6 +2026,7 @@ html[data-theme="dark"] #sheetSaved .saved-date-input {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  flex: 0 0 auto;
 }
 #sheetSaved .saved-memory-onboard[hidden] {
   display: none !important;
@@ -2643,6 +2657,59 @@ html[data-theme="dark"] #sheetSaved .saved-date-input {
   border: 1px solid var(--line);
   overflow: hidden;
 }
+#sheetPrefs .saved-connect-guide-body {
+  overflow: auto;
+}
+#sheetPrefs .saved-connect-steps {
+  margin: 8px 2px 14px;
+  padding-left: 1.35em;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+#sheetPrefs .saved-connect-steps li::marker {
+  color: var(--muted);
+  font-weight: 600;
+}
+#sheetPrefs .saved-connect-path {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+#sheetPrefs .saved-connect-path-code {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  background: color-mix(in srgb, var(--muted) 8%, var(--card));
+  font-size: 11px;
+  line-height: 1.4;
+  word-break: break-all;
+  color: var(--ink);
+  user-select: all;
+}
+#sheetPrefs .saved-connect-path .saved-sources-btn {
+  flex: 0 0 auto;
+  align-self: center;
+  white-space: nowrap;
+}
+#sheetPrefs #savedConnectGuideActions .saved-manage-row.is-primary-act .saved-manage-text strong {
+  font-weight: 700;
+}
+#sheetPrefs #savedConnectGuideStatus:empty {
+  display: none;
+}
+#sheetPrefs #savedConnectGuideStatus {
+  margin: 12px 2px 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
 #savedSourceMenu {
   position: fixed;
   inset: 0;
@@ -2686,6 +2753,18 @@ html[data-theme="dark"] #sheetSaved .saved-date-input {
   font-size: 12px;
   line-height: 1.4;
   text-align: center;
+}
+#sheetSaved .saved-search-relaxed-banner {
+  margin: 8px 10px 4px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-align: center;
+  color: color-mix(in srgb, var(--ink) 78%, var(--muted));
+  background: color-mix(in srgb, var(--muted) 12%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
 }
 
 /* Memory manage — history stats */

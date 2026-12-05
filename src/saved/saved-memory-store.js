@@ -21,11 +21,43 @@ import {
   MemoryTextIndex,
   normalizeTerms,
   titleDocId,
+  sessionDocId,
 } from './saved-memory-index.js';
+import { expandQueryTerms, literalTermsOnly } from './memory-query-expand.js';
+import {
+  mergeHitsByConversation,
+  reciprocalRankFusion,
+  rerankHitsByBoost,
+  fusedToHits,
+} from './memory-search-fusion.js';
+import {
+  applyLegacyConversationDefaults,
+  canOverwriteCompleteness,
+  completenessRank,
+  IDENTITY_CONFIDENCE,
+  inferSourceKind,
+  resolveSessionIdentity,
+  SOURCE_KINDS,
+} from './session-identity.js';
 
 export { MEMORY_SCHEMA_VERSION, MEMORY_MIGRATION_VERSION };
 export { conversationActivityMs, parseSourceTimeMs } from './saved-memory-time.js';
-export { normalizeTerms, tokenize, makeSnippet, MemoryTextIndex } from './saved-memory-index.js';
+export {
+  normalizeTerms,
+  tokenize,
+  makeSnippet,
+  MemoryTextIndex,
+  titleDocId,
+  sessionDocId,
+} from './saved-memory-index.js';
+export {
+  canOverwriteCompleteness,
+  completenessRank,
+  applyLegacyConversationDefaults,
+} from './session-identity.js';
+
+/** First N user turns concatenated into the session aggregate doc. */
+export const SESSION_AGG_USER_TURNS = 3;
 
 /** @type {MemoryTextIndex | null} */
 let memoryTextIndex = null;
@@ -68,6 +100,43 @@ function indexConversationTitle(index, conv) {
   });
 }
 
+/**
+ * Session-level aggregate: title + first N user messages (helps F3 partially).
+ * @param {MemoryTextIndex} index
+ * @param {object} conv
+ * @param {object[]} messages
+ */
+export function indexConversationSession(index, conv, messages) {
+  if (!conv?.id || !index) return;
+  const id = sessionDocId(conv.id);
+  const title = String(conv.title || '').trim();
+  const users = [];
+  const sorted = [...(messages || [])].sort(
+    (a, b) => (a.turnIndex ?? 0) - (b.turnIndex ?? 0) || (a.createdAt || 0) - (b.createdAt || 0),
+  );
+  for (const m of sorted) {
+    if (String(m.role || '') !== 'user') continue;
+    const t = String(m.content || '').trim();
+    if (!t) continue;
+    users.push(t.slice(0, 400));
+    if (users.length >= SESSION_AGG_USER_TURNS) break;
+  }
+  const text = [title, ...users].filter(Boolean).join('\n');
+  if (!text) {
+    index.remove(id);
+    return;
+  }
+  index.upsert({
+    id,
+    conversationId: String(conv.id),
+    role: 'session',
+    turnIndex: -2,
+    createdAt: Number(conv.lastActivityAt || conv.updatedAt || conv.createdAt) || 0,
+    kind: 'session',
+    text,
+  });
+}
+
 async function loadAllMessages() {
   return transaction(['messages'], 'readonly', (bag, done, fail) => {
     const req = bag.messages.getAll();
@@ -86,8 +155,19 @@ export async function ensureMemoryIndex() {
       listConversations(),
       loadAllMessages(),
     ]);
-    for (const c of conversations) indexConversationTitle(index, c);
-    for (const m of messages) indexMessageDoc(index, m);
+    /** @type {Map<string, object[]>} */
+    const byConv = new Map();
+    for (const m of messages) {
+      const cid = String(m?.conversationId || '');
+      if (!cid) continue;
+      if (!byConv.has(cid)) byConv.set(cid, []);
+      byConv.get(cid).push(m);
+      indexMessageDoc(index, m);
+    }
+    for (const c of conversations) {
+      indexConversationTitle(index, c);
+      indexConversationSession(index, c, byConv.get(String(c.id)) || []);
+    }
     memoryTextIndex = index;
     return index;
   })();
@@ -109,8 +189,11 @@ async function reindexConversationLocal(conversationId) {
   if (!memoryTextIndex) return;
   memoryTextIndex.removeConversation(conversationId);
   const conv = await getConversation(conversationId);
-  if (conv) indexConversationTitle(memoryTextIndex, conv);
   const msgs = await listMessages(conversationId);
+  if (conv) {
+    indexConversationTitle(memoryTextIndex, conv);
+    indexConversationSession(memoryTextIndex, conv, msgs);
+  }
   for (const m of msgs) indexMessageDoc(memoryTextIndex, m);
 }
 
@@ -132,6 +215,167 @@ export async function sha256Hex(text) {
 
 function str(value, max = 2000) {
   return typeof value === 'string' ? value.slice(0, max) : null;
+}
+
+const SYNC_META_KEYS = Object.freeze([
+  'lastSeenAt',
+  'lastParsedAt',
+  'sourceRevision',
+  'messageCount',
+  'parserVersion',
+  'contentHash',
+]);
+
+const ORIGIN_META_KEYS = Object.freeze(['filePath', 'databasePath', 'rawRef']);
+
+const VALID_COMPLETENESS = new Set(['full', 'partial', 'visible_only', 'metadata_only']);
+const VALID_CONSISTENCY = new Set(['paired', 'main-only', 'wal-fallback', 'changed-during-read']);
+const VALID_IDENTITY_CONFIDENCE = new Set(Object.values(IDENTITY_CONFIDENCE));
+
+/**
+ * Merge object field: undefined keeps existing; null + clearFlag deletes; else shallow-merge known keys.
+ * @param {object|null|undefined} existing
+ * @param {unknown} incoming
+ * @param {boolean} clear
+ * @param {readonly string[]} keys
+ */
+function mergeMetaObject(existing, incoming, clear, keys) {
+  if (clear) return undefined;
+  if (incoming === undefined) return existing || undefined;
+  if (incoming == null) return existing || undefined;
+  if (typeof incoming !== 'object') return existing || undefined;
+  const base = existing && typeof existing === 'object' ? { ...existing } : {};
+  for (const k of keys) {
+    if (incoming[k] === undefined) continue;
+    if (incoming[k] == null) delete base[k];
+    else base[k] = incoming[k];
+  }
+  return Object.keys(base).length ? base : undefined;
+}
+
+/**
+ * Apply protocol metadata onto a conversation row (create or update).
+ * Identity fields (source/platform/externalId) are never rewritten on update.
+ * Completeness never decreases.
+ * @param {object} target
+ * @param {object} raw
+ * @param {{ created?: boolean }} [opts]
+ */
+export function applyConversationProtocolFields(target, raw = {}, opts = {}) {
+  const created = !!opts.created;
+
+  const applyString = (key, max, clearKey) => {
+    if (raw[clearKey] === true) {
+      delete target[key];
+      return;
+    }
+    if (raw[key] === undefined) return;
+    if (raw[key] == null && raw[clearKey] === true) {
+      delete target[key];
+      return;
+    }
+    const v = str(raw[key], max);
+    if (v) target[key] = v;
+  };
+
+  // nativeSessionId + identityConfidence
+  if (raw.nativeSessionIdClear === true) delete target.nativeSessionId;
+  else if (raw.nativeSessionId !== undefined) {
+    const v = str(raw.nativeSessionId, 256);
+    if (v) target.nativeSessionId = v;
+  } else if (created && !target.nativeSessionId) {
+    const id = resolveSessionIdentity({
+      platform: target.platform,
+      externalId: target.externalId,
+      nativeSessionId: raw.nativeSessionId,
+      meta: raw.meta,
+    });
+    if (id) target.nativeSessionId = id.nativeSessionId;
+  }
+
+  if (raw.identityConfidenceClear === true) delete target.identityConfidence;
+  else if (raw.identityConfidence !== undefined) {
+    const v = str(raw.identityConfidence, 32);
+    if (v && VALID_IDENTITY_CONFIDENCE.has(v)) target.identityConfidence = v;
+  } else if (created && target.nativeSessionId && !target.identityConfidence) {
+    target.identityConfidence = IDENTITY_CONFIDENCE.native;
+  }
+
+  // sourceKind — never invent empty over stored
+  if (raw.sourceKindClear === true) delete target.sourceKind;
+  else if (raw.sourceKind !== undefined) {
+    const v = str(raw.sourceKind, 32);
+    if (v && SOURCE_KINDS.includes(v)) target.sourceKind = v;
+  } else if (!target.sourceKind) {
+    const inferred = inferSourceKind(target);
+    if (inferred) target.sourceKind = inferred;
+  }
+
+  // completeness — never decrease
+  if (raw.completenessClear === true) {
+    /* refuse clearing completeness on existing full rows — treat as no-op */
+  } else if (raw.completeness !== undefined) {
+    const v = str(raw.completeness, 32);
+    if (v && VALID_COMPLETENESS.has(v)) {
+      if (!target.completeness || canOverwriteCompleteness(v, target.completeness)) {
+        target.completeness = v;
+      }
+    }
+  } else if (created && !target.completeness) {
+    target.completeness = 'partial';
+  }
+
+  applyString('contentHash', 128, 'contentHashClear');
+  applyString('parserVersion', 64, 'parserVersionClear');
+
+  if (raw.consistencyClear === true) delete target.consistency;
+  else if (raw.consistency !== undefined) {
+    const v = str(raw.consistency, 32);
+    if (v && VALID_CONSISTENCY.has(v)) target.consistency = v;
+  }
+
+  const nextSync = mergeMetaObject(
+    target.sync,
+    raw.sync,
+    raw.syncClear === true,
+    SYNC_META_KEYS,
+  );
+  if (nextSync) target.sync = nextSync;
+  else if (raw.syncClear === true) delete target.sync;
+
+  const nextOrigin = mergeMetaObject(
+    target.origin,
+    raw.origin,
+    raw.originClear === true,
+    ORIGIN_META_KEYS,
+  );
+  if (nextOrigin) target.origin = nextOrigin;
+  else if (raw.originClear === true) delete target.origin;
+
+  return target;
+}
+
+/**
+ * Whether replaceMessages is allowed given existing vs incoming completeness / consistency.
+ * partial must not wipe full; main-only / wal-fallback must not clear existing messages.
+ * @param {object|null} existing
+ * @param {object} incoming
+ */
+export function shouldReplaceMessages(existing, incoming = {}) {
+  if (!existing) return true;
+  const consistency = String(incoming.consistency || '');
+  if (consistency === 'main-only' || consistency === 'wal-fallback' || consistency === 'changed-during-read') {
+    return false;
+  }
+  const incomingKind = String(incoming.sourceKind || '');
+  const existingKind = String(existing.sourceKind || '');
+  if (incomingKind === 'visible_only' && existingKind === 'local_transcript') {
+    return false;
+  }
+  const inc = String(incoming.completeness || '');
+  const ex = String(existing.completeness || '');
+  if (ex && inc && !canOverwriteCompleteness(inc, ex)) return false;
+  return true;
 }
 
 /**
@@ -173,6 +417,7 @@ export async function upsertConversation(raw) {
           now,
         });
         if (existing) {
+          // Identity locked: never rewrite source / platform / externalId / dedupeKey.
           const next = {
             ...existing,
             title: title || existing.title,
@@ -195,6 +440,23 @@ export async function upsertConversation(raw) {
           else if (importStatus) next.importStatus = importStatus;
           // Only overwrite messageCount when caller passes an integer — shells must not zero filled rows.
           if (messageCount != null) next.messageCount = messageCount;
+          applyConversationProtocolFields(next, raw || {}, { created: false });
+          // Lazy-migrate missing defaults without inventing full completeness.
+          if (!next.sourceKind) {
+            const inferred = inferSourceKind(next);
+            if (inferred) next.sourceKind = inferred;
+          }
+          if (!next.completeness) next.completeness = 'partial';
+          if (!next.nativeSessionId) {
+            const id = resolveSessionIdentity({
+              platform: next.platform,
+              externalId: next.externalId,
+            });
+            if (id) {
+              next.nativeSessionId = id.nativeSessionId;
+              if (!next.identityConfidence) next.identityConfidence = IDENTITY_CONFIDENCE.legacy;
+            }
+          }
           bag.conversations.put(next);
           done({ conversation: next, created: false });
           return;
@@ -223,6 +485,7 @@ export async function upsertConversation(raw) {
         }
         if (accountKey) row.accountKey = accountKey;
         if (importStatus) row.importStatus = importStatus;
+        applyConversationProtocolFields(row, raw || {}, { created: true });
         bag.conversations.add(row);
         done({ conversation: row, created: true });
       } catch (error) {
@@ -416,17 +679,78 @@ export async function memoryUpsert({ conversation, messages, replaceMessages = f
       raw.timeSource ||
       (fromMsgs.createdAt || fromMsgs.lastActivityAt ? 'message' : undefined),
   };
+
+  // Peek existing row for cover-protection before clearing messages.
+  let existing = null;
+  try {
+    const source = str(enriched.source, 32);
+    const platform = str(enriched.platform, 64);
+    const externalId = str(enriched.externalId, 256);
+    if (source && platform && externalId) {
+      const key = conversationDedupeKey(source, platform, externalId);
+      existing = await transaction(['conversations'], 'readonly', (bag, done, fail) => {
+        const req = bag.conversations.index('dedupeKey').get(key);
+        req.onerror = () => fail(req.error);
+        req.onsuccess = () => done(req.result || null);
+      });
+    }
+  } catch {
+    existing = null;
+  }
+
+  const incomingCompleteness = str(enriched.completeness, 32);
+  const coverBlocked = !!(
+    existing?.completeness &&
+    incomingCompleteness &&
+    !canOverwriteCompleteness(incomingCompleteness, existing.completeness)
+  );
+  const consistency = String(enriched.consistency || '');
+  const consistencyBlocksClear =
+    consistency === 'main-only' ||
+    consistency === 'wal-fallback' ||
+    consistency === 'changed-during-read';
+  const visibleBlocksLocal =
+    String(enriched.sourceKind || '') === 'visible_only' &&
+    String(existing?.sourceKind || '') === 'local_transcript';
+
+  // Full replace only when cover rules allow.
+  const allowReplace =
+    !!replaceMessages &&
+    !coverBlocked &&
+    !consistencyBlocksClear &&
+    !visibleBlocksLocal &&
+    shouldReplaceMessages(existing, enriched);
+
+  // Lower completeness or unstable snapshot: keep existing messages, only refresh metadata.
+  const skipMessageWrite =
+    coverBlocked || consistency === 'changed-during-read' || visibleBlocksLocal;
+
   const { conversation: conv, created } = await upsertConversation(enriched);
+
   // Agent jsonl re-imports often shrink after parser dedupe — clear old rows first
   // so orphaned duplicates (null externalId) do not linger beside the new set.
-  if (replaceMessages && conv?.id) {
+  // Cover rules: partial must not wipe full; main-only / wal-fallback must not clear.
+  if (allowReplace && conv?.id) {
     await clearConversationMessages(conv.id);
   }
-  const msgOut = await upsertMessages(conv.id, msgs);
+
+  let msgOut;
+  if (skipMessageWrite && conv?.id) {
+    // Metadata already updated via upsertConversation; leave messages intact.
+    msgOut = {
+      conversation: conv,
+      added: 0,
+      updated: 0,
+      skippedCover: true,
+    };
+  } else {
+    msgOut = await upsertMessages(conv.id, msgs);
+  }
+
   try {
     if (memoryTextIndex) {
       indexConversationTitle(memoryTextIndex, msgOut.conversation || conv);
-      if (msgs.length || replaceMessages) {
+      if ((msgs.length || allowReplace) && !skipMessageWrite) {
         await reindexConversationLocal(conv.id);
       }
     }
@@ -438,6 +762,8 @@ export async function memoryUpsert({ conversation, messages, replaceMessages = f
     created,
     added: msgOut.added,
     updated: msgOut.updated,
+    skippedCover: !!msgOut.skippedCover,
+    replacedMessages: !!allowReplace,
   };
 }
 
@@ -449,6 +775,7 @@ export async function listConversations({ platform = '', source = '', query = ''
   });
   const terms = normalizeTerms(query);
   return all
+    .map((c) => applyLegacyConversationDefaults(c))
     .filter((c) => {
       if (platform && c.platform !== platform) return false;
       if (source && c.source !== source) return false;
@@ -473,24 +800,80 @@ export async function listMessages(conversationId) {
 
 export async function getConversation(id) {
   if (!id) return null;
-  return transaction(['conversations'], 'readonly', (bag, done, fail) => {
+  const row = await transaction(['conversations'], 'readonly', (bag, done, fail) => {
     const req = bag.conversations.get(id);
     req.onerror = () => fail(req.error);
     req.onsuccess = () => done(req.result || null);
   });
+  return row ? applyLegacyConversationDefaults(row) : null;
 }
 
 /**
  * Keyword search with inverted index + provenance hits.
- * @returns {{ conversations: any[], messages: any[], hits: any[] }}
+ * @param {string} query
+ * @param {{
+ *   platform?: string,
+ *   source?: string,
+ *   limit?: number,
+ *   mode?: 'strict' | 'relaxed',
+ *   expand?: boolean,
+ *   roleBoost?: boolean,
+ * }} [opts]
+ * @returns {Promise<{
+ *   conversations: any[],
+ *   messages: any[],
+ *   hits: any[],
+ *   relaxed: boolean,
+ *   mode: string,
+ * }>}
  */
-export async function searchMemory(query, { platform = '', source = '', limit = 80 } = {}) {
-  const terms = normalizeTerms(query);
+export async function searchMemory(query, opts = {}) {
+  const {
+    platform = '',
+    source = '',
+    limit = 80,
+    mode = 'strict',
+    expand = true,
+    roleBoost = true,
+  } = opts;
+  const literal = normalizeTerms(query);
   const conversations = await listConversations({ platform, source });
-  if (!terms.length) return { conversations, messages: [], hits: [] };
+  if (!literal.length) {
+    return { conversations, messages: [], hits: [], relaxed: false, mode: 'strict' };
+  }
 
+  const termSources = expand
+    ? expandQueryTerms(query, { enabled: true })
+    : literal.map((term) => ({ term, source: 'literal' }));
+  const litOnly = literalTermsOnly(termSources);
   const index = await ensureMemoryIndex();
-  const rawHits = index.search(query, { limit: Math.max(40, Number(limit) || 80) });
+  const fetchLimit = Math.max(40, Number(limit) || 80);
+
+  const run = (searchMode, sources) =>
+    index.search(query, {
+      limit: fetchLimit * 2,
+      mode: searchMode,
+      roleBoost,
+      termSources: sources,
+    });
+
+  // Default strict; relaxed only when caller explicitly requests it (no silent auto fallback).
+  let usedMode = mode === 'relaxed' ? 'relaxed' : 'strict';
+  let rawHits = run(usedMode, termSources);
+  let relaxed = usedMode === 'relaxed';
+
+  // Build parallel lists for RRF: literal-weighted vs full (incl synonym)
+  const litHits =
+    expand && termSources.some((t) => t.source === 'synonym')
+      ? run(usedMode, litOnly.map((term) => ({ term, source: 'literal' })))
+      : rawHits;
+  const mergedLit = mergeHitsByConversation(litHits);
+  const mergedAll = mergeHitsByConversation(rawHits);
+  const fused = reciprocalRankFusion([mergedAll, mergedLit]);
+  // Cut by unboosted RRF ranks first; role boost only permutes within top-k.
+  let fusedHits = fusedToHits(fused, fetchLimit);
+  if (roleBoost) fusedHits = rerankHitsByBoost(fusedHits);
+
   const allowed = new Set(conversations.map((c) => c.id));
   const byId = new Map(conversations.map((c) => [c.id, c]));
 
@@ -499,12 +882,12 @@ export async function searchMemory(query, { platform = '', source = '', limit = 
   /** @type {Map<string, any>} */
   const messageById = new Map();
 
-  for (const h of rawHits) {
+  for (const h of fusedHits) {
     if (!allowed.has(h.conversationId)) continue;
     const conv = byId.get(h.conversationId);
     if (!conv) continue;
     hitConvIds.add(h.conversationId);
-    const messageId = h.kind === 'title' ? null : h.id;
+    const messageId = h.kind === 'title' || h.kind === 'session' ? null : h.id;
     const hit = {
       conversationId: h.conversationId,
       messageId,
@@ -514,6 +897,11 @@ export async function searchMemory(query, { platform = '', source = '', limit = 
       createdAt: h.createdAt,
       snippet: h.snippet,
       score: h.score,
+      lexicalScore: h.lexicalScore,
+      semanticScore: h.semanticScore ?? 0,
+      fusedRank: h.fusedRank,
+      relaxed: relaxed || !!h.relaxed,
+      matchedBy: h.matchedBy,
       platform: conv.platform || '',
       source: conv.source || '',
       title: conv.title || '',
@@ -532,17 +920,19 @@ export async function searchMemory(query, { platform = '', source = '', limit = 
     }
   }
 
-  // Title-only matches still surface the conversation even with no message hit.
+  // Title-only substring rescue (legacy path) for conversations with no index hit.
   for (const c of conversations) {
     if (hitConvIds.has(c.id)) continue;
     const hay = `${c.title || ''}`.toLowerCase();
-    if (terms.every((t) => hay.includes(t))) hitConvIds.add(c.id);
+    if (literal.every((t) => hay.includes(t))) hitConvIds.add(c.id);
   }
 
   return {
     conversations: conversations.filter((c) => hitConvIds.has(c.id)),
     messages: [...messageById.values()],
     hits,
+    relaxed,
+    mode: usedMode,
   };
 }
 

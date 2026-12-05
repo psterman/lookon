@@ -221,6 +221,46 @@
     return false;
   }
 
+  function looksLikeCursorDbName(name) {
+    const n = String(name || '')
+      .replace(/\\/g, '/')
+      .replace(/^.*\//, '')
+      .toLowerCase();
+    // Exact main DB only — not -wal / -shm.
+    return n === 'state.vscdb' || (/\.vscdb$/i.test(n) && !/-wal$/i.test(n) && !/-shm$/i.test(n));
+  }
+  function looksLikeCursorWalName(name) {
+    const n = String(name || '')
+      .replace(/\\/g, '/')
+      .replace(/^.*\//, '')
+      .toLowerCase();
+    return n === 'state.vscdb-wal' || n.endsWith('.vscdb-wal') || n.endsWith('-wal');
+  }
+  function looksLikeCursorShmName(name) {
+    const n = String(name || '')
+      .replace(/\\/g, '/')
+      .replace(/^.*\//, '')
+      .toLowerCase();
+    return n === 'state.vscdb-shm' || n.endsWith('.vscdb-shm') || n.endsWith('-shm');
+  }
+  function resolveCursorDbBundle(files) {
+    const list = Array.isArray(files) ? files : [];
+    let main = null;
+    let wal = null;
+    let shm = null;
+    for (const f of list) {
+      const name = String(f?.name || '');
+      if (looksLikeCursorDbName(name)) {
+        if (!main || Number(f.size || 0) > Number(main.size || 0)) main = f;
+      } else if (looksLikeCursorWalName(name)) {
+        if (!wal || Number(f.size || 0) > Number(wal.size || 0)) wal = f;
+      } else if (looksLikeCursorShmName(name)) {
+        if (!shm || Number(f.size || 0) > Number(shm.size || 0)) shm = f;
+      }
+    }
+    return { main, wal, shm };
+  }
+
   const api = {
     parseCursorJsonl,
     buildCursorImportPayloads,
@@ -231,6 +271,10 @@
     looksLikeCursorJsonl,
     sessionIdFromFileName,
     simpleHash,
+    looksLikeCursorDbName,
+    looksLikeCursorWalName,
+    looksLikeCursorShmName,
+    resolveCursorDbBundle,
   };
   if (typeof globalThis !== 'undefined') {
     globalThis.LookonCursorImport = api;

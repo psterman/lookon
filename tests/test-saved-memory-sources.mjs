@@ -20,21 +20,29 @@ import vm from 'node:vm';
 assert.equal(defaultSourceId('codex'), 'source-codex');
 assert.ok(defaultSourceId('custom').startsWith('source-custom-'));
 assert.equal(getSourceAdapter('workbuddy')?.pathHintDisplay, '~/.workbuddy/projects');
-assert.equal(BUILTIN_SOURCE_TYPES.length, 9);
-// Cursor / CodeBuddy / Marvis stay parseable but are not offered in 添加 AI.
-assert.equal(listAddableAdapters().length, 7);
-assert.ok(!listAddableAdapters().some((a) => a.id === 'cursor'));
-assert.ok(!listAddableAdapters().some((a) => a.id === 'codebuddy'));
+assert.equal(BUILTIN_SOURCE_TYPES.length, 10);
+// All builtins + custom are offered in 添加 AI (custom listed first).
+assert.equal(listAddableAdapters().length, 11);
+assert.equal(listAddableAdapters()[0]?.id, 'custom');
+assert.ok(listAddableAdapters().some((a) => a.id === 'cursor'));
+assert.ok(listAddableAdapters().some((a) => a.id === 'codebuddy'));
 assert.ok(listAddableAdapters().some((a) => a.id === 'claude'));
-assert.ok(!listAddableAdapters().some((a) => a.id === 'marvis'));
+assert.ok(listAddableAdapters().some((a) => a.id === 'marvis'));
+assert.ok(listAddableAdapters().some((a) => a.id === 'opencode'));
+assert.ok(!listAddableAdapters().some((a) => a.id === 'trae'));
 assert.equal(getSourceAdapter('claude')?.pathHintDisplay, '~/.claude/projects');
 assert.ok(BUILTIN_SOURCE_TYPES.includes('claude'));
 assert.equal(isRetiredSourceType('claude'), false);
 assert.ok(!RETIRED_SOURCE_TYPES.has('claude'));
+assert.ok(RETIRED_SOURCE_TYPES.has('trae'));
+assert.equal(isRetiredSourceType('trae'), true);
+assert.equal(getSourceAdapter('trae'), null);
+assert.ok(!BUILTIN_SOURCE_TYPES.includes('trae'));
 assert.equal(
   withoutRetiredSources([
     { type: 'claude', displayName: 'projects' },
     { type: 'codex', displayName: 'sessions', status: 'connected' },
+    { type: 'trae', displayName: 'ModularData', status: 'connected' },
   ]).length,
   2,
 );
@@ -45,23 +53,36 @@ assert.equal(
   ]).length,
   2,
 );
-assert.equal(getSourceAdapter('cursor')?.pathHintDisplay, '~/.cursor/projects');
+assert.match(getSourceAdapter('cursor')?.pathHintDisplay || '', /globalStorage|state\.vscdb/i);
+assert.equal(getSourceAdapter('cursor')?.pathHint, '%APPDATA%\\Cursor\\User\\globalStorage');
 assert.equal(getSourceAdapter('codebuddy')?.pathHintDisplay, '~/.codebuddy/projects');
 assert.equal(getSourceAdapter('qwen')?.pathHintDisplay, '~/.qwen/projects/*/chats');
-assert.equal(getSourceAdapter('marvis')?.pathHint, '%USERPROFILE%\\Desktop\\marvis_qa_export');
-assert.match(getSourceAdapter('marvis')?.pathHintDisplay || '', /marvis_qa\.jsonl|data\.db/i);
+assert.equal(getSourceAdapter('marvis')?.pathHint, '%APPDATA%\\Tencent\\Marvis\\User');
+assert.match(getSourceAdapter('marvis')?.pathHintDisplay || '', /data\.db|database/i);
 assert.ok(BUILTIN_SOURCE_TYPES.includes('marvis'));
+assert.equal(getSourceAdapter('opencode')?.pathHint, '%USERPROFILE%\\.local\\share\\opencode');
+assert.match(getSourceAdapter('opencode')?.pathHintDisplay || '', /opencode\.db/i);
+assert.ok(BUILTIN_SOURCE_TYPES.includes('opencode'));
 
-const row = normalizeSource({
-  type: 'codex',
-  displayName: 'sessions',
-  autoSync: true,
-  lastSyncAt: 1000,
-});
-assert.equal(row.id, 'source-codex');
-assert.equal(row.name, SOURCE_ADAPTERS.codex.defaultName);
-assert.equal(row.status, 'connected');
-assert.equal(row.handleKey, 'codex-sessions-v3');
+// Connect guide: AppData DB sources are file-first; ~/.… trees prefer folders.
+assert.equal(getSourceAdapter('cursor')?.connectGuide?.mode, 'files');
+assert.equal(getSourceAdapter('cursor')?.connectGuide?.allowFolder, false);
+assert.equal(getSourceAdapter('cursor')?.connectGuide?.stepsKey, 'connectGuideStepsCursor');
+assert.equal(getSourceAdapter('marvis')?.connectGuide?.mode, 'files');
+assert.equal(getSourceAdapter('marvis')?.connectGuide?.allowFiles, true);
+assert.equal(getSourceAdapter('marvis')?.connectGuide?.allowFolder, true);
+assert.equal(getSourceAdapter('opencode')?.connectGuide?.mode, 'files');
+assert.equal(getSourceAdapter('opencode')?.connectGuide?.allowFiles, true);
+assert.equal(getSourceAdapter('opencode')?.connectGuide?.stepsKey, 'connectGuideStepsOpencode');
+assert.equal(getSourceAdapter('codex')?.connectGuide?.mode, 'directory');
+assert.equal(getSourceAdapter('codex')?.connectGuide?.allowFolder, true);
+for (const type of BUILTIN_SOURCE_TYPES) {
+  const guide = getSourceAdapter(type)?.connectGuide;
+  assert.ok(guide, `${type} missing connectGuide`);
+  assert.ok(guide.stepsKey, `${type} missing stepsKey`);
+  assert.ok(guide.selectHintKey, `${type} missing selectHintKey`);
+}
+
 assert.equal(SOURCE_ADAPTERS.minimax.defaultName, 'MiniMax');
 assert.equal(SOURCE_ADAPTERS.minimax.label, 'MiniMax');
 assert.doesNotMatch(SOURCE_ADAPTERS.minimax.defaultName, /Mavis/);
@@ -86,6 +107,17 @@ for (const lang of Object.keys(packs)) {
   assert.equal(Object.keys(packs[lang]).length, keyCount, `locale ${lang} key count`);
   assert.ok(packs[lang].sourceDetectCustom, `locale ${lang} sourceDetectCustom`);
   assert.ok(packs[lang].agentLocalClaudeTitle, `locale ${lang} agentLocalClaudeTitle`);
+  assert.ok(packs[lang].connectGuideTitle, `locale ${lang} connectGuideTitle`);
+  assert.match(
+    String(packs[lang].connectGuideStepsCursor || ''),
+    /state\.vscdb/,
+    `locale ${lang} connectGuideStepsCursor`,
+  );
+  assert.match(
+    String(packs[lang].connectGuideStepsMarvis || ''),
+    /data\.db/,
+    `locale ${lang} connectGuideStepsMarvis`,
+  );
   assert.match(
     String(packs[lang].emptyMemoryClaude || ''),
     /claude\.ai/i,

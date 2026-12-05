@@ -448,3 +448,148 @@ export function writeTranslationCacheEntry(cache, key, map) {
   }
   return bag;
 }
+
+/**
+ * Parse SRT / VTT / Lookon `[mm:ss] text` / plain paragraphs into segments.
+ * Burned-in (hardcoded) subtitles cannot be recovered — this is the manual path.
+ * @param {string} text
+ * @param {{ maxSegs?: number }} [opts]
+ * @returns {Array<{ from: number, to: number, content: string }>}
+ */
+export function parseSubtitleImport(text, opts = {}) {
+  const maxSegs = Math.max(1, Number(opts.maxSegs) || 2500);
+  const raw = String(text || '')
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .trim();
+  if (!raw) return [];
+
+  if (/\d{1,2}:\d{2}(?::\d{2})?[.,]\d{1,3}\s*-->\s*\d{1,2}:\d{2}/.test(raw) || /^WEBVTT/i.test(raw)) {
+    const cues = parseCueBlocks(raw);
+    if (cues.length) return cues.slice(0, maxSegs);
+  }
+
+  const timed = parseBracketTimedLines(raw);
+  if (timed.length) return timed.slice(0, maxSegs);
+
+  return parsePlainParagraphs(raw).slice(0, maxSegs);
+}
+
+/** @param {string} clock */
+export function parseSubtitleClock(clock) {
+  const s = String(clock || '')
+    .trim()
+    .replace(',', '.');
+  if (!s) return null;
+  if (/^\d+(\.\d+)?$/.test(s)) {
+    const n = Number(s);
+    return Number.isFinite(n) ? Math.max(0, n) : null;
+  }
+  const m = /^(\d{1,3}):(\d{1,2})(?::(\d{1,2}))?(?:\.(\d{1,3}))?$/.exec(s);
+  if (!m) return null;
+  let h = 0;
+  let min = 0;
+  let sec = 0;
+  let ms = 0;
+  if (m[3] != null) {
+    h = Number(m[1]);
+    min = Number(m[2]);
+    sec = Number(m[3]);
+  } else {
+    min = Number(m[1]);
+    sec = Number(m[2]);
+  }
+  if (m[4] != null) {
+    const frac = m[4].padEnd(3, '0').slice(0, 3);
+    ms = Number(frac);
+  }
+  if (![h, min, sec, ms].every((n) => Number.isFinite(n))) return null;
+  if (min > 59 || sec > 59) return null;
+  return h * 3600 + min * 60 + sec + ms / 1000;
+}
+
+function cleanCueText(body) {
+  return String(body || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\{\\.*?\}/g, ' ')
+    .replace(/\n+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseCueBlocks(raw) {
+  const body = String(raw || '').replace(/^WEBVTT[^\n]*\n+/i, '');
+  const blocks = body.split(/\n{2,}/);
+  const out = [];
+  for (const block of blocks) {
+    const lines = block
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (!lines.length) continue;
+    let timeLine = '';
+    let textStart = 0;
+    if (/-->/.test(lines[0])) {
+      timeLine = lines[0];
+      textStart = 1;
+    } else if (lines.length > 1 && /-->/.test(lines[1])) {
+      timeLine = lines[1];
+      textStart = 2;
+    } else continue;
+    const tm = /^(.+?)\s*-->\s*(\S+)/.exec(timeLine);
+    if (!tm) continue;
+    const from = parseSubtitleClock(tm[1].split(/\s+/)[0]);
+    const to = parseSubtitleClock(tm[2].split(/\s+/)[0]);
+    if (from == null) continue;
+    const content = cleanCueText(lines.slice(textStart).join(' '));
+    if (!content) continue;
+    const end =
+      to != null && to > from ? to : from + Math.max(1.2, content.length * 0.06);
+    out.push({ from, to: end, content });
+  }
+  out.sort((a, b) => a.from - b.from || a.to - b.to);
+  return out;
+}
+
+function parseBracketTimedLines(raw) {
+  const lines = String(raw || '').split('\n');
+  const out = [];
+  const re = /^\[(\d{1,3}:\d{2}(?::\d{2})?(?:\.\d{1,3})?)\]\s*(.+)$/;
+  for (const line of lines) {
+    const m = re.exec(line.trim());
+    if (!m) continue;
+    const from = parseSubtitleClock(m[1]);
+    const content = cleanCueText(m[2]);
+    if (from == null || !content) continue;
+    out.push({
+      from,
+      to: from + Math.max(1.2, content.length * 0.06),
+      content,
+    });
+  }
+  if (!out.length) return [];
+  for (let i = 0; i < out.length - 1; i += 1) {
+    if (out[i].to > out[i + 1].from) out[i].to = out[i + 1].from;
+  }
+  return out;
+}
+
+function parsePlainParagraphs(raw) {
+  const parts = String(raw || '')
+    .split(/\n+/)
+    .map((l) => cleanCueText(l))
+    .filter(Boolean);
+  if (!parts.length) return [];
+  // If almost every line looks like a cue index only, skip
+  if (parts.every((p) => /^\d+$/.test(p))) return [];
+  const out = [];
+  let t = 0;
+  for (const content of parts) {
+    if (/^\d+$/.test(content)) continue;
+    const dur = Math.max(2, Math.min(12, content.length * 0.07));
+    out.push({ from: t, to: t + dur, content });
+    t += dur + 0.2;
+  }
+  return out;
+}
