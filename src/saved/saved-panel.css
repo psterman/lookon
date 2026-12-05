@@ -416,6 +416,11 @@ html[data-theme="dark"] #sheetSaved .saved-date-input {
 #sheetSaved .saved-status.is-on:not([hidden]) {
   display: block;
 }
+#sheetSaved .saved-status.is-reauth {
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 #sheetSaved .saved-status[hidden],
 #sheetSaved .saved-status:empty {
   display: none !important;

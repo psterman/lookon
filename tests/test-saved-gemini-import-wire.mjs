@@ -57,6 +57,9 @@ const i18n = readFileSync(join(dir, 'src/saved/saved-i18n.js'), 'utf8');
   assert.match(bg, /geminiImportWakeDelayMs/);
   assert.match(bg, /computeGeminiRateCoolMs|zeroProgressStrikes/);
   assert.match(bg, /GEMINI_ZERO_PROGRESS_FLOOR_MS|GEMINI_POST_COOL_SETTLE_MS/);
+  // After N zero-progress 1096 wakes, stop autoRun (no endless 15m loop).
+  assert.match(bg, /GEMINI_ZERO_PROGRESS_STOP|rate_exhausted/);
+  assert.match(bg, /pauseReason\s*=\s*['"]rate_exhausted['"]/);
   // Busy retries must consult coolUntil (not a bare short busy delay).
   assert.match(bg, /error === 'busy'[\s\S]*coolUntil/);
 }
@@ -81,7 +84,35 @@ const i18n = readFileSync(join(dir, 'src/saved/saved-i18n.js'), 'utf8');
     const end = panel.indexOf('async function onHeroSyncClick', start);
     const body = start >= 0 && end > start ? panel.slice(start, end) : '';
     assert.match(body, /fam\s*===\s*['"]gemini['"]/);
-    assert.match(body, /importGeminiHistory\s*\(\s*\{\s*resume:\s*true\s*\}\s*\)/);
+    assert.match(body, /importGeminiHistory\s*\(/);
+    assert.match(body, /resume:\s*true/);
+    assert.match(body, /awaitWatch:\s*!deferPaint/);
+    // Sync-all: other agents first, Gemini last (cool-down must not block the rail).
+    assert.match(body, /id !== 'gemini'|hasGemini/);
+  }
+  // Chip always names Gemini; backoff quietly syncs other agents.
+  assert.match(panel, /withGeminiAgentLabel|geminiAgentName/);
+  assert.match(panel, /maybeSyncOtherAgentsWhileGeminiWaits/);
+  assert.match(panel, /geminiImportBackoffOthers|先整理其他 Agent/);
+  assert.match(panel, /geminiImportRateExhausted|rate_exhausted|exhausted/);
+  // Collapse must stick during backoff polls (no forceShow every 2s).
+  {
+    const start = panel.indexOf('function paintGeminiImportProgressChip');
+    const end = panel.indexOf('async function fetchGeminiImportMetaStatus', start);
+    const body = start >= 0 && end > start ? panel.slice(start, end) : '';
+    assert.match(body, /forceShow\s*=\s*false/);
+    assert.match(body, /rateExhausted|rate_exhausted/);
+  }
+  {
+    const start = panel.indexOf('async function watchGeminiImportProgress');
+    const end = panel.indexOf('async function importGeminiHistory', start);
+    const body = start >= 0 && end > start ? panel.slice(start, end) : '';
+    assert.match(body, /rate_exhausted/);
+    // Backoff / progress polls must not force-show (login/done may still force).
+    const pollPaints = body.match(/paintGeminiImportProgressChip\([^)]*\{[^}]*\}/g) || [];
+    for (const call of pollPaints) {
+      assert.doesNotMatch(call, /forceShow:\s*true/);
+    }
   }
   // Panel kicks once + watches; SW alarms own long rate-limit sleeps.
   assert.match(panel, /saved:memoryImportGeminiStatus/);
@@ -95,6 +126,9 @@ const i18n = readFileSync(join(dir, 'src/saved/saved-i18n.js'), 'utf8');
     assert.match(body, /preferExternalIds/);
     assert.match(body, /watchGeminiImportProgress/);
     assert.match(body, /paintGeminiImportProgressChip/);
+    assert.match(body, /awaitWatch/);
+    // Explicit user kick may forceShow; watcher polls must not.
+    assert.match(body, /forceShow:\s*true/);
     assert.doesNotMatch(body, /pauseBackoffMs/);
   }
   {
@@ -125,6 +159,8 @@ const i18n = readFileSync(join(dir, 'src/saved/saved-i18n.js'), 'utf8');
   assert.match(i18n, /geminiImportDone/);
   assert.match(i18n, /已拉取完成|已保存/);
   assert.match(i18n, /geminiImportRunningIdle|正在后台拉取对话/);
+  assert.match(i18n, /geminiImportRateExhausted|限流较久/);
+  assert.match(i18n, /geminiImportBackoffOthers|先整理其他 Agent/);
   assert.doesNotMatch(i18n, /会话正文/);
   assert.match(i18n, /可关闭面板|panel can close/);
 }

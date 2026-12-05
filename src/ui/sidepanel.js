@@ -4,6 +4,8 @@ import {
   chromeAiAvailability,
   chromeAiChatOnce,
   chromeAiWarmup,
+  formatChromeAiDiagnose,
+  CHROME_AI_MIN_MAJOR,
 } from '../providers/chrome-ai-core.js';
 import { CHROME_DOWNLOAD_URL } from '../providers/chrome-ai-gate.js';
 import {
@@ -1010,6 +1012,26 @@ function shortLabel(p) {
     .replace(/（[^）]*）/g, '')
     .replace(/\([^)]*\)/g, '')
     .trim() || t('lane');
+}
+
+/** Map provider model ids → i18n keys (avoid hardcoded Chinese labels in non-zh UI). */
+const MODEL_LABEL_KEYS = {
+  'kilo-auto/free': 'modelFree',
+  'nano-auto': 'model_nano_auto',
+  'nano-summarize': 'model_nano_summarize',
+  'kimi-web': 'model_kimi_web',
+  'sn-sensenova-6-8-flash-lite': 'model_sensenova_flash_lite',
+  'sn-sensenova-6-8-flash': 'model_sensenova_flash',
+};
+
+function modelDisplayLabel(m) {
+  if (!m) return '';
+  const key = MODEL_LABEL_KEYS[m.id];
+  if (key) {
+    const v = t(key);
+    if (v && v !== key) return v;
+  }
+  return m.label || m.id || '';
 }
 
 function isCanonicalBuiltinPrompt(token, text) {
@@ -6990,14 +7012,44 @@ async function paintSilentReadPref() {
   return granted;
 }
 
+function chromeAiUnsupportedNote(avail) {
+  const diagnose = formatChromeAiDiagnose(avail);
+  let msg;
+  if (avail?.reason === 'disk_full') {
+    msg = t('chromeAiDiskFull');
+  } else if (avail?.reason === 'chrome_old') {
+    msg = t('chromeAiNeedVersion', {
+      major: String(avail.chromeMajor || '?'),
+      min: String(CHROME_AI_MIN_MAJOR),
+    });
+  } else if (avail?.reason === 'api_missing') {
+    msg = t('chromeAiApiMissingDetail', {
+      major: String(avail.chromeMajor || '?'),
+      min: String(CHROME_AI_MIN_MAJOR),
+    });
+  } else {
+    msg = t('chromeAiUnsupportedDetail', {
+      prompt: avail?.prompt || 'unavailable',
+      summarizer: avail?.summarizer || 'unavailable',
+    });
+  }
+  return diagnose ? `${msg}\n${diagnose}` : msg;
+}
+
 async function enableChromeAiWithProgress() {
   await setChromeAiProgress({
     phase: 'checking',
     pct: 0,
-    message: '正在检测 Gemini（本机）…',
+    message: t('chromeAiChecking'),
   });
-  note('正在检测 Gemini（本机）…', 'sys');
-  const avail = await chromeAiAvailability();
+  note(t('chromeAiChecking'), 'sys');
+  const avail = await chromeAiAvailability({
+    allowCreateProbe: true,
+    onProgress: (m) => {
+      const msg = String(m || '');
+      if (msg) toast(msg);
+    },
+  });
   if (!avail.ready) {
     await chrome.storage.local.set({
       lookon_chrome_ai_device: {
@@ -7005,29 +7057,33 @@ async function enableChromeAiWithProgress() {
         at: Date.now(),
         prompt: avail.prompt,
         summarizer: avail.summarizer,
+        apiMissing: !!avail.apiMissing,
+        reason: avail.reason || '',
+        chromeMajor: avail.chromeMajor || 0,
+        diagnose: formatChromeAiDiagnose(avail),
       },
     });
     await send('set_ready', { providerId: 'chrome_ai', ready: false });
     await setChromeAiProgress({
       phase: 'error',
       pct: 0,
-      message: `当前 Chrome/设备不支持 Gemini（Prompt:${avail.prompt} / Summarizer:${avail.summarizer}）`,
+      message: t('chromeAiUnsupportedShort', {
+        prompt: avail.prompt,
+        summarizer: avail.summarizer,
+      }),
     });
-    note(
-      `当前 Chrome/设备不支持 Gemini 本机（Prompt:${avail.prompt} / Summarizer:${avail.summarizer}）。请升级桌面版 Chrome，或改用 Kilo / 波利公共。`,
-      'err'
-    );
+    note(chromeAiUnsupportedNote(avail), 'err');
     return { ok: false };
   }
   if (avail.needsDownload) {
     await setChromeAiProgress({
       phase: 'downloading',
       pct: 1,
-      message: '正在下载 Gemini 本机模型…',
+      message: t('chromeAiDownloading'),
     });
     try {
       await chromeAiWarmup((m) => {
-        const msg = String(m || '下载中…');
+        const msg = String(m || t('chromeAiDownloadingShort'));
         const pct = pctFromProgressMessage(msg);
         setChromeAiProgress({
           phase: 'downloading',
@@ -7042,9 +7098,9 @@ async function enableChromeAiWithProgress() {
         await setChromeAiProgress({
           phase: 'need_gesture',
           pct: 0,
-          message: '请在过目侧栏再点一次「检测并启用」以开始下载',
+          message: t('chromeAiNeedGesture'),
         });
-        note('请再点一次「检测并启用」以开始下载 Gemini', 'err');
+        note(t('chromeAiNeedGestureNote'), 'err');
         return { ok: false, needGesture: true };
       }
       await setChromeAiProgress({ phase: 'error', pct: 0, message: em });
@@ -7057,18 +7113,21 @@ async function enableChromeAiWithProgress() {
       at: Date.now(),
       prompt: avail.prompt,
       summarizer: avail.summarizer,
+      apiMissing: false,
+      reason: 'ok',
+      chromeMajor: avail.chromeMajor || 0,
     },
   });
   await send('set_ready', { providerId: 'chrome_ai', ready: true });
   await setChromeAiProgress({
     phase: 'ready',
     pct: 100,
-    message: 'Gemini 已就绪，可直接使用',
+    message: t('chromeAiReadyMsg'),
   });
   hideAllAuthUi();
   if (modelPop) modelPop.hidden = true;
-  toast(avail.needsDownload ? 'Gemini 已启用（模型已就绪）' : 'Gemini 已启用');
-  // 短暂展示完成后清进度，避免门户一直挂着
+  toast(avail.needsDownload ? t('chromeAiEnabledReady') : t('chromeAiEnabled'));
+  // Brief ready state, then clear so portal cards don't stay stuck.
   setTimeout(() => clearChromeAiProgress().catch(() => {}), 4000);
   return { ok: true };
 }
@@ -7635,7 +7694,7 @@ function fillHiddenSelects(s) {
   providerEl.innerHTML = list
     .map(
       (p) =>
-        `<option value="${p.id}"${p.id === s.providerId ? ' selected' : ''}>${p.label}</option>`
+        `<option value="${p.id}"${p.id === s.providerId ? ' selected' : ''}>${shortLabel(p)}</option>`
     )
     .join('');
   const active = list.find((p) => p.id === s.providerId) || list[0];
@@ -7644,7 +7703,7 @@ function fillHiddenSelects(s) {
   modelEl.innerHTML = models
     .map(
       (m) =>
-        `<option value="${m.id}"${m.id === cur || (!cur && m.id === active.defaultModel) ? ' selected' : ''}>${m.label}</option>`
+        `<option value="${m.id}"${m.id === cur || (!cur && m.id === active.defaultModel) ? ' selected' : ''}>${modelDisplayLabel(m)}</option>`
     )
     .join('');
 }
@@ -7657,8 +7716,7 @@ function paintModelPick(s) {
   const m = models.find((x) => x.id === cur) || models[0];
   const lane = shortLabel(active);
   // 卡片只显示短名：有模型优先模型，否则通道
-  const modelLabel =
-    m && (m.id === 'kilo-auto/free' ? t('modelFree') : m.label || m.id);
+  const modelLabel = m ? modelDisplayLabel(m) : '';
   const short = modelLabel || lane;
   const full = modelLabel ? `${lane} · ${modelLabel}` : lane;
   if (mpIco) mpIco.innerHTML = active ? providerIconSvg(active.id) : '';
@@ -7744,10 +7802,7 @@ function paintLanePop(s, opts) {
           : (p.models && p.models[0] && p.models[0].id) || p.defaultModel;
       await send('set_provider', { providerId: p.id, model: nextModel });
       await paintStatus();
-      if (p.id === 'chrome_ai' && (p.unsupported || p.deviceUnsupported || p.installHint)) {
-        note(t('chromeAiUnsupportedTip'), 'sys');
-        return;
-      }
+      // 曾误判「此机不支持」时仍走检测（forceRetry 清缓存），不直接放弃
       if (!p.ready) btnConnect.click();
     });
     providerListEl.appendChild(b);
@@ -7772,7 +7827,20 @@ function paintLanePop(s, opts) {
         tip.className = 'sheet-note';
         tip.style.marginLeft = '18px';
         if (p.id === 'chrome_ai' && (p.unsupported || p.deviceUnsupported || p.installHint)) {
-          tip.textContent = t('chromeAiUnsupportedTip');
+          tip.textContent = t('chromeAiRetryHint') || t('chromeAiUnsupportedTip');
+          const retryBtn = document.createElement('button');
+          retryBtn.type = 'button';
+          retryBtn.className = 'check-item is-model';
+          retryBtn.style.marginLeft = '18px';
+          retryBtn.textContent = t('chromeAiDetectEnable');
+          retryBtn.addEventListener('click', async (ev) => {
+            ev.stopPropagation();
+            try {
+              await connectProvider('chrome_ai', { forceRetry: true });
+            } catch {
+              /* noted */
+            }
+          });
           const getBtn = document.createElement('button');
           getBtn.type = 'button';
           getBtn.className = 'check-item is-model';
@@ -7791,10 +7859,11 @@ function paintLanePop(s, opts) {
             }
           });
           providerListEl.appendChild(tip);
+          providerListEl.appendChild(retryBtn);
           providerListEl.appendChild(getBtn);
         } else {
           tip.textContent =
-            p.id === 'chrome_ai' ? t('chromeAiEnableTip') : '通道未开通，开通后再选模型';
+            p.id === 'chrome_ai' ? t('chromeAiEnableTip') : t('lanePickAfterEnable');
           providerListEl.appendChild(tip);
         }
       } else {
@@ -7802,7 +7871,7 @@ function paintLanePop(s, opts) {
           const mb = document.createElement('button');
           mb.type = 'button';
           mb.className = 'check-item is-model' + (m.id === cur ? ' is-on' : '');
-          const mLabel = m.id === 'kilo-auto/free' ? t('modelFree') : m.label || m.id;
+          const mLabel = modelDisplayLabel(m);
           mb.innerHTML = `<span class="dot"></span><span class="meta"><span class="name">${mLabel}</span></span>`;
           mb.addEventListener('click', async (ev) => {
             ev.stopPropagation();
@@ -7818,12 +7887,12 @@ function paintLanePop(s, opts) {
   });
 
   if (active) {
-    const chromeNeedInstall =
+    const chromeNeedRetry =
       active.id === 'chrome_ai' &&
       (active.unsupported || active.deviceUnsupported || active.installHint);
     btnConnect.textContent =
-      chromeNeedInstall
-        ? t('chromeAiGetChrome')
+      chromeNeedRetry
+        ? t('chromeAiDetectEnable')
         : active.ready && active.id === 'workbuddy'
           ? t('syncModels')
           : active.ready
@@ -7833,8 +7902,8 @@ function paintLanePop(s, opts) {
               : active.id === 'chrome_ai'
                 ? t('chromeAiDetectEnable')
                 : t('oneTap');
-    btnConnect.classList.toggle('primary', !active.ready || chromeNeedInstall);
-    btnConnect.classList.toggle('ghost', !!active.ready && !chromeNeedInstall);
+    btnConnect.classList.toggle('primary', !active.ready || chromeNeedRetry);
+    btnConnect.classList.toggle('ghost', !!active.ready && !chromeNeedRetry);
   }
   paintModelPick(s);
 }
@@ -9828,15 +9897,10 @@ async function ask(question, opts) {
         }
       }
     } else if (msg === 'chrome_ai_unavailable' || msg === 'chrome_ai_use_panel') {
-      note('Gemini 本机不可用（需较新桌面版 Chrome）。可改用 Kilo / 波利公共', 'err');
+      note(t('authChromeAiFail'), 'err');
       await send('set_ready', { providerId: 'chrome_ai', ready: false });
     } else if (msg === 'chrome_ai_need_gesture') {
-      note(
-        opts.auto
-          ? 'Gemini 模型需先点侧栏「检测并启用」完成下载，已跳过自动解读'
-          : 'Gemini 模型需在点击操作下开始下载：请打开通道列表点「检测并启用」',
-        'err'
-      );
+      note(opts.auto ? t('chromeAiNeedGestureAuto') : t('chromeAiNeedGestureNote'), 'err');
       if (!opts.auto) {
         if (lastStatus) paintLanePop(lastStatus);
         modelPop.hidden = false;
@@ -10298,14 +10362,12 @@ async function connectProvider(providerId, opts) {
   }
   setBusy(true);
   try {
-    const res = await send('connect', { providerId: pid });
-    if (res && (res.action === 'chrome_ai_need_chrome' || res.action === 'chrome_ai_unsupported')) {
-      note(
-        res.action === 'chrome_ai_need_chrome'
-          ? t('chromeAiNeedChrome')
-          : t('chromeAiUnsupportedTip'),
-        'sys'
-      );
+    const res = await send('connect', {
+      providerId: pid,
+      ...(opts.forceRetry ? { forceRetry: true } : {}),
+    });
+    if (res && res.action === 'chrome_ai_need_chrome') {
+      note(t('chromeAiNeedChrome'), 'sys');
       try {
         await chrome.tabs.create({
           url: res.downloadUrl || CHROME_DOWNLOAD_URL,
@@ -10314,6 +10376,15 @@ async function connectProvider(providerId, opts) {
       } catch {
         note(t('chromeAiInstallHint'), 'err');
       }
+      await paintStatus();
+      return res;
+    }
+    if (res && res.action === 'chrome_ai_unsupported') {
+      // 缓存仍报不支持时再清缓存重探一次；仍失败才提示
+      if (!opts.forceRetry) {
+        return await connectProvider(pid, { ...opts, forceRetry: true });
+      }
+      note(t('chromeAiUnsupportedTip'), 'sys');
       await paintStatus();
       return res;
     }
@@ -10394,26 +10465,11 @@ if (btnConnect) {
         lastStatus &&
         Array.isArray(lastStatus.providers) &&
         lastStatus.providers.find((p) => p.id === pid);
-      if (
+      const chromeRetry =
         pid === 'chrome_ai' &&
         active &&
-        (active.unsupported || active.deviceUnsupported || active.installHint)
-      ) {
-        note(t('chromeAiUnsupportedTip'), 'sys');
-        try {
-          await chrome.tabs.create({
-            url:
-              active.downloadUrl ||
-              (lastStatus.chromeAiGate && lastStatus.chromeAiGate.downloadUrl) ||
-              CHROME_DOWNLOAD_URL,
-            active: true,
-          });
-        } catch {
-          note(t('chromeAiInstallHint'), 'err');
-        }
-        return;
-      }
-      await connectProvider(pid);
+        (active.unsupported || active.deviceUnsupported || active.installHint);
+      await connectProvider(pid, chromeRetry ? { forceRetry: true } : {});
     } catch {
       /* noted */
     }

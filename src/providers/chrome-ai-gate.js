@@ -33,6 +33,8 @@ export function chromeAiLaneVisibility({ isChrome = false, device = null, busy =
   if (!isChrome) return 'hide';
   const prompt = device ? String(device.prompt || '') : '';
   const summarizer = device ? String(device.summarizer || '') : '';
+  // API 未暴露 / 磁盘不足：可恢复，不锁死「此机不支持」
+  if (device && (device.apiMissing || device.reason === 'disk_full')) return 'show';
   if (
     device &&
     device.ok === false &&

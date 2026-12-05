@@ -384,10 +384,16 @@ export function shouldFetchGeminiBodiesAfterList({
   return true;
 }
 
-/** Hard stops — panel / SW must not auto-resume (auth / explicit user pause). */
+/** Hard stops — panel / SW must not auto-resume (auth / explicit user pause / rate exhausted). */
 export function isGeminiHardStopPause(reason) {
   const r = String(reason || '');
-  return r === 'no_tokens' || r === 'need_login' || r === 'account_switch' || r === 'user';
+  return (
+    r === 'no_tokens' ||
+    r === 'need_login' ||
+    r === 'account_switch' ||
+    r === 'user' ||
+    r === 'rate_exhausted'
+  );
 }
 
 /**

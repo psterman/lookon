@@ -204,10 +204,9 @@ export const FAMILY_LOCAL_SOURCE_TYPES = {
 export const LOCAL_ONLY_FAMILIES = new Set(['cursor', 'codebuddy', 'marvis', 'opencode', 'orca']);
 
 /**
- * Local-only families that no longer offer「连接电脑版」/ catalog entry in 添加 AI.
- * Empty — Cursor / CodeBuddy / Marvis are all addable again.
+ * Local-only families removed from product (no connect / catalog / branding).
+ * Kept only so already-imported rows stay filtered out of「添加 AI」.
  */
-/** Local connect retired: Trae ModularData needs a process key Chrome cannot obtain. */
 export const LOCAL_CONNECT_RETIRED = new Set(['trae']);
 
 /**
@@ -309,7 +308,7 @@ export function familyOfPlatform(platform, isFamily) {
   if (!p) return '';
   if (p === 'codex') return 'chatgpt';
   if (p === 'doubao_agent') return 'doubao';
-  // Retired local connect (e.g. Trae) — keep family id so already-imported sessions still group.
+  // Retired sources: keep id so already-imported sessions still group (no product branding).
   if (LOCAL_CONNECT_RETIRED.has(p)) return p;
   if (typeof isFamily === 'function' && isFamily(p)) return p;
   if (WEB_AGENT_REGISTRY[p] || FAMILY_LOCAL_SOURCE_TYPES[p] || LOCAL_ONLY_FAMILIES.has(p)) {

@@ -727,6 +727,8 @@ const GEMINI_UNKNOWN_BUCKET = '__ephemeral__';
 const GEMINI_RATE_COOL_BASE_MS = 180_000; // 3 min
 const GEMINI_RATE_COOL_MAX_MS = 900_000; // 15 min
 const GEMINI_ZERO_PROGRESS_FLOOR_MS = 600_000; // ≥10 min after resume→instant 1096
+/** Stop autoRun after N wakes that hit 1096 with zero bodies — avoid endless 15m loops. */
+const GEMINI_ZERO_PROGRESS_STOP = 3;
 /** Gap between successful SW wakes when not rate-limited (panel may be closed). */
 const GEMINI_WAKE_GAP_MS = 20_000;
 const GEMINI_WAKE_BUSY_MS = 25_000;
@@ -928,7 +930,8 @@ async function resumeGeminiImportIfNeeded() {
       dirty = true;
       continue;
     }
-    if (isGeminiHardStopPause(bucket.pauseReason) && !geminiBucketHasWork(bucket)) {
+    // Hard stops (incl. rate_exhausted) never keep alarming — even with queue left.
+    if (isGeminiHardStopPause(bucket.pauseReason)) {
       bucket.autoRun = false;
       dirty = true;
       continue;
@@ -962,6 +965,15 @@ function markGeminiBodyRateLimit(bucket, reason = 'bard_1096', { fetchedThisWake
     );
   } else {
     bucket.zeroProgressStrikes = 0;
+  }
+  // Resume → instant 1096 a few times in a row: stop the 15‑minute auto loop.
+  // User can tap「更新」later; do not keep burning alarms overnight.
+  if ((Number(bucket.zeroProgressStrikes) || 0) >= GEMINI_ZERO_PROGRESS_STOP) {
+    bucket.coolUntil = 0;
+    bucket.phase = 'paused';
+    bucket.pauseReason = 'rate_exhausted';
+    bucket.autoRun = false;
+    return 0;
   }
   const cool = computeGeminiRateCoolMs({
     strikes,
@@ -1356,7 +1368,20 @@ async function importGeminiRpcHistoryBatch({
 
   const bucket = root.buckets[bKey];
   // Panel / alarm start: keep draining after the side panel closes.
-  if (autoRun === true) bucket.autoRun = true;
+  if (autoRun === true) {
+    const wasOff = !bucket.autoRun;
+    bucket.autoRun = true;
+    // Explicit re-arm after rate_exhausted — reset the zero-progress budget.
+    if (
+      wasOff &&
+      (bucket.pauseReason === 'rate_exhausted' ||
+        (Number(bucket.zeroProgressStrikes) || 0) >= GEMINI_ZERO_PROGRESS_STOP)
+    ) {
+      bucket.zeroProgressStrikes = 0;
+      if (bucket.pauseReason === 'rate_exhausted') bucket.pauseReason = null;
+      bucket.coolUntil = 0;
+    }
+  }
   if (autoRun === false) bucket.autoRun = false;
   if (autoRun === true || autoRun === false) {
     bucket.updatedAt = Date.now();

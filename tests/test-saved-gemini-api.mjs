@@ -188,11 +188,14 @@ const fixture = JSON.parse(readFileSync(join(dir, 'fixtures/saved-gemini-api.jso
 {
   assert.equal(isGeminiHardStopPause('no_tokens'), true);
   assert.equal(isGeminiHardStopPause('bard_1096'), false);
+  assert.equal(isGeminiHardStopPause('rate_exhausted'), true);
   assert.equal(isGeminiRetryablePause('bard_1096'), true);
   assert.equal(isGeminiRetryablePause('captcha'), true);
   assert.equal(isGeminiRetryablePause('retry_pending'), true);
   assert.equal(isGeminiRetryablePause('no_tokens'), false);
   assert.equal(isGeminiRetryablePause('user'), false);
+  assert.equal(isGeminiRetryablePause('rate_exhausted'), false);
+  assert.equal(isGeminiRetryablePause('rate_exhausted', { pending: 20 }), false);
   assert.equal(isGeminiRetryablePause(''), false);
   assert.equal(isGeminiRetryablePause('', { pending: 10 }), true);
   // Unknown reason but work left → still resume.

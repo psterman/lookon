@@ -400,6 +400,13 @@ export const RU_STRINGS = {
   vidSearchNoneTitle: 'Нет совпадений',
   prov_kilo: 'Kilo public',
   prov_pollinations: 'Pollinations',
+  prov_raccoon: 'SenseTime',
+  prov_workbuddy: 'WorkBuddy',
+  prov_opencode_zen: 'OpenCode',
+  prov_kimi_web: 'Kimi',
+  prov_chrome_ai: 'Локальный Gemini',
+  statusReady: ' · Вкл.',
+  statusOff: ' · Выкл.',
   // Prefs / chrome surface (same keys as PREFS_UI_EXTRA for other locales)
   logDayFilter: 'По дате',
   pageTipSum: 'Кратко о странице',

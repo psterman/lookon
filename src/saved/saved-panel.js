@@ -147,6 +147,10 @@ let autoWebMemory = true;
 let importBusy = false;
 /** Gemini RPC history import in flight (panel loop) — blocks stacked Update/导入历史. */
 let geminiImportRunning = false;
+/** While Gemini is rate-limited, quietly sync other rail agents once per cool window. */
+let geminiWaitOtherSyncBusy = false;
+/** @type {string} */
+let geminiWaitOtherSyncCoolKey = '';
 let importChipHidden = false;
 let importChipTimer = 0;
 /** Shared with ChatGPT page FAB: 'all' | platform id */
@@ -299,7 +303,6 @@ const PROVIDER_ICON_FILE = {
   cursor: 'Cursor.png',
   codebuddy: 'workbuddy.png',
   marvis: 'Marvis.png',
-  trae: 'Trae.png',
   opencode: 'opencode.png',
   orca: 'orca.png',
 };
@@ -338,7 +341,6 @@ const PLATFORM_META = {
   codex: { label: 'Codex', icon: () => providerIconHtml('codex') },
   workbuddy: { label: 'WorkBuddy', icon: () => providerIconHtml('workbuddy') },
   marvis: { label: 'Marvis', icon: () => providerIconHtml('marvis') },
-  trae: { label: 'Trae', icon: () => providerIconHtml('trae') },
   opencode: { label: 'OpenCode', icon: () => providerIconHtml('opencode') },
   orca: { label: 'Orca', icon: () => providerIconHtml('orca') },
   minimax: { label: 'MiniMax', icon: () => providerIconHtml('minimax') },
@@ -361,17 +363,62 @@ async function request(type, payload = {}) {
   return out;
 }
 
+function isImportProgressChipVisible() {
+  const chip = document.getElementById('savedImportChip');
+  return !!(chip && !chip.hidden && !chip.classList.contains('is-done'));
+}
+
+function looksLikeReauthStatus(text) {
+  return /需要重新授权|re-?auth|电脑版需要|desktop needs reauth/i.test(String(text || ''));
+}
+
+/** Hide #savedStatus card (progress chip is the single surface). */
+function clearSavedStatusCard() {
+  const s = document.getElementById('savedStatus');
+  if (!s) return;
+  s.textContent = '';
+  s.hidden = true;
+  s.classList.remove('is-on', 'is-reauth');
+  s.removeAttribute('role');
+  s.removeAttribute('tabindex');
+  s.title = '';
+  statusOwnerFamily = '';
+}
+
+function paintStatusReauthAffordances(el, value) {
+  if (!el) return;
+  const reauth = !!value && looksLikeReauthStatus(value);
+  el.classList.toggle('is-reauth', reauth);
+  if (reauth) {
+    el.setAttribute('role', 'button');
+    el.tabIndex = 0;
+    el.title = tr('agentActionReauth') || '点此重新授权';
+  } else {
+    el.removeAttribute('role');
+    el.removeAttribute('tabindex');
+    el.title = '';
+  }
+}
+
 function status(text, { force = false, family = '' } = {}) {
   const value = String(text || '').trim();
   const s = document.getElementById('savedStatus');
   // Keep main status quiet while background import chip is showing progress,
   // unless the caller forces an update (explicit user sync / clear).
   // Ownership tracks only what is actually painted — never update when importBusy blocks.
+  // Progress chip owns the single card — skip twin interim status (keep reauth / clear).
+  const chipBusy = isImportProgressChipVisible();
+  const paintMain = !chipBusy || !value || looksLikeReauthStatus(value);
   if (s && (force || !importBusy)) {
-    s.textContent = value;
-    s.hidden = !value;
-    s.classList.toggle('is-on', !!value);
-    statusOwnerFamily = value ? String(family || '') : '';
+    if (!paintMain) {
+      clearSavedStatusCard();
+    } else {
+      s.textContent = value;
+      s.hidden = !value;
+      s.classList.toggle('is-on', !!value);
+      statusOwnerFamily = value ? String(family || '') : '';
+      paintStatusReauthAffordances(s, value);
+    }
   }
   const m = document.getElementById('savedManageStatus');
   if (m && isManageOpen()) {
@@ -520,12 +567,7 @@ function clearStatusIfMatches(text) {
   const value = String(text || '').trim();
   if (!value) return;
   const s = document.getElementById('savedStatus');
-  if (s && String(s.textContent || '').trim() === value) {
-    s.textContent = '';
-    s.hidden = true;
-    s.classList.remove('is-on');
-    statusOwnerFamily = '';
-  }
+  if (s && String(s.textContent || '').trim() === value) clearSavedStatusCard();
 }
 
 function setImportChip({ text, ratio = null, done = false, forceShow = false } = {}) {
@@ -541,10 +583,10 @@ function setImportChip({ text, ratio = null, done = false, forceShow = false } =
   chip.hidden = false;
   chip.classList.toggle('is-done', !!done);
   label.textContent = text || '';
-  // Chip owns progress/result UI — drop the twin status bar card.
-  clearStatusIfMatches(text);
+  // One card only: progress chip always replaces the interim status strip
+  // (locate / loading / sync text must not stack as twins).
+  clearSavedStatusCard();
   if (done) {
-    status('', { force: true });
     // Web sync / chip done clears the bar; restore local FS reauth from need_auth truth.
     restoreLocalReauthStatusForCurrentRail();
   }
@@ -557,7 +599,6 @@ function setImportChip({ text, ratio = null, done = false, forceShow = false } =
     importChipTimer = setTimeout(() => {
       chip.hidden = true;
       chip.classList.remove('is-done');
-      clearStatusIfMatches(text);
       restoreLocalReauthStatusForCurrentRail();
     }, 3200);
   }
@@ -566,12 +607,9 @@ function setImportChip({ text, ratio = null, done = false, forceShow = false } =
 function hideImportChip() {
   importChipHidden = true;
   const chip = document.getElementById('savedImportChip');
-  const label = document.getElementById('savedImportChipText');
-  const text = label?.textContent || '';
   if (chip) chip.hidden = true;
   clearTimeout(importChipTimer);
-  clearStatusIfMatches(text);
-  status('', { force: true });
+  clearSavedStatusCard();
 }
 
 function displayTitle(conv) {
@@ -627,6 +665,8 @@ function close() {
 }
 
 function platformLabel(id) {
+  // Retired sources: no product branding (e.g. removed Trae).
+  if (LOCAL_CONNECT_RETIRED.has(id)) return 'AI';
   const meta = PLATFORM_META[id];
   if (!meta) return id;
   return meta.labelKey ? tr(meta.labelKey) : meta.label;
@@ -648,6 +688,17 @@ function paintLabels() {
   setText('savedTitle', title);
   document.getElementById('sheetSaved')?.classList.toggle('is-folder-open', drillOpen);
   document.querySelector('#sheetSaved .saved-body')?.classList.toggle('is-folder-open', drillOpen);
+  const chipHide = document.getElementById('btnImportChipHide');
+  if (chipHide) {
+    const hideLbl = tr('collapseDetail') || '…';
+    chipHide.textContent = hideLbl;
+    chipHide.setAttribute('aria-label', hideLbl);
+  }
+  const chipIdle = document.getElementById('savedImportChipText');
+  // Only refresh placeholder when chip is idle/hidden (don't clobber live Syncing {i}/{n}).
+  if (chipIdle && document.getElementById('savedImportChip')?.hidden) {
+    chipIdle.textContent = tr('codexStatusSyncing') || '…';
+  }
   const closeBtn = document.getElementById('btnSavedClose');
   if (closeBtn) closeBtn.setAttribute('aria-label', tr('close'));
   const back = document.getElementById('btnSavedBack');
@@ -1051,12 +1102,6 @@ const MEMORY_AGENT_FAMILIES = {
     platforms: ['codebuddy'],
     icon: () => providerIconHtml('codebuddy'),
     label: () => PLATFORM_META.codebuddy.label,
-  },
-  trae: {
-    id: 'trae',
-    platforms: ['trae'],
-    icon: () => providerIconHtml('trae'),
-    label: () => PLATFORM_META.trae.label,
   },
   kimi: {
     id: 'kimi',
@@ -1678,7 +1723,8 @@ async function setMemoryAgentFilter(next, { refreshList = true } = {}) {
 
 function presentMemoryFamilies() {
   const seen = new Set();
-  // Visit-driven rail: only products the user opened (plus connected local sources).
+  // Visit-driven rail: only products the user opened / synced (plus connected local sources).
+  // Do not seed icons from every saved session — that floods the default install.
   for (const id of visitedAgents) {
     if (MEMORY_AGENT_FAMILIES[id]) seen.add(id);
   }
@@ -1691,22 +1737,6 @@ function presentMemoryFamilies() {
     const fam = s.type === 'codex' ? 'chatgpt' : familyForSourceType(s.type) || familyOfAgentId(s.type);
     if (fam) seen.add(fam);
   }
-  for (const c of conversations || []) {
-    const plat = String(c?.platform || '');
-    if (!plat) continue;
-    if (plat === 'custom') {
-      seen.add('custom');
-      continue;
-    }
-    // Any saved session should surface its product icon on the rail
-    // (not only visit marks / linked folders).
-    const fam =
-      plat === 'codex' ? 'chatgpt' : familyOfAgentId(plat) || familyForSourceType(plat);
-    if (fam) seen.add(fam);
-  }
-  // Video platforms always stay discoverable (subtitle notes / management).
-  seen.add('youtube');
-  seen.add('bilibili');
   if (memoryAgentFilter !== 'all' && MEMORY_AGENT_FAMILIES[memoryAgentFilter]) {
     seen.add(memoryAgentFilter);
   }
@@ -1981,51 +2011,84 @@ function paintHeroSourceActions() {
   scheduleHeroSyncHintRefresh();
 }
 
+function geminiAgentName() {
+  return PLATFORM_META.gemini?.label || 'Gemini';
+}
+
+/** Always name the agent on the chip — "请求有点频繁" alone is opaque. */
+function withGeminiAgentLabel(text) {
+  const name = geminiAgentName();
+  const t = String(text || '').trim();
+  if (!t) return name;
+  if (t.startsWith(name)) return t;
+  return `${name} · ${t}`;
+}
+
 /** Plain progress line for Gemini history pull (always fillTpl — never show raw {tokens}). */
 function geminiImportProgressText(
   kind,
-  { discovered = 0, imported = 0, pending = 0, retry = 0, wait = '' } = {},
+  { discovered = 0, imported = 0, pending = 0, retry = 0, wait = '', others = false } = {},
 ) {
   const vars = { discovered, imported, pending, retry, wait };
   if (kind === 'backoff') {
-    return fillTpl(
+    const base = fillTpl(
       tr('geminiImportBackoff') ||
         '请求有点频繁，{wait}后会自动继续。已保存 {imported} 个，还剩 {pending} 个',
       vars,
     );
+    const note = others
+      ? tr('geminiImportBackoffOthers') || '先整理其他 Agent 对话'
+      : '';
+    return withGeminiAgentLabel(note ? `${base} · ${note}` : base);
+  }
+  if (kind === 'exhausted') {
+    return withGeminiAgentLabel(
+      fillTpl(
+        tr('geminiImportRateExhausted') ||
+          '限流较久，已暂停自动拉取。稍后再点「更新」继续（已存 {imported}，剩 {pending}）',
+        vars,
+      ),
+    );
   }
   if (kind === 'stopped') {
-    return fillTpl(
-      tr('geminiImportStoppedPending') ||
-        '已暂停。已保存 {imported} 个，还剩 {pending} 个 — 点「更新」或「导入历史」继续',
-      vars,
+    return withGeminiAgentLabel(
+      fillTpl(
+        tr('geminiImportStoppedPending') ||
+          '已暂停。已保存 {imported} 个，还剩 {pending} 个 — 点「更新」或「导入历史」继续',
+        vars,
+      ),
     );
   }
   if (kind === 'paused') {
-    return fillTpl(
-      tr('geminiImportPaused') || '已暂停：已保存 {imported} 个，还剩 {pending} 个',
-      vars,
+    return withGeminiAgentLabel(
+      fillTpl(tr('geminiImportPaused') || '已暂停：已保存 {imported} 个，还剩 {pending} 个', vars),
     );
   }
   if (kind === 'done') {
-    return fillTpl(
-      tr('geminiImportDone') || '已拉取完成：共找到 {discovered} 个对话，已保存 {imported} 个',
-      vars,
+    return withGeminiAgentLabel(
+      fillTpl(
+        tr('geminiImportDone') || '已拉取完成：共找到 {discovered} 个对话，已保存 {imported} 个',
+        vars,
+      ),
     );
   }
   // running
   if (pending > 0) {
-    return fillTpl(
-      tr('geminiImportRunning') ||
-        '正在后台拉取对话，已保存 {imported} 个，还剩 {pending} 个（可关闭面板）',
-      vars,
+    return withGeminiAgentLabel(
+      fillTpl(
+        tr('geminiImportRunning') ||
+          '正在后台拉取对话，已保存 {imported} 个，还剩 {pending} 个（可关闭面板）',
+        vars,
+      ),
     );
   }
-  return fillTpl(
-    tr('geminiImportRunningIdle') ||
-      tr('geminiImportRunning') ||
-      '正在后台拉取对话，已保存 {imported} 个（可关闭面板）',
-    vars,
+  return withGeminiAgentLabel(
+    fillTpl(
+      tr('geminiImportRunningIdle') ||
+        tr('geminiImportRunning') ||
+        '正在后台拉取对话，已保存 {imported} 个（可关闭面板）',
+      vars,
+    ),
   );
 }
 
@@ -2037,14 +2100,31 @@ function paintManageGeminiProgress(text) {
 /** Merge SW/meta + local IDB counts for the Gemini import chip. */
 function paintGeminiImportProgressChip(
   sw = {},
-  { done = false, paused = false, backoffSec = 0 } = {},
+  { done = false, paused = false, backoffSec = 0, forceShow = false } = {},
 ) {
   const local = geminiLocalImportProgress(conversations);
   const merged = mergeGeminiImportProgress(sw, local);
   const { discovered, imported, pending, retry } = merged;
   const ratio = geminiImportChipRatio({ discovered, imported, done: done && !paused });
+  const reason = String(sw?.pauseReason || '');
+  const rateExhausted = reason === 'rate_exhausted';
   let text = '';
-  if (paused && backoffSec > 0) {
+  if (rateExhausted || (paused && !sw?.autoRun && pending > 0 && backoffSec <= 0)) {
+    // Stopped auto-loop (e.g. repeated zero-progress 1096) — ask user to resume later.
+    text = geminiImportProgressText(rateExhausted ? 'exhausted' : 'stopped', {
+      discovered,
+      imported,
+      pending,
+      retry,
+    });
+    setImportChip({
+      text,
+      ratio: Math.max(ratio, 0.2),
+      done: false,
+      // Only pop if the user did not collapse (unless caller forces).
+      forceShow,
+    });
+  } else if (paused && backoffSec > 0) {
     const waitLabel =
       backoffSec >= 60
         ? fillTpl(tr('geminiImportBackoffMin') || '约 {min} 分钟', {
@@ -2057,12 +2137,14 @@ function paintGeminiImportProgressChip(
       pending,
       retry,
       wait: waitLabel,
+      others: geminiWaitOtherSyncBusy || !!geminiWaitOtherSyncCoolKey,
     });
+    // Poll/backoff must respect「收起」— never forceShow every 2s.
     setImportChip({
       text,
       ratio: Math.max(ratio, 0.15),
       done: false,
-      forceShow: true,
+      forceShow,
     });
   } else if (paused) {
     // Plain paused chip = autoRun cleared (SW alarms stopped). Not the rate-limit wait state.
@@ -2074,7 +2156,7 @@ function paintGeminiImportProgressChip(
       text,
       ratio: Math.max(ratio, 0.2),
       done: false,
-      forceShow: true,
+      forceShow,
     });
   } else if (done) {
     text = geminiImportProgressText('done', { discovered, imported, pending, retry });
@@ -2082,6 +2164,7 @@ function paintGeminiImportProgressChip(
       text,
       ratio: 1,
       done: true,
+      // Completion may briefly show even after collapse.
       forceShow: true,
     });
   } else {
@@ -2089,7 +2172,7 @@ function paintGeminiImportProgressChip(
     setImportChip({
       text,
       ratio,
-      forceShow: true,
+      forceShow,
     });
   }
   paintManageGeminiProgress(text);
@@ -2102,6 +2185,44 @@ async function fetchGeminiImportMetaStatus() {
     return st && typeof st === 'object' ? st : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Gemini is cooling down — use the wait to sync other rail agents (local + network).
+ * One pass per cool window so we don't thrash folders every 2s poll.
+ */
+async function maybeSyncOtherAgentsWhileGeminiWaits(waitSec = 0) {
+  const coolUntilMin = Math.ceil((Date.now() + Math.max(0, Number(waitSec) || 0) * 1000) / 60_000);
+  const coolKey = `gemini-wait:${coolUntilMin}`;
+  if (geminiWaitOtherSyncBusy || geminiWaitOtherSyncCoolKey === coolKey) return;
+  if (importBusy) return;
+  geminiWaitOtherSyncBusy = true;
+  geminiWaitOtherSyncCoolKey = coolKey;
+  try {
+    // Refresh chip so「先整理其他 Agent」shows while we work.
+    const st = await fetchGeminiImportMetaStatus();
+    if (st) {
+      paintGeminiImportProgressChip(st, {
+        paused: true,
+        backoffSec: Math.max(1, Number(waitSec) || 1),
+      });
+    }
+    const families = presentMemoryFamilies().filter((id) => id && id !== 'gemini');
+    if (!families.length) {
+      await syncAllConnectedSources({ quiet: true, withWeb: true });
+      return;
+    }
+    for (const id of families) {
+      try {
+        await syncAgentFamily(id, { quiet: true, deferPaint: true });
+      } catch {
+        /* isolate one agent */
+      }
+    }
+    await refresh({ soft: true }).catch(() => {});
+  } finally {
+    geminiWaitOtherSyncBusy = false;
   }
 }
 
@@ -2141,7 +2262,9 @@ async function watchGeminiImportProgress() {
 
       if (st.needLogin || st.error === 'no_tokens' || reason === 'need_login' || reason === 'no_tokens') {
         setImportChip({
-          text: tr('geminiImportNeedLogin') || '请先登录 gemini.google.com',
+          text: withGeminiAgentLabel(
+            tr('geminiImportNeedLogin') || '请先登录 gemini.google.com',
+          ),
           ratio: 1,
           done: true,
           forceShow: true,
@@ -2157,12 +2280,20 @@ async function watchGeminiImportProgress() {
         return st;
       }
 
+      // Auto-loop stopped after repeated zero-progress rate limits — leave chip quiet.
+      if (!auto && (reason === 'rate_exhausted' || isGeminiHardStopPause(reason))) {
+        paintGeminiImportProgressChip(st, { paused: true });
+        return st;
+      }
+
       if (auto && (st.phase === 'paused' || waitSec > 0)) {
         paintGeminiImportProgressChip(st, {
           paused: true,
           backoffSec: Math.max(waitSec, 1),
         });
-      } else if (!auto && (st.phase === 'paused' || isGeminiHardStopPause(reason))) {
+        // Humanized background: don't idle for 9 minutes — tidy other agents first.
+        maybeSyncOtherAgentsWhileGeminiWaits(waitSec).catch(() => {});
+      } else if (!auto && st.phase === 'paused') {
         paintGeminiImportProgressChip(st, { paused: true });
         return st;
       } else {
@@ -2186,7 +2317,9 @@ async function watchGeminiImportProgress() {
         paintGeminiImportProgressChip(st, { done: st.listDone });
         return st;
       }
-      await new Promise((r) => setTimeout(r, 2000));
+      // While collapsed during long cool, poll less often — less wake noise.
+      const pollMs = importChipHidden && waitSec > 30 ? 8_000 : 2_000;
+      await new Promise((r) => setTimeout(r, pollMs));
     }
   } finally {
     geminiImportRunning = false;
@@ -2198,11 +2331,12 @@ async function watchGeminiImportProgress() {
  * Explicit Gemini batchexecute history import.
  * Panel kicks one batch + arms SW chrome.alarms; then only watches progress.
  * Hero「更新」for Gemini also uses this (DOM alone cannot fill pending shells).
+ * awaitWatch:false — kick + attach watcher without blocking callers (sync-all).
  */
-async function importGeminiHistory({ resume = true, watchOnly = false } = {}) {
+async function importGeminiHistory({ resume = true, watchOnly = false, awaitWatch = true } = {}) {
   if (geminiImportRunning) {
     const st = await fetchGeminiImportMetaStatus();
-    paintGeminiImportProgressChip(st || {});
+    paintGeminiImportProgressChip(st || {}, { forceShow: true });
     return { ok: false, error: 'busy', running: true };
   }
   status('', { force: true });
@@ -2210,10 +2344,17 @@ async function importGeminiHistory({ resume = true, watchOnly = false } = {}) {
   if (banner) banner.hidden = true;
 
   const seed = await fetchGeminiImportMetaStatus();
-  paintGeminiImportProgressChip(seed || {});
+  // Explicit user kick — show the chip again even if previously collapsed.
+  paintGeminiImportProgressChip(seed || {}, { forceShow: true });
 
   if (watchOnly) {
-    if (seed?.autoRun) return watchGeminiImportProgress();
+    if (seed?.autoRun) {
+      if (!awaitWatch) {
+        watchGeminiImportProgress().catch(() => {});
+        return seed;
+      }
+      return watchGeminiImportProgress();
+    }
     return seed;
   }
 
@@ -2238,7 +2379,7 @@ async function importGeminiHistory({ resume = true, watchOnly = false } = {}) {
 
   if (out?.needLogin || out?.error === 'no_tokens') {
     setImportChip({
-      text: tr('geminiImportNeedLogin') || '请先登录 gemini.google.com',
+      text: withGeminiAgentLabel(tr('geminiImportNeedLogin') || '请先登录 gemini.google.com'),
       ratio: 1,
       done: true,
       forceShow: true,
@@ -2251,20 +2392,25 @@ async function importGeminiHistory({ resume = true, watchOnly = false } = {}) {
     paintGeminiImportProgressChip(out || {}, {
       paused: true,
       backoffSec: Math.max(1, Math.round((Number(out?.waitMs) || 30_000) / 1000)),
+      forceShow: true,
     });
   } else if (out?.error && out.ok === false && !out.paused && out.error !== 'busy') {
     setImportChip({
-      text: syncErrorStatus(out) || tr('agentSyncFailed'),
+      text: withGeminiAgentLabel(syncErrorStatus(out) || tr('agentSyncFailed')),
       ratio: 1,
       done: true,
       forceShow: true,
     });
     return out;
   } else {
-    paintGeminiImportProgressChip(out || {});
+    paintGeminiImportProgressChip(out || {}, { forceShow: true });
   }
 
   // Hand off to SW alarms — panel only mirrors progress (safe to close).
+  if (!awaitWatch) {
+    watchGeminiImportProgress().catch(() => {});
+    return out;
+  }
   return watchGeminiImportProgress();
 }
 
@@ -2290,10 +2436,39 @@ function customSourcesForFamily(family) {
 }
 
 /** Update channels currently allowed for one Agent (no directory picker). */
-async function syncAgentFamily(family, { quiet = false } = {}) {
+async function syncAgentFamily(family, { quiet = false, deferPaint = false } = {}) {
   const fam = familyOfAgentId(family);
   if (!fam) {
-    await syncAllConnectedSources({ quiet, withWeb: true });
+    // 「全部」: refresh every rail agent (local + network), same depth as per-agent Update.
+    // Gemini history can cool for minutes — sync everyone else first, then kick Gemini
+    // without awaiting its multi-hour watch so the rail stays responsive.
+    const families = presentMemoryFamilies();
+    if (!families.length) {
+      await syncAllConnectedSources({ quiet, withWeb: true });
+      return;
+    }
+    const rest = families.filter((id) => id !== 'gemini');
+    const hasGemini = families.includes('gemini');
+    for (const id of rest) {
+      try {
+        await syncAgentFamily(id, { quiet, deferPaint: true });
+      } catch {
+        /* isolate one agent; keep others */
+      }
+    }
+    if (hasGemini) {
+      try {
+        await syncAgentFamily('gemini', { quiet, deferPaint: true });
+      } catch {
+        /* Gemini watch continues in background */
+      }
+    }
+    // Catch open chat tabs for agents not yet on the rail.
+    await syncWebDomTabsOnly('').catch(() => {});
+    if (!deferPaint) {
+      await refresh().catch(() => {});
+      paintSourcesCenter();
+    }
     return;
   }
   const sourceType = sourceTypeForFamily(fam);
@@ -2324,11 +2499,15 @@ async function syncAgentFamily(family, { quiet = false } = {}) {
     // RPC history import fills pending shells; DOM only snapshots open /app/{id} tabs.
     // Always stamp webAgentRuntime.lastSyncAt on explicit Update — otherwise the
     // manage card stays stuck on「N 小时前」even when import is already done.
+    // deferPaint (sync-all): kick import + watcher without blocking other agents.
     let importOut = null;
     let domOut = null;
     try {
       if (!quiet) {
-        importOut = await importGeminiHistory({ resume: true });
+        importOut = await importGeminiHistory({
+          resume: true,
+          awaitWatch: !deferPaint,
+        });
         domOut = await syncWebDomTabsOnly('gemini').catch(() => null);
       } else {
         domOut = await syncWebDomTabsOnly('gemini').catch(() => null);
@@ -2352,6 +2531,7 @@ async function syncAgentFamily(family, { quiet = false } = {}) {
           lastError: needLogin ? 'need_login' : hardFail ? String(importOut.error || 'failed') : null,
         }).catch(() => {});
         webAgentRuntime = await loadWebAgentRuntime().catch(() => webAgentRuntime);
+        if (!needLogin && !hardFail) await markAgentVisited('gemini').catch(() => {});
       }
     }
   } else {
@@ -2366,6 +2546,7 @@ async function syncAgentFamily(family, { quiet = false } = {}) {
         lastError: out?.synced ? null : noTabs ? 'no_tabs' : null,
       }).catch(() => {});
       webAgentRuntime = await loadWebAgentRuntime().catch(() => webAgentRuntime);
+      if (out?.synced) await markAgentVisited(fam).catch(() => {});
       if (!quiet && noTabs && !customs.length) {
         setImportChip({
           text: tr('agentSummaryNoTabs') || '打开对话页后，会自动保存',
@@ -2386,8 +2567,10 @@ async function syncAgentFamily(family, { quiet = false } = {}) {
     }
   }
 
-  await refresh().catch(() => {});
-  paintSourcesCenter();
+  if (!deferPaint) {
+    await refresh().catch(() => {});
+    paintSourcesCenter();
+  }
 }
 
 async function onHeroSyncClick() {
@@ -2411,7 +2594,7 @@ async function onHeroSyncClick() {
   }
 
   // Hero「更新」never opens a directory picker — connect is only from 管理 AI.
-  // Pulls every open chat tab for this agent (or all agents when filter=全部).
+  // Active agent → that family's local + network channels;「全部」→ every rail agent.
   // Gemini family also resumes batchexecute history import (pending shells);
   // lasting feedback lives on #savedImportChip (not the interim status bar).
   status(tr('agentActionUpdate') || tr('sourcesSyncNow'), { force: true });
@@ -3795,7 +3978,6 @@ function emptyMemoryHint() {
   if (f === 'orca') return tr('emptyMemoryOrca');
   if (f === 'codebuddy') return tr('emptyMemoryCodebuddy');
   if (f === 'marvis') return tr('emptyMemoryMarvis');
-  if (f === 'trae') return tr('emptyMemoryTrae') || '过目不再同步 Trae（会话库加密，Chrome 无法取钥）。';
   if (f === 'perplexity') return tr('emptyMemoryPerplexity');
   if (f === 'deepseek') return tr('emptyMemoryDeepseek');
   if (f === 'dsh') return tr('emptyMemoryDsh');
@@ -3875,9 +4057,11 @@ function paintSessionItem(list, conv) {
           ? tr('geminiImportFailed') || '导入失败'
           : '';
   // Explainable row: AI · source channel · time (+ import state).
+  // Local rows already show「本机保存」— omit「电脑版」text so the two don't stack.
+  const channelBit = sourceKind(conv) === 'local' ? '' : srcLab;
   bits.textContent = [
     familyLabel(conv),
-    srcLab,
+    channelBit,
     importBit || (conv.messageCount ? `${conv.messageCount}` : ''),
     conversationWhenLabel(conv),
   ]
@@ -4386,7 +4570,31 @@ function statusLocalReauth(productLabel, family = '') {
   const fam = normalizeMemoryFilter(memoryAgentFilter);
   const target = familyOfAgentId(family) || '';
   if (fam !== 'all' && target && fam !== target) return;
+  // Clickable status — user taps to re-grant FS Access (or re-pick the folder).
   status(localReauthStatus(productLabel), { force: true, family: target || fam || '' });
+}
+
+/** Status / Codex banner: revive folder permission (user gesture required). */
+async function runLocalReauthForFamily(family = '') {
+  const fam = familyOfAgentId(family) || familyOfAgentId(statusOwnerFamily) || familyOfAgentId(memoryAgentFilter);
+  if (fam) {
+    const type = sourceTypeForFamily(fam);
+    const source = type ? findSourceByType(memorySources, type) : null;
+    if (source?.id) {
+      status(tr('loading') || '…', { force: true, family: fam });
+      await syncSourceById(source.id, { forcePick: true });
+      return;
+    }
+    openManage({ focusFamily: fam });
+    return;
+  }
+  const codex = findSourceByType(memorySources, 'codex');
+  if (codex?.id && (sourceNeedsHardReauth(codex) || codex.status === 'need_auth')) {
+    status(tr('loading') || '…', { force: true, family: 'chatgpt' });
+    await syncSourceById(codex.id, { forcePick: true });
+    return;
+  }
+  openManage();
 }
 
 /** Product label for a local source type when restoring FS reauth copy. */
@@ -4441,7 +4649,8 @@ function syncErrorStatus(err, { product = '' } = {}) {
     name === 'NotAllowedError' ||
     name === 'SecurityError' ||
     key === 'need_auth' ||
-    key === 'permission'
+    key === 'permission' ||
+    /user activation|File chooser dialog/i.test(key)
   ) {
     return localReauthStatus(product);
   }
@@ -5914,19 +6123,12 @@ async function openConnectGuide(type, { intent = 'connect' } = {}) {
 function connectGuidePickFiles() {
   const type = connectGuideType;
   if (!type) return;
-  const input = pickManualImportInput(type);
-  if (!input) {
-    const manual = document.getElementById('savedSourcesManual');
-    if (manual) manual.hidden = false;
-    setConnectGuideStatus(tr('codexDirUnsupported') || tr('failed'));
+  if (!tryOpenManualImportPicker(type)) {
+    setConnectGuideStatus(
+      tr('connectGuideCancelled') || '无法打开文件选择器 — 请再点一次「选择文件」',
+    );
     return;
   }
-  try {
-    input.value = '';
-  } catch {
-    /* ignore */
-  }
-  input.click();
   setConnectGuideStatus(
     tr('connectGuideOpeningFiles') || '已打开文件选择器 — 粘贴路径后多选目标文件',
   );
@@ -6014,6 +6216,16 @@ async function copySourcePath(source) {
 async function syncSourceById(sourceId, { forcePick = false, quiet = false, withWeb = false } = {}) {
   const source = memorySources.find((s) => s.id === sourceId);
   if (!source) return;
+  // AppData file-pick reauth/change: open the chooser BEFORE any await.
+  // Later chrome.storage / permission awaits burn user activation and Chrome throws
+  // "File chooser dialog can only be shown with a user activation."
+  if (forcePick && !quiet && isAppDataFilePickSource(source.type)) {
+    if (source.type === 'cursor') await importCursorFilePickFlow();
+    else if (source.type === 'opencode') await importOpencodeFilePickFlow();
+    else if (source.type === 'orca') await importOrcaFilePickFlow();
+    else if (source.type === 'marvis') await importMarvisFilePickFlow();
+    return;
+  }
   // FS Access: requestPermission / showDirectoryPicker need user activation.
   // Revive the linked folder first — later awaits burn the click gesture and
   // NotAllowedError was surfacing as the misleading storage「操作失败」copy.
@@ -6198,6 +6410,45 @@ function pickManualImportInput(type) {
   if (type === 'marvis') return document.getElementById('savedMarvisFiles');
   if (type === 'custom') return document.getElementById('savedCustomFiles');
   return document.getElementById('savedCodexFiles');
+}
+
+/** AppData DB products — classic <input type=file> only (directory picker blocked). */
+function isAppDataFilePickSource(type) {
+  return type === 'cursor' || type === 'opencode' || type === 'orca' || type === 'marvis';
+}
+
+/**
+ * Open the hidden file input while user activation is still valid.
+ * Must run before any await — otherwise Chrome throws
+ * "File chooser dialog can only be shown with a user activation."
+ * @returns {boolean} true if click was dispatched
+ */
+function tryOpenManualImportPicker(type) {
+  const input = pickManualImportInput(type);
+  if (!input) {
+    const manual = document.getElementById('savedSourcesManual');
+    if (manual) manual.hidden = false;
+    return false;
+  }
+  try {
+    input.value = '';
+  } catch {
+    /* ignore */
+  }
+  try {
+    input.click();
+    return true;
+  } catch (err) {
+    // Chromium may throw NotAllowedError when activation already expired.
+    if (
+      err?.name === 'NotAllowedError' ||
+      err?.name === 'SecurityError' ||
+      /user activation/i.test(String(err?.message || ''))
+    ) {
+      return false;
+    }
+    throw err;
+  }
 }
 
 async function handleSourceMenuAction(act) {
@@ -6630,20 +6881,25 @@ async function pickCodexDirectory() {
     return null;
   }
   // Never auto-copy path. User may pick home / .codex / sessions — we resolve.
+  // Open picker before any await — loadPrev would burn user activation.
   status(tr('codexAutoLocateHint'));
   const opts = {
     id: CODEX_PICKER_ID,
     mode: 'read',
   };
-  const prev = await loadCodexDirHandle();
-  if (
-    prev &&
-    !isLikelyDocumentsFolder(prev.name) &&
-    (isLikelyCodexSessionsName(prev.name) || (await dirHasJsonlQuick(prev)))
-  ) {
-    opts.startIn = prev;
+  let picked;
+  try {
+    picked = await showDirectoryPicker(opts);
+  } catch (err) {
+    if (
+      err?.name === 'NotAllowedError' ||
+      /user activation/i.test(String(err?.message || ''))
+    ) {
+      statusLocalReauth('Codex', 'chatgpt');
+      return null;
+    }
+    throw err;
   }
-  const picked = await showDirectoryPicker(opts);
   const resolved = await resolveCodexSessionsRoot(picked);
   if (!resolved.ok) {
     const key =
@@ -7000,12 +7256,15 @@ async function importAgentJsonlFiles(
   viewMode = 'memory';
   if (!quiet) closeManage();
   importBusy = true;
-  importChipHidden = false;
-  setImportChip({
-    text: fillTpl(tr('importRunning'), { i: 0, n: todo.length }),
-    ratio: 0,
-    forceShow: true,
-  });
+  // Quiet / Gemini-wait background sync must not steal the progress chip.
+  if (!quiet) {
+    importChipHidden = false;
+    setImportChip({
+      text: fillTpl(tr('importRunning'), { i: 0, n: todo.length }),
+      ratio: 0,
+      forceShow: true,
+    });
+  }
   paintLabels();
   let filesDone = 0;
   let sessions = 0;
@@ -7020,10 +7279,12 @@ async function importAgentJsonlFiles(
     for (let i = 0; i < todo.length; i++) {
       const { file, key, fp } = todo[i];
       const name = file.name || file.handle?.name || `session-${i}.jsonl`;
-      setImportChip({
-        text: fillTpl(tr('importRunning'), { i: i + 1, n: todo.length }),
-        ratio: (i + 1) / todo.length,
-      });
+      if (!quiet) {
+        setImportChip({
+          text: fillTpl(tr('importRunning'), { i: i + 1, n: todo.length }),
+          ratio: (i + 1) / todo.length,
+        });
+      }
       let text = '';
       try {
         if (typeof file.readText === 'function') text = await file.readText();
@@ -7098,12 +7359,13 @@ async function importAgentJsonlFiles(
     }
     await saveJsonlFpMap(bucket, pruned);
     await refresh({ soft: true });
-    const summary = fillTpl(tr('importDoneShort'), {
-      sessions,
-      added: createdSessions,
-    });
-    setImportChip({ text: summary, ratio: 1, done: true, forceShow: true });
-    if (quiet && createdSessions === 0 && updatedSessions === 0) hideImportChip();
+    if (!quiet) {
+      const summary = fillTpl(tr('importDoneShort'), {
+        sessions,
+        added: createdSessions,
+      });
+      setImportChip({ text: summary, ratio: 1, done: true, forceShow: true });
+    }
     const now = Date.now();
     if (stampKey) {
       try {
@@ -9020,18 +9282,32 @@ async function pickNamedDirectory({
   }
   // Never auto-copy path — resolvers + optional overflow copy only.
   status(tr(pasteKey) || tr('codexAutoLocateHint'));
+  // Open the picker FIRST. Awaiting loadPrev/contentCheck burns user activation and
+  // Chrome throws "File chooser dialog can only be shown with a user activation."
   const opts = { id: pickerId, mode: 'read' };
   const contentCheck =
     typeof hasSessionFiles === 'function' ? hasSessionFiles : dirHasJsonlQuick;
-  const prev = await loadPrev();
-  if (
-    prev &&
-    !isLikelyDocumentsFolder(prev.name) &&
-    ((typeof likelyName === 'function' && likelyName(prev.name)) || (await contentCheck(prev)))
-  ) {
-    opts.startIn = prev;
+  let handle;
+  try {
+    handle = await showDirectoryPicker(opts);
+  } catch (err) {
+    if (
+      err?.name === 'NotAllowedError' ||
+      /user activation/i.test(String(err?.message || ''))
+    ) {
+      status(tr('codexStatusNeedAuth') || tr('agentSummaryNeedReauth') || '请再点一次以选择文件夹', {
+        force: true,
+      });
+      return null;
+    }
+    throw err;
   }
-  const handle = await showDirectoryPicker(opts);
+  // loadPrev / likelyName kept in the signature for callers; startIn skipped so we
+  // never await before showDirectoryPicker (user-activation).
+  void loadPrev;
+  void likelyName;
+  void pathHint;
+  void clearHandle;
   // Name alone is never enough — session files (or product validate) required.
   // Reject without clearHandle so a wrong pick keeps the previous connection.
   const verdict = await acceptPickedSessionDir(handle, {
@@ -9492,29 +9768,19 @@ async function importCursorFromDirectory(dirHandle, { quiet = false } = {}) {
 /** AppData in-place multi-select for state.vscdb + WAL. */
 async function importCursorFilePickFlow() {
   // Click FIRST — any await (clipboard) burns the user gesture and Chrome
-  // silently ignores input.click(), so the picker never opens.
-  const input = pickManualImportInput('cursor');
-  if (input) {
-    try {
-      input.value = '';
-    } catch {
-      /* ignore */
-    }
-    input.click();
-  } else {
-    const manual = document.getElementById('savedSourcesManual');
-    if (manual) manual.hidden = false;
-  }
+  // throws / ignores the chooser ("File chooser dialog can only be shown…").
+  const opened = tryOpenManualImportPicker('cursor');
   const copied = await copyCursorGlobalStoragePath().catch(() => false);
+  if (!opened) {
+    statusLocalReauth('Cursor', 'cursor');
+    return;
+  }
   status(
     copied
       ? tr('cursorDirPasteHint')
       : tr('sourceDetectCursor') || tr('cursorDirPasteHint'),
     { force: true },
   );
-  if (!input) {
-    status(tr('codexDirUnsupported') || tr('cursorDirPasteHint'), { force: true });
-  }
 }
 
 /** First connect: file multi-select only (Chrome blocks AppData directory picker). */
@@ -9662,20 +9928,32 @@ async function importCursorDirectoryFlow({ forcePick = false, quiet = false } = 
       return;
     }
 
-    // Re-sync from a previously linked non-AppData folder when possible.
-    if (!forcePick) {
-      const handle = await loadCursorDirHandle();
-      if (handle && !isLikelyDocumentsFolder(handle.name)) {
-        if (await ensureDirPermission(handle, { interactive: true })) {
-          await importCursorFromDirectory(handle, { quiet: false });
-          return;
-        }
-      }
+    // Explicit re-pick (connect guide / reauth click) — chooser must open under that gesture.
+    if (forcePick) {
+      await importCursorFilePickFlow();
+      return;
     }
 
-    // Connect / change-dir / reauth: always file multi-select for AppData state.vscdb.
-    // showDirectoryPicker is never used — Chrome rejects AppData as「系统文件」.
-    await importCursorFilePickFlow();
+    // Hero「更新」: reuse linked folder only. Never open a chooser after awaits
+    // (would throw "File chooser dialog can only be shown with a user activation").
+    const handle = await loadCursorDirHandle();
+    if (handle && !isLikelyDocumentsFolder(handle.name)) {
+      if (await ensureDirPermission(handle, { interactive: true })) {
+        await importCursorFromDirectory(handle, { quiet: false });
+        return;
+      }
+      statusLocalReauth('Cursor', 'cursor');
+      await ensureBuiltinSourceRecord('cursor', {
+        status: 'need_auth',
+        error: 'need_auth',
+        needsReauth: true,
+      }).catch(() => {});
+      return;
+    }
+    status(
+      tr('cursorDirPasteHint') || tr('sourceDetectCursor') || '请在「管理 AI」连接 Cursor 本机数据',
+      { force: true },
+    );
   } catch (err) {
     if (err?.name === 'AbortError') {
       if (!quiet) status('');
@@ -10124,26 +10402,16 @@ async function importOpencodeFromDirectory(dirHandle, { quiet = false } = {}) {
 }
 
 async function importOpencodeFilePickFlow() {
-  const input = pickManualImportInput('opencode');
-  if (input) {
-    try {
-      input.value = '';
-    } catch {
-      /* ignore */
-    }
-    input.click();
-  } else {
-    const manual = document.getElementById('savedSourcesManual');
-    if (manual) manual.hidden = false;
-  }
+  const opened = tryOpenManualImportPicker('opencode');
   const copied = await copyOpencodeDataPath().catch(() => false);
+  if (!opened) {
+    statusLocalReauth('OpenCode', 'opencode');
+    return;
+  }
   status(
     copied ? tr('opencodeDirPasteHint') : tr('sourceDetectOpencode') || tr('opencodeDirPasteHint'),
     { force: true },
   );
-  if (!input) {
-    status(tr('codexDirUnsupported') || tr('opencodeDirPasteHint'), { force: true });
-  }
 }
 
 async function dirHasOpencodeDbQuick(dirHandle) {
@@ -10178,19 +10446,32 @@ async function importOpencodeDirectoryFlow({ forcePick = false, quiet = false } 
       return;
     }
 
-    // Re-sync from a previously linked folder when possible.
-    if (!forcePick) {
-      const handle = await loadOpencodeDirHandle();
-      if (handle && !isLikelyDocumentsFolder(handle.name)) {
-        if (await ensureDirPermission(handle, { interactive: true })) {
-          await importOpencodeFromDirectory(handle, { quiet: false });
-          return;
-        }
-      }
+    if (forcePick) {
+      await importOpencodeFilePickFlow();
+      return;
     }
 
-    // Connect / sync / reauth: always file multi-select for opencode.db + WAL.
-    await importOpencodeFilePickFlow();
+    // Hero「更新」: linked folder only — never open a chooser after awaits.
+    const handle = await loadOpencodeDirHandle();
+    if (handle && !isLikelyDocumentsFolder(handle.name)) {
+      if (await ensureDirPermission(handle, { interactive: true })) {
+        await importOpencodeFromDirectory(handle, { quiet: false });
+        return;
+      }
+      statusLocalReauth('OpenCode', 'opencode');
+      await ensureBuiltinSourceRecord('opencode', {
+        status: 'need_auth',
+        error: 'need_auth',
+        needsReauth: true,
+      }).catch(() => {});
+      return;
+    }
+    status(
+      tr('opencodeDirPasteHint') ||
+        tr('sourceDetectOpencode') ||
+        '请在「管理 AI」连接 OpenCode 本机数据',
+      { force: true },
+    );
   } catch (err) {
     if (err?.name === 'AbortError') {
       if (!quiet) status('');
@@ -10582,25 +10863,15 @@ async function importOrcaFromDirectory(dirHandle, { quiet = false } = {}) {
 }
 
 async function importOrcaFilePickFlow() {
-  const input = pickManualImportInput('orca');
-  if (input) {
-    try {
-      input.value = '';
-    } catch {
-      /* ignore */
-    }
-    input.click();
-  } else {
-    const manual = document.getElementById('savedSourcesManual');
-    if (manual) manual.hidden = false;
-  }
+  const opened = tryOpenManualImportPicker('orca');
   const copied = await copyOrcaDataPath().catch(() => false);
+  if (!opened) {
+    statusLocalReauth('Orca', 'orca');
+    return;
+  }
   status(copied ? tr('orcaDirPasteHint') : tr('sourceDetectOrca') || tr('orcaDirPasteHint'), {
     force: true,
   });
-  if (!input) {
-    status(tr('codexDirUnsupported') || tr('orcaDirPasteHint'), { force: true });
-  }
 }
 
 async function importOrcaConnectFlow() {
@@ -10621,17 +10892,30 @@ async function importOrcaDirectoryFlow({ forcePick = false, quiet = false } = {}
       return;
     }
 
-    if (!forcePick) {
-      const handle = await loadOrcaDirHandle();
-      if (handle && !isLikelyDocumentsFolder(handle.name)) {
-        if (await ensureDirPermission(handle, { interactive: true })) {
-          await importOrcaFromDirectory(handle, { quiet: false });
-          return;
-        }
-      }
+    if (forcePick) {
+      await importOrcaFilePickFlow();
+      return;
     }
 
-    await importOrcaFilePickFlow();
+    // Hero「更新」: linked folder only — never open a chooser after awaits.
+    const handle = await loadOrcaDirHandle();
+    if (handle && !isLikelyDocumentsFolder(handle.name)) {
+      if (await ensureDirPermission(handle, { interactive: true })) {
+        await importOrcaFromDirectory(handle, { quiet: false });
+        return;
+      }
+      statusLocalReauth('Orca', 'orca');
+      await ensureBuiltinSourceRecord('orca', {
+        status: 'need_auth',
+        error: 'need_auth',
+        needsReauth: true,
+      }).catch(() => {});
+      return;
+    }
+    status(
+      tr('orcaDirPasteHint') || tr('sourceDetectOrca') || '请在「管理 AI」连接 Orca 本机数据',
+      { force: true },
+    );
   } catch (err) {
     if (err?.name === 'AbortError') {
       if (!quiet) status('');
@@ -10845,29 +11129,18 @@ async function importMarvisFromDirectory(dirHandle, { quiet = false } = {}) {
  */
 async function importMarvisFilePickFlow() {
   // Click FIRST — await clipboard would burn the user gesture.
-  const input = pickManualImportInput('marvis');
-  if (input) {
-    try {
-      input.value = '';
-    } catch {
-      /* ignore */
-    }
-    // multiple=true — pick data.db + data.db-wal (+ optional -shm) together.
-    input.click();
-  } else {
-    const manual = document.getElementById('savedSourcesManual');
-    if (manual) manual.hidden = false;
-  }
+  const opened = tryOpenManualImportPicker('marvis');
   const copied = await copyMarvisExportPath().catch(() => false);
+  if (!opened) {
+    statusLocalReauth('Marvis', 'marvis');
+    return;
+  }
   status(
     copied
       ? tr('marvisDirPasteHint')
       : tr('sourceDetectMarvis') || tr('marvisDirPasteHint'),
     { force: true },
   );
-  if (!input) {
-    status(tr('codexDirUnsupported') || tr('marvisDirPasteHint'), { force: true });
-  }
 }
 
 async function dirHasMarvisDbQuick(dirHandle) {
@@ -10889,7 +11162,7 @@ async function importMarvisDirPickFlow({ fileFallbackOnCancel = true } = {}) {
     return;
   }
   try {
-    await copyMarvisExportPath().catch(() => false);
+    // Do NOT await clipboard before showDirectoryPicker — that burns user activation.
     const handle = await pickNamedDirectory({
       pickerId: SOURCE_ADAPTERS.marvis.pickerId,
       pathHint: marvisExportPathHint,
@@ -10900,6 +11173,7 @@ async function importMarvisDirPickFlow({ fileFallbackOnCancel = true } = {}) {
       likelyName: isLikelyMarvisName,
       hasSessionFiles: dirHasMarvisDbQuick,
     });
+    copyMarvisExportPath().catch(() => false);
     if (handle) {
       await importMarvisFromDirectory(handle, { quiet: false });
       return;
@@ -10911,6 +11185,13 @@ async function importMarvisDirPickFlow({ fileFallbackOnCancel = true } = {}) {
       { force: true },
     );
   } catch (err) {
+    if (
+      err?.name === 'NotAllowedError' ||
+      /user activation/i.test(String(err?.message || ''))
+    ) {
+      statusLocalReauth('Marvis', 'marvis');
+      return;
+    }
     if (err?.name === 'AbortError') {
       if (fileFallbackOnCancel) await importMarvisFilePickFlow();
       else status('');
@@ -10940,18 +11221,31 @@ async function importMarvisDirectoryFlow({ forcePick = false, quiet = false } = 
       return;
     }
 
-    if (!forcePick) {
-      const handle = await loadMarvisDirHandle();
-      if (handle && !isLikelyDocumentsFolder(handle.name)) {
-        if (await ensureDirPermission(handle, { interactive: true })) {
-          await importMarvisFromDirectory(handle, { quiet: false });
-          return;
-        }
-      }
+    if (forcePick) {
+      // Prefer file multi-select for AppData (gesture already handled in syncSourceById).
+      await importMarvisFilePickFlow();
+      return;
     }
 
-    // Change directory / reauth: open folder picker (not file-only).
-    await importMarvisDirPickFlow();
+    // Hero「更新」: linked folder only — never open a chooser after awaits.
+    const handle = await loadMarvisDirHandle();
+    if (handle && !isLikelyDocumentsFolder(handle.name)) {
+      if (await ensureDirPermission(handle, { interactive: true })) {
+        await importMarvisFromDirectory(handle, { quiet: false });
+        return;
+      }
+      statusLocalReauth('Marvis', 'marvis');
+      await ensureBuiltinSourceRecord('marvis', {
+        status: 'need_auth',
+        error: 'need_auth',
+        needsReauth: true,
+      }).catch(() => {});
+      return;
+    }
+    status(
+      tr('marvisDirPasteHint') || tr('sourceDetectMarvis') || '请在「管理 AI」连接 Marvis 本机数据',
+      { force: true },
+    );
   } catch (err) {
     if (err?.name === 'AbortError') {
       if (!quiet) status('');
@@ -11498,7 +11792,22 @@ function bind() {
   document.getElementById('btnSavedModeMemory')?.addEventListener('click', () => setViewMode('memory'));
   document.getElementById('btnSavedModeBookmarks')?.addEventListener('click', () => setViewMode('bookmarks'));
   document.getElementById('btnCodexReauthBanner')?.addEventListener('click', () => {
-    importCodexDirectoryFlow({ forcePick: false });
+    runLocalReauthForFamily('chatgpt').catch((err) =>
+      status(syncErrorStatus(err, { product: 'Codex' }), { force: true, family: 'chatgpt' }),
+    );
+  });
+  const savedStatusEl = document.getElementById('savedStatus');
+  savedStatusEl?.addEventListener('click', () => {
+    if (!savedStatusEl.classList.contains('is-reauth')) return;
+    runLocalReauthForFamily(statusOwnerFamily).catch((err) =>
+      status(syncErrorStatus(err), { force: true, family: statusOwnerFamily || '' }),
+    );
+  });
+  savedStatusEl?.addEventListener('keydown', (e) => {
+    if (!savedStatusEl.classList.contains('is-reauth')) return;
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    savedStatusEl.click();
   });
   document.getElementById('btnClaudeSyncBanner')?.addEventListener('click', () => {
     syncClaudeSessionApi({ quiet: false, fallbackDom: true })

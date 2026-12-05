@@ -80,6 +80,32 @@ assert.equal(
   }),
   'show'
 );
+assert.equal(
+  chromeAiLaneVisibility({
+    isChrome: true,
+    device: {
+      ok: false,
+      prompt: 'unavailable',
+      summarizer: 'unavailable',
+      apiMissing: true,
+    },
+  }),
+  'show',
+  'missing API must stay retryable'
+);
+assert.equal(
+  chromeAiLaneVisibility({
+    isChrome: true,
+    device: {
+      ok: false,
+      prompt: 'unavailable',
+      summarizer: 'unavailable',
+      reason: 'disk_full',
+    },
+  }),
+  'show',
+  'disk full must stay retryable'
+);
 
 const base = listProviders();
 const hidden = applyChromeAiLane(base, 'hide');
@@ -111,9 +137,12 @@ assert.match(bg, /chrome_ai_unsupported/);
 assert.match(sp, /CHROME_DOWNLOAD_URL/);
 assert.match(sp, /chromeAiGetChrome/);
 assert.match(sp, /chromeAiUnsupportedTip/);
+assert.match(sp, /forceRetry/);
+assert.match(sp, /chromeAiRetryHint/);
 assert.match(sp, /chrome_ai_need_chrome/);
 assert.match(auth, /chromeAiNeedChrome:/);
 assert.match(auth, /chromeAiGetChrome:/);
 assert.match(auth, /chromeAiUnsupportedTip:/);
+assert.match(auth, /chromeAiRetryHint:/);
 
 console.log('test-chrome-ai-gate: ok');

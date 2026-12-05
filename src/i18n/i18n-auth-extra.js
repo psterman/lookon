@@ -71,6 +71,8 @@ export const AUTH_UI_EXTRA = {
     chromeAiEnableTip: '点下方「检测并启用」。老版本/设备不支持会标明。',
     chromeAiUnsupportedTip:
       '此 Chrome/设备不支持 Gemini 本机。请升级或安装最新桌面版 Chrome，或改用 Kilo / 波利公共。',
+    chromeAiRetryHint:
+      '上次检测未通过。若已安装本机模型，请再点「检测并启用」；仍不行再升级 Chrome 或改用 Kilo / 波利公共。',
     chromeAiNeedChrome: '谷歌本机通道仅支持 Google Chrome。请下载安装 Chrome 后再用。',
     chromeAiGetChrome: '下载安装 Chrome',
     chromeAiInstallHint: '请打开 https://www.google.com/chrome/ 下载安装 Chrome',
@@ -80,13 +82,34 @@ export const AUTH_UI_EXTRA = {
     chromeAiNeedGesture:
       '请在过目侧栏再点一次「检测并启用」以开始下载',
     chromeAiNeedGestureNote: '请再点一次「检测并启用」以开始下载 Gemini',
+    chromeAiNeedGestureAuto: 'Gemini 模型需先点侧栏「检测并启用」完成下载，已跳过自动解读',
     chromeAiReadyMsg: 'Gemini 已就绪，可直接使用',
     chromeAiEnabledReady: 'Gemini 已启用（模型已就绪）',
     chromeAiEnabled: 'Gemini 已启用',
     chromeAiUnsupportedDetail:
-      '当前 Chrome/设备不支持 Gemini 本机（Prompt:{prompt} / Summarizer:{summarizer}）。请升级桌面版 Chrome，或改用 Kilo / 波利公共。',
+      '当前 Chrome/设备不支持 Gemini 本机（Prompt:{prompt} / Summarizer:{summarizer}）。请升级桌面版 Chrome，或改用 Kilo / 波利公共。硬件需约 16GB 内存或 4GB+ 显存，磁盘剩余建议 22GB+；可打开 chrome://on-device-internals 查看本机模型。',
     chromeAiUnsupportedShort:
       '当前 Chrome/设备不支持 Gemini（Prompt:{prompt} / Summarizer:{summarizer}）',
+    chromeAiDiskFull:
+      '本机磁盘空间不足，Chrome 无法初始化 Gemini 本机模型（建议在 Chrome 用户数据盘留出约 22GB 以上空闲）。清理空间后，再点「检测并启用」。也可打开 chrome://on-device-internals 查看。',
+    chromeAiNeedVersion:
+      '当前 Chrome 版本过旧（{major}）。Gemini 本机需 Chrome {min}+，请升级后再试。',
+    chromeAiApiMissingDetail:
+      '当前浏览器未暴露 Gemini 本机接口（Chrome {major}，需 {min}+ 且为 Google Chrome）。请确认用官方桌面版 Chrome、已重新加载扩展；企业策略也可能禁用本机模型。也可打开 chrome://on-device-internals 检查。',
+    chromeAiSetupClickToStart: '已从过目转入。请点上方「检测并启用」（需点击手势才能下载/验证本机模型）。',
+    chromeAiSetupTitle: 'Gemini（本机）',
+    chromeAiSetupDocTitle: '开通 Gemini · Lookon',
+    chromeAiSetupSub: 'Chrome 内置模型须在扩展页下载。点下方开始；进度会同步回过目 AI 卡片。',
+    chromeAiSetupSubEmbed: '在此页点一次即可开始本机下载；进度同步到过目卡片。',
+    chromeAiSetupClose: '完成后关闭此页',
+    chromeAiSetupIdle: '点上方按钮开始检测。老版 Chrome 或不支持的设备会提示不可用。',
+    chromeAiSetupHint: '开通成功后，回到过目「AI 阅读」即可选用 Gemini。',
+    chromeAiSetupPending: '已从过目转入，正在自动检测…',
+    chromeAiSetupPendingEmbed: '点下方按钮开始本机检测/下载',
+    chromeAiSetupEnabled: 'Gemini 已启用。可关闭本页，回到过目「AI 阅读」选用 Gemini。',
+    chromeAiSetupEnabledEmbed: 'Gemini 已启用。可继续在过目提问。',
+    chromeAiSetupFail: '开通失败：{err}\n可改用 Kilo / 波利公共。',
+    chromeAiDownloadingLarge: '正在下载本机模型（体积较大，视网络而定）…',
     lanePickAfterEnable: '通道未开通，开通后再选模型',
   },
   en: {
@@ -158,6 +181,8 @@ export const AUTH_UI_EXTRA = {
     chromeAiEnableTip: 'Tap “Detect & enable” below. Older Chrome/devices will be marked unsupported.',
     chromeAiUnsupportedTip:
       'This Chrome/device cannot run on-device Gemini. Upgrade or install the latest desktop Chrome, or use Kilo / Pollinations.',
+    chromeAiRetryHint:
+      'Last check failed. If the on-device model is already installed, tap “Detect & enable” again; otherwise upgrade Chrome or use Kilo / Pollinations.',
     chromeAiNeedChrome: 'On-device Gemini works only in Google Chrome. Download Chrome first.',
     chromeAiGetChrome: 'Download Chrome',
     chromeAiInstallHint: 'Open https://www.google.com/chrome/ to install Chrome',
@@ -166,13 +191,37 @@ export const AUTH_UI_EXTRA = {
     chromeAiDownloadingShort: 'Downloading…',
     chromeAiNeedGesture: 'Tap “Detect & enable” again in the Lookon side panel to start the download',
     chromeAiNeedGestureNote: 'Tap “Detect & enable” again to start downloading Gemini',
+    chromeAiNeedGestureAuto:
+      'Download Gemini first via “Detect & enable” in the side panel — auto-read skipped',
     chromeAiReadyMsg: 'Gemini is ready',
     chromeAiEnabledReady: 'Gemini enabled (model ready)',
     chromeAiEnabled: 'Gemini enabled',
     chromeAiUnsupportedDetail:
-      'This Chrome/device cannot run on-device Gemini (Prompt:{prompt} / Summarizer:{summarizer}). Upgrade desktop Chrome, or use Kilo / Pollinations.',
+      'This Chrome/device cannot run on-device Gemini (Prompt:{prompt} / Summarizer:{summarizer}). Upgrade desktop Chrome, or use Kilo / Pollinations. Needs ~16GB RAM or 4GB+ VRAM and ~22GB free disk; check chrome://on-device-internals.',
     chromeAiUnsupportedShort:
       'This Chrome/device cannot run Gemini (Prompt:{prompt} / Summarizer:{summarizer})',
+    chromeAiDiskFull:
+      'Not enough disk space for Chrome to initialize on-device Gemini (about 22GB+ free on the Chrome profile drive). Free space, then tap “Detect & enable” again. You can also check chrome://on-device-internals.',
+    chromeAiNeedVersion:
+      'Chrome is too old ({major}). On-device Gemini needs Chrome {min}+. Please upgrade.',
+    chromeAiApiMissingDetail:
+      'This browser does not expose on-device Gemini APIs (Chrome {major}, need {min}+ Google Chrome). Use official desktop Chrome, reload the extension; enterprise policy may also block the model. Check chrome://on-device-internals.',
+    chromeAiSetupClickToStart:
+      'Opened from Lookon. Tap “Detect & enable” above (a click is required to verify/download the on-device model).',
+    chromeAiSetupTitle: 'On-device Gemini',
+    chromeAiSetupDocTitle: 'Enable Gemini · Lookon',
+    chromeAiSetupSub:
+      'Chrome built-in models must download on this extension page. Tap below to start; progress syncs back to the Lookon AI card.',
+    chromeAiSetupSubEmbed: 'Tap once here to start the on-device download; progress syncs to the Lookon card.',
+    chromeAiSetupClose: 'Close this page when finished',
+    chromeAiSetupIdle: 'Tap the button above to start. Older Chrome or unsupported devices will show unavailable.',
+    chromeAiSetupHint: 'After enable succeeds, return to Lookon “AI reading” to pick Gemini.',
+    chromeAiSetupPending: 'Opened from Lookon — checking automatically…',
+    chromeAiSetupPendingEmbed: 'Tap the button below to start on-device detect / download',
+    chromeAiSetupEnabled: 'Gemini enabled. You can close this page and pick Gemini in Lookon “AI reading”.',
+    chromeAiSetupEnabledEmbed: 'Gemini enabled. You can keep asking in Lookon.',
+    chromeAiSetupFail: 'Enable failed: {err}\nTry Kilo / Pollinations instead.',
+    chromeAiDownloadingLarge: 'Downloading on-device model (large; depends on network)…',
     lanePickAfterEnable: 'Enable the channel before picking a model',
   },
   ja: {
@@ -244,6 +293,8 @@ export const AUTH_UI_EXTRA = {
     chromeAiEnableTip: '下の「検出して有効化」をタップ。非対応の環境は明示されます。',
     chromeAiUnsupportedTip:
       'この Chrome/端末ではオンデバイス Gemini を使えません。最新のデスクトップ Chrome を入れるか、Kilo / Pollinations を使ってください。',
+    chromeAiRetryHint:
+      '前回の検出に失敗しました。端末内モデルを入れ済みなら「検出して有効化」を再実行し、だめなら Chrome を更新するか Kilo / Pollinations を使ってください。',
     chromeAiNeedChrome: 'オンデバイス Gemini は Google Chrome 専用です。先に Chrome をインストールしてください。',
     chromeAiGetChrome: 'Chrome をダウンロード',
     chromeAiInstallHint: 'https://www.google.com/chrome/ を開いて Chrome を入れてください',
@@ -252,6 +303,8 @@ export const AUTH_UI_EXTRA = {
     chromeAiDownloadingShort: 'ダウンロード中…',
     chromeAiNeedGesture: 'サイドパネルでもう一度「検出して有効化」をタップしてダウンロードを開始',
     chromeAiNeedGestureNote: 'もう一度「検出して有効化」をタップして Gemini のダウンロードを開始',
+    chromeAiNeedGestureAuto:
+      'サイドパネルで「検出して有効化」してから Gemini をダウンロードしてください（自動解説はスキップ）',
     chromeAiReadyMsg: 'Gemini の準備ができました',
     chromeAiEnabledReady: 'Gemini を有効化しました（モデル準備完了）',
     chromeAiEnabled: 'Gemini を有効化しました',
@@ -259,6 +312,28 @@ export const AUTH_UI_EXTRA = {
       'この Chrome／端末では端末内 Gemini を使えません（Prompt:{prompt} / Summarizer:{summarizer}）。デスクトップ Chrome を更新するか、Kilo／Pollinations を使ってください。',
     chromeAiUnsupportedShort:
       'この Chrome／端末では Gemini を使えません（Prompt:{prompt} / Summarizer:{summarizer}）',
+    chromeAiDiskFull:
+      'ディスク空き容量が足りず、Chrome が端末内 Gemini を初期化できません（Chrome プロファイルのドライブに約 22GB 以上推奨）。空きを確保してから「検出して有効化」を再実行してください。',
+    chromeAiNeedVersion:
+      'Chrome が古すぎます（{major}）。端末内 Gemini には Chrome {min}+ が必要です。',
+    chromeAiApiMissingDetail:
+      'このブラウザは端末内 Gemini API を公開していません（Chrome {major}、要 {min}+ の Google Chrome）。公式デスクトップ Chrome を使い、拡張を再読み込みしてください。chrome://on-device-internals も確認を。',
+    chromeAiSetupClickToStart:
+      'Lookon から開きました。上の「検出して有効化」をタップしてください（クリック操作が必要です）。',
+    chromeAiSetupTitle: '端末内 Gemini',
+    chromeAiSetupDocTitle: 'Gemini を有効化 · Lookon',
+    chromeAiSetupSub:
+      'Chrome 内蔵モデルはこの拡張ページでダウンロードします。下をタップ；進捗は Lookon の AI カードに同期されます。',
+    chromeAiSetupSubEmbed: 'ここで一度タップすると端末内ダウンロードが始まり、進捗は Lookon カードに同期されます。',
+    chromeAiSetupClose: '完了したらこのページを閉じる',
+    chromeAiSetupIdle: '上のボタンで検出を開始。古い Chrome や非対応端末は利用不可と表示されます。',
+    chromeAiSetupHint: '有効化後、Lookon「AI 読解」に戻って Gemini を選べます。',
+    chromeAiSetupPending: 'Lookon から開きました。自動検出中…',
+    chromeAiSetupPendingEmbed: '下のボタンで端末内の検出／ダウンロードを開始',
+    chromeAiSetupEnabled: 'Gemini を有効化しました。このページを閉じ、Lookon「AI 読解」で Gemini を選べます。',
+    chromeAiSetupEnabledEmbed: 'Gemini を有効化しました。Lookon で質問を続けられます。',
+    chromeAiSetupFail: '有効化に失敗：{err}\nKilo／Pollinations を使ってください。',
+    chromeAiDownloadingLarge: '端末内モデルをダウンロード中（容量大・回線による）…',
     lanePickAfterEnable: 'チャネルを有効化してからモデルを選んでください',
   },
   ko: {
@@ -330,6 +405,8 @@ export const AUTH_UI_EXTRA = {
     chromeAiEnableTip: '아래 「감지 후 사용」을 누르세요. 미지원 환경은 표시됩니다.',
     chromeAiUnsupportedTip:
       '이 Chrome/기기에서는 온디바이스 Gemini를 쓸 수 없습니다. 최신 데스크톱 Chrome을 설치하거나 Kilo / Pollinations를 쓰세요.',
+    chromeAiRetryHint:
+      '이전 감지에 실패했습니다. 기기 모델이 이미 설치돼 있으면 「감지 후 사용」을 다시 누르고, 안 되면 Chrome을 업그레이드하거나 Kilo / Pollinations를 쓰세요.',
     chromeAiNeedChrome: '온디바이스 Gemini는 Google Chrome 전용입니다. 먼저 Chrome을 설치하세요.',
     chromeAiGetChrome: 'Chrome 다운로드',
     chromeAiInstallHint: 'https://www.google.com/chrome/ 에서 Chrome을 설치하세요',
@@ -338,6 +415,8 @@ export const AUTH_UI_EXTRA = {
     chromeAiDownloadingShort: '다운로드 중…',
     chromeAiNeedGesture: '사이드패널에서 「감지 후 사용」을 다시 눌러 다운로드를 시작하세요',
     chromeAiNeedGestureNote: '「감지 후 사용」을 다시 눌러 Gemini 다운로드를 시작하세요',
+    chromeAiNeedGestureAuto:
+      '사이드바에서 「감지 후 사용」으로 Gemini를 먼저 다운로드하세요 — 자동 해석을 건너뛰었습니다',
     chromeAiReadyMsg: 'Gemini 준비됨',
     chromeAiEnabledReady: 'Gemini 사용 설정됨（모델 준비됨）',
     chromeAiEnabled: 'Gemini 사용 설정됨',
@@ -345,6 +424,28 @@ export const AUTH_UI_EXTRA = {
       '이 Chrome/기기에서는 온디바이스 Gemini를 쓸 수 없습니다（Prompt:{prompt} / Summarizer:{summarizer}）. 데스크톱 Chrome을 업그레이드하거나 Kilo / Pollinations를 사용하세요.',
     chromeAiUnsupportedShort:
       '이 Chrome/기기에서는 Gemini를 쓸 수 없습니다（Prompt:{prompt} / Summarizer:{summarizer}）',
+    chromeAiDiskFull:
+      '디스크 공간이 부족해 Chrome이 기기 Gemini를 초기화할 수 없습니다（Chrome 프로필 드라이브에 약 22GB 이상 권장）. 공간을 비운 뒤 「감지 후 사용」을 다시 누르세요.',
+    chromeAiNeedVersion:
+      'Chrome 버전이 너무 낮습니다（{major}）. 기기 Gemini는 Chrome {min}+ 가 필요합니다.',
+    chromeAiApiMissingDetail:
+      '이 브라우저는 기기 Gemini API를 노출하지 않습니다（Chrome {major}, {min}+ Google Chrome 필요）. 공식 데스크톱 Chrome을 쓰고 확장 프로그램을 다시 로드하세요. chrome://on-device-internals 도 확인하세요.',
+    chromeAiSetupClickToStart:
+      'Lookon에서 열었습니다. 위의 「감지 후 사용」을 누르세요（클릭이 필요합니다）.',
+    chromeAiSetupTitle: '기기 Gemini',
+    chromeAiSetupDocTitle: 'Gemini 사용 설정 · Lookon',
+    chromeAiSetupSub:
+      'Chrome 내장 모델은 이 확장 페이지에서 다운로드해야 합니다. 아래를 눌러 시작하세요. 진행 상황은 Lookon AI 카드에 동기화됩니다.',
+    chromeAiSetupSubEmbed: '여기서 한 번 누르면 기기 다운로드가 시작되고, 진행 상황은 Lookon 카드에 동기화됩니다.',
+    chromeAiSetupClose: '완료 후 이 페이지 닫기',
+    chromeAiSetupIdle: '위 버튼으로 감지를 시작하세요. 구버전 Chrome이나 미지원 기기는 사용할 수 없다고 표시됩니다.',
+    chromeAiSetupHint: '사용 설정 후 Lookon 「AI 읽기」로 돌아가 Gemini를 선택하세요.',
+    chromeAiSetupPending: 'Lookon에서 열었습니다. 자동 감지 중…',
+    chromeAiSetupPendingEmbed: '아래 버튼으로 기기 감지/다운로드를 시작하세요',
+    chromeAiSetupEnabled: 'Gemini가 사용 설정되었습니다. 이 페이지를 닫고 Lookon 「AI 읽기」에서 Gemini를 선택하세요.',
+    chromeAiSetupEnabledEmbed: 'Gemini가 사용 설정되었습니다. Lookon에서 계속 질문할 수 있습니다.',
+    chromeAiSetupFail: '사용 설정 실패: {err}\nKilo / Pollinations를 쓰세요.',
+    chromeAiDownloadingLarge: '기기 모델 다운로드 중(용량이 큼 · 네트워크에 따라 다름)…',
     lanePickAfterEnable: '채널을 켠 뒤 모델을 선택하세요',
   },
   es: {
@@ -416,6 +517,8 @@ export const AUTH_UI_EXTRA = {
     chromeAiEnableTip: 'Pulsa «Detectar y activar». Los entornos no compatibles se marcan.',
     chromeAiUnsupportedTip:
       'Este Chrome/dispositivo no admite Gemini local. Actualiza o instala Chrome de escritorio, o usa Kilo / Pollinations.',
+    chromeAiRetryHint:
+      'La última comprobación falló. Si el modelo local ya está instalado, pulsa otra vez «Detectar y activar»; si no, actualiza Chrome o usa Kilo / Pollinations.',
     chromeAiNeedChrome: 'Gemini local solo funciona en Google Chrome. Descarga Chrome primero.',
     chromeAiGetChrome: 'Descargar Chrome',
     chromeAiInstallHint: 'Abre https://www.google.com/chrome/ para instalar Chrome',
@@ -425,6 +528,8 @@ export const AUTH_UI_EXTRA = {
     chromeAiNeedGesture:
       'Pulsa otra vez «Detectar y activar» en el panel lateral de Lookon para iniciar la descarga',
     chromeAiNeedGestureNote: 'Pulsa otra vez «Detectar y activar» para descargar Gemini',
+    chromeAiNeedGestureAuto:
+      'Descarga Gemini primero con «Detectar y activar» en el panel — se omitió la lectura automática',
     chromeAiReadyMsg: 'Gemini listo',
     chromeAiEnabledReady: 'Gemini activado (modelo listo)',
     chromeAiEnabled: 'Gemini activado',
@@ -432,6 +537,28 @@ export const AUTH_UI_EXTRA = {
       'Este Chrome/dispositivo no puede usar Gemini local (Prompt:{prompt} / Summarizer:{summarizer}). Actualiza Chrome de escritorio o usa Kilo / Pollinations.',
     chromeAiUnsupportedShort:
       'Este Chrome/dispositivo no puede usar Gemini (Prompt:{prompt} / Summarizer:{summarizer})',
+    chromeAiDiskFull:
+      'No hay espacio en disco para inicializar Gemini local (se recomienda ~22GB libres en la unidad del perfil de Chrome). Libera espacio y pulsa otra vez «Detectar y activar».',
+    chromeAiNeedVersion:
+      'Chrome es demasiado antiguo ({major}). Gemini local requiere Chrome {min}+.',
+    chromeAiApiMissingDetail:
+      'Este navegador no expone las APIs de Gemini local (Chrome {major}, se necesita {min}+ Google Chrome). Usa Chrome de escritorio oficial y recarga la extensión. Revisa chrome://on-device-internals.',
+    chromeAiSetupClickToStart:
+      'Abierto desde Lookon. Pulsa «Detectar y activar» arriba (se necesita un clic).',
+    chromeAiSetupTitle: 'Gemini local',
+    chromeAiSetupDocTitle: 'Activar Gemini · Lookon',
+    chromeAiSetupSub:
+      'Los modelos integrados de Chrome se descargan en esta página de la extensión. Pulsa abajo; el progreso vuelve a la tarjeta AI de Lookon.',
+    chromeAiSetupSubEmbed: 'Pulsa una vez aquí para iniciar la descarga local; el progreso se sincroniza con la tarjeta Lookon.',
+    chromeAiSetupClose: 'Cerrar esta página al terminar',
+    chromeAiSetupIdle: 'Pulsa el botón de arriba para detectar. Chrome antiguo o dispositivos no compatibles se marcarán.',
+    chromeAiSetupHint: 'Tras activar, vuelve a Lookon «Lectura AI» para elegir Gemini.',
+    chromeAiSetupPending: 'Abierto desde Lookon — detectando automáticamente…',
+    chromeAiSetupPendingEmbed: 'Pulsa el botón de abajo para detectar / descargar en el dispositivo',
+    chromeAiSetupEnabled: 'Gemini activado. Puedes cerrar esta página y elegir Gemini en Lookon «Lectura AI».',
+    chromeAiSetupEnabledEmbed: 'Gemini activado. Puedes seguir preguntando en Lookon.',
+    chromeAiSetupFail: 'Fallo al activar: {err}\nUsa Kilo / Pollinations.',
+    chromeAiDownloadingLarge: 'Descargando modelo local (grande; depende de la red)…',
     lanePickAfterEnable: 'Activa el canal antes de elegir un modelo',
   },
   ru: {
@@ -503,6 +630,8 @@ export const AUTH_UI_EXTRA = {
     chromeAiEnableTip: 'Нажмите «Проверить и включить». Несовместимые среды будут отмечены.',
     chromeAiUnsupportedTip:
       'Этот Chrome/устройство не поддерживает локальный Gemini. Обновите или установите Chrome, либо используйте Kilo / Pollinations.',
+    chromeAiRetryHint:
+      'Прошлая проверка не прошла. Если локальная модель уже установлена, снова нажмите «Проверить и включить»; иначе обновите Chrome или используйте Kilo / Pollinations.',
     chromeAiNeedChrome: 'Локальный Gemini только в Google Chrome. Сначала скачайте Chrome.',
     chromeAiGetChrome: 'Скачать Chrome',
     chromeAiInstallHint: 'Откройте https://www.google.com/chrome/ чтобы установить Chrome',
@@ -512,6 +641,8 @@ export const AUTH_UI_EXTRA = {
     chromeAiNeedGesture:
       'Снова нажмите «Проверить и включить» в боковой панели Lookon, чтобы начать загрузку',
     chromeAiNeedGestureNote: 'Снова нажмите «Проверить и включить», чтобы скачать Gemini',
+    chromeAiNeedGestureAuto:
+      'Сначала скачайте Gemini через «Проверить и включить» в боковой панели — авторазбор пропущен',
     chromeAiReadyMsg: 'Gemini готов',
     chromeAiEnabledReady: 'Gemini включён (модель готова)',
     chromeAiEnabled: 'Gemini включён',
@@ -519,6 +650,28 @@ export const AUTH_UI_EXTRA = {
       'Этот Chrome/устройство не поддерживает локальный Gemini (Prompt:{prompt} / Summarizer:{summarizer}). Обновите Chrome или используйте Kilo / Pollinations.',
     chromeAiUnsupportedShort:
       'Этот Chrome/устройство не поддерживает Gemini (Prompt:{prompt} / Summarizer:{summarizer})',
+    chromeAiDiskFull:
+      'Недостаточно места на диске: Chrome не может инициализировать локальный Gemini (желательно ~22 ГБ свободно на диске профиля Chrome). Освободите место и снова нажмите «Проверить и включить».',
+    chromeAiNeedVersion:
+      'Слишком старая версия Chrome ({major}). Для локального Gemini нужен Chrome {min}+.',
+    chromeAiApiMissingDetail:
+      'Браузер не предоставляет API локального Gemini (Chrome {major}, нужен {min}+ Google Chrome). Используйте официальный Chrome и перезагрузите расширение. Проверьте chrome://on-device-internals.',
+    chromeAiSetupClickToStart:
+      'Открыто из Lookon. Нажмите «Проверить и включить» выше (нужен клик).',
+    chromeAiSetupTitle: 'Локальный Gemini',
+    chromeAiSetupDocTitle: 'Включить Gemini · Lookon',
+    chromeAiSetupSub:
+      'Встроенные модели Chrome нужно скачать на этой странице расширения. Нажмите ниже; прогресс вернётся на карточку AI в Lookon.',
+    chromeAiSetupSubEmbed: 'Нажмите здесь один раз, чтобы начать локальную загрузку; прогресс синхронизируется с карточкой Lookon.',
+    chromeAiSetupClose: 'Закрыть страницу после завершения',
+    chromeAiSetupIdle: 'Нажмите кнопку выше для проверки. Старый Chrome или неподдерживаемые устройства будут отмечены.',
+    chromeAiSetupHint: 'После включения вернитесь в Lookon «AI-чтение» и выберите Gemini.',
+    chromeAiSetupPending: 'Открыто из Lookon — автоматическая проверка…',
+    chromeAiSetupPendingEmbed: 'Нажмите кнопку ниже, чтобы начать локальную проверку / загрузку',
+    chromeAiSetupEnabled: 'Gemini включён. Можно закрыть страницу и выбрать Gemini в Lookon «AI-чтение».',
+    chromeAiSetupEnabledEmbed: 'Gemini включён. Можно продолжать спрашивать в Lookon.',
+    chromeAiSetupFail: 'Не удалось включить: {err}\nИспользуйте Kilo / Pollinations.',
+    chromeAiDownloadingLarge: 'Загрузка локальной модели (большой файл; зависит от сети)…',
     lanePickAfterEnable: 'Сначала включите канал, затем выберите модель',
   },
   'zh-TW': {
@@ -589,6 +742,8 @@ export const AUTH_UI_EXTRA = {
     chromeAiEnableTip: '點下方「檢測並啟用」。舊版/裝置不支援會標明。',
     chromeAiUnsupportedTip:
       '此 Chrome/裝置不支援 Gemini 本機。請升級或安裝最新桌面版 Chrome，或改用 Kilo / 波利公共。',
+    chromeAiRetryHint:
+      '上次檢測未通過。若已安裝本機模型，請再點「檢測並啟用」；仍不行再升級 Chrome 或改用 Kilo / 波利公共。',
     chromeAiNeedChrome: '谷歌本機通道僅支援 Google Chrome。請先下載安裝 Chrome。',
     chromeAiGetChrome: '下載安裝 Chrome',
     chromeAiInstallHint: '請開啟 https://www.google.com/chrome/ 下載安裝 Chrome',
@@ -597,13 +752,34 @@ export const AUTH_UI_EXTRA = {
     chromeAiDownloadingShort: '下載中…',
     chromeAiNeedGesture: '請在過目側欄再點一次「檢測並啟用」以開始下載',
     chromeAiNeedGestureNote: '請再點一次「檢測並啟用」以開始下載 Gemini',
+    chromeAiNeedGestureAuto: 'Gemini 模型需先點側欄「檢測並啟用」完成下載，已跳過自動解讀',
     chromeAiReadyMsg: 'Gemini 已就緒，可直接使用',
     chromeAiEnabledReady: 'Gemini 已啟用（模型已就緒）',
     chromeAiEnabled: 'Gemini 已啟用',
     chromeAiUnsupportedDetail:
-      '目前 Chrome/裝置不支援 Gemini 本機（Prompt:{prompt} / Summarizer:{summarizer}）。請升級桌面版 Chrome，或改用 Kilo / 波利公共。',
+      '目前 Chrome/裝置不支援 Gemini 本機（Prompt:{prompt} / Summarizer:{summarizer}）。請升級桌面版 Chrome，或改用 Kilo / 波利公共。硬體約需 16GB 記憶體或 4GB+ 顯存，磁碟建議剩餘 22GB+；可開啟 chrome://on-device-internals 查看。',
     chromeAiUnsupportedShort:
       '目前 Chrome/裝置不支援 Gemini（Prompt:{prompt} / Summarizer:{summarizer}）',
+    chromeAiDiskFull:
+      '本機磁碟空間不足，Chrome 無法初始化 Gemini 本機模型（建議在 Chrome 使用者資料碟留出約 22GB 以上空閒）。清理空間後，再點「檢測並啟用」。也可開啟 chrome://on-device-internals 查看。',
+    chromeAiNeedVersion:
+      '目前 Chrome 版本過舊（{major}）。Gemini 本機需 Chrome {min}+，請升級後再試。',
+    chromeAiApiMissingDetail:
+      '目前瀏覽器未暴露 Gemini 本機介面（Chrome {major}，需 {min}+ 且為 Google Chrome）。請確認使用官方桌面版 Chrome、已重新載入擴充功能；企業原則也可能停用本機模型。可開啟 chrome://on-device-internals 檢查。',
+    chromeAiSetupClickToStart: '已從過目轉入。請點上方「檢測並啟用」（需點擊手勢才能下載/驗證本機模型）。',
+    chromeAiSetupTitle: 'Gemini（本機）',
+    chromeAiSetupDocTitle: '開通 Gemini · Lookon',
+    chromeAiSetupSub: 'Chrome 內建模型須在擴充功能頁下載。點下方開始；進度會同步回過目 AI 卡片。',
+    chromeAiSetupSubEmbed: '在此頁點一次即可開始本機下載；進度同步到過目卡片。',
+    chromeAiSetupClose: '完成後關閉此頁',
+    chromeAiSetupIdle: '點上方按鈕開始檢測。舊版 Chrome 或不支援的裝置會提示不可用。',
+    chromeAiSetupHint: '開通成功後，回到過目「AI 閱讀」即可選用 Gemini。',
+    chromeAiSetupPending: '已從過目轉入，正在自動檢測…',
+    chromeAiSetupPendingEmbed: '點下方按鈕開始本機檢測/下載',
+    chromeAiSetupEnabled: 'Gemini 已啟用。可關閉本頁，回到過目「AI 閱讀」選用 Gemini。',
+    chromeAiSetupEnabledEmbed: 'Gemini 已啟用。可繼續在過目提問。',
+    chromeAiSetupFail: '開通失敗：{err}\n可改用 Kilo / 波利公共。',
+    chromeAiDownloadingLarge: '正在下載本機模型（體積較大，視網路而定）…',
     lanePickAfterEnable: '通道未開通，開通後再選模型',
   },
 };

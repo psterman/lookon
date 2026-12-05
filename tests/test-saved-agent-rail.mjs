@@ -39,14 +39,43 @@ assert.match(panel, /Wrong pick must not wipe|keep previous connection intact/i)
 assert.match(panel, /customSourcesForFamily/);
 assert.match(panel, /Always sync custom locals for this family/);
 // pickNamedDirectory: acceptPickedSessionDir (content required); never clearHandle on reject.
+// showDirectoryPicker must run before any await (user activation).
 {
   const start = panel.indexOf('async function pickNamedDirectory');
   const end = panel.indexOf('async function importClaudeFiles', start);
   const body = start >= 0 && end > start ? panel.slice(start, end) : '';
   assert.match(body, /acceptPickedSessionDir/);
-  assert.match(body, /hasSessionFiles:\s*dirHasJsonlQuick/);
+  assert.match(body, /hasSessionFiles:\s*contentCheck/);
+  assert.match(body, /dirHasJsonlQuick/);
   assert.doesNotMatch(body, /await clearHandle\(\)/);
   assert.doesNotMatch(body, /!nameOk\s*&&\s*!contentOk/);
+  const pickerIdx = body.indexOf('showDirectoryPicker');
+  const loadPrevAwait = body.search(/await\s+loadPrev\s*\(/);
+  assert.ok(pickerIdx >= 0, 'pickNamedDirectory opens showDirectoryPicker');
+  assert.ok(
+    loadPrevAwait < 0 || loadPrevAwait > pickerIdx,
+    'must not await loadPrev before showDirectoryPicker',
+  );
+}
+// AppData DB sources: Hero Update never opens a chooser after awaits.
+assert.match(panel, /tryOpenManualImportPicker|isAppDataFilePickSource/);
+assert.match(panel, /File chooser dialog can only be shown with a user activation/);
+{
+  for (const name of [
+    'importCursorDirectoryFlow',
+    'importOpencodeDirectoryFlow',
+    'importOrcaDirectoryFlow',
+    'importMarvisDirectoryFlow',
+  ]) {
+    const start = panel.indexOf(`async function ${name}`);
+    const end = panel.indexOf('\nasync function ', start + 10);
+    const body = start >= 0 && end > start ? panel.slice(start, end) : '';
+    assert.match(body, /statusLocalReauth/, `${name} soft-reauth on Update`);
+    assert.match(body, /if\s*\(\s*forcePick\s*\)/, `${name} forcePick branch`);
+    // Non-forcePick path must not fall through to FilePickFlow after awaits.
+    const forcePickBlock = body.match(/if\s*\(\s*forcePick\s*\)\s*\{[\s\S]*?\n\s*\}/);
+    assert.ok(forcePickBlock, `${name} has forcePick early return`);
+  }
 }
 assert.match(html, /saved-sources-btn is-agent/);
 assert.match(html, /管理 AI|agentManageTitle|lblManageAiTitle/);
@@ -54,6 +83,9 @@ assert.match(bg, /LOCAL_TRUTH_PLATFORMS|isLocalTruthPlatformConnected|local_trut
 assert.match(bg, /createIfMissing:\s*!quiet/);
 assert.doesNotMatch(bg, /if\s*\(\s*!msg\.force\s*&&\s*\(await isLocalTruthPlatformConnected/);
 assert.match(panel, /Visit-driven rail|never preload every agent icon/i);
+assert.match(panel, /Do not seed icons from every saved session/);
+assert.doesNotMatch(panel, /Any saved session should surface its product icon/);
+assert.doesNotMatch(panel, /Video platforms always stay discoverable/);
 // Rail order must include newly added local/web families or their icons never paint.
 assert.match(
   panel,
@@ -62,7 +94,6 @@ assert.match(
 assert.match(panel, /'claude'/);
 assert.match(panel, /'qwen'/);
 assert.match(panel, /qwenProjectsPathHint[\s\S]*?return '%USERPROFILE%\\\\\.qwen\\\\projects'/);
-assert.match(panel, /Any saved session should surface its product icon/);
 // Claude dual-source: local JSONL + Session API (Codex/ChatGPT-style).
 assert.match(panel, /if \(family === 'claude'\) return 'claude'/);
 assert.match(panel, /webPlatformsForFamily[\s\S]*?'claude'/);
@@ -104,13 +135,20 @@ assert.match(panel, /claudeSyncBanner/);
 }
 assert.match(panel, /async function runQuietLocalJsonlSyncs[\s\S]*?maybeAutoSyncClaude/);
 // Update path isolates local failure then still runs Session API.
+// 「全部」iterates every rail agent (deferPaint) instead of only connected locals.
 {
   const start = panel.indexOf('async function syncAgentFamily');
   const end = panel.indexOf('async function onHeroSyncClick', start);
   const body = start >= 0 && end > start ? panel.slice(start, end) : '';
   assert.match(body, /try\s*\{[\s\S]*?syncSourceById[\s\S]*?\}\s*catch/);
   assert.match(body, /fam === 'claude'[\s\S]*?syncClaudeSessionApi/);
+  assert.match(body, /presentMemoryFamilies\(\)/);
+  assert.match(body, /deferPaint:\s*true/);
+  assert.match(body, /Catch open chat tabs for agents not yet on the rail/);
 }
+assert.match(panel, /Active agent → that family's local \+ network|every rail agent/);
+// Local session rows: keep「本机保存」badge, omit stacked「电脑版」bit text.
+assert.match(panel, /channelBit = sourceKind\(conv\) === 'local' \? '' : srcLab/);
 assert.match(panel, /markClaudeLocalNeedAuth|needsReauth:\s*true[\s\S]*?permission:\s*'denied'/);
 assert.match(panel, /function restoreLocalReauthStatusForCurrentRail/);
 assert.match(panel, /statusOwnerFamily/);
@@ -143,7 +181,10 @@ assert.doesNotMatch(panel, /status\(tr\('codexStatusNeedAuth'\)\)/);
   assert.match(i18nSaved, /agentLocalClaudeTitle/);
 }
 // Success uses chip only (no twin #savedStatus card); banner hides when sessions exist.
-assert.match(panel, /clearStatusIfMatches/);
+assert.match(panel, /clearStatusIfMatches|clearSavedStatusCard/);
+assert.match(panel, /clearSavedStatusCard/);
+assert.match(panel, /isImportProgressChipVisible|One card only/);
+assert.match(panel, /runLocalReauthForFamily|is-reauth/);
 assert.match(panel, /Chip only \(auto-hides\)|never twin with #savedStatus/);
 assert.match(panel, /hasClaudeSessions|forceShow/);
 assert.match(panel, /banner\.hidden = !onClaude \|\| chipBusy/);
@@ -245,7 +286,7 @@ assert.match(panel, /is-mono-ink/);
 assert.match(panel, /emptyMemoryDsh/);
 assert.match(panel, /function quoteMessageToLookon/);
 assert.match(panel, /function messageQuoteText/);
-assert.match(panel, /tr\('reviewQuote'\) \|\| '过目'/);
+assert.match(panel, /tr\('reviewQuote'\) \|\| '继续追问'/);
 assert.match(panel, /type:\s*'selection_ask'/);
 assert.match(panel, /draft:\s*true/);
 assert.match(panel, /preserveTranscript:\s*true/);
@@ -299,6 +340,7 @@ console.log('saved agent rail: ok');
     escapeHtml: String,
     fillTpl: (value) => value,
     formatCodexSyncAgo: () => '',
+    formatLastResultSummary: () => '',
     sourceNeedsHardReauth: (source) => source.needsReauth,
     sourcePath: () => '/sessions',
     LOCAL_CONNECT_RETIRED: new Set(),

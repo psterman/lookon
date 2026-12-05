@@ -12,7 +12,7 @@ import {
 export const MEMORY_SOURCES_KEY = 'lookon_memory_sources_v1';
 export const CODEX_SOURCE_LEGACY_KEY = 'lookon_memory_source_codex';
 
-/** Local types removed from the product (Trae: Chrome cannot unlock ModularData). */
+/** Local types removed from the product (no connect / import / branding). */
 export const RETIRED_SOURCE_TYPES = new Set(['trae']);
 
 /**
