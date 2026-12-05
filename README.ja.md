@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| バージョン | `0.11.38` · [Releases](https://github.com/psterman/lookon/releases) |
+| バージョン | `0.11.39` · [Releases](https://github.com/psterman/lookon/releases) |
 | インストール | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | プライバシー | https://www.onetone.app/lookon-privacy.html |
 | ライセンス | [Apache-2.0](./LICENSE) |

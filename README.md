@@ -1,4 +1,4 @@
-﻿# 过目 · Lookon
+# 过目 · Lookon
 
 <p align="center">
   <img src="docs/readme/cover.png" alt="过目 · 让灵感，值得被记住" width="880" />
@@ -50,7 +50,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | | |
 |---|---|
-| 版本 | `0.11.38`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
+| 版本 | `0.11.39`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
 | 仓库 | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | 关注 | [X @stolenothers](https://x.com/stolenothers) |
 | 安装 | [Chrome 应用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · [源码 ZIP](https://github.com/psterman/lookon/archive/refs/heads/main.zip) · Edge 可加载已解压扩展 |

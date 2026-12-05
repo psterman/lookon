@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 版本 | `0.11.38` · [Releases](https://github.com/psterman/lookon/releases) |
+| 版本 | `0.11.39` · [Releases](https://github.com/psterman/lookon/releases) |
 | 安裝 | [Chrome 應用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 隱私 | https://www.onetone.app/lookon-privacy.html |
 | 授權 | [Apache-2.0](./LICENSE) |

@@ -2,6 +2,22 @@
 
 格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本号与 `manifest.json` 对齐。
 
+## [0.11.39] — 2026-12-05
+
+### 修复
+
+- 侧栏记忆：Hero「更新」在异步后不再弹文件选择器（避免 Chrome「File chooser dialog can only be shown with a user activation」）；Cursor / OpenCode / Orca / Marvis 仅在连接／重新授权手势下打开选择器
+- Gemini 历史导入：收起进度条后不再被轮询强制弹出；连续零进度限流后停止自动重试，避免约 15 分钟循环
+
+### 增强
+
+- 记忆 Agent 轨：默认不堆满图标；按打开过的网页 AI 与已连接本机源展示
+- Gemini 限流等待时先整理其他 Agent；进度文案标明 Gemini
+
+### 维护
+
+- 版本 `0.11.39`（Chrome 商店包）
+
 ## [0.11.38] — 2026-12-04
 
 ### 新增 / 增强

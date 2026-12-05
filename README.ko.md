@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 버전 | `0.11.38` · [Releases](https://github.com/psterman/lookon/releases) |
+| 버전 | `0.11.39` · [Releases](https://github.com/psterman/lookon/releases) |
 | 설치 | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 개인정보 | https://www.onetone.app/lookon-privacy.html |
 | 라이선스 | [Apache-2.0](./LICENSE) |
