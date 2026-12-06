@@ -21,6 +21,10 @@ assert.match(src, /matrix-markdown/);
 assert.match(src, /\/mavis/);
 assert.match(bg, /\/mavis/);
 assert.match(bg, /executeScript\(\{ target: \{ tabId \}, files: FILES \}/);
+// After modules moved under src/, inject paths must stay extension-root relative.
+assert.match(bg, /const FILES = \[[\s\S]*?'src\/saved\/saved-core\.js'/);
+assert.match(bg, /'src\/saved\/saved-page\.js'/);
+assert.doesNotMatch(bg, /const FILES = \[[\s\S]*?'saved-core\.js'/);
 assert.ok(manifest.host_permissions.some((h) => h.includes('agent.minimax.cn')));
 
 const sandbox = { URL, globalThis: {} };

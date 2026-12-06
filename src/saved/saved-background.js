@@ -55,15 +55,16 @@ import './saved-import-cursor.js';
 import './saved-import-codebuddy.js';
 import './saved-import-qwen.js';
 
+// Paths are relative to the extension root (manifest), not this module.
 const FILES = [
-  'saved-core.js',
-  'saved-i18n.js',
-  'saved-kimi.js',
-  'saved-chatgpt.js',
-  'saved-gemini.js',
-  'saved-cn-chats.js',
-  'saved-web-extra.js',
-  'saved-page.js',
+  'src/saved/saved-core.js',
+  'src/saved/saved-i18n.js',
+  'src/saved/saved-kimi.js',
+  'src/saved/saved-chatgpt.js',
+  'src/saved/saved-gemini.js',
+  'src/saved/saved-cn-chats.js',
+  'src/saved/saved-web-extra.js',
+  'src/saved/saved-page.js',
 ];
 const scriptId = 'lookon-saved-kimi';
 const CONTRAST_SCRIPT_ID = 'lookon-chatgpt-contrast';

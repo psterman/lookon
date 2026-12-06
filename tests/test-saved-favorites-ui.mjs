@@ -35,6 +35,8 @@ assert.match(panel, /Bookmarks-only rail|never paint both/i);
 
 assert.match(panel, /paintTabs/);
 assert.match(panel, /presentPlatforms/);
+assert.match(panel, /Only agents that already have bookmarks/);
+assert.doesNotMatch(panel, /Always show web-adapter platforms/);
 assert.match(panel, /resolvePlatform/);
 assert.match(panel, /openExportPop/);
 assert.match(panel, /showSaveFilePicker/);

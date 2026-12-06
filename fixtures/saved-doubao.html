@@ -1,18 +1,46 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Local Doubao structure sample</title>
 <style>body{font:16px system-ui;max-width:720px;margin:30px auto;padding:16px}.inner-item-x,.message-container{padding:12px;border-bottom:1px solid #ddd}</style>
-<main class="message-list-S2Fv2S">
-  <!-- Live 2026-05+ wrappers -->
-  <div class="inner-item-user1" id="db-user-1">
-    <div class="bg-g-send-msg-bubble">豆包如何保存关键词 123？</div>
-  </div>
-  <div class="inner-item-ai1" id="db-answer-1">
-    <div class="flow-markdown-body"><p>Doubao keeps Hello WORLD 123 local.</p></div>
-  </div>
-  <div class="inner-item-user2" id="db-user-2">
-    <div class="bg-g-send-msg-bubble">第二轮：如何跳回？</div>
-  </div>
-  <div class="inner-item-ai2" id="db-answer-2">
-    <div class="flow-markdown-body"><p>Use the glowing rail to jump turns.</p></div>
+<main>
+  <div class="message-list-zLoNs1">
+    <div data-testid="message-list" class="v_list">
+      <!-- Live 2026-12+: union_message + data-message-role (no data-role on text) -->
+      <div class="w-full inner-item-BjaxFt" data-testid="union_message" id="db-user-1">
+        <div data-testid="message-block-container" class="w-full">
+          <div data-testid="send_message" data-message-role="user" class="sendMessage-UztjyE">
+            <div data-testid="message_content" data-message-id="db-user-msg-1">
+              <div class="container-qX9Csx md-box-root" data-testid="message_text_content">豆包如何保存关键词 123？</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="w-full inner-item-BjaxFt" data-testid="union_message" id="db-answer-1">
+        <div data-testid="message-block-container" data-reply-message="true" class="w-full">
+          <div data-testid="receive_message" data-message-role="assistant" class="receiveMessage-WfTEmI">
+            <div data-testid="message_content" data-message-id="db-answer-1">
+              <div class="container-qX9Csx md-box-root" data-testid="message_text_content"><p>Doubao keeps Hello WORLD 123 local.</p></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="w-full inner-item-BjaxFt" data-testid="union_message" id="db-user-2">
+        <div data-testid="message-block-container" class="w-full">
+          <div data-testid="send_message" data-message-role="user" class="sendMessage-UztjyE">
+            <div data-testid="message_content" data-message-id="db-user-msg-2">
+              <div class="container-qX9Csx md-box-root" data-testid="message_text_content">第二轮：如何跳回？</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="w-full inner-item-BjaxFt" data-testid="union_message" id="db-answer-2">
+        <div data-testid="message-block-container" data-reply-message="true" class="w-full">
+          <div data-testid="receive_message" data-message-role="assistant" class="receiveMessage-WfTEmI">
+            <div data-testid="message_content" data-message-id="db-answer-2">
+              <div class="container-qX9Csx md-box-root" data-testid="message_text_content"><p>Use the glowing rail to jump turns.</p></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </main>
 </html>

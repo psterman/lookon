@@ -407,6 +407,7 @@ const sheetSilent = document.getElementById('sheetSilent');
 const sheetPrivacyConfirm = document.getElementById('sheetPrivacyConfirm');
 const sheetPrivacyFallback = document.getElementById('sheetPrivacyFallback');
 const sheetNetOnboard = document.getElementById('sheetNetOnboard');
+const sheetVidAuth = document.getElementById('sheetVidAuth');
 const sheetFabOnboard = document.getElementById('sheetFabOnboard');
 const sheetWelcome = document.getElementById('sheetWelcome');
 /** @type {object|null} privacy state for the in-flight ask() */
@@ -414,31 +415,205 @@ let activeRequestPrivacy = null;
 /** Last successfully used provider — detects local→cloud switches. */
 let prevPrivacyProviderId = '';
 const FAB_ONBOARD_KEY = 'lookon_fab_onboarded';
-/** 引导卡：悬浮球 / AI目录 分两屏轮播（无标签页）。 */
+/** After fab onboard: entry tip → inside saved → done. */
+const SAVED_COACH_KEY = 'lookon_saved_coach_v1';
+/** @type {null | { platform: string, onGranted: () => void, ensureSite: () => Promise<boolean> }} */
+let pendingVidAuth = null;
+
+/** 中国区（简/繁）标签偏向 B 站 / 豆包；其余 YouTube / ChatGPT。 */
+function preferCnExperience() {
+  const lang = getUiLang();
+  return lang === 'zh' || lang === 'zh-TW';
+}
+
+async function getSavedCoachStage() {
+  try {
+    const data = await chrome.storage.local.get(SAVED_COACH_KEY);
+    return String(data[SAVED_COACH_KEY] || '');
+  } catch {
+    return '';
+  }
+}
+
+async function setSavedCoachStage(stage) {
+  const next = String(stage || '');
+  try {
+    if (!next) await chrome.storage.local.remove(SAVED_COACH_KEY);
+    else await chrome.storage.local.set({ [SAVED_COACH_KEY]: next });
+  } catch {
+    /* ignore */
+  }
+  paintSavedEntryCoach();
+  paintHomeGuide();
+}
+
+function paintSavedEntryCoach() {
+  const tip = document.getElementById('savedEntryCoach');
+  const text = document.getElementById('savedEntryCoachText');
+  const btn = document.getElementById('btnSaved');
+  if (!tip) return;
+  getSavedCoachStage().then((stage) => {
+    const show = stage === 'entry';
+    tip.hidden = !show;
+    if (show) {
+      const kicker = tip.querySelector('.ask-coach-kicker');
+      const sub = tip.querySelector('.ask-coach-sub');
+      if (kicker) {
+        kicker.setAttribute('data-i18n', 'savedEntryCoachKicker');
+        kicker.textContent = t('savedEntryCoachKicker');
+      }
+      if (text) {
+        text.setAttribute('data-i18n', 'savedEntryCoachTip');
+        text.textContent = t('savedEntryCoachTip');
+      }
+      if (sub) {
+        sub.setAttribute('data-i18n', 'savedEntryCoachSub');
+        sub.textContent = t('savedEntryCoachSub');
+      }
+    }
+    if (btn) btn.classList.toggle('is-coach', show);
+  });
+}
+
+async function offerSavedEntryCoach() {
+  const stage = await getSavedCoachStage();
+  if (stage === 'done' || stage === 'inside') return;
+  await setSavedCoachStage('entry');
+}
+
+/** After fab onboard: stay on chat and coach the memory entry + try-site tip. */
+async function offerChatHomeCoach() {
+  ensureChatViewForAsk();
+  await offerSavedEntryCoach();
+  paintHomeGuide();
+}
+
+/** Module-level so fab onboard handlers can call it (not trapped in later try{}). */
+async function finishFabOnboard(enable) {
+  await markFabOnboardDone();
+  if (sheetFabOnboard) closeSheet(sheetFabOnboard);
+  if (enable) {
+    pageFabOn = true;
+    const chk = document.getElementById('chkPageFab');
+    if (chk) chk.checked = true;
+    try {
+      await send('page_fab_pref', { enable: true });
+      toast(t('pageFabOn'));
+    } catch (e) {
+      note(String((e && e.message) || e), 'err');
+    }
+    try {
+      paintFollowPrefs();
+    } catch {
+      /* prefs may not be ready yet during early boot */
+    }
+  }
+  // Stay on the dialog: tip card → memory icon; center tip → try AI web fab.
+  await offerChatHomeCoach();
+}
+
+/**
+ * 通道开通/跳过后的弹窗引导（不在侧栏内展示）：
+ * 1 悬浮球（开通）→ 2 侧栏同步（动画）→ 3 视频目录（动画）。
+ * 点「下一步」才切屏；「开启悬浮球」只出现在第 1 步。
+ */
 function bootFabOnboardDemo() {
   const root = document.getElementById('fabOnboardDemo');
   if (!root) return;
   const views = Array.from(root.querySelectorAll('[data-fab-demo-view]'));
-  const rails = Array.from(root.querySelectorAll('[data-fab-rail]'));
   const pages = Array.from(root.querySelectorAll('[data-fab-page]'));
-  const peek = root.querySelector('[data-fab-catalog-peek]');
-  const peekQ = root.querySelector('[data-fab-peek-q]');
-  const peekA = root.querySelector('[data-fab-peek-a]');
-  const cursor = root.querySelector('[data-fab-catalog-cursor]');
-  const stage = root.querySelector('.fab-catalog-stage');
+  const siteTags = document.getElementById('fabOnboardSiteTags');
+  const syncChips = document.getElementById('fabOnboardSyncChips');
+  const syncList = document.getElementById('fabOnboardSyncList');
+  const syncDots = document.getElementById('fabOnboardSyncDots');
+  const syncDemo = root.querySelector('.fab-sync-demo');
+  const aiAgentEl = root.querySelector('[data-fab-ai-agent]');
+  const aiQText = root.querySelector('[data-fab-ai-qtext]');
+  const aiAEl = root.querySelector('[data-fab-ai-a]');
+  const aiUrlEl = root.querySelector('[data-fab-ai-url]');
+  const syncAgentHd = root.querySelector('[data-fab-sync-agent]');
+  const videoLines = root.querySelectorAll('[data-fab-video-lines] .home-video-line');
+  const videoLineTexts = root.querySelectorAll('[data-fab-video-line]');
+  const videoCap = root.querySelector('[data-fab-video-cap]');
+  const videoProg = root.querySelector('[data-fab-video-prog]');
+  const videoSiteEl = root.querySelector('[data-fab-video-site]');
+  const videoClockEl = root.querySelector('[data-fab-video-clock]');
+  const videoTry = document.getElementById('fabOnboardVideoTry');
+  const videoRail = document.getElementById('fabOnboardVideoRail');
+  const videoPeek = document.getElementById('fabOnboardVideoPeek');
+  const videoPeekT = root.querySelector('[data-fab-video-peek-t]');
+  const videoPeekLine = root.querySelector('[data-fab-video-peek-line]');
   const hd = document.getElementById('fabOnboardHd');
-  const note = document.getElementById('fabOnboardNote');
-  if (views.length < 2 || !rails.length) return;
+  const noteEl = document.getElementById('fabOnboardNote');
+  const foot = document.getElementById('fabOnboardFoot');
+  const laterBtn = document.getElementById('btnFabOnboardLater');
+  const primaryBtn = document.getElementById('btnFabOnboardPrimary');
+  const pfabRoot = document.getElementById('fabOnboardPfab');
+  const pfabUnit = pfabRoot?.querySelector('[data-fab-onboard-unit]');
+  const pfabMenu = pfabRoot?.querySelector('[data-fab-onboard-menu]');
+  const pfabBall = pfabRoot?.querySelector('.pfab-ball');
+  const pfabCursor = pfabRoot?.querySelector('[data-fab-onboard-cursor]');
+  const pfabEdgeL = pfabRoot?.querySelector('[data-fab-onboard-edge="left"]');
+  const pfabEdgeR = pfabRoot?.querySelector('[data-fab-onboard-edge="right"]');
+  if (views.length < 2) return;
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+  /** 三屏独立：悬浮球 → 侧栏 → 视频目录 */
+  const ORDER = ['commands', 'sidebar', 'video'];
   let timers = [];
-  let turn = 1;
+  let videoTurn = 0;
+  let siteTurn = 0;
+  let syncAgent = 0;
+  let syncTurn = 0;
+  let stepIndex = 0;
+  let enabledFab = false;
   let activeKey = 'commands';
-  const peekSamples = () => [
-    { q: t('catalogSampleQ1'), a: t('catalogSampleA1') },
-    { q: t('catalogSampleQ2'), a: t('catalogSampleA2') },
-    { q: t('catalogSampleQ1'), a: t('catalogSampleA2') },
-    { q: t('catalogSampleQ2'), a: t('catalogSampleA1') },
+  const COPY = {
+    commands: { title: 'fabOnboardTitle', hint: 'fabOnboardHint' },
+    sidebar: { title: 'fabOnboardSidebarTitle', hint: 'fabOnboardSidebarHint' },
+    video: { title: 'fabOnboardVideoTitle', hint: 'fabOnboardVideoHint' },
+  };
+  const SITE_PACKS = () => [
+    {
+      id: 'Bilibili',
+      lines: [t('fabVidLineBili1'), t('fabVidLineBili2'), t('fabVidLineBili3')],
+      times: ['00:12', '01:05', '02:40'],
+    },
+    {
+      id: 'YouTube',
+      lines: [t('fabVidLineYt1'), t('fabVidLineYt2'), t('fabVidLineYt3')],
+      times: ['00:08', '00:55', '02:10'],
+    },
+    {
+      id: 'TED',
+      lines: [t('fabVidLineTed1'), t('fabVidLineTed2'), t('fabVidLineTed3')],
+      times: ['00:20', '01:30', '03:05'],
+    },
+    {
+      id: 'Khan',
+      lines: [t('fabVidLineKhan1'), t('fabVidLineKhan2'), t('fabVidLineKhan3')],
+      times: ['00:15', '01:12', '02:48'],
+    },
   ];
+  /** 每个 AI 站一个会话；右侧目录只列该会话内的多轮片段（不混站）。 */
+  const SYNC_CHATS = () => {
+    const agents = syncLabels();
+    const hosts = syncHosts();
+    const favs = syncFavColors();
+    return agents.map((name, i) => ({
+      agent: name,
+      host: hosts[i] || hosts[0],
+      fav: favs[i] || favs[0],
+      turns: [0, 1, 2].map((n) => ({
+        title: t('fabOnboardSyncSample', { n: n + 1 }) || `对话片段 ${n + 1}`,
+        q:
+          t(`fabOnboardSyncQ${(n % 2) + 1}`) ||
+          (n % 2 ? '帮我总结这段回复' : '这段对话在讲什么？'),
+        a:
+          t(`fabOnboardSyncA${(n % 2) + 1}`) ||
+          (n % 2 ? '三点结论已写入目录，可点行跳转。' : '先看目录标题，再点行内跳转到对应消息。'),
+      })),
+    }));
+  };
 
   function clearTimers() {
     timers.forEach((id) => clearTimeout(id));
@@ -448,24 +623,302 @@ function bootFabOnboardDemo() {
     timers.push(setTimeout(fn, ms));
   }
   function paintSheetCopy(key) {
-    const titleKey = key === 'catalog' ? 'fabOnboardCatalogTitle' : 'fabOnboardTitle';
-    const hintKey = key === 'catalog' ? 'fabOnboardCatalogHint' : 'fabOnboardHint';
+    const pack = COPY[key] || COPY.commands;
     if (hd) {
-      hd.setAttribute('data-i18n', titleKey);
-      hd.textContent = t(titleKey);
+      hd.setAttribute('data-i18n', pack.title);
+      hd.textContent = t(pack.title);
     }
-    if (note) {
-      note.setAttribute('data-i18n', hintKey);
-      note.innerHTML = t(hintKey);
+    if (noteEl) {
+      noteEl.setAttribute('data-i18n', pack.hint);
+      noteEl.innerHTML = t(pack.hint);
     }
   }
-  function resetCatalogPeek() {
-    if (peek) peek.classList.remove('is-on');
-    if (cursor) {
-      cursor.classList.remove('is-on');
-      cursor.style.top = '';
-      cursor.style.right = '';
+  function paintPrimaryBtn() {
+    if (!primaryBtn) return;
+    const key = ORDER[stepIndex] || 'commands';
+    if (key === 'commands') {
+      primaryBtn.setAttribute('data-i18n', 'fabOnboardEnable');
+      primaryBtn.textContent = t('fabOnboardEnable');
+    } else if (stepIndex >= ORDER.length - 1) {
+      primaryBtn.setAttribute('data-i18n', 'fabOnboardDone');
+      primaryBtn.textContent = t('fabOnboardDone');
+    } else {
+      primaryBtn.setAttribute('data-i18n', 'fabOnboardNext');
+      primaryBtn.textContent = t('fabOnboardNext');
     }
+    if (foot) foot.hidden = key !== 'commands';
+    // 首步：主按钮开启悬浮球；次按钮「下一步」跳过开启但仍继续看后续演示
+    if (laterBtn) {
+      laterBtn.hidden = key !== 'commands';
+      if (key === 'commands') {
+        laterBtn.setAttribute('data-i18n', 'fabOnboardNext');
+        laterBtn.textContent = t('fabOnboardNext');
+      }
+    }
+  }
+  function siteOrder() {
+    const packs = SITE_PACKS();
+    if (preferCnExperience()) return packs;
+    // 海外用户：YouTube 优先
+    const yt = packs.find((p) => p.id === 'YouTube');
+    const rest = packs.filter((p) => p.id !== 'YouTube');
+    return yt ? [yt, ...rest] : packs;
+  }
+  function siteTagLabel(id) {
+    if (id === 'Bilibili' && preferCnExperience()) return 'B站';
+    return id;
+  }
+  function siteTagIconSvg(id) {
+    const common =
+      'xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"';
+    if (id === 'Bilibili') {
+      return `<svg ${common}><rect x="3" y="6" width="18" height="13" rx="3" fill="#FB7299"/><path d="M8 4.5 10 6.5M16 4.5 14 6.5" stroke="#FB7299" stroke-width="1.8" stroke-linecap="round"/><circle cx="9.2" cy="12.2" r="1.35" fill="#fff"/><circle cx="14.8" cy="12.2" r="1.35" fill="#fff"/></svg>`;
+    }
+    if (id === 'YouTube') {
+      return `<svg ${common}><rect x="2" y="5" width="20" height="14" rx="4" fill="#FF0033"/><path d="M10 9.2v5.6l5-2.8-5-2.8Z" fill="#fff"/></svg>`;
+    }
+    if (id === 'TED') {
+      return `<svg ${common}><rect x="2" y="5" width="20" height="14" rx="3" fill="#E62B1E"/><text x="12" y="15.2" text-anchor="middle" font-size="8" font-weight="800" font-family="Arial,sans-serif" fill="#fff">TED</text></svg>`;
+    }
+    if (id === 'Khan') {
+      return `<svg ${common}><circle cx="12" cy="12" r="10" fill="#14BF96"/><path d="M8.2 15.5V8.5h2.1c1.7 0 2.7.8 2.7 2.1 0 .9-.5 1.6-1.3 1.9l1.8 3h-1.7l-1.6-2.8H9.8v2.8H8.2Zm1.6-4.1h.5c.7 0 1.1-.3 1.1-.9s-.4-.9-1.1-.9h-.5v1.8Z" fill="#fff"/></svg>`;
+    }
+    return '';
+  }
+  function paintSiteTags(activeId) {
+    if (!siteTags) return;
+    const packs = siteOrder();
+    siteTags.replaceChildren();
+    packs.forEach((pack) => {
+      const el = document.createElement('span');
+      el.className = 'fab-sites-tag' + (pack.id === activeId ? ' is-hot' : '');
+      el.innerHTML = `${siteTagIconSvg(pack.id)}<span></span>`;
+      const label = el.querySelector('span');
+      if (label) label.textContent = siteTagLabel(pack.id);
+      siteTags.append(el);
+    });
+  }
+  function paintVideoTryTip() {
+    if (!videoTry) return;
+    const cn = preferCnExperience();
+    const bili =
+      'https://www.bilibili.com/video/BV1GJ411x7h7';
+    const yt = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
+    const primary = cn
+      ? `<a href="${bili}" target="_blank" rel="noopener">B 站示例</a>`
+      : `<a href="${yt}" target="_blank" rel="noopener">YouTube 示例</a>`;
+    const secondary = cn
+      ? `<a href="${yt}" target="_blank" rel="noopener">YouTube 示例</a>`
+      : `<a href="${bili}" target="_blank" rel="noopener">B 站示例</a>`;
+    videoTry.innerHTML =
+      t('fabOnboardVideoTryHtml', { primary, secondary }) ||
+      `演示到此即可。打开 ${primary} 或 ${secondary}（需有字幕）即可看到真实效果。`;
+  }
+  function syncLabels() {
+    return preferCnExperience()
+      ? ['豆包', 'Kimi', 'DeepSeek', '元宝']
+      : ['ChatGPT', 'Claude', 'Gemini', 'Kimi'];
+  }
+  function syncHosts() {
+    return preferCnExperience()
+      ? ['www.doubao.com', 'kimi.moonshot.cn', 'chat.deepseek.com', 'yuanbao.tencent.com']
+      : ['chatgpt.com', 'claude.ai', 'gemini.google.com', 'www.kimi.com'];
+  }
+  function syncFavColors() {
+    return preferCnExperience()
+      ? ['#4e6ef2', '#6366f1', '#4d6bfe', '#07c160']
+      : ['#10a37f', '#d97757', '#8ab4f8', '#6366f1'];
+  }
+  function paintSyncTabs(agentIdx) {
+    if (!syncChips) return;
+    const chats = SYNC_CHATS();
+    syncChips.replaceChildren();
+    chats.forEach((chat, i) => {
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.className = 'fab-ai-tab' + (i === agentIdx ? ' is-on' : '');
+      tab.style.setProperty('--fab-fav', chat.fav);
+      tab.tabIndex = -1;
+      tab.innerHTML =
+        `<span class="fab-ai-tab-fav" aria-hidden="true"></span>` +
+        `<span class="fab-ai-tab-label"></span>` +
+        `<span class="fab-ai-tab-x" aria-hidden="true">×</span>`;
+      const label = tab.querySelector('.fab-ai-tab-label');
+      if (label) label.textContent = chat.agent;
+      syncChips.append(tab);
+    });
+  }
+  function paintSyncCatalog(agentIdx, turnIdx) {
+    const chats = SYNC_CHATS();
+    const chat = chats[((agentIdx % chats.length) + chats.length) % chats.length] || chats[0];
+    if (!chat) return;
+    const turns = chat.turns || [];
+    const activeTurn = ((turnIdx % turns.length) + turns.length) % turns.length;
+    if (syncAgentHd) syncAgentHd.textContent = chat.agent;
+    if (aiUrlEl) aiUrlEl.textContent = chat.host;
+    if (syncDots) {
+      syncDots.replaceChildren();
+      turns.forEach((_, i) => {
+        const dot = document.createElement('i');
+        if (i === activeTurn) dot.className = 'is-on';
+        syncDots.append(dot);
+      });
+    }
+    if (syncList) {
+      syncList.replaceChildren();
+      turns.forEach((turn, i) => {
+        const row = document.createElement('div');
+        row.className = 'fab-sync-row' + (i === activeTurn ? ' is-on' : '');
+        // 同一会话：只列本轮标题，不把其它 AI 站名混进目录
+        row.innerHTML = `<em>${chat.agent}</em>`;
+        row.append(document.createTextNode(turn.title));
+        syncList.append(row);
+      });
+    }
+    const cur = turns[activeTurn] || turns[0];
+    if (cur) {
+      if (aiAgentEl) aiAgentEl.textContent = chat.agent;
+      if (aiQText) aiQText.textContent = cur.q;
+      if (aiAEl) aiAEl.textContent = cur.a;
+    }
+  }
+  function focusSyncTurn(agentIdx, turnIdx = 0) {
+    const chats = SYNC_CHATS();
+    if (!chats.length) return;
+    syncAgent = ((agentIdx % chats.length) + chats.length) % chats.length;
+    const turns = chats[syncAgent].turns || [];
+    syncTurn = turns.length
+      ? ((turnIdx % turns.length) + turns.length) % turns.length
+      : 0;
+    paintSyncTabs(syncAgent);
+    paintSyncCatalog(syncAgent, syncTurn);
+  }
+  function focusVideoTurn(i, siteIdx) {
+    const packs = siteOrder();
+    const pack = packs[((siteIdx % packs.length) + packs.length) % packs.length] || packs[0];
+    if (!pack || !videoLines.length) return;
+    videoTurn = ((i % pack.lines.length) + pack.lines.length) % pack.lines.length;
+    videoLines.forEach((el, n) => el.classList.toggle('is-on', n === videoTurn));
+    videoLineTexts.forEach((el) => {
+      const idx = Number(el.getAttribute('data-fab-video-line'));
+      if (Number.isFinite(idx) && pack.lines[idx]) el.textContent = pack.lines[idx];
+    });
+    // update times on catalog rows
+    videoLines.forEach((el, n) => {
+      const timeEl = el.querySelector('time');
+      if (timeEl && pack.times[n]) timeEl.textContent = pack.times[n];
+    });
+    if (videoCap) videoCap.textContent = pack.lines[videoTurn] || pack.lines[0];
+    if (videoProg) videoProg.style.width = `${18 + videoTurn * 28}%`;
+    if (videoSiteEl) videoSiteEl.textContent = pack.id;
+    if (videoClockEl) videoClockEl.textContent = pack.times[videoTurn] || pack.times[0];
+    // 页内虚拟目录：右侧光条 + 悬停预览卡
+    if (videoRail) {
+      const ticks = Array.from(videoRail.querySelectorAll('i'));
+      ticks.forEach((tick, n) => {
+        tick.classList.toggle('is-on', n === videoTurn);
+        tick.classList.toggle('is-ready', n !== videoTurn && n < pack.lines.length);
+      });
+    }
+    if (videoPeek) {
+      videoPeek.classList.add('is-on');
+      if (videoPeekT) videoPeekT.textContent = pack.times[videoTurn] || pack.times[0] || '';
+      if (videoPeekLine) videoPeekLine.textContent = pack.lines[videoTurn] || pack.lines[0] || '';
+    }
+    paintSiteTags(pack.id);
+  }
+  function setPfabEdge(side) {
+    if (pfabEdgeL) pfabEdgeL.classList.toggle('is-on', side === 'left');
+    if (pfabEdgeR) pfabEdgeR.classList.toggle('is-on', side === 'right');
+  }
+  function resetPfab() {
+    if (!pfabUnit || !pfabMenu || !pfabBall || !pfabCursor) return;
+    pfabMenu.classList.remove('is-on');
+    pfabBall.classList.remove('is-press', 'is-hold');
+    pfabUnit.classList.remove('is-left', 'is-drag');
+    pfabUnit.style.left = '';
+    pfabUnit.style.right = '';
+    pfabUnit.style.top = '';
+    pfabUnit.style.bottom = '';
+    pfabCursor.classList.remove('is-on', 'is-click');
+    setPfabEdge('right');
+  }
+  function runCommandsCycle() {
+    resetPfab();
+    if (!pfabUnit || !pfabMenu || !pfabBall || !pfabCursor || reduce.matches) {
+      if (pfabMenu) pfabMenu.classList.add('is-on');
+      return;
+    }
+    pfabCursor.classList.add('is-on');
+    pfabCursor.style.left = '72%';
+    pfabCursor.style.top = '78%';
+    later(400, () => {
+      pfabMenu.classList.add('is-on');
+      pfabCursor.style.left = '78%';
+      pfabCursor.style.top = '42%';
+    });
+    later(1400, () => {
+      pfabMenu.classList.remove('is-on');
+      pfabBall.classList.add('is-hold');
+      pfabCursor.classList.add('is-click');
+    });
+    later(1900, () => {
+      pfabBall.classList.remove('is-hold');
+      pfabCursor.classList.remove('is-click');
+      pfabUnit.classList.add('is-drag');
+      pfabUnit.style.right = '42%';
+      pfabCursor.style.left = '48%';
+      pfabCursor.style.top = '70%';
+    });
+    later(2600, () => {
+      pfabUnit.classList.remove('is-drag');
+      pfabUnit.style.right = '';
+      pfabUnit.classList.add('is-left');
+      setPfabEdge('left');
+      pfabCursor.style.left = '18%';
+      pfabCursor.style.top = '78%';
+    });
+    later(3200, () => {
+      pfabMenu.classList.add('is-on');
+    });
+    later(4200, () => {
+      pfabUnit.classList.remove('is-left');
+      setPfabEdge('right');
+      runCommandsCycle();
+    });
+  }
+  function runVideoCycle() {
+    paintVideoTryTip();
+    const packs = siteOrder();
+    siteTurn = siteTurn % packs.length;
+    focusVideoTurn(0, siteTurn);
+    if (reduce.matches) return;
+    // 同一站点内推进字幕，再切到下一站点（B站/YT/TED/Khan 各有对应字幕）
+    later(850, () => focusVideoTurn(1, siteTurn));
+    later(1700, () => focusVideoTurn(2, siteTurn));
+    later(2550, () => {
+      siteTurn = (siteTurn + 1) % packs.length;
+      focusVideoTurn(0, siteTurn);
+    });
+    later(3400, () => runVideoCycle());
+  }
+  function runSidebarCycle() {
+    const chats = SYNC_CHATS();
+    if (!chats.length) return;
+    focusSyncTurn(syncAgent, 0);
+    if (syncDemo) {
+      syncDemo.classList.remove('is-live');
+      void syncDemo.offsetWidth;
+      syncDemo.classList.add('is-live');
+    }
+    if (reduce.matches) return;
+    // 同一 AI 会话内推进目录高亮，再切下一浏览器标签
+    later(750, () => focusSyncTurn(syncAgent, 1));
+    later(1500, () => focusSyncTurn(syncAgent, 2));
+    later(2400, () => {
+      syncAgent = (syncAgent + 1) % chats.length;
+      runSidebarCycle();
+    });
   }
   function showView(key) {
     activeKey = key;
@@ -476,95 +929,62 @@ function bootFabOnboardDemo() {
       dot.classList.toggle('is-on', dot.dataset.fabPage === key);
     });
     paintSheetCopy(key);
-    if (key !== 'catalog') resetCatalogPeek();
-  }
-  function placeCursorOnRail(i) {
-    if (!cursor || !stage || !rails[i]) return;
-    const sr = stage.getBoundingClientRect();
-    const rr = rails[i].getBoundingClientRect();
-    const top = rr.top - sr.top + rr.height / 2 - 2;
-    const right = Math.max(2, sr.right - rr.right + 10);
-    cursor.style.top = `${Math.round(top)}px`;
-    cursor.style.right = `${Math.round(right)}px`;
-    cursor.classList.add('is-on');
-  }
-  function paintPeek(i) {
-    const samples = peekSamples();
-    const s = samples[((i % samples.length) + samples.length) % samples.length];
-    if (peekQ) peekQ.textContent = s.q;
-    if (peekA) peekA.textContent = s.a;
-    if (peek) peek.classList.add('is-on');
-  }
-  function focusTurn(i, opts = {}) {
-    turn = ((i % rails.length) + rails.length) % rails.length;
-    rails.forEach((dot, n) => {
-      dot.classList.toggle('is-on', n === turn);
-      dot.classList.toggle('is-ready', n !== turn && n < turn);
-    });
-    if (opts.withPeek) {
-      placeCursorOnRail(turn);
-      paintPeek(turn);
+    paintPrimaryBtn();
+    clearTimers();
+    if (key === 'commands') runCommandsCycle();
+    else if (key === 'video') runVideoCycle();
+    else if (key === 'sidebar') {
+      syncAgent = 0;
+      syncTurn = 0;
+      runSidebarCycle();
     }
   }
-  function runCatalogCycle(done) {
-    // 鼠标悬停目录轨 → 展开 Agent 回复预览窗，并切换条目。
-    resetCatalogPeek();
-    focusTurn(0);
-    later(280, () => {
-      focusTurn(0, { withPeek: true });
-    });
-    later(1100, () => focusTurn(1, { withPeek: true }));
-    later(2000, () => focusTurn(2, { withPeek: true }));
-    later(2900, () => focusTurn(3, { withPeek: true }));
-    later(3800, () => {
-      focusTurn(1, { withPeek: true });
-      if (typeof done === 'function') done();
-    });
+  function goToStep(i) {
+    stepIndex = Math.max(0, Math.min(ORDER.length - 1, i));
+    showView(ORDER[stepIndex]);
   }
-  function loop() {
-    clearTimers();
-    // 画面 1：悬浮球常用命令
-    showView('commands');
-    if (reduce.matches) {
-      focusTurn(1, { withPeek: true });
+  function goNext() {
+    if (stepIndex >= ORDER.length - 1) {
+      finishFabOnboard(enabledFab);
       return;
     }
-    later(2800, () => {
-      // 画面 2：AI 对话目录轨 + 悬停预览
-      showView('catalog');
-      runCatalogCycle(() => {
-        later(700, loop);
-      });
-    });
+    goToStep(stepIndex + 1);
+  }
+  function onPrimary() {
+    const key = ORDER[stepIndex] || 'commands';
+    if (key === 'commands') {
+      enabledFab = true;
+      goNext();
+      return;
+    }
+    goNext();
   }
   function stop() {
     clearTimers();
-    resetCatalogPeek();
+    resetPfab();
   }
   function start() {
-    stop();
-    loop();
+    enabledFab = false;
+    goToStep(0);
   }
   pages.forEach((dot) => {
     dot.addEventListener('click', () => {
       const key = dot.dataset.fabPage;
-      if (!key || key === activeKey) return;
-      clearTimers();
-      showView(key);
-      if (reduce.matches) {
-        if (key === 'catalog') focusTurn(1, { withPeek: true });
-        return;
-      }
-      if (key === 'catalog') {
-        runCatalogCycle(() => later(700, loop));
-      } else {
-        later(2800, () => {
-          showView('catalog');
-          runCatalogCycle(() => later(700, loop));
-        });
-      }
+      const idx = ORDER.indexOf(key);
+      if (idx < 0 || key === activeKey) return;
+      goToStep(idx);
     });
   });
+  if (primaryBtn) {
+    primaryBtn.onclick = () => onPrimary();
+  }
+  if (laterBtn) {
+    // 不开启悬浮球，但仍进入侧栏/视频演示，避免用户只能关掉重走
+    laterBtn.onclick = () => {
+      enabledFab = false;
+      goNext();
+    };
+  }
   const mo = new MutationObserver(() => {
     if (sheetFabOnboard && !sheetFabOnboard.hidden) start();
     else stop();
@@ -573,8 +993,50 @@ function bootFabOnboardDemo() {
     mo.observe(sheetFabOnboard, { attributes: true, attributeFilter: ['hidden'] });
     if (!sheetFabOnboard.hidden) start();
   }
+  bootFabOnboardDemo.goNext = goNext;
+  bootFabOnboardDemo.getStep = () => ORDER[stepIndex];
+  bootFabOnboardDemo.wasEnabled = () => !!enabledFab;
 }
 bootFabOnboardDemo();
+
+/** Empty chat center tip: visit Doubao (CN) / Gemini (intl) to try the page fab. */
+function paintHomeGuide() {
+  const tip = document.getElementById('homeTryTip');
+  if (!tip) return;
+  const hasMsgs = !!(logEl && logEl.querySelector('.msg-wrap'));
+  getSavedCoachStage().then((stage) => {
+    const show = stage === 'entry' && !hasMsgs;
+    tip.hidden = !show;
+    if (!show) return;
+    const title = tip.querySelector('.home-try-title');
+    const lead = tip.querySelector('.home-try-lead');
+    const btn = tip.querySelector('#homeTrySiteBtn');
+    const lab = tip.querySelector('.home-try-lab');
+    const ico = tip.querySelector('.home-try-ico');
+    if (title) {
+      title.setAttribute('data-i18n', 'homeTryFabTitle');
+      title.textContent = t('homeTryFabTitle');
+    }
+    if (lead) {
+      lead.setAttribute('data-i18n', 'homeTryFabLead');
+      lead.textContent = t('homeTryFabLead');
+    }
+    const cn = preferCnExperience();
+    const url = cn ? 'https://www.doubao.com/' : 'https://gemini.google.com/app';
+    const file = cn ? '豆包.png' : 'Gemini.png';
+    const label = cn ? t('catalogAgentDoubao') || '豆包' : 'Gemini';
+    if (btn) {
+      btn.dataset.href = url;
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+    }
+    if (lab) lab.textContent = label;
+    if (ico) {
+      ico.src = `icons/providers/${encodeURIComponent(file)}`;
+      ico.alt = '';
+    }
+  });
+}
 
 /** 设置页悬浮球：鼠标点开真实菜单样式，再拖动吸附左右边（无文字说明）。 */
 const pageFabDemoCtrl = (() => {
@@ -1629,6 +2091,11 @@ function jumpLogNavTo(wrap) {
 }
 
 function paintLogNav() {
+  try {
+    paintHomeGuide();
+  } catch {
+    /* ignore */
+  }
   if (!logNavEl || !logEl) return;
   const wraps = logNavWraps();
   logNavEl.innerHTML = '';
@@ -2064,6 +2531,13 @@ async function maybeOpenReopenPage() {
   if (await hasIncomingAskIntent()) {
     ensureChatViewForAsk();
     return;
+  }
+  // First-run welcome / channel guide must not sit under memory (sheet > modelPop).
+  try {
+    const data = await chrome.storage.local.get(ONBOARD_KEY);
+    if (!data[ONBOARD_KEY]) return;
+  } catch {
+    /* ignore */
   }
   const tryOpen = (attempt = 0) => {
     try {
@@ -3800,6 +4274,24 @@ function ensureLogDateHeaders() {
   applyLogDayFilter();
 }
 
+function hasVisibleVidCatalogToggle() {
+  return ['biliCatalogWrap', 'ytCatalogWrap', 'openvidCatalogWrap'].some((id) => {
+    const wrap = document.getElementById(id);
+    return !!(wrap && !wrap.hidden);
+  });
+}
+
+/** 底部日筛选条：有消息，或视频页需显示「目录」开关时才露出。 */
+function syncLogDayBarVisibility() {
+  const bar = document.getElementById('logDayBar');
+  if (!bar) return;
+  const host = document.getElementById('logDayFilter');
+  const hasDays = !!(host && host.childElementCount > 0);
+  const hasVid = hasVisibleVidCatalogToggle();
+  bar.hidden = !hasDays && !hasVid;
+  bar.classList.toggle('is-vid-only', !hasDays && hasVid);
+}
+
 function paintLogDayFilter() {
   const bar = document.getElementById('logDayBar');
   const host = document.getElementById('logDayFilter');
@@ -3815,9 +4307,9 @@ function paintLogDayFilter() {
   });
   keys.sort();
   if (!keys.length) {
-    if (bar) bar.hidden = true;
     host.innerHTML = '';
     logDayFilterKey = '';
+    syncLogDayBarVisibility();
     return;
   }
   if (logDayFilterKey && !seen.has(logDayFilterKey)) logDayFilterKey = '';
@@ -3845,6 +4337,7 @@ function paintLogDayFilter() {
     });
     host.appendChild(b);
   });
+  syncLogDayBarVisibility();
 }
 
 function applyLogDayFilter() {
@@ -6183,7 +6676,11 @@ async function loadPrefs() {
     catalogStyle = normalizeCatalogStyle(data[CATALOG_STYLE_KEY]);
     applyCatalogRailMark();
     reopenPref = reopenMode(data[REOPEN_KEY]);
-    reopenPage = normalizeReopenPage(data[REOPEN_PAGE_KEY]);
+    // Unset key → first-install stays on chat (memory tip + try-site tip); explicit '' stays「不打开」.
+    reopenPage =
+      data[REOPEN_PAGE_KEY] === undefined
+        ? { id: '', url: '' }
+        : normalizeReopenPage(data[REOPEN_PAGE_KEY]);
     scrollPref = scrollMode(data[SCROLL_KEY]);
     streamFxPref = streamFxMode(data[STREAM_FX_KEY]);
     maxOutTokensPref = normalizeMaxOutTokens(data[MAX_OUT_TOKENS_KEY]);
@@ -6663,7 +7160,7 @@ async function markFabOnboardDone() {
   }
 }
 
-/** 启动引导末页：介绍悬浮球 + AI目录。 */
+/** 启动引导末页：悬浮球 → AI目录 → 网页目录提示动画（一页一事，不打开真实网站）。 */
 async function maybeOfferFabOnboard() {
   if (!sheetFabOnboard) return;
   try {
@@ -6675,7 +7172,92 @@ async function maybeOfferFabOnboard() {
   if (sheetWelcome) closeSheet(sheetWelcome);
   if (sheetSilent) closeSheet(sheetSilent);
   if (sheetNetOnboard) closeSheet(sheetNetOnboard);
+  if (sheetVidAuth) closeSheet(sheetVidAuth);
   openSheet(sheetFabOnboard);
+}
+
+/**
+ * 视频站字幕权限：独立弹窗，优先一次开全网 HTTPS（含本站），避免侧栏找「授权」按钮。
+ * @param {{ platform?: string, siteLabel?: string, ensureSite: () => Promise<boolean>, onGranted?: () => void }} opts
+ */
+function openVidAuthSheet(opts) {
+  const o = opts || {};
+  pendingVidAuth = {
+    platform: String(o.platform || 'video'),
+    ensureSite: typeof o.ensureSite === 'function' ? o.ensureSite : async () => false,
+    onGranted: typeof o.onGranted === 'function' ? o.onGranted : () => {},
+  };
+  const title = document.getElementById('vidAuthTitle');
+  const sub = document.getElementById('vidAuthSub');
+  const body = document.getElementById('vidAuthBody');
+  const siteLabel = String(o.siteLabel || t('vidAuthSiteGeneric') || '当前视频站');
+  if (title) title.textContent = t('vidAuthTitle') || '需要读取视频字幕';
+  if (sub) sub.textContent = t('vidAuthSub') || '一次授权 · 少弹窗';
+  if (body) {
+    body.innerHTML =
+      t('vidAuthBody', { site: siteLabel }) ||
+      `同步字幕到侧栏需要访问 ${siteLabel}。<br/>推荐开启<strong>全网 HTTPS</strong>：视频站与网页解读一次搞定，不用反复点允许。`;
+  }
+  if (sheetWelcome) closeSheet(sheetWelcome);
+  if (sheetSilent) closeSheet(sheetSilent);
+  if (sheetNetOnboard) closeSheet(sheetNetOnboard);
+  if (sheetFabOnboard) closeSheet(sheetFabOnboard);
+  if (sheetVidAuth) openSheet(sheetVidAuth);
+}
+
+async function finishVidAuth(mode) {
+  const pending = pendingVidAuth;
+  if (!pending) {
+    if (sheetVidAuth) closeSheet(sheetVidAuth);
+    return;
+  }
+  let ok = false;
+  if (mode === 'all') {
+    ok = !!(await requestSilentRead({ all: true }));
+    if (ok) {
+      await markNetOfferDone();
+      // all HTTPS covers site hosts; still notify site modules
+      try {
+        await pending.ensureSite();
+      } catch {
+        /* ignore */
+      }
+    }
+  } else if (mode === 'site') {
+    ok = !!(await pending.ensureSite());
+  }
+  if (sheetVidAuth) closeSheet(sheetVidAuth);
+  pendingVidAuth = null;
+  if (!ok) {
+    toast(t('vidAuthDenied') || '未授予权限');
+    return;
+  }
+  toast(t('vidAuthGranted') || '已授权，正在拉取字幕…');
+  // 仅本站时继续引导全网权限（合并重复授权体验）
+  if (mode === 'site' && !(await hasAllHttpsAccess())) {
+    try {
+      const data = await chrome.storage.local.get(NET_OFFER_KEY);
+      if (!data[NET_OFFER_KEY] && sheetNetOnboard) {
+        openSheet(sheetNetOnboard);
+        // 后台轻拉字幕；勿挡住下一步全网引导
+        try {
+          pending.onGranted();
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  // 全网授权后继续悬浮球三步动画，勿停在「去 B 站激活」空态
+  await maybeOfferFabOnboard();
+  try {
+    pending.onGranted();
+  } catch {
+    /* ignore */
+  }
 }
 
 /** 首次开通后提示一次全网 HTTPS，可跳过。 */
@@ -6706,18 +7288,133 @@ async function maybeOfferAllHttpsOnboard() {
 /** 开通通道后只提示，不自动开读（避免一进页就跑）。 */
 function afterChannelReady(toastMsg) {
   markOnboarded();
-  if (sheetWelcome) closeSheet(sheetWelcome);
   if (modelPop) modelPop.hidden = true;
   paintChips({ guidePage: true });
   toast(toastMsg || t('authReady'));
   note(t('authReadyNote'), 'sys');
-  maybeOfferAllHttpsOnboard().catch(() => {});
+  // 欢迎页已合并「通道 + HTTPS」：若欢迎窗还开着，等用户点主按钮，勿再弹全网权限窗。
+  if (sheetWelcome && !sheetWelcome.hidden) {
+    paintWelcomeProviders().catch(() => {});
+    return;
+  }
+  if (sheetWelcome) closeSheet(sheetWelcome);
+  // HTTPS 已在欢迎页处理（或用户跳过并 markNetOfferDone）；直接进悬浮球引导。
+  maybeOfferFabOnboard().catch(() => {});
 }
 
-/** 首次开通：展开通道列表，并引导点 Kilo。 */
-async function openChannelGuide() {
-  if (sheetWelcome) closeSheet(sheetWelcome);
-  let s = lastStatus;
+/** Module-level: welcome finish + btnConnect both call this (must not sit inside later try{}). */
+async function connectProvider(providerId, opts) {
+  opts = opts || {};
+  const pid = providerId || (providerEl && providerEl.value) || '';
+  if (pid === 'kimi_web') {
+    if (opts.afterLogin) {
+      toast(t('kimiSyncAfterLogin'));
+      note(t('kimiSyncAfterLoginNote'), 'sys');
+    } else {
+      toast(t('kimiSyncOpening'));
+      note(t('kimiConnecting'), 'sys');
+    }
+  }
+  setBusy(true);
+  try {
+    const res = await send('connect', {
+      providerId: pid,
+      ...(opts.forceRetry ? { forceRetry: true } : {}),
+    });
+    if (res && res.action === 'chrome_ai_need_chrome') {
+      note(t('chromeAiNeedChrome'), 'sys');
+      try {
+        await chrome.tabs.create({
+          url: res.downloadUrl || CHROME_DOWNLOAD_URL,
+          active: true,
+        });
+      } catch {
+        note(t('chromeAiInstallHint'), 'err');
+      }
+      await paintStatus();
+      return res;
+    }
+    if (res && res.action === 'chrome_ai_unsupported') {
+      // 缓存仍报不支持时再清缓存重探一次；仍失败才提示
+      if (!opts.forceRetry) {
+        return await connectProvider(pid, { ...opts, forceRetry: true });
+      }
+      note(t('chromeAiUnsupportedTip'), 'sys');
+      await paintStatus();
+      return res;
+    }
+    if (!res.ok) throw new Error(res.error || 'connect_failed');
+    if (res.action === 'models_synced') {
+      hideAllAuthUi();
+      toast(t('modelsSynced', { n: (res.models && res.models.length) || 0 }));
+      await paintStatus();
+      return res;
+    }
+    if (res.action === 'models_sync_failed') {
+      note(t('modelsSyncFail', { err: res.error || 'unknown' }), 'err');
+      await paintStatus();
+      return res;
+    }
+    if (res.action === 'one_tap') {
+      hideAllAuthUi();
+      modelPop.hidden = true;
+      afterChannelReady(t('authPublicReady'));
+    } else if (res.action === 'already_ready') {
+      hideAllAuthUi();
+      afterChannelReady(
+        pid === 'raccoon'
+          ? t('authRaccoonReady')
+          : pid === 'opencode_zen'
+            ? t('authZenReady')
+            : t('authReady'),
+      );
+    } else if (res.action === 'chrome_ai_probe' || res.action === 'chrome_ai') {
+      const ai = await enableChromeAiWithProgress();
+      if (ai && ai.ok) afterChannelReady(t('authGeminiReady'));
+    } else if (res.action === 'synced') {
+      hideAllAuthUi();
+      toast(t('kimiSyncedToast'));
+      afterChannelReady(t('kimiSyncedReady'));
+    } else if (res.action === 'opened_login') {
+      const hint = document.getElementById('apiHint');
+      if (hint) hint.textContent = t('kimiLoginHint');
+      showAuth('api', t('kimiLoginTitle'));
+      toast(t('kimiLoginToast'));
+      note(t('kimiLoginNote'), 'sys');
+    } else if (res.action === 'wechat_qr') {
+      // showQr → hideAllAuthUi 只清 UI，不碰 pendingId；必须先展示再开轮询
+      showQr(res.authUrl);
+      raccoonPendingId = res.pendingId || '';
+      pollRaccoon(raccoonPendingId);
+    } else if (res.action === 'device_oauth') {
+      zenPendingId = res.pendingId || '';
+      showZen(res.authUrl, res.userCode, !!res.opened);
+      if (!res.opened) toast(t('authOpenAuthPage'));
+      pollZen(zenPendingId);
+    } else if (res.action === 'browser_oauth') {
+      wbPendingId = res.pendingId || '';
+      showWb(res.authUrl, !!res.opened);
+      if (!res.opened) toast(t('authOpenLoginPage'));
+      pollWorkbuddy(wbPendingId);
+    }
+    await paintStatus();
+    return res;
+  } catch (e) {
+    const msg = String(e.message || e);
+    if (msg === 'chrome_ai_unavailable') note(t('authChromeAiFail'), 'err');
+    else if (msg === 'chrome_ai_need_chrome') note(t('chromeAiNeedChrome'), 'err');
+    else if (msg === 'chrome_ai_unsupported') note(t('chromeAiUnsupportedTip'), 'err');
+    else note(t('authConnectFail', { err: msg }), 'err');
+    throw e;
+  } finally {
+    setBusy(false);
+    pendingStartInterpret = false;
+  }
+}
+
+/** Prefer Kilo on first-run channel lists. */
+async function preferKiloProvider(status) {
+  let s = status;
   const providers = (s && s.providers) || [];
   const kilo = providers.find((p) => p.id === 'kilo');
   if (kilo && s && s.providerId !== 'kilo') {
@@ -6731,8 +7428,168 @@ async function openChannelGuide() {
       /* ignore */
     }
   }
-  paintLanePop(s || lastStatus, { guideKilo: true });
-  if (modelPop) modelPop.hidden = false;
+  return s || lastStatus || { providers: [] };
+}
+
+/** First-run welcome locks to the recommended one-tap lane only (no other channel pick). */
+const WELCOME_LANE_IDS = Object.freeze(['kilo']);
+
+function welcomeLaneTag(p) {
+  if (!p) return '';
+  if (p.id === 'chrome_ai') return t('welcomeLaneLocal') || '本机运行 · 不上传';
+  return t('welcomeLaneFree') || '免登录 · 即开即用';
+}
+
+/** Welcome sheet: recommended channel only (locked; no switching). */
+async function paintWelcomeProviders() {
+  const host = document.getElementById('welcomeProviderList');
+  if (!host) return;
+  let s = lastStatus;
+  if (!s?.providers?.length) {
+    try {
+      s = await paintStatus();
+    } catch {
+      /* ignore */
+    }
+  }
+  s = await preferKiloProvider(s);
+  const all = Array.isArray(s?.providers) ? s.providers : [];
+  const byId = new Map(all.map((p) => [p.id, p]));
+  let list = WELCOME_LANE_IDS.map((id) => byId.get(id)).filter(Boolean);
+  // Never fall back to other large-model channels on first welcome.
+  if (!list.length) {
+    const kilo = byId.get('kilo');
+    if (kilo) list = [kilo];
+  }
+  host.replaceChildren();
+  if (!list.length) {
+    const tip = document.createElement('p');
+    tip.className = 'welcome-lead';
+    tip.textContent =
+      s?.ok === false || s?.error
+        ? `通道加载失败：${s.error || 'unknown'}`
+        : '正在加载通道…';
+    host.append(tip);
+    return;
+  }
+  const checkSvg =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>';
+  list.forEach((p) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'welcome-lane is-on is-guide is-locked';
+    b.setAttribute('role', 'option');
+    b.setAttribute('aria-selected', 'true');
+    b.setAttribute('aria-disabled', 'true');
+    b.disabled = true;
+    b.title = shortLabel(p);
+    const icoWrap = document.createElement('span');
+    icoWrap.setAttribute('aria-hidden', 'true');
+    icoWrap.innerHTML = providerIconSvg(p.id);
+    const ico = icoWrap.firstElementChild || icoWrap;
+    const meta = document.createElement('span');
+    meta.className = 'welcome-lane-meta';
+    const name = document.createElement('span');
+    name.className = 'welcome-lane-name';
+    name.textContent = shortLabel(p);
+    const tag = document.createElement('span');
+    tag.className = 'welcome-lane-tag';
+    tag.textContent = welcomeLaneTag(p);
+    meta.append(name, tag);
+    const check = document.createElement('span');
+    check.className = 'welcome-lane-check';
+    check.setAttribute('aria-hidden', 'true');
+    check.innerHTML = checkSvg;
+    b.append(ico, meta, check);
+    host.append(b);
+  });
+}
+
+/**
+ * Finish the merged welcome sheet.
+ * @param {'https' | 'channel' | 'later'} mode
+ */
+async function finishWelcomeOnboard(mode) {
+  if (mode === 'https') {
+    if (!(await hasAllHttpsAccess())) {
+      const done = await requestSilentRead({ all: true });
+      if (done) {
+        toast(t('silentEnabledToast'));
+        note(t('silentHintOn'), 'sys');
+      } else {
+        toast(t('silentDeniedToast') || t('welcomeLater'));
+      }
+    }
+  }
+  await markNetOfferDone();
+  await markOnboarded();
+  if (sheetWelcome) closeSheet(sheetWelcome);
+  if (modelPop) modelPop.hidden = true;
+  if (mode === 'later') {
+    await maybeOfferFabOnboard();
+    return;
+  }
+  // Keep the channel the user already picked on welcome — never reopen the full picker.
+  let s = lastStatus;
+  if (!s?.providers?.length) {
+    try {
+      s = await paintStatus();
+    } catch {
+      /* ignore */
+    }
+  }
+  let active = (s?.providers || []).find((p) => p.id === s?.providerId) || null;
+  if (!active) {
+    s = await preferKiloProvider(s);
+    active = (s.providers || []).find((p) => p.id === s.providerId) || (s.providers || [])[0];
+  }
+  if (active && !active.ready) {
+    try {
+      await connectProvider(active.id);
+    } catch (e) {
+      note(String((e && e.message) || e), 'err');
+      await maybeOfferFabOnboard();
+    }
+    // Successful one-tap / already_ready paths call afterChannelReady → fab.
+    return;
+  }
+  await maybeOfferFabOnboard();
+}
+
+/** 首次开通：展开通道列表，并引导点 Kilo。 */
+async function openChannelGuide(opts) {
+  opts = opts || {};
+  if (!opts.skipWelcomeClose && sheetWelcome) closeSheet(sheetWelcome);
+  // 通道面板 z-index 低于 sheet；确保没有其它弹层（含记忆）压住
+  ensureChatViewForAsk();
+  if (sheetNetOnboard) closeSheet(sheetNetOnboard);
+  if (sheetVidAuth) closeSheet(sheetVidAuth);
+  if (sheetFabOnboard) closeSheet(sheetFabOnboard);
+  if (sheetSilent) closeSheet(sheetSilent);
+  let s = lastStatus;
+  if (!s?.providers?.length) {
+    try {
+      s = await paintStatus();
+    } catch {
+      /* ignore */
+    }
+  }
+  s = await preferKiloProvider(s);
+  dialogFocusReturn = document.activeElement;
+  paintLanePop(s || lastStatus || { providers: [] }, { guideKilo: true });
+  if (modelPop) {
+    modelPop.hidden = false;
+    modelPop.setAttribute('role', 'dialog');
+    modelPop.setAttribute('aria-modal', 'true');
+    const focusTarget = document.getElementById('btnModelPopClose') || focusableIn(modelPop)[0];
+    if (focusTarget) {
+      try {
+        focusTarget.focus();
+      } catch {
+        /* ignore */
+      }
+    }
+  }
   toast(t('authGuideKilo'));
 }
 
@@ -6830,8 +7687,18 @@ async function maybeShowWelcome(status) {
   }
   // 首次安装必须先出启动引导页。Kilo 等免登录通道可能默认 ready，
   // 但“通道可用”不等于“用户已经看过引导”。
-  if (sheetWelcome) openSheet(sheetWelcome);
-  else await openChannelGuide();
+  // 欢迎页合并：选通道 + 全网 HTTPS（不再拆成第二个权限弹窗）。
+  try {
+    paintHomeGuide();
+  } catch {
+    /* ignore */
+  }
+  if (sheetWelcome) {
+    openSheet(sheetWelcome);
+    paintWelcomeProviders().catch(() => {});
+  } else {
+    await openChannelGuide();
+  }
 }
 
 function paintSilentSheetCopy(st) {
@@ -7361,6 +8228,11 @@ async function refreshUiLang(lang) {
   } catch {
     /* ignore */
   }
+  try {
+    paintHomeGuide();
+  } catch {
+    /* ignore */
+  }
   refreshCmdShortcuts().catch(() => {});
   paintHistoryList().catch(() => {});
   paintStatus().catch(() => {});
@@ -7734,12 +8606,14 @@ function paintLanePop(s, opts) {
   s = s || {};
   opts = opts || {};
   const guideKilo = !!opts.guideKilo;
+  const listHost = opts.listEl || providerListEl;
+  const nestModels = !opts.listEl;
   const list = Array.isArray(s.providers) ? s.providers : [];
   const active = list.find((p) => p.id === s.providerId) || list[0];
   const cur = s.model || (active && active.defaultModel);
-  if (!providerListEl) return;
-  providerListEl.innerHTML = '';
-  if (modelListEl) {
+  if (!listHost) return;
+  listHost.innerHTML = '';
+  if (nestModels && modelListEl) {
     modelListEl.innerHTML = '';
     modelListEl.hidden = true;
   }
@@ -7749,14 +8623,14 @@ function paintLanePop(s, opts) {
     tip.textContent = s.ok === false || s.error
       ? `通道列表加载失败：${s.error || 'unknown'}（关闭侧栏再开，或到 chrome://extensions 重新加载过目）`
       : '正在加载通道…若一直空白，请到 chrome://extensions 重新加载过目';
-    providerListEl.appendChild(tip);
+    listHost.appendChild(tip);
   }
   if (guideKilo && list.length) {
     const tip = document.createElement('p');
     tip.className = 'sheet-note';
     tip.style.marginBottom = '8px';
-    tip.innerHTML = '推荐先点 <strong>Kilo 公共</strong>，再点下方「一键启用」。';
-    providerListEl.appendChild(tip);
+    tip.innerHTML = '推荐先点 <strong>Kilo 公共</strong>，再点下方继续。';
+    listHost.appendChild(tip);
   }
   list.forEach((p) => {
     const on = p.id === (active && active.id);
@@ -7801,14 +8675,21 @@ function paintLanePop(s, opts) {
           ? cur
           : (p.models && p.models[0] && p.models[0].id) || p.defaultModel;
       await send('set_provider', { providerId: p.id, model: nextModel });
-      await paintStatus();
+      const st = await paintStatus();
+      // Re-paint welcome list if that host is active (selection highlight).
+      if (opts.listEl && sheetWelcome && !sheetWelcome.hidden) {
+        paintLanePop(st || lastStatus || { providers: [] }, {
+          guideKilo: true,
+          listEl: opts.listEl,
+        });
+      }
       // 曾误判「此机不支持」时仍走检测（forceRetry 清缓存），不直接放弃
       if (!p.ready) btnConnect.click();
     });
-    providerListEl.appendChild(b);
+    listHost.appendChild(b);
 
-    // nest models under the selected channel for quick pick
-    if (on) {
+    // nest models under the selected channel for quick pick (full lane pop only)
+    if (nestModels && on) {
       const models = p.models || [];
       if (!models.length) {
         const tip = document.createElement('p');
@@ -7821,7 +8702,7 @@ function paintLanePop(s, opts) {
           : s.wbPending
             ? '正在等待网页登录完成…'
             : '请先开通，登录成功后会自动同步模型';
-        providerListEl.appendChild(tip);
+        listHost.appendChild(tip);
       } else if (!p.ready) {
         const tip = document.createElement('p');
         tip.className = 'sheet-note';
@@ -7858,13 +8739,13 @@ function paintLanePop(s, opts) {
               note(t('chromeAiInstallHint'), 'sys');
             }
           });
-          providerListEl.appendChild(tip);
-          providerListEl.appendChild(retryBtn);
-          providerListEl.appendChild(getBtn);
+          listHost.appendChild(tip);
+          listHost.appendChild(retryBtn);
+          listHost.appendChild(getBtn);
         } else {
           tip.textContent =
             p.id === 'chrome_ai' ? t('chromeAiEnableTip') : t('lanePickAfterEnable');
-          providerListEl.appendChild(tip);
+          listHost.appendChild(tip);
         }
       } else {
         models.forEach((m) => {
@@ -7880,7 +8761,7 @@ function paintLanePop(s, opts) {
             await paintStatus();
             toast(t('switchedModel'));
           });
-          providerListEl.appendChild(mb);
+          listHost.appendChild(mb);
         });
       }
     }
@@ -10306,6 +11187,8 @@ if (btnModelPick) btnModelPick.onclick = (e) => {
     dialogFocusReturn = null;
     return;
   }
+  // Memory sheet sits above modelPop — close it before asking / picking a model.
+  ensureChatViewForAsk();
   dialogFocusReturn = document.activeElement;
   modelPop.hidden = false;
   modelPop.setAttribute('role', 'dialog');
@@ -10345,117 +11228,12 @@ document.addEventListener('click', (e) => {
   if (!modelPop || modelPop.hidden) return;
   if (modelPop.contains(e.target)) return;
   if (btnModelPick && (e.target === btnModelPick || btnModelPick.contains(e.target))) return;
+  const welcomeChannel = document.getElementById('btnWelcomeChannel');
+  if (welcomeChannel && (e.target === welcomeChannel || welcomeChannel.contains(e.target))) return;
+  const welcomeStart = document.getElementById('btnWelcomeStart');
+  if (welcomeStart && (e.target === welcomeStart || welcomeStart.contains(e.target))) return;
   modelPop.hidden = true;
 });
-
-async function connectProvider(providerId, opts) {
-  opts = opts || {};
-  const pid = providerId || (providerEl && providerEl.value) || '';
-  if (pid === 'kimi_web') {
-    if (opts.afterLogin) {
-      toast(t('kimiSyncAfterLogin'));
-      note(t('kimiSyncAfterLoginNote'), 'sys');
-    } else {
-      toast(t('kimiSyncOpening'));
-      note(t('kimiConnecting'), 'sys');
-    }
-  }
-  setBusy(true);
-  try {
-    const res = await send('connect', {
-      providerId: pid,
-      ...(opts.forceRetry ? { forceRetry: true } : {}),
-    });
-    if (res && res.action === 'chrome_ai_need_chrome') {
-      note(t('chromeAiNeedChrome'), 'sys');
-      try {
-        await chrome.tabs.create({
-          url: res.downloadUrl || CHROME_DOWNLOAD_URL,
-          active: true,
-        });
-      } catch {
-        note(t('chromeAiInstallHint'), 'err');
-      }
-      await paintStatus();
-      return res;
-    }
-    if (res && res.action === 'chrome_ai_unsupported') {
-      // 缓存仍报不支持时再清缓存重探一次；仍失败才提示
-      if (!opts.forceRetry) {
-        return await connectProvider(pid, { ...opts, forceRetry: true });
-      }
-      note(t('chromeAiUnsupportedTip'), 'sys');
-      await paintStatus();
-      return res;
-    }
-    if (!res.ok) throw new Error(res.error || 'connect_failed');
-    if (res.action === 'models_synced') {
-      hideAllAuthUi();
-      toast(t('modelsSynced', { n: (res.models && res.models.length) || 0 }));
-      await paintStatus();
-      return res;
-    }
-    if (res.action === 'models_sync_failed') {
-      note(t('modelsSyncFail', { err: res.error || 'unknown' }), 'err');
-      await paintStatus();
-      return res;
-    }
-    if (res.action === 'one_tap') {
-      hideAllAuthUi();
-      modelPop.hidden = true;
-      afterChannelReady(t('authPublicReady'));
-    } else if (res.action === 'already_ready') {
-      hideAllAuthUi();
-      afterChannelReady(
-        pid === 'raccoon'
-          ? t('authRaccoonReady')
-          : pid === 'opencode_zen'
-            ? t('authZenReady')
-            : t('authReady'),
-      );
-    } else if (res.action === 'chrome_ai_probe' || res.action === 'chrome_ai') {
-      const ai = await enableChromeAiWithProgress();
-      if (ai && ai.ok) afterChannelReady(t('authGeminiReady'));
-    } else if (res.action === 'synced') {
-      hideAllAuthUi();
-      toast(t('kimiSyncedToast'));
-      afterChannelReady(t('kimiSyncedReady'));
-    } else if (res.action === 'opened_login') {
-      const hint = document.getElementById('apiHint');
-      if (hint) hint.textContent = t('kimiLoginHint');
-      showAuth('api', t('kimiLoginTitle'));
-      toast(t('kimiLoginToast'));
-      note(t('kimiLoginNote'), 'sys');
-    } else if (res.action === 'wechat_qr') {
-      // showQr → hideAllAuthUi 只清 UI，不碰 pendingId；必须先展示再开轮询
-      showQr(res.authUrl);
-      raccoonPendingId = res.pendingId || '';
-      pollRaccoon(raccoonPendingId);
-    } else if (res.action === 'device_oauth') {
-      zenPendingId = res.pendingId || '';
-      showZen(res.authUrl, res.userCode, !!res.opened);
-      if (!res.opened) toast(t('authOpenAuthPage'));
-      pollZen(zenPendingId);
-    } else if (res.action === 'browser_oauth') {
-      wbPendingId = res.pendingId || '';
-      showWb(res.authUrl, !!res.opened);
-      if (!res.opened) toast(t('authOpenLoginPage'));
-      pollWorkbuddy(wbPendingId);
-    }
-    await paintStatus();
-    return res;
-  } catch (e) {
-    const msg = String(e.message || e);
-    if (msg === 'chrome_ai_unavailable') note(t('authChromeAiFail'), 'err');
-    else if (msg === 'chrome_ai_need_chrome') note(t('chromeAiNeedChrome'), 'err');
-    else if (msg === 'chrome_ai_unsupported') note(t('chromeAiUnsupportedTip'), 'err');
-    else note(t('authConnectFail', { err: msg }), 'err');
-    throw e;
-  } finally {
-    setBusy(false);
-    pendingStartInterpret = false;
-  }
-}
 
 if (btnConnect) {
   btnConnect.onclick = async () => {
@@ -10484,11 +11262,37 @@ if (btnHistory) btnHistory.onclick = () => openHistorySheet();
 const btnSaved = document.getElementById('btnSaved');
 const sheetSaved = document.getElementById('sheetSaved');
 if (btnSaved) {
-  btnSaved.onclick = () => {
+  btnSaved.onclick = async () => {
+    const stage = await getSavedCoachStage();
+    if (stage === 'entry') await setSavedCoachStage('inside');
+    else paintSavedEntryCoach();
     if (typeof globalThis.LookonSavedPanel?.open === 'function') globalThis.LookonSavedPanel.open();
     else if (sheetSaved) openSheet(sheetSaved);
   };
   refreshSavedEntryIcon().catch(() => {});
+}
+const btnSavedEntryCoachDismiss = document.getElementById('btnSavedEntryCoachDismiss');
+if (btnSavedEntryCoachDismiss) {
+  btnSavedEntryCoachDismiss.onclick = (e) => {
+    e.stopPropagation();
+    setSavedCoachStage('done').catch(() => {});
+  };
+}
+paintSavedEntryCoach();
+const homeTrySiteBtn = document.getElementById('homeTrySiteBtn');
+if (homeTrySiteBtn) {
+  homeTrySiteBtn.onclick = async () => {
+    const url =
+      String(homeTrySiteBtn.dataset.href || '').trim() ||
+      (preferCnExperience()
+        ? 'https://www.doubao.com/'
+        : 'https://gemini.google.com/app');
+    try {
+      await chrome.tabs.create({ url, active: true });
+    } catch (e) {
+      note(String((e && e.message) || e), 'err');
+    }
+  };
 }
 /** @type {{ version: string, at: number } | null} */
 let updatePending = null;
@@ -11673,60 +12477,87 @@ if (btnNetOnboardLater) {
   };
 }
 
-async function finishFabOnboard(enable) {
-  await markFabOnboardDone();
-  if (sheetFabOnboard) closeSheet(sheetFabOnboard);
-  if (enable) {
-    pageFabOn = true;
-    const chk = document.getElementById('chkPageFab');
-    if (chk) chk.checked = true;
+const btnVidAuthAll = document.getElementById('btnVidAuthAll');
+if (btnVidAuthAll) {
+  btnVidAuthAll.onclick = async () => {
+    btnVidAuthAll.disabled = true;
     try {
-      await send('page_fab_pref', { enable: true });
-      toast(t('pageFabOn'));
-    } catch (e) {
-      note(String((e && e.message) || e), 'err');
+      await finishVidAuth('all');
+    } finally {
+      btnVidAuthAll.disabled = false;
     }
-    paintFollowPrefs();
-  }
+  };
 }
-const btnFabOnboardEnable = document.getElementById('btnFabOnboardEnable');
-if (btnFabOnboardEnable) {
-  btnFabOnboardEnable.onclick = () => finishFabOnboard(true);
+const btnVidAuthSite = document.getElementById('btnVidAuthSite');
+if (btnVidAuthSite) {
+  btnVidAuthSite.onclick = async () => {
+    btnVidAuthSite.disabled = true;
+    try {
+      await finishVidAuth('site');
+    } finally {
+      btnVidAuthSite.disabled = false;
+    }
+  };
 }
-const btnFabOnboardLater = document.getElementById('btnFabOnboardLater');
-if (btnFabOnboardLater) {
-  btnFabOnboardLater.onclick = () => finishFabOnboard(false);
+const btnVidAuthLater = document.getElementById('btnVidAuthLater');
+if (btnVidAuthLater) {
+  btnVidAuthLater.onclick = async () => {
+    pendingVidAuth = null;
+    if (sheetVidAuth) closeSheet(sheetVidAuth);
+    await maybeOfferFabOnboard();
+  };
 }
+
+// btnFabOnboardLater 在 bootFabOnboardDemo 内绑定为「下一步」（不开启悬浮球）
 const btnFabOnboardClose = document.getElementById('btnFabOnboardClose');
 if (btnFabOnboardClose) {
-  btnFabOnboardClose.onclick = () => finishFabOnboard(false);
+  btnFabOnboardClose.onclick = () =>
+    finishFabOnboard(!!bootFabOnboardDemo.wasEnabled?.());
 }
 
 const btnWelcomeStart = document.getElementById('btnWelcomeStart');
 const btnWelcomeChannel = document.getElementById('btnWelcomeChannel');
+const btnWelcomeChannelOnly = document.getElementById('btnWelcomeChannelOnly');
 const btnWelcomeAllow = document.getElementById('btnWelcomeAllow');
 const btnWelcomeClose = document.getElementById('btnWelcomeClose');
 if (btnWelcomeStart) {
-  // 兼容旧按钮 id：等同开通通道
-  btnWelcomeStart.onclick = () => {
+  // 兼容旧按钮 id：等同主按钮（通道 + HTTPS）
+  btnWelcomeStart.onclick = (e) => {
+    e.stopPropagation();
     if (btnWelcomeChannel) btnWelcomeChannel.click();
   };
 }
 if (btnWelcomeChannel) {
-  btnWelcomeChannel.onclick = () => openChannelGuide();
+  btnWelcomeChannel.onclick = async (e) => {
+    // 阻止冒泡：document click / sheet backdrop 勿立刻关掉后续通道面板
+    e.stopPropagation();
+    btnWelcomeChannel.disabled = true;
+    try {
+      await finishWelcomeOnboard('https');
+    } finally {
+      btnWelcomeChannel.disabled = false;
+    }
+  };
+}
+if (btnWelcomeChannelOnly) {
+  btnWelcomeChannelOnly.onclick = async (e) => {
+    e.stopPropagation();
+    btnWelcomeChannelOnly.disabled = true;
+    try {
+      await finishWelcomeOnboard('channel');
+    } finally {
+      btnWelcomeChannelOnly.disabled = false;
+    }
+  };
 }
 if (btnWelcomeAllow) {
   btnWelcomeAllow.onclick = async () => {
-    await markOnboarded();
-    if (sheetWelcome) closeSheet(sheetWelcome);
-    await maybeOfferAllHttpsOnboard();
+    await finishWelcomeOnboard('later');
   };
 }
 if (btnWelcomeClose) {
   btnWelcomeClose.onclick = async () => {
-    await markOnboarded();
-    if (sheetWelcome) closeSheet(sheetWelcome);
-    await maybeOfferAllHttpsOnboard();
+    await finishWelcomeOnboard('later');
   };
 }
 try {
@@ -11849,11 +12680,17 @@ if (btnSend) {
   };
 }
 if (qEl) {
+  qEl.addEventListener('focus', () => {
+    // Typing / asking must reach the composer, not sit under the memory sheet.
+    ensureChatViewForAsk();
+  });
   qEl.addEventListener('input', () => {
+    ensureChatViewForAsk();
     syncSendBtn();
     refreshMentionMenu().catch(() => {});
   });
   qEl.addEventListener('click', () => {
+    ensureChatViewForAsk();
     refreshMentionMenu().catch(() => {});
   });
   qEl.addEventListener('blur', () => {
@@ -11964,6 +12801,7 @@ bindClick('btnClearConfirm', () => {
   hideMentionPop();
   hidePlusFlyout();
   paintLogNav();
+  paintHomeGuide();
   syncScrollBottomFab();
   closeSheet(sheetClear);
   toast(t('chatCleared'));
@@ -11975,18 +12813,24 @@ bindClick('btnClearExport', () => {
   openSheet(sheetExport);
 });
 
-[sheetClip, sheetManage, sheetPrefs, sheetSilent, sheetNetOnboard, sheetFabOnboard, sheetShare, sheetExport, sheetClear, sheetTplEdit, sheetWelcome, sheetHistory].forEach(
+[sheetClip, sheetManage, sheetPrefs, sheetSilent, sheetNetOnboard, sheetVidAuth, sheetFabOnboard, sheetShare, sheetExport, sheetClear, sheetTplEdit, sheetWelcome, sheetHistory].forEach(
   (sheet) => {
     if (!sheet) return;
     sheet.addEventListener('click', (e) => {
       if (e.target === sheet) {
         if (sheet === sheetWelcome) {
-          markOnboarded().then(() => maybeOfferAllHttpsOnboard());
+          finishWelcomeOnboard('later').catch(() => {});
         }
         if (sheet === sheetNetOnboard) {
           markNetOfferDone().then(() => maybeOfferFabOnboard());
         }
-        if (sheet === sheetFabOnboard) markFabOnboardDone();
+        if (sheet === sheetVidAuth) {
+          pendingVidAuth = null;
+          maybeOfferFabOnboard().catch(() => {});
+        }
+        if (sheet === sheetFabOnboard) {
+          markFabOnboardDone().then(() => offerChatHomeCoach()).catch(() => {});
+        }
         closeSheet(sheet);
       }
     });
@@ -12054,6 +12898,11 @@ async function bootUi() {
   }
   try {
     await restoreLiveSessionIfNeeded();
+  } catch {
+    /* ignore */
+  }
+  try {
+    paintHomeGuide();
   } catch {
     /* ignore */
   }
@@ -12141,6 +12990,9 @@ async function bootUi() {
       toast,
       note,
       hidePageTip,
+      syncLogDayBarVisibility,
+      openVidAuthSheet,
+      hasAllHttpsAccess,
     });
     if (pageSnap?.url) refreshBiliPanelForUrl(pageSnap.url);
   } catch {
@@ -12153,6 +13005,9 @@ async function bootUi() {
       toast,
       note,
       hidePageTip,
+      syncLogDayBarVisibility,
+      openVidAuthSheet,
+      hasAllHttpsAccess,
     });
     if (pageSnap?.url) refreshYtPanelForUrl(pageSnap.url);
   } catch {
@@ -12165,6 +13020,9 @@ async function bootUi() {
       toast,
       note,
       hidePageTip,
+      syncLogDayBarVisibility,
+      openVidAuthSheet,
+      hasAllHttpsAccess,
     });
     if (pageSnap?.url) refreshOpenvidPanelForUrl(pageSnap.url);
   } catch {

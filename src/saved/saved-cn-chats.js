@@ -426,14 +426,31 @@
     },
   };
 
+  /** Live Doubao (2026-12+): roles on data-message-role; bubbles use sendMessage/receiveMessage. */
+  function doubaoMessageRole(root) {
+    try {
+      const marked =
+        root.getAttribute?.('data-message-role') ||
+        root.querySelector?.('[data-message-role]')?.getAttribute('data-message-role');
+      const role = String(marked || '').toLowerCase();
+      if (role === 'user' || role === 'assistant') return role;
+    } catch {
+      /* ignore */
+    }
+    return '';
+  }
+
   function doubaoIsUser(root) {
     try {
+      const role = doubaoMessageRole(root);
+      if (role === 'user') return true;
+      if (role === 'assistant') return false;
       return Boolean(
         root.matches?.(
-          '[data-testid="send_message"], [class*="send-message"], [class*="bg-g-send-msg-bubble"], .lookon-db-user, .message-container[data-role="user"], [data-role="user"]',
+          '[data-testid="send_message"], [class*="send-message"], [class*="sendMessage"], [class*="bg-g-send-msg-bubble"], [class*="send-msg-bubble"], .lookon-db-user, .message-container[data-role="user"], [data-role="user"]',
         ) ||
           root.querySelector?.(
-            '[data-testid="send_message"], [class*="send-message"], [class*="bg-g-send-msg-bubble"], [data-foundation-type="send-message-action-bar"]',
+            '[data-testid="send_message"], [class*="send-message"], [class*="sendMessage"], [class*="bg-g-send-msg-bubble"], [class*="send-msg-bubble"], [data-foundation-type="send-message-action-bar"]',
           ),
       );
     } catch {
@@ -444,23 +461,29 @@
   function doubaoIsAssistant(root) {
     try {
       if (doubaoIsUser(root)) return false;
+      const role = doubaoMessageRole(root);
+      if (role === 'assistant') return true;
       if (
         root.matches?.(
-          '[data-testid="receive_message"], [data-testid*="receive_message"], [class*="receive-message"], [class*="bg-g-receive-msg-bubble"], .lookon-db-assistant, .message-container[data-role="assistant"], [data-role="assistant"]',
+          '[data-testid="receive_message"], [data-testid*="receive_message"], [class*="receive-message"], [class*="receiveMessage"], [class*="bg-g-receive-msg-bubble"], [class*="receive-msg-bubble"], .lookon-db-assistant, .message-container[data-role="assistant"], [data-role="assistant"]',
         ) ||
         root.querySelector?.(
-          '[data-testid="receive_message"], [data-testid*="receive_message"], [class*="receive-message"], [class*="bg-g-receive-msg-bubble"], [data-foundation-type="receive-message-action-bar"]',
+          '[data-testid="receive_message"], [data-testid*="receive_message"], [class*="receive-message"], [class*="receiveMessage"], [class*="bg-g-receive-msg-bubble"], [class*="receive-msg-bubble"], [data-foundation-type="receive-message-action-bar"]',
         )
       ) {
         return true;
       }
       // 2026-05+: assistant turns only expose markdown body, no receive-bubble class.
       const inItem =
-        root.matches?.('[class*="inner-item-"], [class*="top-item-"]') ||
-        root.closest?.('[class*="inner-item-"], [class*="top-item-"]');
+        root.matches?.('[class*="inner-item-"], [class*="top-item-"], [data-testid="union_message"]') ||
+        root.closest?.('[class*="inner-item-"], [class*="top-item-"], [data-testid="union_message"]');
       const hasMd = Boolean(
-        root.matches?.('.flow-markdown-body, .md-box-root, [class*="md-box-root"]') ||
-          root.querySelector?.('.flow-markdown-body, .md-box-root, [class*="md-box-root"]'),
+        root.matches?.(
+          '.flow-markdown-body, .md-box-root, [class*="md-box-root"], [data-testid="message_text_content"]',
+        ) ||
+          root.querySelector?.(
+            '.flow-markdown-body, .md-box-root, [class*="md-box-root"], [data-testid="message_text_content"]',
+          ),
       );
       return Boolean(inItem && hasMd);
     } catch {
@@ -468,11 +491,39 @@
     }
   }
 
+  function doubaoAnswerBody(node) {
+    // Prefer the assistant bubble body — avoid grabbing the whole union chrome
+    // ("已搜尋 N 個關鍵字") when message_text_content / md-box exists.
+    const recv =
+      node.matches?.('[data-testid="receive_message"]')
+        ? node
+        : node.querySelector?.('[data-testid="receive_message"]');
+    const scope = recv || node;
+    return (
+      scope.querySelector?.(
+        '[data-testid="message_text_content"], .flow-markdown-body, .md-box-root, [class*="md-box-root"], .markdown, .markdown-body, [class*="markdown"], .message-content',
+      ) || scope
+    );
+  }
+
+  function doubaoQuestionText(node) {
+    const send =
+      node.matches?.('[data-testid="send_message"]')
+        ? node
+        : node.querySelector?.('[data-testid="send_message"]');
+    const scope = send || node;
+    const body =
+      scope.querySelector?.(
+        '[data-testid="message_text_content"], .flow-markdown-body, .md-box-root, [class*="md-box-root"], .markdown, .message-content',
+      ) || scope;
+    return readable(body);
+  }
+
   const doubao = {
     id: 'doubao',
     scrollContainer: (doc = document) =>
       doc.querySelector(
-        '[class*="message-list-"], [data-testid="message-list"], [class*="scroll-view"], main',
+        '[data-testid="message-list"], [class*="message-list-"], [class*="scroll-view"], main',
       ) || null,
     supports: (url) => {
       try {
@@ -493,23 +544,29 @@
     candidates(doc = document) {
       const scope =
         doc.querySelector(
-          '[class*="message-list-"], [data-testid="message-list"], [class*="scroll-view"], main',
+          '[data-testid="message-list"], [class*="message-list-"], [class*="scroll-view"], main',
         ) || doc;
+      // Prefer turn wrappers. Avoid bare [data-message-id] (lives on inner message_content).
       const roots = outermost(
         queryAll(scope, [
+          '[data-testid="union_message"]',
           '[class*="inner-item-"]',
           '[class*="top-item-"]',
-          '[data-testid="union_message"]',
           '[data-testid="message-block-container"]',
-          '[data-message-id]',
+          '[data-testid="receive_message"]',
+          '[data-testid="send_message"]',
           '[class*="bg-g-receive-msg-bubble"]',
           '[class*="bg-g-send-msg-bubble"]',
+          '[class*="receiveMessage"]',
+          '[class*="sendMessage"]',
           '.message-container[data-role="assistant"]',
           '.message-container[data-role="user"]',
           '.lookon-db-assistant',
           '.lookon-db-user',
           '[data-testid="message_text_content"][data-role="assistant"]',
           '[data-testid="message_text_content"][data-role="user"]',
+          '[data-message-role="assistant"]',
+          '[data-message-role="user"]',
         ]),
       );
       const turns = roots
@@ -523,18 +580,23 @@
       if (!turns.length) {
         return makeCandidates(doc, {
           answers: [
+            '[data-testid="receive_message"]',
+            '[data-message-role="assistant"]',
             '[data-testid="message_text_content"][data-role="assistant"]',
             '.message-container[data-role="assistant"]',
             '[data-role="assistant"]',
             '.lookon-db-assistant',
           ],
           users: [
+            '[data-testid="send_message"]',
+            '[data-message-role="user"]',
             '[data-testid="message_text_content"][data-role="user"]',
             '.message-container[data-role="user"]',
             '[data-role="user"]',
             '.lookon-db-user',
           ],
-          content: '.flow-markdown-body, .md-box-root, .markdown, .markdown-body, [class*="markdown"], .message-content',
+          content:
+            '[data-testid="message_text_content"], .flow-markdown-body, .md-box-root, .markdown, .markdown-body, [class*="markdown"], .message-content',
         });
       }
       let order = 0;
@@ -543,10 +605,7 @@
           if (turn.role !== 'assistant') return null;
           try {
             const node = turn.node;
-            const body =
-              node.querySelector(
-                '.flow-markdown-body, .md-box-root, [class*="md-box-root"], [data-testid="message_text_content"], .markdown, .markdown-body, [class*="markdown"], .message-content',
-              ) || node;
+            const body = doubaoAnswerBody(node);
             const text = readable(body);
             if (!text || text.length < 2) return null;
             let question = null;
@@ -554,7 +613,7 @@
             for (let j = i - 1; j >= 0; j--) {
               if (turns[j].role === 'user') {
                 questionNode = turns[j].node;
-                question = readable(questionNode);
+                question = doubaoQuestionText(questionNode);
                 break;
               }
             }
@@ -575,8 +634,8 @@
                 dims: {
                   chars: text.length,
                   turn: idx + 1,
-                  hasCode: Boolean(body.querySelector('pre,code')),
-                  hasTable: Boolean(body.querySelector('table')),
+                  hasCode: Boolean(body.querySelector?.('pre,code')),
+                  hasTable: Boolean(body.querySelector?.('table')),
                 },
               },
               questionNode,

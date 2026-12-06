@@ -26,7 +26,7 @@ for (const name of [
   'saved-gemini.js',
   'saved-cn-chats.js',
 ]) {
-  await cp(join(ext, name), join(harness, name));
+  await cp(join(ext, 'src/saved', name), join(harness, name));
 }
 await writeFile(
   join(harness, 'manifest.json'),

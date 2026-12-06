@@ -161,13 +161,14 @@ function paintDrawerVisibility(on) {
     if (details) details.open = false;
     paintLearnChrome(false);
   }
+  paintCatalogToggle();
 }
 
 function paintSummary() {
   const sum = el('biliSubsSummary');
   if (!sum) return;
   if (!state?.segments?.length) {
-    sum.textContent = apiRef?.t('biliSubsEmpty') || '字幕（点开查看）';
+    sum.textContent = apiRef?.t('vidSubsIdle') || '字幕目录 · 待命';
     return;
   }
   const bits = [
@@ -203,6 +204,9 @@ function paintAutoToggle() {
 function paintCatalogToggle() {
   const chk = el('chkBiliCatalog');
   const wrap = el('biliCatalogWrap');
+  const drawer = el('biliDrawer');
+  const show = !!(drawer && !drawer.hidden);
+  if (wrap) wrap.hidden = !show;
   if (chk) chk.checked = !!subCatalogOn;
   const tip = subCatalogOn
     ? apiRef?.t('biliCatalogOn') || '已开启页内字幕目录：悬停展开列表，可多选提问'
@@ -214,7 +218,9 @@ function paintCatalogToggle() {
   if (chk) chk.setAttribute('aria-label', tip);
   const details = el('biliSubsDetails');
   if (details) details.classList.toggle('is-catalog-off', !subCatalogOn);
-  paintLearnChrome(!!state?.segments?.length);
+  if (show) paintLearnChrome(!!state?.segments?.length);
+  else paintLearnChrome(false);
+  apiRef?.syncLogDayBarVisibility?.();
 }
 
 export function isBiliAutoDigestOn() {
@@ -320,7 +326,8 @@ function paintSegments() {
   const segs = state?.segments || [];
   if (!subCatalogOn) {
     list.innerHTML = `<p class="bili-empty">${escapeHtml(
-      apiRef?.t('biliCatalogOffHint') || '字幕目录已关闭，打开顶部「目录」开关可点行跳播',
+      apiRef?.t('biliCatalogOffHint') ||
+        '页内字幕目录已关。打开下方「目录」后，视频右侧会出现字幕条，悬停可展开列表',
     )}</p>`;
     return;
   }
@@ -328,7 +335,7 @@ function paintSegments() {
     list.innerHTML = renderNoSubtitleEmptyHtml(apiRef?.t?.bind(apiRef) || apiRef?.t, {
       reason: apiRef?.t?.('biliNoSubtitle') || '',
     });
-    paintLearnChrome(true);
+    paintLearnChrome(false);
     return;
   }
   const mode = getSharedLangMode();
@@ -545,7 +552,10 @@ async function loadTranscript({ force = false, quiet = false } = {}) {
                 }`
               : String((res && (res.error || res.code)) || '拉取失败');
       if (!quiet) setStatus(msg, 'err');
-      else apiRef?.toast?.(msg);
+      else if (code !== 'not_bili_video' && code !== 'missing_bvid') {
+        // 静默拉取时：非视频页不 toast，避免打断授权后的引导动画
+        apiRef?.toast?.(msg);
+      }
       return null;
     }
     state = {
@@ -578,14 +588,9 @@ async function loadTranscript({ force = false, quiet = false } = {}) {
     revealCatalogIfReady();
     refreshNotesUi().catch(() => {});
     if (res.empty || !state.segments.length) {
-      if (!quiet) {
-        setStatus('');
-        const details = el('biliSubsDetails');
-        if (details) details.open = true;
-        paintLearnChrome(true);
-      } else {
-        apiRef?.toast?.(apiRef?.t('biliNoSubtitle') || '暂无字幕');
-      }
+      // 无字幕：保持折叠 + 待命提示，勿强行展开挫败空态
+      if (!quiet) setStatus('');
+      paintLearnChrome(false);
     } else {
       setStatus('');
     }
@@ -723,8 +728,8 @@ export function initBiliPanel(api) {
     input: /** @type {HTMLInputElement|null} */ (el('biliSubSearch')),
     countEl: el('biliSubSearchCount'),
     metaEl: el('biliSubSearchMeta'),
-    prevBtn: el('biliSubSearchPrev'),
-    nextBtn: el('biliSubSearchNext'),
+    prevBtn: null,
+    nextBtn: null,
     listEl: el('biliSubList'),
     onChange: () => {
       paintSegments();
@@ -844,14 +849,17 @@ export function initBiliPanel(api) {
       setStatus(apiRef?.t('biliNeedPerm') || '未授予权限', 'err');
       return;
     }
+    const authBtn = el('btnBiliAuth');
+    if (authBtn) {
+      authBtn.hidden = true;
+      authBtn.classList.remove('is-auth-nudge');
+    }
     const st = await loadTranscript({ force: false, quiet: true });
     if (st?.segments?.length) maybeAutoDigest();
     else {
       setStatus('');
-      const details = el('biliSubsDetails');
-      if (details) details.open = true;
       paintSegments();
-      paintLearnChrome(true);
+      paintLearnChrome(false);
     }
   });
 
@@ -957,15 +965,37 @@ export async function refreshBiliPanelForUrl(url) {
   activeSegIndex = -1;
 
   const granted = await hasHostsQuiet();
+  const authBtn = el('btnBiliAuth');
+  if (authBtn) {
+    authBtn.hidden = true;
+    authBtn.classList.remove('is-auth-nudge');
+  }
   if (!granted) {
     setStatus('');
-    const auth = el('btnBiliAuth');
-    if (auth) auth.hidden = false;
     paintSummary();
+    // 独立弹窗授权，不在侧栏塞失败选项 / 找授权按钮
+    apiRef?.openVidAuthSheet?.({
+      platform: 'bili',
+      siteLabel: 'B站',
+      ensureSite: () => ensureHostsFromPanel(),
+      onGranted: () => {
+        loadTranscript({ force: false, quiet: true }).then((st) => {
+          if (st?.segments?.length) {
+            paintSummary();
+            paintSegments();
+            revealCatalogIfReady();
+            refreshNotesUi().catch(() => {});
+            maybeAutoDigest();
+          } else {
+            paintSummary();
+            paintSegments();
+            paintLearnChrome(false);
+          }
+        });
+      },
+    });
     return;
   }
-  const authBtn = el('btnBiliAuth');
-  if (authBtn) authBtn.hidden = true;
 
   const st = await loadTranscript({ quiet: true });
   if (!st?.segments?.length) {

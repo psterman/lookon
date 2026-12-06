@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 버전 | `0.11.39` · [Releases](https://github.com/psterman/lookon/releases) |
+| 버전 | `0.11.40` · [Releases](https://github.com/psterman/lookon/releases) |
 | 설치 | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 개인정보 | https://www.onetone.app/lookon-privacy.html |
 | 라이선스 | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="로컬 클라이언트 가져오기 · 11개 소스" width="880" />
 </p>
 
-### 최근 업데이트（0.11.38 → 0.11.39）
+### 최근 업데이트（0.11.39 → 0.11.40）
 
-- **0.11.39**: 로컬 소스 Marvis / Cursor(`state.vscdb`) / OpenCode / Orca 추가; 관련도 검색·히트 점프; Markdown/JSON 통합보내기(Obsidian); 전송 전 개인정보 확인; CC 없이도 타임스탬프 메모 + SRT/VTT 붙여넣기  
-- **0.11.38**: TED / Khan Academy를 Bilibili / YouTube와 같은 자막 학습 레일로  
+- **0.11.40**: 온보딩에서 Kilo 고정; 채널+HTTPS 환영 통합; 데모 후 기억 팁과 Doubao/Gemini 중앙 링크  
+- **0.11.39**: 로컬 Marvis / Cursor / OpenCode / Orca; 관련도 검색·히트 점프; 통합보내기; 전송 전 개인정보 확인  
 
 ### 세 단계
 

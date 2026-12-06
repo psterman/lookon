@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| バージョン | `0.11.39` · [Releases](https://github.com/psterman/lookon/releases) |
+| バージョン | `0.11.40` · [Releases](https://github.com/psterman/lookon/releases) |
 | インストール | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | プライバシー | https://www.onetone.app/lookon-privacy.html |
 | ライセンス | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="ローカル取り込み · 11 ソース" width="880" />
 </p>
 
-### 最近の更新（0.11.38 → 0.11.39）
+### 最近の更新（0.11.39 → 0.11.40）
 
-- **0.11.39**：ローカルソースに Marvis / Cursor（`state.vscdb`）/ OpenCode / Orca を追加；関連度検索とヒットジャンプ；Markdown／JSON 一括エクスポート（Obsidian 可）；送信前のプライバシー確認；字幕なしでもタイムスタンプメモ＋SRT／VTT 貼り付け  
-- **0.11.38**：TED / Khan Academy を Bilibili / YouTube と同列の字幕学習レールに  
+- **0.11.40**：初回導線で Kilo に固定；ウェルカムでチャンネル＋HTTPS を統合；デモ後に記憶ヒントと Doubao／Gemini への中央リンク  
+- **0.11.39**：ローカル Marvis / Cursor / OpenCode / Orca；関連度検索とヒットジャンプ；一括エクスポート；送信前プライバシー確認  
 
 ### 三つの手順
 

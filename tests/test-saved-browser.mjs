@@ -14,11 +14,13 @@ if (process.env.LOOKON_PLAYWRIGHT_MODULE) playwright = await import(pathToFileUR
 else playwright = await import('playwright');
 const temp = await mkdtemp(join(tmpdir(), 'lookon-saved-test-'));
 const harness = join(temp, 'extension'); await mkdir(harness);
-for (const name of ['saved-core.js','saved-store.js','saved-background.js','saved-page.js','saved-kimi.js','saved-chatgpt.js','saved-gemini.js','saved-cn-chats.js','saved-i18n.js','saved-panel.js','saved-panel.css','i18n.js','i18n-prefs-extra.js','i18n-auth-extra.js','i18n-ru.js']) await cp(join(ext, name), join(harness, name));
+// Keep production src/ layout — inject FILES + sidepanel assets are extension-root relative.
+await cp(join(ext, 'src'), join(harness, 'src'), { recursive: true });
+await cp(join(ext, 'icons'), join(harness, 'icons'), { recursive: true });
 // Preserve the production sidebar markup/styles, isolate this feature from existing network/model boot.
 const html = (await readFile(join(ext, 'sidepanel.html'), 'utf8')).replace(/<script[^>]+(?:sidepanel-boot|raccoon-qr|sidepanel\.js)[^>]*><\/script>/g, '');
 await writeFile(join(harness, 'sidepanel.html'), html);
-await writeFile(join(harness, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Lookon saved offline test', version: '1.0', permissions: ['storage','scripting','tabs','sidePanel'], host_permissions: ['https://kimi.com/*', 'https://*.kimi.com/*', 'https://kimi.moonshot.cn/*', 'https://chatgpt.com/*', 'https://chat.openai.com/*', 'https://gemini.google.com/*'], background: { service_worker: 'saved-background.js', type: 'module' }, side_panel: { default_path: 'sidepanel.html' } }));
+await writeFile(join(harness, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Lookon saved offline test', version: '1.0', permissions: ['storage','scripting','tabs','sidePanel'], host_permissions: ['https://kimi.com/*', 'https://*.kimi.com/*', 'https://kimi.moonshot.cn/*', 'https://chatgpt.com/*', 'https://chat.openai.com/*', 'https://gemini.google.com/*'], background: { service_worker: 'src/saved/saved-background.js', type: 'module' }, side_panel: { default_path: 'sidepanel.html' } }));
 const fixture = await readFile(join(ext, 'fixtures/saved-kimi.html'), 'utf8');
 const options = { channel: 'chromium', headless: true, viewport: { width: 390, height: 844 }, args: [`--disable-extensions-except=${harness}`, `--load-extension=${harness}`] };
 let context = await playwright.chromium.launchPersistentContext(join(temp, 'profile'), options);

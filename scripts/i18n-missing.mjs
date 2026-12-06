@@ -2,7 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'i18n.js'), 'utf8');
+const src = fs.readFileSync(
+  path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'i18n', 'i18n.js'),
+  'utf8',
+);
 
 function extract(id) {
   const needle = id === 'zh-TW' ? "'zh-TW':" : `\n  ${id}:`;

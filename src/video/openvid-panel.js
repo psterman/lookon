@@ -102,13 +102,14 @@ function setStatus(text, tone = '') {
 function paintDrawerVisibility(on) {
   const drawer = el('openvidDrawer');
   if (drawer) drawer.hidden = !on;
+  paintCatalogToggle();
 }
 
 function paintSummary() {
   const sum = el('openvidSubsSummary');
   if (!sum) return;
   if (!state?.segments?.length) {
-    sum.textContent = apiRef?.t('openvidSubsEmpty') || '字幕（点开查看）';
+    sum.textContent = apiRef?.t('vidSubsIdle') || '字幕目录 · 待命';
     return;
   }
   const site = String(state.video?.site || '').toUpperCase() || 'OPEN';
@@ -125,6 +126,9 @@ function paintAutoToggle() {
 function paintCatalogToggle() {
   const chk = el('chkOpenvidCatalog');
   const wrap = el('openvidCatalogWrap');
+  const drawer = el('openvidDrawer');
+  const show = !!(drawer && !drawer.hidden);
+  if (wrap) wrap.hidden = !show;
   if (chk) chk.checked = !!subCatalogOn;
   const tip = subCatalogOn
     ? apiRef?.t('openvidCatalogOn') || '已开启页内字幕目录：悬停展开列表'
@@ -136,6 +140,7 @@ function paintCatalogToggle() {
   if (chk) chk.setAttribute('aria-label', tip);
   const details = el('openvidSubsDetails');
   if (details) details.classList.toggle('is-catalog-off', !subCatalogOn);
+  apiRef?.syncLogDayBarVisibility?.();
 }
 
 async function loadPrefs() {
@@ -306,8 +311,6 @@ async function loadTranscript({ force = false, quiet = false } = {}) {
           );
         } else {
           setStatus('');
-          const details = el('openvidSubsDetails');
-          if (details) details.open = true;
         }
       }
       paintSummary();
@@ -335,8 +338,6 @@ async function loadTranscript({ force = false, quiet = false } = {}) {
           );
         } else {
           setStatus('');
-          const details = el('openvidSubsDetails');
-          if (details) details.open = true;
         }
       }
     } else {
@@ -461,6 +462,11 @@ export function initOpenvidPanel(api) {
     if (!ok) {
       setStatus(apiRef?.t('openvidNeedPerm') || '未授予权限', 'err');
       return;
+    }
+    const authBtn = el('btnOpenvidAuth');
+    if (authBtn) {
+      authBtn.hidden = true;
+      authBtn.classList.remove('is-auth-nudge');
     }
     const st = await loadTranscript({ force: false, quiet: true });
     if (st?.segments?.length) maybeAutoDigest();
@@ -672,15 +678,36 @@ export async function refreshOpenvidPanelForUrl(url) {
   };
 
   const granted = await hasHostsQuiet();
+  const authBtn = el('btnOpenvidAuth');
+  if (authBtn) {
+    authBtn.hidden = true;
+    authBtn.classList.remove('is-auth-nudge');
+  }
   if (!granted) {
     setStatus('');
-    const auth = el('btnOpenvidAuth');
-    if (auth) auth.hidden = false;
     paintSummary();
+    apiRef?.openVidAuthSheet?.({
+      platform: 'openvid',
+      siteLabel: 'TED / Khan',
+      ensureSite: () => ensureHostsFromPanel(),
+      onGranted: () => {
+        loadTranscript({ quiet: true, force: true }).then((st) => {
+          if (st?.segments?.length) {
+            paintSummary();
+            paintSegments();
+            refreshNotesUi().catch(() => {});
+            maybeAutoDigest();
+            startFollowLoop();
+          } else {
+            paintSummary();
+            paintSegments();
+            paintNotesVisibility();
+          }
+        });
+      },
+    });
     return;
   }
-  const authBtn = el('btnOpenvidAuth');
-  if (authBtn) authBtn.hidden = true;
 
   // New talk / lesson — force so SPA-stale or cross-talk cache cannot stick.
   const st = await loadTranscript({ quiet: true, force: true });

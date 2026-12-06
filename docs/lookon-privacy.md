@@ -1,8 +1,8 @@
-﻿# 过目 Lookon（Chrome 扩展）隐私政策
+# 过目 Lookon（Chrome 扩展）隐私政策
 
 **适用产品**：过目 Lookon —— Chrome 应用商店上的 Chrome 扩展（Manifest V3）  
 **最近更新**：2026-12-05  
-**扩展版本**：0.11.39
+**扩展版本**：0.11.40
 
 > 本政策适用于过目 Lookon 这个 Chrome 扩展。它与「过目站」（my.onetone.app）和「一声 OneTone」桌面端
 > 是不同产品：桌面端的隐私政策见 https://www.onetone.app/privacy 。过目站与本扩展由同一开发者维护；

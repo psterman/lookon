@@ -32,7 +32,12 @@ import {
   parseSubtitleImport,
 } from './video-transcript-core.js';
 import { secondsToTimestamp } from './bili-subtitle.js';
-import { t } from '../i18n/i18n.js';
+import { t, getUiLang } from '../i18n/i18n.js';
+
+function preferCnLinks() {
+  const lang = String(getUiLang?.() || '').toLowerCase();
+  return lang.startsWith('zh');
+}
 
 export { secondsToTimestamp };
 
@@ -284,14 +289,35 @@ export async function addNoteForVideo(videoKey, note) {
 }
 
 /**
- * Empty-state HTML when a video has no extractable CC track.
- * Actions: retry fetch, paste/import SRT·VTT·timed text, keep using timestamp notes.
+ * Calm idle empty-state before / without a usable subtitle track.
+ * Primary: tip AI chat or a sample video. Manual retry/import stays folded.
  * @param {(key: string, vars?: object) => string} [tFn]
  * @param {{ reason?: string }} [opts]
  */
 export function renderNoSubtitleEmptyHtml(tFn = t, opts = {}) {
   const tr = typeof tFn === 'function' ? tFn : t;
-  const title = escapeHtml(tr('vidNoSubTitle') || '暂无可用字幕轨');
+  const cn = preferCnLinks();
+  const aiHref = cn ? 'https://www.doubao.com/chat/' : 'https://chatgpt.com/';
+  const aiSite = cn ? '豆包' : 'ChatGPT';
+  const vidHref = cn
+    ? 'https://www.bilibili.com/video/BV1GJ411x7h7'
+    : 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
+  const vidSite = cn ? 'B 站示例' : 'YouTube 示例';
+  const title = escapeHtml(tr('vidIdleTitle') || '字幕目录待命中');
+  const lead = escapeHtml(
+    tr('vidIdleLead') || '不必现在操作。想看实际效果时，打开下面任一页面即可。',
+  );
+  const aiTitle = escapeHtml(tr('vidIdleAiTitle') || 'AI 对话页');
+  const aiBody = escapeHtml(
+    tr('vidIdleAiBody', { site: aiSite }) ||
+      `在 ${aiSite} 等对话页，侧栏可同步会话目录`,
+  );
+  const vidTitle = escapeHtml(tr('vidIdleVidTitle') || '带字幕的视频');
+  const vidBody = escapeHtml(
+    tr('vidIdleVidBody', { site: vidSite }) ||
+      `打开 ${vidSite}（需有字幕）即可看到字幕轨与目录`,
+  );
+  const more = escapeHtml(tr('vidIdleMore') || '当前页没有字幕？手动处理');
   const reason = escapeHtml(
     String(opts.reason || '').trim() ||
       tr('vidNoSubReason') ||
@@ -310,25 +336,39 @@ export function renderNoSubtitleEmptyHtml(tFn = t, opts = {}) {
     tr('vidNoSubPastePh') ||
       '粘贴 SRT、VTT，或形如：\n[00:12] 第一句\n[00:18] 第二句',
   );
-  return `<div class="bili-nosub" data-nosub>
+  return `<div class="bili-nosub is-idle" data-nosub>
   <p class="bili-nosub-title">${title}</p>
-  <p class="bili-nosub-desc">${reason}</p>
-  <div class="bili-nosub-acts">
-    <button type="button" class="bili-nosub-btn" data-nosub-act="retry">${retry}</button>
-    <button type="button" class="bili-nosub-btn" data-nosub-act="paste">${paste}</button>
-    <label class="bili-nosub-btn bili-nosub-file">
-      ${file}
-      <input type="file" accept=".srt,.vtt,.txt,text/plain,text/vtt" data-nosub-file hidden />
-    </label>
+  <p class="bili-nosub-desc">${lead}</p>
+  <div class="bili-nosub-tips">
+    <a class="bili-nosub-tip" href="${aiHref}" target="_blank" rel="noopener">
+      <strong>${aiTitle}</strong>
+      <span>${aiBody}</span>
+    </a>
+    <a class="bili-nosub-tip" href="${escapeHtml(vidHref)}" target="_blank" rel="noopener">
+      <strong>${vidTitle}</strong>
+      <span>${vidBody}</span>
+    </a>
   </div>
-  <p class="bili-nosub-hint">${hint}</p>
-  <div class="bili-nosub-import" data-nosub-import hidden>
-    <textarea class="bili-nosub-ta" data-nosub-ta rows="7" placeholder="${ph}"></textarea>
+  <details class="bili-nosub-more">
+    <summary>${more}</summary>
+    <p class="bili-nosub-desc">${reason}</p>
     <div class="bili-nosub-acts">
-      <button type="button" class="bili-nosub-btn is-primary" data-nosub-act="apply">${apply}</button>
-      <button type="button" class="bili-nosub-btn" data-nosub-act="cancel">${cancel}</button>
+      <button type="button" class="bili-nosub-btn" data-nosub-act="retry">${retry}</button>
+      <button type="button" class="bili-nosub-btn" data-nosub-act="paste">${paste}</button>
+      <label class="bili-nosub-btn bili-nosub-file">
+        ${file}
+        <input type="file" accept=".srt,.vtt,.txt,text/plain,text/vtt" data-nosub-file hidden />
+      </label>
     </div>
-  </div>
+    <p class="bili-nosub-hint">${hint}</p>
+    <div class="bili-nosub-import" data-nosub-import hidden>
+      <textarea class="bili-nosub-ta" data-nosub-ta rows="7" placeholder="${ph}"></textarea>
+      <div class="bili-nosub-acts">
+        <button type="button" class="bili-nosub-btn is-primary" data-nosub-act="apply">${apply}</button>
+        <button type="button" class="bili-nosub-btn" data-nosub-act="cancel">${cancel}</button>
+      </div>
+    </div>
+  </details>
 </div>`;
 }
 

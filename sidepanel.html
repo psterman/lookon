@@ -271,25 +271,52 @@
       .bili-subs[open] > summary::before { content: '▾'; }
       .bili-subs-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .bili-subs-acts {
-        display: flex; align-items: center; gap: 5px; flex: none;
-        max-width: 70%;
+        display: flex; align-items: center; gap: 8px; flex: none;
+        max-width: 72%;
         flex-wrap: nowrap;
       }
       .bili-subs.is-catalog-off > summary::before { opacity: 0.45; }
-      .bili-subs-acts > button {
+      .bili-subs-btns {
+        display: inline-flex; align-items: center; gap: 2px; flex: none;
+      }
+      .bili-subs-toggles {
+        display: inline-flex; align-items: center; gap: 6px; flex: none;
+        padding-left: 8px;
+        border-left: 1px solid var(--line);
+      }
+      .bili-subs-btns > button {
         border: 0; background: transparent; color: var(--primary);
-        font-size: 11px; padding: 2px 6px; cursor: pointer; border-radius: 6px;
+        font-size: 11px; font-weight: 600; padding: 3px 7px; cursor: pointer; border-radius: 6px;
         white-space: nowrap; flex: none;
       }
-      .bili-subs-acts > button:hover { background: var(--hover); }
-      .bili-subs-acts > button.bili-ico {
+      .bili-subs-btns > button:hover { background: var(--hover); }
+      .bili-subs-btns > button.is-auth-nudge {
+        background: var(--accent);
+        color: var(--on-primary);
+        font-weight: 700;
+        padding: 5px 12px;
+        border-radius: 999px;
+        box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55);
+        animation: auth-nudge-pulse 1.15s ease-out infinite;
+        z-index: 3;
+        position: relative;
+      }
+      @keyframes auth-nudge-pulse {
+        0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55); transform: scale(1); }
+        55% { box-shadow: 0 0 0 10px rgba(34, 197, 94, 0); transform: scale(1.06); }
+        100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); transform: scale(1); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .bili-subs-btns > button.is-auth-nudge { animation: none; }
+      }
+      .bili-subs-btns > button.bili-ico {
         width: 26px; height: 26px; padding: 0;
         display: grid; place-items: center; color: var(--muted);
       }
-      .bili-subs-acts > button.bili-ico svg {
+      .bili-subs-btns > button.bili-ico svg {
         width: 14px; height: 14px; display: block;
       }
-      .bili-subs-acts > button.bili-ico:hover { color: var(--primary); }
+      .bili-subs-btns > button.bili-ico:hover { color: var(--primary); }
       .bili-auto {
         display: inline-flex; align-items: center; gap: 5px;
         flex: none; cursor: pointer; user-select: none;
@@ -298,6 +325,15 @@
       .bili-auto-lab {
         max-width: 2.6em; overflow: hidden; text-overflow: clip; white-space: nowrap;
       }
+      .log-day-catalog {
+        display: inline-flex; align-items: center; gap: 5px;
+        flex: none; margin-left: auto;
+        padding: 3px 8px; border-radius: 8px;
+        color: var(--muted); font-size: 11px; line-height: 1;
+        cursor: pointer; user-select: none;
+      }
+      .log-day-catalog[hidden] { display: none !important; }
+      .log-day-catalog:hover { background: var(--hover); color: var(--text); }
       .bili-switch {
         position: relative; width: 34px; height: 20px; flex: none;
       }
@@ -373,12 +409,44 @@
         border-radius: 10px;
         background: color-mix(in srgb, var(--card) 88%, var(--hover));
       }
+      .bili-nosub.is-idle {
+        background: color-mix(in srgb, var(--card) 92%, var(--accent-soft, var(--hover)));
+        border-color: color-mix(in srgb, var(--line) 70%, var(--accent, var(--line)));
+      }
       .bili-nosub-title {
         margin: 0 0 4px; font-size: 13px; font-weight: 700; color: var(--text);
       }
       .bili-nosub-desc {
         margin: 0 0 10px; font-size: 12px; line-height: 1.45; color: var(--muted);
       }
+      .bili-nosub-tips {
+        display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px;
+      }
+      .bili-nosub-tip {
+        display: block; padding: 8px 10px; border-radius: 8px;
+        border: 1px solid var(--line); background: var(--card);
+        text-decoration: none; color: inherit;
+        transition: background .15s ease, border-color .15s ease;
+      }
+      .bili-nosub-tip:hover {
+        background: var(--hover);
+        border-color: color-mix(in srgb, var(--line) 55%, var(--accent, var(--line)));
+      }
+      .bili-nosub-tip strong {
+        display: block; font-size: 12px; font-weight: 700; color: var(--text); margin-bottom: 2px;
+      }
+      .bili-nosub-tip span {
+        display: block; font-size: 11px; line-height: 1.4; color: var(--muted);
+      }
+      .bili-nosub-more {
+        margin: 0; border-top: 1px dashed var(--line); padding-top: 8px;
+      }
+      .bili-nosub-more > summary {
+        cursor: pointer; list-style: none; font-size: 11px; font-weight: 650;
+        color: var(--muted); user-select: none;
+      }
+      .bili-nosub-more > summary::-webkit-details-marker { display: none; }
+      .bili-nosub-more[open] > summary { margin-bottom: 8px; color: var(--text); }
       .bili-nosub-hint {
         margin: 8px 0 0; font-size: 11px; line-height: 1.4; color: var(--muted);
       }
@@ -619,6 +687,7 @@
         padding: 8px 10px 0 12px; min-width: 0;
       }
       .log-day-bar[hidden] { display: none !important; }
+      .log-day-bar.is-vid-only .log-day-filter { display: none; }
       .log-day-filter {
         flex: 1; min-width: 0;
         display: flex; flex-wrap: nowrap; gap: 6px; align-items: center;
@@ -1124,6 +1193,58 @@
         padding: 10px 10px 7px; position: relative;
         box-shadow: var(--shadow-soft);
         overflow: visible;
+      }
+      .ask-coach-tip {
+        position: absolute; left: 4px; bottom: calc(100% + 10px); z-index: 12;
+        display: flex; flex-direction: column; gap: 2px;
+        min-width: 148px; max-width: min(200px, 72vw);
+        padding: 10px 32px 10px 12px;
+        border-radius: 12px;
+        border: 1px solid color-mix(in srgb, var(--accent, #16a34a) 28%, var(--line));
+        background:
+          linear-gradient(180deg, color-mix(in srgb, var(--accent-soft, #dcfce7) 55%, var(--card)) 0%, var(--card) 70%);
+        color: var(--ink);
+        box-shadow: 0 10px 24px rgba(0, 0, 0, .12), 0 0 0 1px rgba(255,255,255,.4) inset;
+      }
+      .ask-coach-tip::before {
+        content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px;
+        border-radius: 0 3px 3px 0; background: var(--accent, #16a34a);
+      }
+      .ask-coach-tip::after {
+        content: ''; position: absolute; left: 16px; top: 100%;
+        border: 7px solid transparent;
+        border-top-color: var(--card);
+        filter: drop-shadow(0 1px 0 color-mix(in srgb, var(--accent, #16a34a) 28%, var(--line)));
+      }
+      .ask-coach-tip[hidden] { display: none !important; }
+      .ask-coach-kicker {
+        margin: 0; font-size: 10px; font-weight: 700; letter-spacing: .04em;
+        color: var(--accent, #16a34a); text-transform: none;
+      }
+      .ask-coach-title {
+        margin: 0; font-size: 13px; font-weight: 700; line-height: 1.35;
+        color: var(--ink); white-space: nowrap;
+      }
+      .ask-coach-sub {
+        margin: 0; font-size: 11px; line-height: 1.4; color: var(--muted);
+      }
+      .ask-coach-x {
+        position: absolute; right: 6px; top: 6px; width: 24px; height: 24px;
+        border: 0; border-radius: 7px; background: transparent; color: var(--muted);
+        cursor: pointer; display: grid; place-items: center; padding: 0;
+      }
+      .ask-coach-x svg { width: 12px; height: 12px; display: block; }
+      .ask-coach-x:hover { background: var(--hover); color: var(--ink); }
+      #btnSaved.is-coach {
+        box-shadow: inset 0 0 0 1.5px var(--ring);
+        animation: saved-coach-pulse 1.4s ease-out infinite;
+      }
+      @keyframes saved-coach-pulse {
+        0%, 100% { box-shadow: inset 0 0 0 1.5px var(--ring), 0 0 0 0 rgba(22, 163, 74, .35); }
+        50% { box-shadow: inset 0 0 0 1.5px var(--ring), 0 0 0 6px rgba(22, 163, 74, 0); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #btnSaved.is-coach { animation: none; }
       }
       .ask-box:focus-within { border-color: var(--ring); }
       /* Prefer inset rings on tool icons so min-width layouts never clip the green frame. */
@@ -1935,6 +2056,110 @@
         min-width: 108px; background: var(--fill); border-color: var(--fill);
       }
       .sheet-card.is-perm .ghost { min-width: 72px; }
+      /* First-run: full-screen channel + HTTPS, no inner scroll. */
+      #sheetWelcome.sheet.is-center {
+        align-items: stretch; justify-content: stretch; padding: 0;
+      }
+      #sheetWelcome .sheet-card.is-welcome-combo {
+        width: 100%; height: 100%; max-width: none; max-height: none;
+        border-radius: 0; border: 0; box-shadow: none;
+        overflow: hidden; display: flex; flex-direction: column;
+        padding: 22px 20px 18px; animation: none;
+      }
+      #sheetWelcome .sheet-card.is-welcome-combo .perm-brand {
+        margin-bottom: 14px; gap: 12px;
+      }
+      #sheetWelcome .sheet-card.is-welcome-combo .perm-brand .ghost {
+        margin-left: auto; min-width: 0; align-self: flex-start;
+        padding: 4px 8px; font-size: 12px;
+      }
+      #sheetWelcome .sheet-card.is-welcome-combo .perm-brand strong {
+        font-size: 18px; font-weight: 700; letter-spacing: -0.01em;
+      }
+      #sheetWelcome .sheet-card.is-welcome-combo .perm-brand span span {
+        margin-top: 4px; font-size: 13px; color: var(--muted); line-height: 1.4;
+      }
+      #sheetWelcome .welcome-lead {
+        margin: 0 0 16px; font-size: 14px; line-height: 1.5; color: var(--ink);
+      }
+      #sheetWelcome .welcome-lead strong { font-weight: 650; color: var(--fill, #16a34a); }
+      #sheetWelcome .welcome-sec {
+        font-size: 12px; color: var(--muted); font-weight: 600;
+        margin: 0 0 8px;
+      }
+      #sheetWelcome .welcome-provider-list {
+        flex: 1 1 auto; min-height: 0; margin: 0 0 16px;
+        overflow: hidden;
+        display: grid; grid-template-columns: 1fr; gap: 8px;
+        align-content: start;
+      }
+      #sheetWelcome .welcome-provider-list .welcome-lane {
+        display: flex; align-items: center; gap: 12px;
+        width: 100%; text-align: left; cursor: pointer;
+        padding: 14px 14px; border-radius: 14px;
+        border: 1px solid var(--line); background: var(--card);
+        color: var(--ink); font: inherit;
+      }
+      #sheetWelcome .welcome-provider-list .welcome-lane:hover {
+        background: var(--hover);
+      }
+      #sheetWelcome .welcome-provider-list .welcome-lane.is-on {
+        border-color: var(--ring, #16a34a);
+        background: color-mix(in srgb, var(--accent-soft, #dcfce7) 55%, var(--card));
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ring, #16a34a) 35%, transparent);
+      }
+      #sheetWelcome .welcome-provider-list .welcome-lane.is-locked {
+        cursor: default; opacity: 1;
+      }
+      #sheetWelcome .welcome-provider-list .welcome-lane.is-locked:hover {
+        background: color-mix(in srgb, var(--accent-soft, #dcfce7) 55%, var(--card));
+      }
+      #sheetWelcome .welcome-provider-list .welcome-lane.is-guide:not(.is-on) {
+        border-color: color-mix(in srgb, var(--ring, #16a34a) 40%, var(--line));
+      }
+      #sheetWelcome .welcome-lane .p-ico {
+        width: 28px; height: 28px; border-radius: 8px;
+      }
+      #sheetWelcome .welcome-lane .p-ico-img img {
+        width: 28px; height: 28px;
+      }
+      #sheetWelcome .welcome-lane-meta {
+        flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;
+      }
+      #sheetWelcome .welcome-lane-name {
+        font-size: 15px; font-weight: 650; line-height: 1.25;
+      }
+      #sheetWelcome .welcome-lane-tag {
+        font-size: 12px; color: var(--muted); line-height: 1.3;
+      }
+      #sheetWelcome .welcome-lane-check {
+        flex: none; width: 18px; height: 18px; border-radius: 999px;
+        border: 1.5px solid var(--line); display: grid; place-items: center;
+      }
+      #sheetWelcome .welcome-lane.is-on .welcome-lane-check {
+        border-color: var(--ring, #16a34a);
+        background: var(--fill, #16a34a); color: #fff;
+      }
+      #sheetWelcome .welcome-lane-check svg {
+        width: 11px; height: 11px; display: none;
+      }
+      #sheetWelcome .welcome-lane.is-on .welcome-lane-check svg { display: block; }
+      #sheetWelcome .sheet-card.is-welcome-combo .lane-acts {
+        flex: none; flex-direction: column; align-items: stretch;
+        gap: 8px; margin: 0;
+      }
+      #sheetWelcome .sheet-card.is-welcome-combo .lane-acts .primary,
+      #sheetWelcome .sheet-card.is-welcome-combo .lane-acts .ghost {
+        min-width: 0; width: 100%; min-height: 44px; border-radius: 12px;
+        font-size: 14px; font-weight: 650;
+      }
+      #sheetWelcome .welcome-skip {
+        display: block; margin: 10px auto 0; padding: 0;
+        border: 0; background: transparent; color: var(--muted);
+        font-size: 12px; cursor: pointer; text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+      #sheetWelcome .welcome-skip:hover { color: var(--ink); }
       .sheet-hd { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
       .sheet-hd h2 { margin: 0; font-size: 14px; flex: 1; }
       .sheet.is-center .sheet-hd { justify-content: center; margin-bottom: 6px; }
@@ -3011,20 +3236,423 @@
       .welcome-guides p { margin: 0 0 6px; }
       .welcome-guides p:last-child { margin-bottom: 0; }
       .welcome-guides strong { font-weight: 650; }
+      .fab-sites-stage { margin-top: 8px; display: grid; gap: 8px; }
+      .fab-sites-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+      .fab-sites-tag {
+        padding: 3px 8px; border-radius: 999px; font-size: 10px; font-weight: 650;
+        border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+      }
+      .fab-sites-tag.is-hot {
+        border-color: var(--ring); background: var(--accent-soft); color: var(--accent);
+      }
+      .fab-sites-video { margin: 0; }
+      .home-try-tip {
+        position: absolute; inset: 0; z-index: 3;
+        display: grid; place-items: center;
+        padding: 20px 18px; pointer-events: none;
+      }
+      .home-try-tip[hidden] { display: none !important; }
+      .home-try-card {
+        pointer-events: auto;
+        width: min(280px, 92%);
+        padding: 18px 16px 14px;
+        border-radius: 16px;
+        border: 1px solid var(--soft-line-2);
+        background:
+          radial-gradient(120px 80px at 100% 0%, var(--accent-soft), transparent 70%),
+          linear-gradient(165deg, var(--surface), var(--code-bg));
+        box-shadow: 0 10px 28px var(--shadow);
+        text-align: center;
+      }
+      .home-try-title {
+        margin: 0 0 6px; font-size: 14px; font-weight: 700; color: var(--ink);
+      }
+      .home-try-lead {
+        margin: 0 0 14px; font-size: 12px; line-height: 1.5; color: var(--muted);
+      }
+      .home-try-site {
+        appearance: none; border: 1px solid var(--line); background: var(--card);
+        border-radius: 12px; padding: 10px 14px; width: 100%;
+        display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+        cursor: pointer; color: var(--ink); font: inherit; font-weight: 650;
+      }
+      .home-try-site:hover {
+        border-color: var(--ring); background: var(--accent-soft);
+      }
+      .home-try-ico {
+        width: 28px; height: 28px; border-radius: 8px; object-fit: cover; flex: none;
+      }
+      .home-try-lab { font-size: 13px; }
+      .home-guide {
+        margin: 10px 12px 16px; padding: 14px 12px 12px;
+        border-radius: 16px; border: 1px solid var(--soft-line-2);
+        background:
+          radial-gradient(120px 80px at 100% 0%, var(--accent-soft), transparent 70%),
+          linear-gradient(165deg, var(--surface), var(--code-bg));
+      }
+      .home-guide[hidden] { display: none !important; }
+      .home-guide-hd { margin: 0 0 12px; }
+      .home-guide-hd h3 {
+        margin: 0 0 4px; font-size: 15px; font-weight: 700; letter-spacing: -.01em; color: var(--ink);
+      }
+      .home-guide-hd p {
+        margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted);
+      }
+      .home-guide-demos { display: grid; gap: 8px; margin-top: 12px; }
+      .home-demo {
+        position: relative; overflow: hidden; padding: 10px 11px;
+        border-radius: 12px; border: 1px solid var(--line); background: var(--card);
+      }
+      .home-demo strong { display: block; font-size: 12px; margin-bottom: 2px; }
+      .home-demo > span.home-demo-body {
+        display: block; font-size: 11px; color: var(--muted); line-height: 1.45; margin-bottom: 8px;
+      }
+      .home-sync-stage {
+        display: flex; align-items: center; gap: 8px; min-height: 44px;
+      }
+      .home-sync-chips {
+        display: flex; flex-wrap: wrap; gap: 4px; flex: 1; min-width: 0;
+      }
+      .home-sync-chip {
+        padding: 3px 7px; border-radius: 999px; font-size: 10px;
+        border: 1px solid var(--line); background: var(--surface-2); color: var(--ink);
+        opacity: .35; transform: translateY(4px);
+      }
+      .home-guide.is-live .home-sync-chip,
+      .fab-sidebar-sync.is-live .home-sync-chip {
+        animation: home-sync-in .55s both cubic-bezier(.22,1,.36,1);
+      }
+      .home-guide.is-live .home-sync-chip:nth-child(2),
+      .fab-sidebar-sync.is-live .home-sync-chip:nth-child(2) { animation-delay: .18s; }
+      .home-guide.is-live .home-sync-chip:nth-child(3),
+      .fab-sidebar-sync.is-live .home-sync-chip:nth-child(3) { animation-delay: .36s; }
+      .home-guide.is-live .home-sync-chip:nth-child(4),
+      .fab-sidebar-sync.is-live .home-sync-chip:nth-child(4) { animation-delay: .54s; }
+      .fab-sidebar-sync { margin-top: 8px; }
+      @keyframes home-sync-in {
+        to { opacity: 1; transform: none; }
+      }
+      .home-sync-sink {
+        flex: none; width: 54px; height: 40px; border-radius: 10px;
+        border: 1px dashed var(--ring); background: var(--accent-soft);
+        display: grid; place-items: center; font-size: 10px; font-weight: 650; color: var(--accent);
+        text-align: center; line-height: 1.2; padding: 2px;
+      }
+      .home-sync-sink.is-pulse {
+        animation: home-sink-pulse 1.6s ease-in-out infinite;
+      }
+      @keyframes home-sink-pulse {
+        50% { box-shadow: 0 0 0 4px rgba(34,197,94,.16); }
+      }
+      .home-video-stage {
+        position: relative; display: grid; grid-template-columns: 1fr 18px; gap: 8px;
+        min-height: 78px; padding: 8px; border-radius: 10px; background: #131314; color: #e8ece9;
+      }
+      .home-video-lines { display: grid; gap: 5px; align-content: center; }
+      .home-video-line {
+        display: flex; gap: 6px; align-items: baseline; font-size: 10px; line-height: 1.35;
+        opacity: .45; padding: 3px 6px; border-radius: 6px;
+      }
+      .home-video-line.is-on {
+        opacity: 1; background: rgba(110,231,160,.12);
+      }
+      .home-video-line time { flex: none; color: #9ad0ad; font-variant-numeric: tabular-nums; }
+      .home-video-rail {
+        display: flex; flex-direction: column; justify-content: center; align-items: flex-end; gap: 7px;
+      }
+      .home-video-rail i {
+        display: block; width: 10px; height: 3px; border-radius: 999px; background: rgba(255,255,255,.28);
+      }
+      .home-video-rail i.is-on {
+        width: 16px; height: 4px; background: #e8f6ec;
+        box-shadow: 0 0 0 3px rgba(35,95,56,.4), 0 0 10px rgba(110,231,160,.4);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .home-guide.is-live .home-sync-chip,
+        .fab-sidebar-sync.is-live .home-sync-chip,
+        .home-sync-sink.is-pulse { animation: none; }
+        .home-sync-chip { opacity: 1; transform: none; }
+      }
+      .sheet-card.is-fab-onboard .sheet-hd {
+        position: relative; justify-content: center;
+      }
+      .sheet-card.is-fab-onboard .sheet-hd h2 { flex: none; }
+      .sheet-card.is-fab-onboard .sheet-hd .icon-btn {
+        position: absolute; right: 0; top: 50%; transform: translateY(-50%);
+        width: 32px; height: 32px; border-radius: 8px; color: var(--muted);
+      }
+      .sheet-card.is-fab-onboard .sheet-hd .icon-btn:hover {
+        background: var(--hover); color: var(--ink);
+      }
+      .sheet-card.is-fab-onboard .sheet-hd .icon-btn svg {
+        width: 16px; height: 16px; display: block;
+      }
+      .sheet-card.is-fab-onboard {
+        width: min(420px, 100%);
+        max-width: 100%;
+      }
       .fab-demo {
         position: relative; margin: 14px 0 12px; padding: 12px 10px 10px;
         border: 1px solid var(--soft-line-2); border-radius: 14px;
         background: linear-gradient(145deg, var(--surface), var(--code-bg));
         overflow: hidden; text-align: left;
       }
+      .fab-demo.is-onboard-wide { padding: 10px 8px 8px; }
       .fab-demo::before { content: ''; position: absolute; width: 92px; height: 92px; right: -36px; top: -38px; border-radius: 50%; background: var(--accent-soft); opacity: .9; }
+      .fab-demo.is-onboard-wide::before { display: none; }
       .fab-demo-stage { position: relative; min-height: 128px; }
+      .fab-demo-stage.is-tall { min-height: 210px; }
       .fab-demo-view {
         display: none; align-items: flex-start; gap: 10px; min-height: 128px;
         animation: fab-demo-in .32s cubic-bezier(.23,1,.32,1);
       }
       .fab-demo-view.is-active { display: flex; }
+      .fab-demo-view.is-commands { display: none; }
+      .fab-demo-view.is-commands.is-active { display: block; }
       .fab-demo-view.is-catalog { align-items: stretch; }
+      .fab-onboard-pfab .pfab-stage { min-height: 200px; border-radius: 12px; overflow: hidden; }
+      /* AI 浏览器页（真实标签栏）+ 右侧同一会话的轮次目录 */
+      .fab-sync-demo {
+        display: grid; grid-template-columns: 1.45fr 16px 0.85fr; gap: 6px; align-items: stretch;
+        margin-top: 10px; min-height: 148px;
+      }
+      .fab-ai-browser {
+        border: 1px solid #3c4043; border-radius: 10px; background: #202124; color: #e8ece9;
+        overflow: hidden; display: flex; flex-direction: column; min-height: 148px;
+        box-shadow: 0 1px 0 rgba(255,255,255,.04) inset;
+      }
+      .fab-ai-chrome {
+        display: flex; align-items: flex-end; gap: 4px; padding: 6px 6px 0 8px;
+        background: linear-gradient(180deg, #292a2d 0%, #202124 100%);
+        min-height: 34px;
+      }
+      .fab-ai-traffic {
+        display: flex; gap: 4px; align-items: center; flex: none; padding-bottom: 10px;
+      }
+      .fab-ai-traffic i {
+        display: block; width: 7px; height: 7px; border-radius: 50%;
+        background: #5f6368; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,.25);
+      }
+      .fab-ai-traffic i:nth-child(1) { background: #ff5f57; }
+      .fab-ai-traffic i:nth-child(2) { background: #febc2e; }
+      .fab-ai-traffic i:nth-child(3) { background: #28c840; }
+      .fab-ai-tabs {
+        display: flex; gap: 0; flex: 1; min-width: 0; overflow: hidden; align-items: flex-end;
+      }
+      .fab-ai-tab {
+        position: relative; flex: 1; min-width: 0; max-width: 92px;
+        display: flex; align-items: center; gap: 4px;
+        padding: 6px 6px 7px 7px; margin: 0 1px 0 0;
+        border-radius: 8px 8px 0 0; border: 1px solid transparent;
+        font-size: 9px; font-weight: 600; color: rgba(232,236,233,.52);
+        background: #17181a; text-align: left; cursor: default;
+        white-space: nowrap; overflow: hidden;
+        transition: background .2s ease, color .2s ease, border-color .2s ease;
+      }
+      .fab-ai-tab.is-on {
+        background: #303134; color: #f1f3f4; z-index: 1;
+        border-color: #3c4043; border-bottom-color: #303134;
+        box-shadow: 0 -1px 0 rgba(255,255,255,.06) inset;
+      }
+      .fab-ai-tab-fav {
+        flex: none; width: 8px; height: 8px; border-radius: 2px;
+        background: var(--fab-fav, #8ab4f8);
+        box-shadow: 0 0 0 1px rgba(0,0,0,.25) inset;
+      }
+      .fab-ai-tab-label {
+        flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+      }
+      .fab-ai-tab-x {
+        flex: none; width: 10px; height: 10px; border-radius: 50%;
+        display: grid; place-items: center; font-size: 8px; line-height: 1;
+        color: rgba(232,236,233,.35); margin-left: 1px;
+      }
+      .fab-ai-tab.is-on .fab-ai-tab-x { color: rgba(241,243,244,.55); }
+      .fab-ai-newtab {
+        flex: none; width: 18px; height: 18px; margin: 0 4px 8px;
+        border-radius: 50%; display: grid; place-items: center;
+        font-size: 12px; line-height: 1; color: rgba(232,236,233,.45);
+        background: transparent;
+      }
+      .fab-ai-omnibox {
+        display: flex; align-items: center; gap: 6px;
+        margin: 0; padding: 5px 8px 6px;
+        background: #303134; border-bottom: 1px solid #3c4043;
+      }
+      .fab-ai-omnibox-field {
+        flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px;
+        padding: 3px 8px; border-radius: 999px; background: #202124;
+        border: 1px solid #3c4043; font-size: 8px; color: #bdc1c6;
+      }
+      .fab-ai-omnibox-lock {
+        flex: none; width: 8px; height: 8px; border-radius: 1px;
+        border: 1.2px solid #9aa0a6; border-top-width: 2.5px; position: relative;
+      }
+      .fab-ai-omnibox-lock::after {
+        content: ''; position: absolute; left: 1.5px; right: 1.5px; top: 3px; bottom: 1px;
+        background: #9aa0a6; border-radius: 0.5px;
+      }
+      .fab-ai-url {
+        flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        font-variant-numeric: tabular-nums; letter-spacing: .01em;
+      }
+      .fab-ai-page {
+        flex: 1; padding: 8px 9px; display: flex; flex-direction: column; gap: 6px;
+        background: #202124;
+      }
+      .fab-ai-bubble {
+        align-self: flex-start; max-width: 92%;
+        padding: 5px 7px; border-radius: 8px; background: #3c4043;
+        font-size: 9px; line-height: 1.4; color: #e8eaed;
+      }
+      .fab-ai-bubble.is-user {
+        align-self: flex-end; background: rgba(138,180,248,.18); color: #e8f0fe;
+      }
+      .fab-ai-bubble strong {
+        display: block; font-size: 8px; font-weight: 650; color: #8ab4f8; margin-bottom: 2px;
+      }
+      .fab-sync-arrow {
+        display: grid; place-items: center; color: var(--accent); font-weight: 700; font-size: 14px;
+      }
+      .fab-sync-rail {
+        position: relative; border-radius: 10px; background: #131314; border: 1px solid #2a2b2d;
+        padding: 8px 6px 8px 8px; display: flex; gap: 6px; min-height: 148px;
+        /* 片段在左、光条在右（对齐页内虚拟目录：rail 贴右缘） */
+        flex-direction: row;
+      }
+      .fab-sync-rail-hd {
+        position: absolute; top: 6px; left: 8px; right: 8px;
+        font-size: 8px; font-weight: 650; color: #9ad0ad;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      }
+      .fab-sync-list {
+        flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; justify-content: center;
+        margin-top: 12px;
+      }
+      .fab-sync-rail-dots {
+        display: flex; flex-direction: column; justify-content: center; align-items: flex-end;
+        gap: 8px; flex: none; margin-top: 12px; padding-right: 2px;
+      }
+      .fab-sync-rail-dots i {
+        display: block; width: 10px; height: 3px; border-radius: 999px;
+        background: rgba(255,255,255,.22); transform-origin: right center;
+        transition: width .25s ease, background .25s ease, box-shadow .25s ease;
+      }
+      .fab-sync-rail-dots i.is-on {
+        width: 16px; height: 4px; background: #e8f6ec;
+        box-shadow: 0 0 0 3px rgba(35,95,56,.4), 0 0 10px rgba(110,231,160,.35);
+      }
+      .fab-sync-row {
+        opacity: .4; padding: 5px 6px; border-radius: 7px; background: #1a1b1d;
+        font-size: 9px; line-height: 1.35; color: #aeb8b1;
+        transition: opacity .25s ease, background .25s ease, color .25s ease;
+      }
+      .fab-sync-row.is-on {
+        opacity: 1; background: rgba(110,231,160,.12); color: #e8f6ec;
+      }
+      .fab-sync-row em {
+        display: block; font-style: normal; color: #9ad0ad; font-size: 8px; font-weight: 650; margin-bottom: 1px;
+      }
+      /* 视频：左侧播放画面+底部字幕条；右侧目录；站点各有对应字幕 */
+      .fab-video-sync {
+        display: grid; grid-template-columns: 1.15fr 1fr; gap: 8px; margin-top: 8px; min-height: 128px;
+      }
+      .fab-video-player {
+        border-radius: 10px; background: #0a0a0b; color: #e8ece9; overflow: hidden;
+        display: flex; flex-direction: column; border: 1px solid #2a2b2d;
+      }
+      .fab-video-screen {
+        position: relative; flex: 1; min-height: 96px;
+        background:
+          linear-gradient(180deg, rgba(0,0,0,.15), rgba(0,0,0,.55)),
+          radial-gradient(70% 60% at 50% 35%, #2a3540 0%, #12161b 55%, #070809 100%);
+      }
+      .fab-video-screen::before {
+        content: ''; position: absolute; left: 50%; top: 38%; width: 28px; height: 28px;
+        margin: -14px 0 0 -14px; border-radius: 50%;
+        background: rgba(255,255,255,.16);
+        box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.35);
+      }
+      .fab-video-screen::after {
+        content: ''; position: absolute; left: 50%; top: 38%;
+        width: 0; height: 0; margin: -5px 0 0 -3px;
+        border-style: solid; border-width: 6px 0 6px 10px;
+        border-color: transparent transparent transparent rgba(255,255,255,.85);
+      }
+      .fab-video-capbar {
+        position: absolute; left: 6px; right: 6px; bottom: 8px;
+        display: flex; justify-content: center; pointer-events: none;
+      }
+      .fab-video-cap {
+        display: inline-block; max-width: 100%; text-align: center;
+        font-size: 10px; font-weight: 650; line-height: 1.35;
+        padding: 3px 8px; border-radius: 4px;
+        background: rgba(0,0,0,.72); color: #fff;
+        text-shadow: 0 1px 2px rgba(0,0,0,.6);
+        transition: opacity .2s ease;
+      }
+      .fab-video-meta {
+        display: flex; align-items: center; gap: 6px;
+        padding: 4px 7px; background: #111214; border-top: 1px solid #222;
+        font-size: 9px; color: #9aa3a0;
+      }
+      .fab-video-meta b { color: #9ad0ad; font-weight: 650; }
+      .fab-video-progress {
+        height: 3px; background: rgba(255,255,255,.1);
+      }
+      .fab-video-progress i {
+        display: block; height: 100%; width: 18%; background: var(--accent);
+        transition: width .45s ease;
+      }
+      .fab-video-catalog {
+        position: relative; border-radius: 10px; background: #131314; color: #e8ece9;
+        border: 1px solid #2a2b2d; overflow: hidden; min-height: 128px;
+      }
+      .fab-video-catalog-page {
+        position: absolute; inset: 8px 28px 8px 8px; border-radius: 8px;
+        background:
+          linear-gradient(180deg, rgba(255,255,255,.03), transparent 40%),
+          linear-gradient(180deg, #1c1d1f 0%, #141516 100%);
+        border: 1px solid #2a2b2d;
+      }
+      .fab-video-catalog-page::before {
+        content: ''; position: absolute; left: 8px; right: 8px; top: 8px; height: 6px;
+        border-radius: 999px; background: rgba(255,255,255,.08);
+      }
+      .fab-video-catalog-page::after {
+        content: ''; position: absolute; left: 8px; right: 28px; top: 22px; bottom: 8px;
+        border-radius: 6px; background: rgba(255,255,255,.03);
+      }
+      .fab-video-catalog .fab-rail {
+        right: 8px; top: 50%;
+      }
+      .fab-video-catalog .fab-catalog-peek {
+        right: 30px; width: min(132px, 72%);
+      }
+      .fab-video-catalog .fab-catalog-peek .fq {
+        -webkit-line-clamp: 3;
+      }
+      .fab-video-catalog .home-video-line {
+        display: none;
+      }
+      .fab-sites-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; margin-bottom: 2px; }
+      .fab-sites-tag {
+        display: inline-flex; align-items: center; gap: 4px;
+        padding: 4px 9px 4px 7px; border-radius: 999px; font-size: 10px; font-weight: 650;
+        border: 1px solid var(--line); color: var(--muted); background: var(--surface);
+        cursor: default; line-height: 1;
+      }
+      .fab-sites-tag svg { flex: none; width: 12px; height: 12px; display: block; }
+      .fab-sites-tag.is-hot {
+        color: var(--accent); border-color: var(--ring); background: var(--accent-soft);
+      }
+      .fab-video-try {
+        margin: 8px 0 0; font-size: 11px; line-height: 1.45; color: var(--muted);
+      }
+      .fab-video-try a {
+        color: var(--accent); font-weight: 650; text-decoration: none;
+      }
+      .fab-video-try a:hover { text-decoration: underline; }
       .fab-demo-pages {
         display: flex; justify-content: center; gap: 6px; margin-top: 10px;
       }
@@ -3842,7 +4470,7 @@
       .perm-extra { margin-top: 8px; }
       .perm-extra .ghost { width: 100%; justify-content: center; }
     </style>
-    <script src="src/ui/sidepanel-boot.js?v=0.11.39"></script>
+    <script src="src/ui/sidepanel-boot.js?v=0.11.40"></script>
   </head>
   <body>
     <div class="app-top">
@@ -3869,25 +4497,22 @@
           <summary>
             <span class="bili-subs-label" id="biliSubsSummary" data-i18n="biliSubsEmpty">字幕（点开查看）</span>
             <span class="bili-subs-acts">
-              <button type="button" id="btnBiliAuth" hidden data-i18n="biliAuth">授权</button>
-              <button type="button" id="btnBiliDigest" data-i18n="biliDigestBtn">总结</button>
-              <button type="button" class="bili-ico" id="btnBiliSave" data-i18n-title="biliSaveBtn" data-i18n-aria="biliSaveBtn" title="收藏到文件夹" aria-label="收藏到文件夹">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
-              </button>
-              <label class="bili-auto" id="biliCatalogWrap" data-i18n-title="vidCatalogWrapTitle" title="字幕目录">
-                <span class="bili-auto-lab" data-i18n="biliCatalogBtn">目录</span>
-                <span class="bili-switch">
-                  <input type="checkbox" id="chkBiliCatalog" checked />
-                  <span class="bili-switch-ui" aria-hidden="true"></span>
-                </span>
-              </label>
-              <label class="bili-auto" id="biliAutoWrap" data-i18n-title="biliAutoDigestBtn" title="自动总结">
-                <span class="bili-auto-lab" data-i18n="biliAutoDigestBtn">自动</span>
-                <span class="bili-switch">
-                  <input type="checkbox" id="chkBiliAutoDigest" checked />
-                  <span class="bili-switch-ui" aria-hidden="true"></span>
-                </span>
-              </label>
+              <span class="bili-subs-btns">
+                <button type="button" id="btnBiliAuth" hidden data-i18n="biliAuth">授权</button>
+                <button type="button" id="btnBiliDigest" data-i18n="biliDigestBtn">总结</button>
+                <button type="button" class="bili-ico" id="btnBiliSave" data-i18n-title="biliSaveBtn" data-i18n-aria="biliSaveBtn" title="收藏到文件夹" aria-label="收藏到文件夹">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                </button>
+              </span>
+              <span class="bili-subs-toggles">
+                <label class="bili-auto" id="biliAutoWrap" data-i18n-title="biliAutoDigestBtn" title="自动总结">
+                  <span class="bili-auto-lab" data-i18n="biliAutoDigestBtn">自动</span>
+                  <span class="bili-switch">
+                    <input type="checkbox" id="chkBiliAutoDigest" checked />
+                    <span class="bili-switch-ui" aria-hidden="true"></span>
+                  </span>
+                </label>
+              </span>
             </span>
           </summary>
           <div class="bili-learn-bar" id="biliLearnBar" hidden>
@@ -3902,8 +4527,6 @@
               <div class="bili-search">
                 <input id="biliSubSearch" type="search" placeholder="搜索字幕…" autocomplete="off" data-i18n-placeholder="vidSearchPh" />
                 <span class="bili-search-count" id="biliSubSearchCount"></span>
-                <button type="button" id="biliSubSearchPrev" title="上一条" data-i18n-title="vidSearchPrev">↑</button>
-                <button type="button" id="biliSubSearchNext" title="下一条" data-i18n-title="vidSearchNext">↓</button>
               </div>
             </div>
             <p class="bili-search-meta" id="biliSubSearchMeta" hidden></p>
@@ -3929,25 +4552,22 @@
           <summary>
             <span class="bili-subs-label" id="ytSubsSummary" data-i18n="ytSubsEmpty">字幕（点开查看）</span>
             <span class="bili-subs-acts">
-              <button type="button" id="btnYtAuth" hidden data-i18n="ytAuth">授权</button>
-              <button type="button" id="btnYtDigest" data-i18n="ytDigestBtn">总结</button>
-              <button type="button" class="bili-ico" id="btnYtSave" data-i18n-title="ytSaveBtn" data-i18n-aria="ytSaveBtn" title="收藏到文件夹" aria-label="收藏到文件夹">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
-              </button>
-              <label class="bili-auto" id="ytCatalogWrap" data-i18n-title="vidCatalogWrapTitle" title="字幕目录">
-                <span class="bili-auto-lab" data-i18n="ytCatalogBtn">目录</span>
-                <span class="bili-switch">
-                  <input type="checkbox" id="chkYtCatalog" checked />
-                  <span class="bili-switch-ui" aria-hidden="true"></span>
-                </span>
-              </label>
-              <label class="bili-auto" id="ytAutoWrap" data-i18n-title="ytAutoDigestBtn" title="自动总结">
-                <span class="bili-auto-lab" data-i18n="ytAutoDigestBtn">自动</span>
-                <span class="bili-switch">
-                  <input type="checkbox" id="chkYtAutoDigest" checked />
-                  <span class="bili-switch-ui" aria-hidden="true"></span>
-                </span>
-              </label>
+              <span class="bili-subs-btns">
+                <button type="button" id="btnYtAuth" hidden data-i18n="ytAuth">授权</button>
+                <button type="button" id="btnYtDigest" data-i18n="ytDigestBtn">总结</button>
+                <button type="button" class="bili-ico" id="btnYtSave" data-i18n-title="ytSaveBtn" data-i18n-aria="ytSaveBtn" title="收藏到文件夹" aria-label="收藏到文件夹">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                </button>
+              </span>
+              <span class="bili-subs-toggles">
+                <label class="bili-auto" id="ytAutoWrap" data-i18n-title="ytAutoDigestBtn" title="自动总结">
+                  <span class="bili-auto-lab" data-i18n="ytAutoDigestBtn">自动</span>
+                  <span class="bili-switch">
+                    <input type="checkbox" id="chkYtAutoDigest" checked />
+                    <span class="bili-switch-ui" aria-hidden="true"></span>
+                  </span>
+                </label>
+              </span>
             </span>
           </summary>
           <div class="bili-learn-bar" id="ytLearnBar" hidden>
@@ -3962,8 +4582,6 @@
               <div class="bili-search">
                 <input id="ytSubSearch" type="search" placeholder="搜索字幕…" autocomplete="off" data-i18n-placeholder="vidSearchPh" />
                 <span class="bili-search-count" id="ytSubSearchCount"></span>
-                <button type="button" id="ytSubSearchPrev" title="上一条" data-i18n-title="vidSearchPrev">↑</button>
-                <button type="button" id="ytSubSearchNext" title="下一条" data-i18n-title="vidSearchNext">↓</button>
               </div>
             </div>
             <p class="bili-search-meta" id="ytSubSearchMeta" hidden></p>
@@ -3989,25 +4607,22 @@
           <summary>
             <span class="bili-subs-label" id="openvidSubsSummary" data-i18n="openvidSubsEmpty">字幕（点开查看）</span>
             <span class="bili-subs-acts">
-              <button type="button" id="btnOpenvidAuth" hidden data-i18n="openvidAuth">授权</button>
-              <button type="button" id="btnOpenvidDigest" data-i18n="openvidDigestBtn">总结</button>
-              <button type="button" class="bili-ico" id="btnOpenvidSave" data-i18n-title="openvidSaveBtn" data-i18n-aria="openvidSaveBtn" title="收藏到文件夹" aria-label="收藏到文件夹">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
-              </button>
-              <label class="bili-auto" id="openvidCatalogWrap" data-i18n-title="vidCatalogWrapTitle" title="字幕目录">
-                <span class="bili-auto-lab" data-i18n="openvidCatalogBtn">目录</span>
-                <span class="bili-switch">
-                  <input type="checkbox" id="chkOpenvidCatalog" checked />
-                  <span class="bili-switch-ui" aria-hidden="true"></span>
-                </span>
-              </label>
-              <label class="bili-auto" id="openvidAutoWrap" data-i18n-title="openvidAutoDigestBtn" title="自动总结">
-                <span class="bili-auto-lab" data-i18n="openvidAutoDigestBtn">自动</span>
-                <span class="bili-switch">
-                  <input type="checkbox" id="chkOpenvidAutoDigest" checked />
-                  <span class="bili-switch-ui" aria-hidden="true"></span>
-                </span>
-              </label>
+              <span class="bili-subs-btns">
+                <button type="button" id="btnOpenvidAuth" hidden data-i18n="openvidAuth">授权</button>
+                <button type="button" id="btnOpenvidDigest" data-i18n="openvidDigestBtn">总结</button>
+                <button type="button" class="bili-ico" id="btnOpenvidSave" data-i18n-title="openvidSaveBtn" data-i18n-aria="openvidSaveBtn" title="收藏到文件夹" aria-label="收藏到文件夹">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                </button>
+              </span>
+              <span class="bili-subs-toggles">
+                <label class="bili-auto" id="openvidAutoWrap" data-i18n-title="openvidAutoDigestBtn" title="自动总结">
+                  <span class="bili-auto-lab" data-i18n="openvidAutoDigestBtn">自动</span>
+                  <span class="bili-switch">
+                    <input type="checkbox" id="chkOpenvidAutoDigest" checked />
+                    <span class="bili-switch-ui" aria-hidden="true"></span>
+                  </span>
+                </label>
+              </span>
             </span>
           </summary>
           <div class="bili-notes" id="openvidNotes" hidden>
@@ -4026,11 +4641,42 @@
       </div>
       <div class="log-day-bar" id="logDayBar" hidden>
         <div class="log-day-filter" id="logDayFilter" role="toolbar" data-i18n-aria="logDayFilter" aria-label="按日筛选"></div>
+        <label class="log-day-catalog" id="biliCatalogWrap" hidden data-i18n-title="vidCatalogWrapTitle" title="字幕目录">
+          <span class="bili-auto-lab" data-i18n="biliCatalogBtn">目录</span>
+          <span class="bili-switch">
+            <input type="checkbox" id="chkBiliCatalog" checked />
+            <span class="bili-switch-ui" aria-hidden="true"></span>
+          </span>
+        </label>
+        <label class="log-day-catalog" id="ytCatalogWrap" hidden data-i18n-title="vidCatalogWrapTitle" title="字幕目录">
+          <span class="bili-auto-lab" data-i18n="ytCatalogBtn">目录</span>
+          <span class="bili-switch">
+            <input type="checkbox" id="chkYtCatalog" checked />
+            <span class="bili-switch-ui" aria-hidden="true"></span>
+          </span>
+        </label>
+        <label class="log-day-catalog" id="openvidCatalogWrap" hidden data-i18n-title="vidCatalogWrapTitle" title="字幕目录">
+          <span class="bili-auto-lab" data-i18n="openvidCatalogBtn">目录</span>
+          <span class="bili-switch">
+            <input type="checkbox" id="chkOpenvidCatalog" checked />
+            <span class="bili-switch-ui" aria-hidden="true"></span>
+          </span>
+        </label>
         <button type="button" class="icon-btn log-day-clear" id="btnClear" title="清空对话" aria-label="清空" data-i18n-title="clearChat" data-i18n-aria="clearChat">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 6"/><path d="M4 5v6h6"/></svg>
         </button>
       </div>
       <div id="log" class="scroll-auto" aria-live="polite"></div>
+      <div class="home-try-tip" id="homeTryTip" hidden role="status">
+        <div class="home-try-card">
+          <p class="home-try-title" data-i18n="homeTryFabTitle">试试网页悬浮栏</p>
+          <p class="home-try-lead" data-i18n="homeTryFabLead">打开 AI 对话页，体验右侧外发光目录与悬浮球。</p>
+          <button type="button" class="home-try-site" id="homeTrySiteBtn">
+            <img class="home-try-ico" src="icons/providers/Gemini.png" alt="" width="28" height="28" decoding="async" />
+            <span class="home-try-lab">Gemini</span>
+          </button>
+        </div>
+      </div>
       <nav class="log-nav" id="logNav" data-i18n-aria="logNavLabel" aria-label="对话导航" hidden></nav>
       <div class="log-nav-tip" id="logNavTip" hidden></div>
       <button type="button" class="scroll-bottom-fab" id="btnScrollBottom" hidden title="回到底部" aria-label="回到底部" data-i18n-title="scrollBottom" data-i18n-aria="scrollBottom">
@@ -4079,6 +4725,14 @@
         <div class="plus-flyout" id="plusFlyout" hidden role="dialog" aria-label="添加引用">
           <div class="plus-flyout-left" id="plusFlyoutLeft" role="tablist"></div>
           <div class="plus-flyout-right" id="plusFlyoutRight"></div>
+        </div>
+        <div class="ask-coach-tip" id="savedEntryCoach" hidden role="status">
+          <p class="ask-coach-kicker" data-i18n="savedEntryCoachKicker">下一步</p>
+          <p class="ask-coach-title" id="savedEntryCoachText" data-i18n="savedEntryCoachTip">打开会话记忆</p>
+          <p class="ask-coach-sub" data-i18n="savedEntryCoachSub">点击下方过目图标</p>
+          <button type="button" class="ask-coach-x" id="btnSavedEntryCoachDismiss" title="关闭" aria-label="关闭" data-i18n-title="close" data-i18n-aria="close">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
         </div>
         <div class="ask-tools">
           <button type="button" class="icon-btn" id="btnSaved" title="会话记忆" aria-label="会话记忆" data-entry-icon="lookon" data-agent-family="">
@@ -5231,23 +5885,28 @@
     </div>
 
     <div class="sheet is-center" id="sheetWelcome" hidden>
-      <div class="sheet-card">
-        <div class="sheet-hd">
-          <h2 data-i18n="welcomeTitle">先开通一个通道</h2>
+      <div class="sheet-card is-perm is-welcome-combo">
+        <div class="perm-brand">
+          <span class="perm-ico" aria-hidden="true">
+            <img src="icons/icon48.png" alt="" width="40" height="40" />
+          </span>
+          <span>
+            <strong data-i18n="welcomeTitle">马上开始解读</strong>
+            <span data-i18n="welcomeSub">选一个通道，即可读网页</span>
+          </span>
           <button type="button" class="ghost" id="btnWelcomeClose" data-i18n="close">关闭</button>
         </div>
-        <p class="sheet-note" id="welcomeHint" data-i18n="welcomeHint" data-i18n-mode="html">长文懒得啃、外文看得累？先开通一个通道，再点「页面解读」即可。推荐先点 <strong>Kilo 公共</strong>（免填 Key）。</p>
-        <div class="welcome-guides" id="welcomeGuides" data-i18n="welcomeGuides" data-i18n-mode="html">
-          <p><strong>Kilo 公共</strong> — 推荐：点选后「一键启用」，马上能用</p>
-          <p><strong>波利公共</strong> — 同样免 Key，可作备用</p>
-          <p><strong>商汤 / WorkBuddy / OpenCode / Kimi</strong> — 按各通道提示登录即可</p>
-        </div>
-        <div class="lane-acts" style="flex-direction:column;align-items:stretch">
-          <button type="button" class="primary" id="btnWelcomeChannel" data-i18n="welcomeChannel">开通通道</button>
-          <button type="button" class="ghost" id="btnWelcomeAllow" data-i18n="welcomeLater">稍后再说</button>
+        <p class="welcome-lead" id="welcomeHint" data-i18n="welcomeHint" data-i18n-mode="html">
+          推荐 <strong>Kilo</strong>：免登录，点一下就能用。
+        </p>
+        <div class="welcome-sec" data-i18n="welcomeChannelSec">选通道</div>
+        <div class="welcome-provider-list" id="welcomeProviderList" role="listbox" aria-label="选通道"></div>
+        <div class="lane-acts">
+          <button type="button" class="primary" id="btnWelcomeChannel" data-i18n="welcomeChannelAndHttps">允许读网页并开通</button>
+          <button type="button" class="ghost" id="btnWelcomeChannelOnly" data-i18n="welcomeChannelOnly">先开通通道</button>
+          <button type="button" class="welcome-skip" id="btnWelcomeAllow" data-i18n="welcomeLater">稍后再说</button>
           <button type="button" class="ghost" id="btnWelcomeStart" hidden>开始解</button>
         </div>
-        <p class="sheet-note" data-i18n="welcomeFoot">开通后点下方「页面解读」开始读当前页。</p>
       </div>
     </div>
 
@@ -5338,58 +5997,70 @@
       </div>
     </div>
 
+    <div class="sheet is-center" id="sheetVidAuth" hidden>
+      <div class="sheet-card is-perm">
+        <div class="perm-brand">
+          <span class="perm-ico" aria-hidden="true">
+            <img src="icons/icon48.png" alt="" width="40" height="40" />
+          </span>
+          <span>
+            <strong id="vidAuthTitle" data-i18n="vidAuthTitle">需要读取视频字幕</strong>
+            <span id="vidAuthSub" data-i18n="vidAuthSub">一次授权 · 少弹窗</span>
+          </span>
+        </div>
+        <div class="perm-list" id="vidAuthBody" data-i18n="vidAuthBody" data-i18n-mode="html">
+          同步字幕到侧栏需要访问当前视频站。<br/>
+          推荐开启<strong>全网 HTTPS</strong>：B 站 / YouTube / 网页解读一次搞定，不用反复点允许。
+        </div>
+        <div class="lane-acts" style="flex-direction:column;align-items:stretch">
+          <button type="button" class="primary" id="btnVidAuthAll" data-i18n="vidAuthAll">开启全网权限（推荐）</button>
+          <button type="button" class="ghost" id="btnVidAuthSite" data-i18n="vidAuthSite">仅允许本站</button>
+          <button type="button" class="ghost" id="btnVidAuthLater" data-i18n="welcomeLater">稍后再说</button>
+        </div>
+      </div>
+    </div>
 
     <div class="sheet is-center" id="sheetFabOnboard" hidden>
-      <div class="sheet-card">
+      <div class="sheet-card is-fab-onboard">
         <div class="sheet-hd">
-          <h2 id="fabOnboardHd" data-i18n="fabOnboardTitle">认识页面悬浮球</h2>
-          <button type="button" class="ghost" id="btnFabOnboardClose" data-i18n="close">关闭</button>
+          <h2 id="fabOnboardHd" data-i18n="fabOnboardTitle">开启悬浮球</h2>
+          <button type="button" class="icon-btn" id="btnFabOnboardClose" title="关闭" aria-label="关闭" data-i18n-title="close" data-i18n-aria="close">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
         </div>
-        <p class="sheet-note" id="fabOnboardNote" data-i18n="fabOnboardHint" data-i18n-mode="html">网页右下角会出现过目圆球：<strong>悬停</strong>出常用菜单（总结 / 翻译 / 截图 / 提问），<strong>单击</strong>开侧栏，可拖到左右边吸附。</p>
-        <div class="fab-demo" id="fabOnboardDemo" aria-label="悬浮球功能演示">
-          <div class="fab-demo-stage">
-            <div class="fab-demo-view is-active" data-fab-demo-view="commands">
-              <div class="fab-orbit" aria-hidden="true">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="44" height="44">
-                  <defs>
-                    <linearGradient id="fabOnboardLg" x1="28" y1="6" x2="100" y2="122" gradientUnits="userSpaceOnUse">
-                      <stop stop-color="#22c55e"/><stop offset="1" stop-color="#15803d"/>
-                    </linearGradient>
-                  </defs>
-                  <circle cx="64" cy="64" r="64" fill="url(#fabOnboardLg)"/>
-                  <circle cx="46" cy="38" r="26" fill="#fff" opacity=".14"/>
-                  <rect x="34" y="14" width="60" height="100" rx="30" ry="30" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
-                  <ellipse cx="64" cy="64" rx="22" ry="15" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/>
-                  <circle cx="64" cy="64" r="8.5" fill="#fff"/>
-                </svg>
-              </div>
-              <div class="fab-demo-copy">
-                <strong data-i18n="fabOnboardFabDemoTitle">悬停过目球，常用命令就在手边</strong>
-                <span data-i18n="fabOnboardFabDemoBody">设置里点选显示项，网页上悬停即可快速执行。</span>
-                <div class="fab-command-row">
-                  <span class="fab-command is-hot">总结此页</span>
-                  <span class="fab-command">翻译</span>
-                  <span class="fab-command">截图</span>
-                  <span class="fab-command">提问</span>
-                </div>
-              </div>
-            </div>
-            <div class="fab-demo-view is-catalog" data-fab-demo-view="catalog">
-              <div class="fab-demo-copy">
-                <strong data-i18n="fabOnboardCatalogDemoTitle">在 AI 对话页，悬停目录预览</strong>
-                <span data-i18n="fabOnboardCatalogDemoBody">鼠标移到右侧发光标签，即可展开 Agent 回复的快速预览窗。</span>
-                <div class="fab-catalog-stage" aria-hidden="true">
-                  <div class="fab-catalog-peek" data-fab-catalog-peek>
-                    <p class="fq" data-fab-peek-q>这段对话在讲什么？</p>
-                    <p class="fa" data-fab-peek-a>先看目录标题，再点行内按钮收藏或提问。</p>
+        <p class="sheet-note" id="fabOnboardNote" data-i18n="fabOnboardHint" data-i18n-mode="html">网页右下角过目圆球：悬停出菜单，单击开侧栏。</p>
+        <div class="fab-demo is-onboard-wide" id="fabOnboardDemo" aria-label="功能演示">
+          <div class="fab-demo-stage is-tall">
+            <div class="fab-demo-view is-active is-commands" data-fab-demo-view="commands">
+              <div class="fab-onboard-pfab" id="fabOnboardPfab" aria-hidden="true">
+                <div class="pfab-stage">
+                  <div class="pfab-chrome"><i></i><i></i><i></i></div>
+                  <div class="pfab-lines"></div>
+                  <div class="pfab-edge is-left" data-fab-onboard-edge="left"></div>
+                  <div class="pfab-edge is-right is-on" data-fab-onboard-edge="right"></div>
+                  <div class="pfab-unit" data-fab-onboard-unit>
+                    <div class="pfab-menu" data-fab-onboard-menu>
+                      <span>总结此页</span>
+                      <span>翻译</span>
+                      <span>截图</span>
+                      <span>提问</span>
+                    </div>
+                    <button type="button" class="pfab-ball" tabindex="-1" aria-hidden="true">
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="40" height="40">
+                        <defs>
+                          <linearGradient id="fabOnboardLg" x1="28" y1="6" x2="100" y2="122" gradientUnits="userSpaceOnUse">
+                            <stop stop-color="#22c55e"/><stop offset="1" stop-color="#15803d"/>
+                          </linearGradient>
+                        </defs>
+                        <circle cx="64" cy="64" r="64" fill="url(#fabOnboardLg)"/>
+                        <circle cx="46" cy="38" r="26" fill="#fff" opacity=".14"/>
+                        <rect x="34" y="14" width="60" height="100" rx="30" ry="30" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+                        <ellipse cx="64" cy="64" rx="22" ry="15" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/>
+                        <circle cx="64" cy="64" r="8.5" fill="#fff"/>
+                      </svg>
+                    </button>
                   </div>
-                  <div class="fab-rail">
-                    <i data-fab-rail="0" class="is-ready"></i>
-                    <i data-fab-rail="1" class="is-on"></i>
-                    <i data-fab-rail="2"></i>
-                    <i data-fab-rail="3"></i>
-                  </div>
-                  <span class="fab-catalog-cursor" data-fab-catalog-cursor>
+                  <span class="pfab-cursor" data-fab-onboard-cursor>
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 18" width="14" height="18">
                       <path fill="#111827" stroke="#fff" stroke-width="1.2" d="M1.2 1.2 1.2 14.2 4.6 11.1 7.1 16.4 9 15.6 6.5 10.2 11.2 10.2Z"/>
                     </svg>
@@ -5397,17 +6068,77 @@
                 </div>
               </div>
             </div>
+            <div class="fab-demo-view is-sidebar" data-fab-demo-view="sidebar">
+              <div class="fab-demo-copy">
+                <div class="fab-sync-demo" aria-hidden="true">
+                  <div class="fab-ai-browser">
+                    <div class="fab-ai-chrome">
+                      <div class="fab-ai-traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+                      <div class="fab-ai-tabs" id="fabOnboardSyncChips"></div>
+                      <div class="fab-ai-newtab" aria-hidden="true">+</div>
+                    </div>
+                    <div class="fab-ai-omnibox" aria-hidden="true">
+                      <div class="fab-ai-omnibox-field">
+                        <span class="fab-ai-omnibox-lock"></span>
+                        <span class="fab-ai-url" data-fab-ai-url>chat.deepseek.com</span>
+                      </div>
+                    </div>
+                    <div class="fab-ai-page" id="fabOnboardAiPage">
+                      <div class="fab-ai-bubble is-user" data-fab-ai-q><strong data-fab-ai-agent>豆包</strong><span data-fab-ai-qtext>这段对话在讲什么？</span></div>
+                      <div class="fab-ai-bubble" data-fab-ai-a>先看目录标题，再点行内跳转到对应消息。</div>
+                    </div>
+                  </div>
+                  <div class="fab-sync-arrow">→</div>
+                  <div class="fab-sync-rail">
+                    <div class="fab-sync-rail-hd" data-fab-sync-agent>豆包</div>
+                    <div class="fab-sync-list" id="fabOnboardSyncList"></div>
+                    <div class="fab-sync-rail-dots" id="fabOnboardSyncDots"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="fab-demo-view is-video" data-fab-demo-view="video">
+              <div class="fab-demo-copy">
+                <div class="fab-sites-tags" id="fabOnboardSiteTags"></div>
+                <div class="fab-video-sync" aria-hidden="true">
+                  <div class="fab-video-player">
+                    <div class="fab-video-screen">
+                      <div class="fab-video-capbar">
+                        <span class="fab-video-cap" data-fab-video-cap>先看章节脉络，再深入细节</span>
+                      </div>
+                    </div>
+                    <div class="fab-video-progress"><i data-fab-video-prog></i></div>
+                    <div class="fab-video-meta"><b data-fab-video-site>Bilibili</b><span data-fab-video-clock>00:12</span></div>
+                  </div>
+                  <div class="fab-video-catalog" data-fab-video-lines>
+                    <div class="fab-video-catalog-page" aria-hidden="true"></div>
+                    <div class="fab-rail" id="fabOnboardVideoRail" aria-hidden="true">
+                      <i class="is-on"></i><i class="is-ready"></i><i></i>
+                    </div>
+                    <div class="fab-catalog-peek is-on" id="fabOnboardVideoPeek" aria-hidden="true">
+                      <p class="fq"><time data-fab-video-peek-t>00:12</time> · <span data-fab-video-peek-line>先看章节脉络，再深入细节</span></p>
+                    </div>
+                    <!-- 隐藏行：供动画脚本更新文案 / 高亮索引 -->
+                    <div class="home-video-line is-on"><time>00:12</time><span data-fab-video-line="0">先看章节脉络，再深入细节</span></div>
+                    <div class="home-video-line"><time>01:05</time><span data-fab-video-line="1">字幕可检索、翻译、导出</span></div>
+                    <div class="home-video-line"><time>02:40</time><span data-fab-video-line="2">侧栏与页面进度同步</span></div>
+                  </div>
+                </div>
+                <p class="fab-video-try" id="fabOnboardVideoTry" data-i18n="fabOnboardVideoTry" data-i18n-mode="html">想看真效果？打开 <a href="https://www.bilibili.com/video/BV1GJ411x7h7" target="_blank" rel="noopener">B 站示例</a> 或 <a href="https://www.youtube.com/watch?v=jNQXAC9IVRw" target="_blank" rel="noopener">YouTube 示例</a>（需有字幕）。</p>
+              </div>
+            </div>
           </div>
           <div class="fab-demo-pages" id="fabOnboardPages" aria-hidden="true">
             <button type="button" data-fab-page="commands" class="is-on" aria-label="悬浮球"></button>
-            <button type="button" data-fab-page="catalog" aria-label="AI目录"></button>
+            <button type="button" data-fab-page="sidebar" aria-label="侧栏同步"></button>
+            <button type="button" data-fab-page="video" aria-label="视频目录"></button>
           </div>
         </div>
         <div class="lane-acts" style="flex-direction:column;align-items:stretch">
-          <button type="button" class="primary" id="btnFabOnboardEnable" data-i18n="fabOnboardEnable">开启悬浮球</button>
-          <button type="button" class="ghost" id="btnFabOnboardLater" data-i18n="welcomeLater">稍后再说</button>
+          <button type="button" class="primary" id="btnFabOnboardPrimary" data-i18n="fabOnboardEnable">开启悬浮球</button>
+          <button type="button" class="ghost" id="btnFabOnboardLater" data-i18n="fabOnboardNext">下一步</button>
         </div>
-        <p class="sheet-note" data-i18n="fabOnboardFoot">也可随时在设置 → 页面悬浮球里开关。</p>
+        <p class="sheet-note" id="fabOnboardFoot" data-i18n="fabOnboardFoot">也可随时在设置 → 页面悬浮球里开关。</p>
       </div>
     </div>
 
@@ -5459,9 +6190,9 @@
       </div>
     </div>
     <div class="toast" id="toast" hidden></div>
-    <link rel="stylesheet" href="src/saved/saved-panel.css?v=0.11.39" />
-    <script src="src/providers/raccoon-qr.js?v=0.11.39"></script>
-    <script type="module" src="src/ui/sidepanel.js?v=0.11.39"></script>
-    <script type="module" src="src/saved/saved-panel.js?v=0.11.39"></script>
+    <link rel="stylesheet" href="src/saved/saved-panel.css?v=0.11.40" />
+    <script src="src/providers/raccoon-qr.js?v=0.11.40"></script>
+    <script type="module" src="src/ui/sidepanel.js?v=0.11.40"></script>
+    <script type="module" src="src/saved/saved-panel.js?v=0.11.40"></script>
   </body>
 </html>

@@ -162,8 +162,12 @@ const MEMORY_VISITED_AGENTS_KEY = 'lookon_memory_visited_agents_v2';
 const MEMORY_MANAGE_FOCUS_KEY = 'lookon_memory_manage_focus';
 /** First-visit guide to add a local session folder (会话库). */
 const MEMORY_ONBOARD_KEY = 'lookon_memory_onboarded_v1';
+/** Shared with sidepanel: entry tip → inside saved → done. */
+const SAVED_COACH_KEY = 'lookon_saved_coach_v1';
 /** @type {boolean} */
 let memoryOnboarded = false;
+/** @type {string} */
+let savedCoachStage = '';
 /** Open library → silent sync authorized ChatGPT local jsonl folder (Codex sessions). */
 const AUTO_LOCAL_JSONL_KEY = 'lookon_memory_auto_local_jsonl';
 const AUTO_LOCAL_JSONL_AT_KEY = 'lookon_memory_auto_local_jsonl_at';
@@ -1811,6 +1815,42 @@ async function loadMemoryOnboarded() {
   }
 }
 
+async function loadSavedCoachStage() {
+  try {
+    const data = await chrome.storage.local.get(SAVED_COACH_KEY);
+    savedCoachStage = String(data?.[SAVED_COACH_KEY] || '');
+  } catch {
+    savedCoachStage = '';
+  }
+}
+
+async function markSavedCoachDone() {
+  if (savedCoachStage === 'done') return;
+  savedCoachStage = 'done';
+  try {
+    await chrome.storage.local.set({ [SAVED_COACH_KEY]: 'done' });
+  } catch {
+    /* ignore */
+  }
+}
+
+function coachAwareEmptyHint() {
+  if (savedCoachStage === 'inside' || savedCoachStage === 'entry') {
+    return (
+      tr('savedCoachEmpty') ||
+      '还没有收录。去豆包 / ChatGPT 等 AI 对话页逛逛，过目会自动写入这里。'
+    );
+  }
+  return emptyMemoryHint();
+}
+
+function coachAwarePickHint() {
+  if (savedCoachStage === 'inside' || savedCoachStage === 'entry') {
+    return tr('savedCoachPick') || '点左侧会话，查看已收录的内容';
+  }
+  return tr('pickSession');
+}
+
 async function markMemoryOnboarded() {
   memoryOnboarded = true;
   try {
@@ -2796,12 +2836,10 @@ function folderById(id) {
 
 function presentPlatforms() {
   const order = [...LookonSavedCore.AGENT_PLATFORMS, 'selection'];
-  const seen = new Set(records.map((r) => LookonSavedCore.resolvePlatform(r)));
-  // Always show web-adapter platforms so 收藏 tags stay discoverable (empty OK).
-  for (const id of LookonSavedCore.AGENT_PLATFORMS) seen.add(id);
-  if (records.some((r) => LookonSavedCore.resolvePlatform(r) === 'selection')) {
-    seen.add('selection');
-  }
+  // Only agents that already have bookmarks — never preload every platform icon.
+  const seen = new Set(
+    records.map((r) => LookonSavedCore.resolvePlatform(r)).filter(Boolean),
+  );
   return order.filter((id) => seen.has(id));
 }
 
@@ -4452,7 +4490,9 @@ function paintTranscript({ preserveScroll = false } = {}) {
     if (hd) hd.hidden = true;
     paintTranscriptMeta(null, 0, 0);
     empty.hidden = false;
-    empty.textContent = filteredConversations().length ? tr('pickSession') : emptyMemoryHint();
+    empty.textContent = filteredConversations().length
+      ? coachAwarePickHint()
+      : coachAwareEmptyHint();
     msgs.hidden = true;
     msgs.replaceChildren();
     if (jumpBtn) jumpBtn.hidden = true;
@@ -5094,7 +5134,7 @@ function paintSessionList() {
     } else if (!shouldShowMemoryOnboard()) {
       const note = document.createElement('p');
       note.className = 'saved-session-empty';
-      note.textContent = emptyMemoryHint();
+      note.textContent = coachAwareEmptyHint();
       list.append(note);
       {
         const cta = document.createElement('button');
@@ -5315,6 +5355,7 @@ async function openConversation(id, { keepFocusMessage = false } = {}) {
   const reuse = openConvMsgFp.startsWith(`${id}:`) && conversationMessages.length > 0;
   if (openConversationId !== id) showHiddenMessages = false;
   openConversationId = id;
+  markSavedCoachDone().catch(() => {});
   focusId = null;
   if (!keepFocusMessage) focusMessageId = null;
   if (!reuse) conversationMessages = [];
@@ -11727,6 +11768,7 @@ async function open(id, family = null) {
     loadCodexSource().catch(() => {}),
     refreshMemorySourcesUi().catch(() => {}),
     loadMemoryOnboarded().catch(() => {}),
+    loadSavedCoachStage().catch(() => {}),
   ]);
   let hadCache = false;
   try {

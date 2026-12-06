@@ -50,7 +50,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | | |
 |---|---|
-| 版本 | `0.11.39`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
+| 版本 | `0.11.40`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
 | 仓库 | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | 关注 | [X @stolenothers](https://x.com/stolenothers) |
 | 安装 | [Chrome 应用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · [源码 ZIP](https://github.com/psterman/lookon/archive/refs/heads/main.zip) · Edge 可加载已解压扩展 |
@@ -76,12 +76,12 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/local-import-banner.png" alt="本机客户端导入 · 11 个源" width="880" />
 </p>
 
-### 近期更新（0.11.38 → 0.11.39）
+### 近期更新（0.11.39 → 0.11.40）
 
 | 版本 | 要点 |
 |---|---|
-| **0.11.39** | 本机源新增 Marvis / Cursor（`state.vscdb`）/ OpenCode / Orca（`agent-session-journal.db`）；记忆搜索相关度与命中跳转、「放宽匹配」；剪藏／字幕笔记统一导出 Markdown／JSON（可推 Obsidian）；发送前隐私确认与侧栏隐私状态条；无 CC 亦可记时间戳笔记并粘贴 SRT／VTT |
-| **0.11.38** | TED / Khan Academy 与 B 站 / YouTube 同级字幕学习轨；源码按域整理到 `src/` |
+| **0.11.40** | 启动引导锁定 Kilo；欢迎页合并通道 + HTTPS；演示结束后侧栏提示进记忆，正中可跳转豆包／Gemini 体验悬浮栏；收藏轨默认不全量展示 Agent |
+| **0.11.39** | 本机源 Marvis / Cursor / OpenCode / Orca；记忆搜索相关度与命中跳转；统一导出 Markdown／JSON；发送前隐私确认；无 CC 亦可记时间戳笔记 |
 
 完整条目见 [CHANGELOG.md](./CHANGELOG.md)。
 
