@@ -34,11 +34,24 @@
   <img src="docs/readme/manage-ai.gif" alt="Lookon · manage AI" width="720" />
 </p>
 
+<p align="center">
+  <img src="docs/readme/ai-support-banner.png" alt="Lookon は 17 の AI / Agent に対応" width="880" />
+</p>
+
+<p align="center">
+  <img src="docs/readme/local-import-banner.png" alt="ローカル取り込み · 11 ソース" width="880" />
+</p>
+
+### 最近の更新（0.11.38 → 0.11.39）
+
+- **0.11.39**：ローカルソースに Marvis / Cursor（`state.vscdb`）/ OpenCode / Orca を追加；関連度検索とヒットジャンプ；Markdown／JSON 一括エクスポート（Obsidian 可）；送信前のプライバシー確認；字幕なしでもタイムスタンプメモ＋SRT／VTT 貼り付け  
+- **0.11.38**：TED / Khan Academy を Bilibili / YouTube と同列の字幕学習レールに  
+
 ### 三つの手順
 
 1. ZIP / `git clone` → パッケージ化されていない拡張機能を読み込む（`manifest.json` があるルート）→ `Alt+K`  
-2. **Kilo** / **Pollinations** を有効化（またはログイン／ローカル Agent 接続）  
-3. ページで **要約**（`Alt+S`）。字幕レールは Bilibili / YouTube / TED / Khan で利用可能
+2. **Kilo** / **Pollinations** を有効化（またはログイン／「AI を管理」でローカル Agent・DB を接続：Cursor / OpenCode / Marvis / Orca など 11 ソース）  
+3. ページで **要約**（`Alt+S`）。セッション記憶で横断検索；字幕レールは Bilibili / YouTube / TED / Khan で利用可能
 
 ### プライバシー
 

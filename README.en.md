@@ -58,16 +58,33 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/manage-ai.gif" alt="Lookon · manage AI" width="720" />
 </p>
 
+<p align="center">
+  <img src="docs/readme/ai-support-banner.png" alt="Lookon supports 17 AIs / Agents" width="880" />
+</p>
+
+<p align="center">
+  <img src="docs/readme/local-import-banner.png" alt="Local client import · 11 sources" width="880" />
+</p>
+
+### Recent updates (0.11.38 → 0.11.39)
+
+| Version | Highlights |
+|---|---|
+| **0.11.39** | New local sources: Marvis / Cursor (`state.vscdb`) / OpenCode / Orca (`agent-session-journal.db`); relevance search with hit snippets & jump-to-message; unified Markdown/JSON export (Obsidian); pre-send privacy confirm + status bar; timestamp notes without CC + SRT/VTT paste |
+| **0.11.38** | TED / Khan Academy subtitle study rails alongside Bilibili / YouTube; source laid out under `src/` by domain |
+
+Full notes: [CHANGELOG.md](./CHANGELOG.md).
+
 ### Three steps
 
 1. **Install and open the side panel**  
    [Source ZIP](https://github.com/psterman/lookon/archive/refs/heads/main.zip) or `git clone` → `chrome://extensions` (Edge: `edge://extensions`) → Developer mode → Load unpacked → select the repo root with `manifest.json` → toolbar icon (or `Alt+K`).
 
 2. **Enable a channel**  
-   Pick **Kilo** or **Pollinations** (no API key), or sign in to Kimi / WorkBuddy / Raccoon / OpenCode Zen; on Google Chrome you can use on-device Gemini Nano. Connect local Agent folders under Manage AI when you need them.
+   Pick **Kilo** or **Pollinations** (no API key), or sign in to Kimi / WorkBuddy / Raccoon / OpenCode Zen; on Google Chrome you can use on-device Gemini Nano. Under Manage AI, connect local Agent folders or DBs (Codex / Claude Code / Cursor / OpenCode / Marvis / Orca, and more — 11 local sources).
 
 3. **Use it**  
-   On any page: **Summarize** (`Alt+S`) or **Translate** (`Alt+T`). Open **Session memory** in the side panel to search what you asked AI, review the local transcript or open the original chat, and ask a follow-up. On Bilibili / YouTube / TED / Khan: use the subtitle study rail.
+   On any page: **Summarize** (`Alt+S`) or **Translate** (`Alt+T`). Open **Session memory** to search across sources, jump to a hit, review the local transcript or open the original chat, and ask a follow-up. On Bilibili / YouTube / TED / Khan: use the subtitle study rail.
 
 No Node required for daily use. Store installs keep working; this repo is for source, issues, and pre-store builds.
 
@@ -78,12 +95,11 @@ No Node required for daily use. Store installs keep working; this repo is for so
 | Side-panel page reading | On (after a channel is enabled) |
 | Selection toolbar / page FAB | Off |
 | Chat-site AI catalog, local memory & bookmarks | With Saved; auto web sync can be off |
-| Local Agent folders | You connect them |
+| Local Agent / client sources (11) | You connect them; incremental sync, read-only |
 | Bilibili / YouTube / TED / Khan subtitle rails | On supported video pages |
 | Follow-along, Lookon site sync, Jina, public failover | Off |
 
 Shortcuts: `Alt+K` panel · `Alt+S` summarize · `Alt+T` translate. UI languages match the extension settings (zh / zh-TW / en / ja / ko / es / ru).
-
 ### Privacy highlights
 
 - No Lookon-operated inference server; no analytics.

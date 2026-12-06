@@ -34,11 +34,24 @@
   <img src="docs/readme/manage-ai.gif" alt="Lookon · manage AI" width="720" />
 </p>
 
+<p align="center">
+  <img src="docs/readme/ai-support-banner.png" alt="Lookon поддерживает 17 ИИ / агентов" width="880" />
+</p>
+
+<p align="center">
+  <img src="docs/readme/local-import-banner.png" alt="Локальный импорт · 11 источников" width="880" />
+</p>
+
+### Недавние обновления (0.11.38 → 0.11.39)
+
+- **0.11.39**: локальные источники Marvis / Cursor (`state.vscdb`) / OpenCode / Orca; поиск по релевантности и переход к сообщению; единый экспорт Markdown/JSON (Obsidian); подтверждение приватности перед отправкой; заметки по таймкоду без CC + вставка SRT/VTT  
+- **0.11.38**: учебные рейки субтитров TED / Khan Academy наравне с Bilibili / YouTube  
+
 ### Три шага
 
 1. ZIP / `git clone` → загрузить распакованное → `Alt+K`  
-2. Включить **Kilo** / **Pollinations** (или войти / подключить локальный Agent)  
-3. **Суммировать** (`Alt+S`). Субтитры — на поддерживаемых видеостраницах
+2. Включить **Kilo** / **Pollinations** (или войти / в «Управление ИИ» подключить локальные Agent/БД: Cursor / OpenCode / Marvis / Orca — 11 источников)  
+3. **Суммировать** (`Alt+S`). Искать в памяти сессий; субтитры — на Bilibili / YouTube / TED / Khan
 
 ### Конфиденциальность
 

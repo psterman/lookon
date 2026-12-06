@@ -68,16 +68,33 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/manage-ai.gif" alt="过目 · 管理 AI" width="720" />
 </p>
 
+<p align="center">
+  <img src="docs/readme/ai-support-banner.png" alt="过目已支持 17 个 AI / Agent" width="880" />
+</p>
+
+<p align="center">
+  <img src="docs/readme/local-import-banner.png" alt="本机客户端导入 · 11 个源" width="880" />
+</p>
+
+### 近期更新（0.11.38 → 0.11.39）
+
+| 版本 | 要点 |
+|---|---|
+| **0.11.39** | 本机源新增 Marvis / Cursor（`state.vscdb`）/ OpenCode / Orca（`agent-session-journal.db`）；记忆搜索相关度与命中跳转、「放宽匹配」；剪藏／字幕笔记统一导出 Markdown／JSON（可推 Obsidian）；发送前隐私确认与侧栏隐私状态条；无 CC 亦可记时间戳笔记并粘贴 SRT／VTT |
+| **0.11.38** | TED / Khan Academy 与 B 站 / YouTube 同级字幕学习轨；源码按域整理到 `src/` |
+
+完整条目见 [CHANGELOG.md](./CHANGELOG.md)。
+
 ### 三步上手
 
 1. **装上并打开侧栏**  
    [Download ZIP](https://github.com/psterman/lookon/archive/refs/heads/main.zip) 或 `git clone https://github.com/psterman/lookon.git` → `chrome://extensions`（Edge：`edge://extensions`）→ 开发者模式 →「加载已解压的扩展程序」→ 选含 `manifest.json` 的仓库根目录 → 点工具栏图标（或 `Alt+K`）开侧栏。
 
 2. **开通通道**  
-   侧栏选 **Kilo** 或 **波利公共** → 一键启用（免 API Key）；或登录 Kimi / WorkBuddy / 小浣熊 / OpenCode Zen；Google Chrome 可选本机 Gemini Nano。需要汇总本机 Agent 会话时，到「管理 AI」连接文件夹。
+   侧栏选 **Kilo** 或 **波利公共** → 一键启用（免 API Key）；或登录 Kimi / WorkBuddy / 小浣熊 / OpenCode Zen；Google Chrome 可选本机 Gemini Nano。需要汇总本机 Agent 会话时，到「管理 AI」连接文件夹或本机库（Codex / Claude Code / Cursor / OpenCode / Marvis / Orca 等）。
 
 3. **开始用**  
-   打开任意网页，点 **总结**（`Alt+S`）或 **翻译**（`Alt+T`）；侧栏打开 **会话记忆**，搜索「我问过 AI 的内容」、回看本机全文或打开原对话、继续追问；B 站 / YouTube / TED / Khan 可用字幕轨检索与记笔记。
+   打开任意网页，点 **总结**（`Alt+S`）或 **翻译**（`Alt+T`）；侧栏打开 **会话记忆**，跨来源搜索、跳到命中消息、回看本机全文或打开原对话、继续追问；B 站 / YouTube / TED / Khan 可用字幕轨检索、记笔记与导出。
 
 不必装 Node，公共通道不用填 API Key。已从 Chrome / Edge 商店安装的也可以继续用商店版；本仓库方便看源码、提 Issue、试未上架改动。
 
@@ -88,14 +105,13 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 | 侧栏解读当前页 | 开（先开通通道） |
 | 划词工具栏 / 页面悬浮球 | 关 |
 | 对话页 AI 目录、会话记忆与收藏 | 侧栏「会话记忆」；网页自动入库可关 |
-| 本机 Agent 文件夹（Codex / Claude Code / WorkBuddy / DSH / MiniMax / Qwen / Cursor / OpenCode / Marvis / Orca 等） | 你主动连接 |
+| 本机 Agent／客户端（Codex / Claude Code / WorkBuddy / CodeBuddy / DSH / MiniMax / Qwen / Cursor / OpenCode / Marvis / Orca 等，共 11 源） | 你主动连接；授权后可增量同步，只读不改原文件 |
 | B 站 / YouTube / TED / Khan 字幕学习轨 | 在支持的视频页可用 |
 | 跟随解读、过目站联动、Jina 抽文、公共通道备用 | 关 |
 
 **解读通道：** 公共一键 — Kilo、Pollinations（第三方免 Key，不是 Kimi 会员）；本机 — Gemini Nano（仅 Google Chrome，Built-in AI）；登录 — 小浣熊扫码、WorkBuddy、OpenCode Zen、Kimi 网页（可退出／换账号）。侧栏「通道与模型」全屏选择；划词输入支持 `@` 引用标签页／模板／附件。
 
-**对话站：** Kimi、ChatGPT、Gemini、DeepSeek、豆包、元宝、WorkBuddy、MiniMax、Claude、Qwen、Perplexity 等。开发侧载可含 `localhost:3080`（DeepSeek Harness）；**商店包会去掉该权限**。Claude / Gemini 可按需同步网页历史到本机。
-
+**对话站：** Kimi、ChatGPT、Gemini、DeepSeek、豆包、元宝、WorkBuddy、MiniMax、Claude、Qwen、Perplexity 等（网页对话可自动入库）。开发侧载可含 `localhost:3080`（DeepSeek Harness）；**商店包会去掉该权限**。Claude / Gemini 可按需同步网页历史到本机。
 数据在本机 IndexedDB；卸载或清站点数据可能丢，请先导出。云端通道解读时正文会发往**你选的**第三方服务；本机 Gemini 在设备上推理。扩展无自建解读服务器、无统计埋点。
 
 界面可在设置里切：**简体中文 / 繁體中文 / English / 日本語 / 한국어 / Español / Русский**（也可跟浏览器语言）。

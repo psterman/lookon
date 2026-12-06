@@ -2,8 +2,8 @@
 
 与 Chrome 同源包（`node scripts/package-lookon-store.mjs --edge`）。Partner Center **只认**包内 `_locales` + `default_locale` + manifest 的 `__MSG_*__`；硬编码中文不会被识别成中文软件。
 
-- 版本：`0.11.37`（与 `manifest.json` / Chrome 文案一致）
-- 打包：`node scripts/package-lookon-store.mjs --edge` → `artifacts/lookon-edge-store/lookon-edge-0.11.37.zip`
+- 版本：`0.11.39`（与 `manifest.json` / Chrome 文案一致）
+- 打包：`node scripts/package-lookon-store.mjs --edge` → `artifacts/lookon-edge-store/lookon-edge-0.11.39.zip`
 - 上传：https://partner.microsoft.com/dashboard/microsoftedge
 - 隐私政策：`https://www.onetone.app/lookon-privacy.html`
 - Chrome 文案对照：[`STORE_LISTING.md`](STORE_LISTING.md)
@@ -26,30 +26,25 @@
 ## 功能更新清单（简要 · 与 Chrome 同口径）
 
 ```
+0.11.39
+• 会话记忆 · 新本机源：Marvis / Cursor（state.vscdb）/ OpenCode / Orca（agent-session-journal.db）可连本机库导入；「管理 AI」增加对应连接与同步入口
+• 记忆搜索：相关度排序、命中片段、跳到具体消息；同义词扩展；严格无结果时可「放宽匹配」
+• 导出：剪藏／解读／字幕笔记统一导出 Markdown／JSON；支持推到 Obsidian
+• 隐私透明：发送前隐私确认；侧栏隐私状态条（本机／云端／公共）
+• 视频学习：无 CC 时仍可记时间戳笔记；支持导入／粘贴 SRT／VTT／[分:秒] 文本
+• （承接 0.11.38）TED／Khan 字幕学习轨；B站／YouTube 字幕搜索跳播与笔记
+• 说明：本机 Gemini（Chrome Built-in AI）仅 Google Chrome 展示；Edge 通道列表不下发
+
+0.11.38
+• TED／Khan Academy：与 B站／YouTube 同级接入（品牌图标、平台识别、字幕学习轨）
+• （承接 0.11.37）B站／YouTube 视频学习、页内字幕 rail、本机会话记忆与多 Agent 源
+• 说明：本机 Gemini 仅 Google Chrome 展示；Edge 不下发
+
 0.11.37
 • B站／YouTube 视频学习：字幕搜索跳播、原文／中文／双语、时间戳笔记、SRT／TXT 导出
 • 页内字幕 rail 同步搜索、语言模式与笔记；翻译结果本地缓存
-• 输入框「对话」默认过目图标；B站／YouTube／对话站自动切换品牌图标
 • （承接 0.11.27）全屏通道选择、@ 引用；本机会话记忆与多 Agent 源
-• 说明：本机 Gemini（Chrome Built-in AI）仅 Google Chrome 展示；Edge 通道列表不下发
-
-0.11.27
-• 通道与模型改为侧栏全屏；列表标注附件能力与回复长度档位
-• 登录通道提供「退出登录／换账号」；公共通道免登录、暂不支持多账号
-• 划词悬浮输入支持 @ 引用标签页／模板／文本附件
-• （承接 0.11.26）本机会话记忆、多 Agent 源、Claude／Gemini 网页历史同步、更多对话站 AI 目录
-• 说明：本机 Gemini（Chrome Built-in AI）仅 Google Chrome 展示；Edge 通道列表不下发
-
-0.11.26
-• 本机会话记忆：对话站快照、关键词搜索／来源时间筛选、导出 JSON／Markdown／纯文本
-• 多 Agent 源：可连接 Codex / Claude Code / WorkBuddy / MiniMax / Qwen / DSH 等本机会话文件夹
-• Claude、Gemini 支持主动同步网页历史到本机（可后台继续导入）
-• 对话站 AI 目录扩展：ChatGPT / Gemini / Claude / Kimi / DeepSeek / 豆包 / 元宝 / WorkBuddy / MiniMax / Qwen / Perplexity
-• 权限与隐私对齐：alarms、unlimitedStorage；商店包去除 localhost／宽 optional
-
-0.10.97
-• 对话站 AI 目录：适配 ChatGPT / Gemini / DeepSeek / 豆包 / 元宝 等
-• 补齐英中双语商店文案；目录行内收藏、复制、再问
+• 说明：本机 Gemini 仅 Google Chrome 展示；Edge 不下发
 ```
 
 ## 详细描述（中文 · 粘贴到 Store Listings → Chinese Simplified）
@@ -65,23 +60,25 @@
 • 更快抓重点：复杂长文先变要点，再决定要不要精读
 • 入口随手：侧栏解读；可选划词译 / 通俗讲 / 追问；可选页面悬浮球一键总结、翻译、框选截图提问
 • 对话页也好用：在 Kimi / ChatGPT / Gemini / Claude / DeepSeek / 豆包 / 元宝 / WorkBuddy / MiniMax / Qwen / Perplexity 等页面，可用 AI 目录浏览回答并收藏、复制、再问；可选将会话快照保存在本机
-• 本机 Agent：可授权文件夹导入 Codex、Claude Code、WorkBuddy、DeepSeek Harness、MiniMax、Qwen Code 等本地会话（正文留在本机）
+• 本机客户端导入（11 源）：可授权目录／数据库导入 Codex、Claude Code、WorkBuddy、CodeBuddy、DeepSeek Harness、MiniMax、Qwen Code、Cursor、Marvis、OpenCode、Orca 等（增量同步，只读不改原文件）
+• 视频学习：B 站 / YouTube / TED / Khan Academy 字幕搜索跳播、时间戳笔记与导出
 • 更少配置：Kilo / Pollinations 公共通道一键启用，免填 API Key；也可登录 Kimi、WorkBuddy（CodeBuddy）、小浣熊、OpenCode Zen 等自选通道并切换模型
-• 更可控：悬浮球、划词工具栏、跟随解读、Jina 抽取、公共通道备用、过目站联动等增强项默认关闭，需你主动开启并确认
+• 更可控：悬浮球、划词工具栏、跟随解读、Jina 抽取、公共通道备用、过目站联动等增强项默认关闭，需你主动开启并确认；发送前可确认通道／内容范围／存储位置
 • 更安心：扩展无自建服务器、无统计埋点；通道凭据与会话记忆保存在本机扩展存储；页面正文与提示仅在你解读／提问（或开启跟随解读）时发往你选定的第三方 AI 通道
 
 【怎么开始】
 1. 点工具栏图标（或 Alt+K），打开右侧「过目」侧栏
 2. 选 Kilo / 波利公共并「一键启用」，或按提示扫码 / 登录其他通道
 3. 打开要读的网页，在侧栏点「总结 / 要点 / 通俗讲 / 译成中文」或底部追问；也可用右键「用过目解读此页」，或快捷键 Alt+S 总结、Alt+T 翻译
-4. 打开已适配对话站的具体会话页，可自动出现 AI 目录；跨会话搜索请到侧栏「会话记忆 / 已保存」
-5. 可选：连接本机 Agent 文件夹（复制路径 → 系统文件夹选择器定位后导入）；需要更快入口时再开划词工具栏或悬浮球；需要切页自动解读时再开「跟随解读」
+4. 打开已适配对话站的具体会话页，可自动出现 AI 目录；跨会话搜索请到侧栏「会话记忆」
+5. 可选：在「管理 AI」连接本机 Agent 文件夹或数据库；需要更快入口时再开划词工具栏或悬浮球；需要切页自动解读时再开「跟随解读」
 
 【你会用到的能力】
 • 当前页解读：总结、要点、通俗讲、中译，以及自由追问；回复可本机朗读
 • 划词工具栏（默认关）：选中文字后出现工具条，可翻译、通俗讲、追问或填入自定义模板
 • 页面悬浮球（默认关）：网页角标可拖动；悬停出总结／翻译／框选截图／提问等；单击打开侧栏；对话页可进「AI 目录」
-• AI 目录与会话记忆：在支持的对话页整理回答时间轴；单条收藏与会话快照保存在本机，可搜索、筛选与导出；可选同步 Claude / Gemini 网页历史；可选连接本机 Agent 会话文件夹
+• AI 目录与会话记忆：在支持的对话页整理回答时间轴；单条收藏与会话快照保存在本机，可相关度搜索、筛选与导出（可推 Obsidian）；可选同步 Claude / Gemini 网页历史；可选连接本机 Agent／客户端会话源
+• 字幕学习轨：B 站 / YouTube / TED / Khan 页内检索、笔记与导出
 • 多通道切换；公共通道可选手动开启「自动备用」（启用后：Kilo 失败/超时时串行回落到 Pollinations，正文/提示可能发往 Pollinations）
 • 可选：过目阅读器联动与「加入过目」剪藏（默认关闭）；可选 Jina 提取公开页正文（默认关闭）
 
@@ -117,9 +114,10 @@ Why install
 • Faster skimming: turn dense pages into points before deep reading
 • Handy entry points: side panel; optional selection translate / explain / ask; optional floating button for summarize, translate, and region screenshot ask
 • Better on chat sites: on Kimi / ChatGPT / Gemini / Claude / DeepSeek / Doubao / Yuanbao / WorkBuddy / MiniMax / Qwen / Perplexity, use AI catalog and optional local session snapshots; bookmark a reply, copy, or ask again
-• Local Agent folders: optionally import Codex / Claude Code / WorkBuddy / and similar session folders (content stays on device)
+• Local client import (11 sources): optionally import Codex / Claude Code / WorkBuddy / CodeBuddy / Cursor / Marvis / OpenCode / Orca / and similar folders or DBs (incremental, read-only; content stays on device)
+• Video study rails on Bilibili / YouTube / TED / Khan Academy
 • Less setup: enable Kilo / Pollinations public channels in one click (no API key); or sign in to Kimi, WorkBuddy (CodeBuddy), Raccoon, OpenCode Zen, and switch models
-• More control: floating button, selection toolbar, follow-along, Jina extract, public fallback, and Lookon site sync stay off until you enable and confirm
+• More control: floating button, selection toolbar, follow-along, Jina extract, public fallback, and Lookon site sync stay off until you enable and confirm; optional pre-send privacy confirm
 • Privacy-minded: no first-party server or analytics; credentials and session memory stay in local extension storage; page text and prompts are sent only when you interpret / ask (or enable follow-along) to the AI channel you chose
 
 Getting started
@@ -184,7 +182,7 @@ Built-in on-device Gemini is not listed in the channel picker in this release.
 
 ## 素材
 
-1. 截图 ≥1 张（建议 1280×800），**中文 UI**，与 **0.11.37** 界面一致
+1. 截图 ≥1 张（建议 1280×800），**中文 UI**，与 **0.11.39** 界面一致
 2. Extension logo：`icons/icon128.png`（绿底眼形）
 3. 详情页显著说明：正文会发送给用户选择的第三方 AI；启用公共备用后还可能发往 Pollinations
 
@@ -195,7 +193,7 @@ Built-in on-device Gemini is not listed in the channel picker in this release.
 ## 与 Chrome 文案的冲突说明
 
 - 产品名、简介、单一用途、权限理由应与 Chrome 保持同口径；仅把「Chrome」改为「Edge / Microsoft Edge」。
-- 两边版本号必须同为 `0.11.37`；勿一边仍写 `0.11.27` / `0.11.26` / `0.10.98`。
+- 两边版本号必须同为 `0.11.39`；勿一边仍写 `0.11.37` / `0.11.27` / `0.11.26`。
 - Edge 包同样经打包脚本剥离 localhost 与点文件；zip 应含 `LICENSE` / `NOTICE`。
 
 ## 提交检查清单

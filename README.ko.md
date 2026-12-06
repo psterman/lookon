@@ -34,11 +34,24 @@
   <img src="docs/readme/manage-ai.gif" alt="Lookon · manage AI" width="720" />
 </p>
 
+<p align="center">
+  <img src="docs/readme/ai-support-banner.png" alt="Lookon이 지원하는 17개 AI / Agent" width="880" />
+</p>
+
+<p align="center">
+  <img src="docs/readme/local-import-banner.png" alt="로컬 클라이언트 가져오기 · 11개 소스" width="880" />
+</p>
+
+### 최근 업데이트（0.11.38 → 0.11.39）
+
+- **0.11.39**: 로컬 소스 Marvis / Cursor(`state.vscdb`) / OpenCode / Orca 추가; 관련도 검색·히트 점프; Markdown/JSON 통합보내기(Obsidian); 전송 전 개인정보 확인; CC 없이도 타임스탬프 메모 + SRT/VTT 붙여넣기  
+- **0.11.38**: TED / Khan Academy를 Bilibili / YouTube와 같은 자막 학습 레일로  
+
 ### 세 단계
 
 1. ZIP / `git clone` → 압축 해제된 확장 프로그램 로드 → `Alt+K`  
-2. **Kilo** / **Pollinations** 활성화（또는 로그인 / 로컬 Agent 연결）  
-3. 페이지에서 **요약**(`Alt+S`). Bilibili / YouTube / TED / Khan 에서 자막 레일 사용
+2. **Kilo** / **Pollinations** 활성화（또는 로그인 / 「AI 관리」에서 로컬 Agent·DB 연결: Cursor / OpenCode / Marvis / Orca 등 11소스）  
+3. 페이지에서 **요약**(`Alt+S`). 세션 기억에서 교차 검색; Bilibili / YouTube / TED / Khan 에서 자막 레일 사용
 
 ### 개인정보
 

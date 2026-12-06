@@ -34,11 +34,24 @@
   <img src="docs/readme/manage-ai.gif" alt="過目 · 管理 AI" width="720" />
 </p>
 
+<p align="center">
+  <img src="docs/readme/ai-support-banner.png" alt="過目已支援 17 個 AI / Agent" width="880" />
+</p>
+
+<p align="center">
+  <img src="docs/readme/local-import-banner.png" alt="本機用戶端匯入 · 11 個來源" width="880" />
+</p>
+
+### 近期更新（0.11.38 → 0.11.39）
+
+- **0.11.39**：本機來源新增 Marvis / Cursor（`state.vscdb`）/ OpenCode / Orca；記憶搜尋相關度與命中跳轉；統一匯出 Markdown／JSON（可推 Obsidian）；傳送前隱私確認；無 CC 亦可記時間戳筆記  
+- **0.11.38**：TED / Khan Academy 與 B 站 / YouTube 同級字幕學習軌  
+
 ### 三步上手
 
 1. [Download ZIP](https://github.com/psterman/lookon/archive/refs/heads/main.zip) 或 `git clone` → 開發人員模式載入未封裝項目（選含 `manifest.json` 的根目錄）→ `Alt+K` 開側欄  
-2. 側欄選 **Kilo** / **波利公共** 一鍵啟用，或登入自有通道／連接本機 Agent  
-3. 網頁按 **總結**（`Alt+S`）；側欄打開 **會話記憶** 搜尋問過 AI 的內容；B 站 / YouTube / TED / Khan 可用字幕軌
+2. 側欄選 **Kilo** / **波利公共** 一鍵啟用，或登入自有通道／在「管理 AI」連接本機 Agent／資料庫（含 Cursor、OpenCode、Marvis、Orca 等共 11 源）  
+3. 網頁按 **總結**（`Alt+S`）；側欄打開 **會話記憶** 跨來源搜尋與跳到命中訊息；B 站 / YouTube / TED / Khan 可用字幕軌
 
 ### 隱私要點
 

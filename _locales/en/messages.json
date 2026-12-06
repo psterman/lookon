@@ -8,7 +8,7 @@
     "description": "Short name for toolbar"
   },
   "extDescription": {
-    "message": "AI reading assistant: understand pages and find what you asked AI before.",
+    "message": "AI reading assistant: understand pages; search chats across web AIs and local Agents.",
     "description": "Store / manifest short description"
   },
   "actionTitle": {

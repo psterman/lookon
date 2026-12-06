@@ -10,7 +10,7 @@
 
 - short_name：`过目`
 - 英文曾用名：Lookon
-- 版本：`0.11.37`（须与 `manifest.json` 一致）
+- 版本：`0.11.39`（须与 `manifest.json` 一致）
 
 ## 简介（≤132 字）
 
@@ -22,58 +22,49 @@ AI阅读助手：读懂网页，记住并找回你和AI一起读过、问过的�
 
 ## 功能更新清单（商店「更新内容」粘贴 · 简要）
 
-> 现网商店最近公开发布为 **0.10.97**（2026-11-28）。本次上传 **0.11.37** 时，更新说明可只贴最新版；下列供对照 / 审核备注。
+> 本次上传 **0.11.39** 时，更新说明可只贴最新两版；下列供对照 / 审核备注。
 
 ```
+0.11.39
+• 会话记忆 · 新本机源：Marvis / Cursor（state.vscdb）/ OpenCode / Orca（agent-session-journal.db）可连本机库导入；「管理 AI」增加对应连接与同步入口
+• 记忆搜索：相关度排序、命中片段、跳到具体消息；同义词扩展；严格无结果时可「放宽匹配」；结果标明「本机保存」等状态
+• 导出：剪藏／解读／字幕笔记统一导出 Markdown／JSON；支持推到 Obsidian；字幕轨增加 MD／笔记 MD
+• 隐私透明：发送前隐私确认（通道／内容范围／存储位置）；侧栏隐私状态条（本机／云端／公共）
+• 视频学习：无 CC 时仍可记时间戳笔记；支持导入／粘贴 SRT／VTT／[分:秒] 文本
+• （承接 0.11.38）TED／Khan 字幕学习轨；B站／YouTube 字幕搜索跳播与笔记
+
+0.11.38
+• TED／Khan Academy：与 B站／YouTube 同级接入（品牌图标、平台识别、字幕学习轨、归档 platform）
+• （承接 0.11.37）B站／YouTube 视频学习、页内字幕 rail、本机会话记忆与多 Agent 源
+
 0.11.37
 • B站／YouTube 视频学习：字幕搜索跳播、原文／中文／双语、时间戳笔记、SRT／TXT 导出
 • 页内字幕 rail 同步搜索、语言模式与笔记；翻译结果本地缓存
 • 输入框「对话」默认过目图标；B站／YouTube／对话站自动切换品牌图标
 • （承接 0.11.27）全屏通道选择、本机 Gemini、@ 引用；本机会话记忆与多 Agent 源
-
-0.11.27
-• 通道与模型改为侧栏全屏；列表标注附件能力与回复长度档位
-• 登录通道提供「退出登录／换账号」；公共通道免登录、暂不支持多账号
-• Google Chrome 可选用「Gemini 本机」通道（Built-in AI，本机推理）
-• 划词悬浮输入支持 @ 引用标签页／模板／文本附件
-• （承接 0.11.26）本机会话记忆、多 Agent 源、Claude／Gemini 网页历史同步、更多对话站 AI 目录
-
-0.11.26
-• 本机会话记忆：对话站快照、关键词搜索／来源时间筛选、导出 JSON／Markdown／纯文本
-• 多 Agent 源：可连接 Codex / Claude Code / WorkBuddy / MiniMax / Qwen / DSH 等本机会话文件夹
-• Claude、Gemini 支持主动同步网页历史到本机（可后台继续导入）
-• 对话站 AI 目录扩展：ChatGPT / Gemini / Claude / Kimi / DeepSeek / 豆包 / 元宝 / WorkBuddy / MiniMax / Qwen / Perplexity
-• 权限与隐私对齐：alarms、unlimitedStorage；商店包去除 localhost
-
-0.10.97
-• 对话站 AI 目录：适配 ChatGPT / Gemini / DeepSeek / 豆包 / 元宝 等
-• 补齐英中双语商店文案（_locales）
-• 目录行内收藏、复制、再问等快捷操作
 ```
 
 英文（可选 · 仅最新版）：
 
 ```
-0.11.37
-• Bilibili / YouTube study: subtitle search+seek, bilingual, timestamp notes, SRT/TXT export
-• In-page subtitle rail shares search / language / notes; translation cache
-• Composer「对话」uses Lookon mark by default; swaps to Bilibili / YouTube / chat-site brand icons
-• Continues 0.11.27: full-screen channels, on-device Gemini, @ mentions; session memory + Agent folders
+0.11.39
+• Session memory · new local sources: Marvis / Cursor (state.vscdb) / OpenCode / Orca (agent-session-journal.db); Manage AI connect & sync
+• Memory search: relevance ranking, hit snippets, jump-to-message; synonym expansion; “relax match”; local-save status labels
+• Export: unified Markdown/JSON for clips / interpretations / subtitle notes; Obsidian push
+• Privacy: pre-send confirm (channel / scope / storage); side-panel privacy status bar
+• Video: timestamp notes without CC; import/paste SRT/VTT/[m:s] text
+• Continues 0.11.38: TED/Khan subtitle rails; Bilibili/YouTube study
 
-0.11.27
-• Full-screen channel & model picker; attachment capability + reply-length steps in the list
-• Sign out / switch account on login lanes; public lanes stay anonymous (no multi-account)
-• Optional on-device Gemini Nano on Google Chrome (Chrome Built-in AI)
-• Selection floating input supports @ mentions (tabs / templates / text files)
-• Continues 0.11.26: local session memory, Agent folders, Claude/Gemini history sync, more catalogs
+0.11.38
+• TED / Khan Academy: same level as Bilibili / YouTube (icons, platform ID, subtitle study rail)
+• Continues 0.11.37: Bilibili/YouTube study, in-page subtitle rail, session memory + Agent folders
 ```
 
-## 0.11.37 相对现网 0.10.97 · 权限说明须同步更新
+## 0.11.39 相对现网 · 权限说明
 
-> **相对已审／已打的 0.11.26／0.11.27：权限清单无增减。** 若后台仍停在 0.10.97，上传 0.11.37 时仍须按下表补齐（与 0.11.26 同一套）。
+> **相对已审／已打的 0.11.26～0.11.38：权限清单无增减。** 若后台仍停在 0.10.97，上传时仍须按下表补齐（与 0.11.26 同一套）。
 
-上传 0.11.37 后，Chrome 开发者后台「隐私权 / 权限理由」至少补齐下列项（相对现网 0.10.97 清单）：
-
+上传 0.11.39 后，Chrome 开发者后台「隐私权 / 权限理由」至少补齐下列项（相对现网 0.10.97 清单）：
 | 项 | 相对 0.10.97 | 后台动作 |
 |---|---|---|
 | `alarms` | **新增** | 新增权限理由：用户主动历史导入时，侧栏关闭后分批继续拉取 |
@@ -89,7 +80,7 @@ AI阅读助手：读懂网页，记住并找回你和AI一起读过、问过的�
 | 主机权限合并大框 | 须整段替换 | 用本文「固定主机权限域名」+ `CHROME_PRIVACY_DASHBOARD.md` 主机权限段 |
 | 单一用途说明 | 文案需改 | 写入「本机会话记忆／单条收藏」，避免像第二用途 |
 | 数据用途／接收方 | 文案需改 | 披露 Claude／Gemini 主动历史同步；会话记忆本机 IndexedDB |
-| 公开隐私政策 | 文案需改 | https://www.onetone.app/lookon-privacy.html 须改为 **0.11.37**，并写明可选本机 Gemini（Chrome） |
+| 公开隐私政策 | 文案需改 | https://www.onetone.app/lookon-privacy.html 须改为 **0.11.39**，并写明可选本机 Gemini（Chrome）及只读本机 Agent／库导入 |
 | 本机 Gemini 口径 | **相对 0.11.26 文案** | 商店详情／隐私：已下发「Gemini 本机」；仅 Google Chrome 显示；本机推理，无新增主机权限 |
 | `localhost` / `127.0.0.1` | **不得出现在商店 ZIP** | 打包脚本已剥离；后台也不要按源码清单勾选 |
 | 可选 `http://*/*`、`<all_urls>` | 源码有 | **商店包已剥离**（打包脚本）；后台只填 `https://*/*` + 过目站 |
@@ -104,28 +95,30 @@ AI阅读助手：读懂网页，记住并找回你和AI一起读过、问过的�
 读长文、文档、新闻、技术帖时，不必再复制全文去聊天框。点开右侧「过目」侧栏，即可总结当前页、提炼要点、通俗讲解、译成中文，或针对页面内容追问。需要找回以前问过 AI 的话时，打开侧栏「会话记忆」统一搜索。需要更快入口时，再到设置打开划词工具栏或悬浮球——默认都关闭，不打扰浏览。
 
 【为什么值得安装】
-• 会话记忆：跨 ChatGPT / Claude / Gemini / Kimi 等网页 AI 与本机 Agent，统一搜索、筛选、回看本机全文；网页来源可打开原对话，本机来源可解释说明；可对历史回答继续追问
+• 会话记忆：跨 ChatGPT / Claude / Gemini / Kimi 等网页 AI 与本机 Agent，统一搜索、筛选、回看本机全文；相关度排序、命中片段可跳到具体消息；网页来源可打开原对话；可对历史回答继续追问
 • 更快抓重点：复杂长文先变要点，再决定要不要精读
 • 入口随手：侧栏解读；可选划词译 / 通俗讲 / 追问；可选页面悬浮球一键总结、翻译、框选截图提问
 • 对话页也好用：在 Kimi / ChatGPT / Gemini / Claude / DeepSeek / 豆包 / 元宝 / WorkBuddy / MiniMax / Qwen / Perplexity 等页面，可用 AI 目录浏览回答并收藏、复制、再问；会话快照默认本机保存
-• 本机 Agent：可授权文件夹导入 Codex、Claude Code、WorkBuddy、DeepSeek Harness、MiniMax、Qwen Code 等本地会话（正文留在本机）
+• 本机客户端导入（11 源）：可授权目录／数据库导入 Codex、Claude Code、WorkBuddy、CodeBuddy、DeepSeek Harness、MiniMax、Qwen Code、Cursor（state.vscdb）、Marvis、OpenCode、Orca 等本地会话（增量同步，只读不改原文件）
+• 视频学习：B 站 / YouTube / TED / Khan Academy 字幕搜索跳播、原文／中文／双语、时间戳笔记、SRT／TXT／Markdown 导出；无 CC 时可粘贴字幕文本记笔记
 • 更少配置：Kilo / Pollinations 公共通道一键启用，免填 API Key；Google Chrome 可选用本机 Gemini Nano；也可登录 Kimi、WorkBuddy（CodeBuddy）、小浣熊、OpenCode Zen 等自选通道并切换模型
-• 更可控：悬浮球、划词工具栏、跟随解读、Jina 抽取、公共通道备用、过目站联动等增强项默认关闭，需你主动开启并确认
+• 更可控：悬浮球、划词工具栏、跟随解读、Jina 抽取、公共通道备用、过目站联动等增强项默认关闭，需你主动开启并确认；发送前可确认通道／内容范围／存储位置
 • 更安心：扩展无自建服务器、无统计埋点；会话记忆默认「本机保存」、不同步到过目服务器；云端通道仅在你解读／提问（或开启跟随解读）时收到正文／提示；本机 Gemini 不经过过目服务器
 
 【怎么开始】
 1. 点工具栏图标（或 Alt+K），打开右侧「过目」侧栏
 2. 打开「通道与模型」（全屏）：选 Kilo / 波利公共并启用，或选 Gemini 本机／扫码登录其他通道
 3. 打开要读的网页，在侧栏点「总结 / 要点 / 通俗讲 / 译成中文」或底部追问；也可用右键「用过目解读此页」，或快捷键 Alt+S 总结、Alt+T 翻译
-4. 打开侧栏「会话记忆」，搜索我问过 AI 的内容；打开已适配对话站的具体会话页可自动出现 AI 目录并入库
-5. 可选：连接本机 Agent 文件夹（复制路径 → 系统文件夹选择器定位后导入）；需要更快入口时再开划词工具栏或悬浮球；需要切页自动解读时再开「跟随解读」
+4. 打开侧栏「会话记忆」，跨来源搜索我问过 AI 的内容；打开已适配对话站的具体会话页可自动出现 AI 目录并入库
+5. 可选：在「管理 AI」连接本机 Agent 文件夹或数据库；需要更快入口时再开划词工具栏或悬浮球；需要切页自动解读时再开「跟随解读」
 
 【你会用到的能力】
 • 当前页解读：总结、要点、通俗讲、中译，以及自由追问；回复可本机朗读
-• 会话记忆：跨网页 AI 与本机 Agent 的关键词搜索；按 AI / 时间 / 网页或本机来源筛选；结果展示来源与「本机保存」状态；网页会话可打开原对话，本机会话查看本机全文；命中可定位到消息；可引用历史回答到侧栏继续追问
+• 会话记忆：跨网页 AI 与本机 Agent 的关键词／相关度搜索；按 AI / 时间 / 网页或本机来源筛选；结果展示来源与「本机保存」状态；网页会话可打开原对话，本机会话查看本机全文；命中可定位到消息；可引用历史回答到侧栏继续追问；剪藏／笔记可导出 Markdown／JSON（可推 Obsidian）
 • 划词工具栏（默认关）：选中文字后出现工具条，可翻译、通俗讲、追问或填入自定义模板；输入框支持 @ 引用；可设「选中即出」或「按住 Alt 才出」，并按站点禁用
 • 页面悬浮球（默认关）：网页角标可拖动；悬停出总结／翻译／框选截图／提问等；单击打开侧栏；对话页可进「AI 目录」
-• AI 目录：在支持的对话页整理回答时间轴；单条收藏与会话快照保存在本机，可搜索、筛选与导出；可选同步 Claude / Gemini 网页历史；可选连接本机 Agent 会话文件夹
+• AI 目录：在支持的对话页整理回答时间轴；单条收藏与会话快照保存在本机，可搜索、筛选与导出；可选同步 Claude / Gemini 网页历史；可选连接本机 Agent／客户端会话源
+• 字幕学习轨：B 站 / YouTube / TED / Khan 页内检索、双语、时间戳笔记与导出
 • 多通道切换（全屏列表）；登录通道可退出／换账号；公共通道可选手动开启「自动备用」（启用后：Kilo 失败/超时时串行回落到 Pollinations，正文/提示可能发往 Pollinations）
 • 可选：过目阅读器联动与「加入过目」剪藏（默认关闭）；可选 Jina 提取公开页正文（默认关闭）
 
@@ -223,14 +216,14 @@ https://api.mymemory.translated.net/*
 
 | 冲突点 | 现象 | 正确口径 / 处理 |
 |---|---|---|
-| 版本号分裂 | 旧文档写 `0.10.98` / `0.11.26` / `0.11.27` | **一律以 `manifest.json` = `0.11.37` 为准**；商店后台、隐私页、截图说明同步 |
+| 版本号分裂 | 旧文档写 `0.10.98` / `0.11.26` / `0.11.27` / `0.11.37` | **一律以 `manifest.json` = `0.11.39` 为准**；商店后台、隐私页、截图说明同步 |
 | 本机 Gemini | 旧稿「未下发」vs 现已在通道列表 | **产品口径：Google Chrome 可选用本机 Gemini**；Edge 不展示；勿夸大设备兼容性 |
 | localhost 主机权限 | 源码含 `127.0.0.1:3080` / `localhost:3080`；旧 STORE 要求商店包勿含 | **商店 ZIP 必须剥离**（打包脚本已做）。勿把含 localhost 的解压目录直接 zip 上传 |
 | 权限表不全 | 旧隐私稿未列 `alarms`、`unlimitedStorage` 及 ChatGPT/Claude/… 等对话站 | 以后台 **最终 ZIP 的 manifest** 为准逐项填写；本文与 `CHROME_PRIVACY_DASHBOARD.md` 已对齐 |
 | 单一用途 vs 会话记忆 | 会话导入像「第二用途」 | 表述为 **对话页阅读辅助**：目录、本机收藏与会话回看，服务同一「读懂网页／对话内容」用途；勿写成独立同步云盘产品 |
 | Lookon / 过目 | 英文名 Lookon，中文名过目 | `default_locale: zh_CN`，中文 listing 用「过目」；英文 listing 用 Lookon |
 | 打包脚本路径 | 提取独立仓后旧路径 `../../scripts/...` 失效 | 使用本仓 `scripts/package-lookon-store.mjs` |
-| 截图过期 | 仍按 0.10 界面 | 截图须含当前侧栏、AI 目录／会话记忆入口；默认关闭项勿拍成「已开」 |
+| 截图过期 | 仍按 0.10／0.11.26 界面 | 截图须含当前侧栏、会话记忆／管理 AI（含 Cursor 等本机源）、TED／Khan 或字幕轨；默认关闭项勿拍成「已开」 |
 
 ## 品牌与发行边界（维护者）
 
@@ -240,9 +233,9 @@ https://api.mymemory.translated.net/*
 
 ## 商店还需准备
 
-1. 截图 ≥1 张（1280×800 或 640×400），须与 **0.11.37** 实际界面一致（建议：全屏「通道与模型」、侧栏解读、划词工具栏、悬浮球菜单、对话页 AI 目录／会话；跟随解读／悬浮球／划词／过目站联动／公共备用默认关闭）
+1. 截图 ≥1 张（1280×800 或 640×400），须与 **0.11.39** 实际界面一致（建议：全屏「通道与模型」、侧栏解读、会话记忆／管理 AI、对话页 AI 目录、字幕学习轨；跟随解读／悬浮球／划词／过目站联动／公共备用默认关闭）
 2. Chrome 开发者账号，且已启用两步验证
-3. 隐私政策 URL 可匿名 HTTPS 打开，版本表述与本包一致（**线上页需先改为 0.11.37**）
-4. 打包：`node scripts/package-lookon-store.mjs` → 上传 `artifacts/lookon-chrome-store/lookon-0.11.37.zip`（勿含 `.git` / `node_modules` / localhost / `.tmp*`；应含 `LICENSE` / `NOTICE`）
+3. 隐私政策 URL 可匿名 HTTPS 打开，版本表述与本包一致（**线上页需先改为 0.11.39**）
+4. 打包：`node scripts/package-lookon-store.mjs` → 上传 `artifacts/lookon-chrome-store/lookon-0.11.39.zip`（勿含 `.git` / `node_modules` / localhost / `.tmp*`；应含 `LICENSE` / `NOTICE`）
 5. 详情页显著说明：云端通道会收到用户选择发送的正文／提示；本机 Gemini 在设备上推理；启用公共备用后还可能发往 Pollinations
-6. 提交审核备注可写：默认侧栏解读；增强功能默认关；会话记忆默认本机保存、不同步到过目服务器；本机 Gemini 无新增主机权限；商店包无 localhost 权限
+6. 提交审核备注可写：默认侧栏解读；增强功能默认关；会话记忆默认本机保存、不同步到过目服务器；本机 Agent／库导入只读；本机 Gemini 无新增主机权限；商店包无 localhost 权限

@@ -1,10 +1,10 @@
-﻿# Chrome 应用商店开发者信息中心 · 隐私权填写稿（过目 0.11.37）
+﻿# Chrome 应用商店开发者信息中心 · 隐私权填写稿（过目 0.11.39）
 
 > 对应开发者信息中心的“隐私权”页面，严格按页面中的五个区块排列。每个代码块均可直接粘贴。
 >
 > 截图中的“商品详情”属于左侧单独页面，不在这五个隐私权区块内。商品名称、摘要和详细说明继续使用 [STORE_LISTING.md](./STORE_LISTING.md)。
 >
-> 公开隐私政策：https://www.onetone.app/lookon-privacy.html（本仓副本见 `docs/lookon-privacy.md`）。**线上页若仍写旧版本／「不下发本机 Gemini」，须先发布本仓 `docs/lookon-privacy.md`（0.11.37）后再提交。** 提交前请对照后台表单定义与最终商店 ZIP 再确认一次。
+> 公开隐私政策：https://www.onetone.app/lookon-privacy.html（本仓副本见 `docs/lookon-privacy.md`）。**线上页若仍写旧版本，须先发布本仓 `docs/lookon-privacy.md`（0.11.39）后再提交。** 提交前请对照后台表单定义与最终商店 ZIP 再确认一次。
 
 ---
 
@@ -237,11 +237,11 @@ https://www.onetone.app/lookon-privacy.html
 提交前检查：
 
 - 无需登录即可通过 HTTPS 打开。
-- 页面中英文版本均标明扩展版本 `0.11.37`（若线上页仍写旧版本，先更新再提交）。
+- 页面中英文版本均标明扩展版本 `0.11.39`（若线上页仍写旧版本，先更新再提交）。
 - 披露网站内容、当前页 URL、个人通信、用户提示、认证凭据、本机会话记忆及各数据接收方。
 - 说明跟随解读、Jina、公共备用（Kilo 失败后串行回落 Pollinations）和过目站联动在全新安装时默认关闭。
 - 说明过目站联动的剪藏交接和站内 AI 阅读（page_text／chat）数据流；门户主机范围仅为 my.onetone.app 与 onetone.pages.dev。
-- 说明 Claude／Gemini 主动历史同步与本机 Agent 文件夹导入的数据流（内容留本机）。
+- 说明 Claude／Gemini 主动历史同步与本机 Agent／客户端库导入的数据流（内容留本机；Orca journal 只读）。
 - 写明可选「Gemini 本机」（仅 Google Chrome；本机推理；无新增主机权限）；勿夸大设备兼容性。
 - 包含遵守 Chrome Web Store User Data Policy 及 Limited Use／不出售要求的肯定声明。
 - 内容与最终上传的商店 ZIP 保持一致。
@@ -249,16 +249,16 @@ https://www.onetone.app/lookon-privacy.html
 ### 最终一致性核对
 
 - 隐私权后台填写内容、公开隐私政策、商店商品详情和扩展实际行为一致。
-- 上传包的 manifest 版本为 `0.11.37`；可写本机 Gemini（Chrome only）；商店包无 localhost 主机权限、无 `.tmp*`。
-- 后台列出的权限与最终上传包 manifest 完全一致（含 `alarms`、`unlimitedStorage` 及全部对话站主机权限）。相对 0.11.26 **权限清单无增减**。
+- 上传包的 manifest 版本为 `0.11.39`；可写本机 Gemini（Chrome only）；商店包无 localhost 主机权限、无 `.tmp*`。
+- 后台列出的权限与最终上传包 manifest 完全一致（含 `alarms`、`unlimitedStorage` 及全部对话站主机权限）。相对 0.11.26～0.11.38 **权限清单无增减**。
 - 商店商品详情显著说明云端 AI 会接收完成解读所需的页面内容；本机 Gemini 不经过过目服务器。
 
 ### 文档冲突速查
 
-| 旧口径 | 现口径（0.11.37） |
+| 旧口径 | 现口径（0.11.39） |
 |---|---|
-| 版本 0.10.98 / 0.11.26 / 0.11.27 | **0.11.37** |
+| 版本 0.10.98 / 0.11.26 / 0.11.27 / 0.11.37 | **0.11.39** |
 | 主机权限仅列 Kimi／Kilo／Pollinations／Jina 等少量域名 | **须列齐** ChatGPT、Gemini、Claude、DeepSeek、豆包、元宝、WorkBuddy、MiniMax、Qwen、Perplexity 等 |
 | 未提 alarms / unlimitedStorage | **必须填写**理由 |
 | 「当前版本不提供／不下发本机 Gemini」 | **已过时**；Google Chrome 可选用本机 Gemini；Edge 等仍不展示 |
-| 仅「AI 目录收藏」 | 扩展为 **AI 目录 + 本机会话记忆 + 可选历史同步／本机文件夹导入** |
+| 仅「AI 目录收藏」／旧本机源列表 | 扩展为 **AI 目录 + 本机会话记忆 + 可选历史同步／11 个本机客户端源（含 Cursor／OpenCode／Marvis／Orca）**；另有 TED／Khan 字幕学习轨 |

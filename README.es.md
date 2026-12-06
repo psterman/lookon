@@ -34,11 +34,24 @@
   <img src="docs/readme/manage-ai.gif" alt="Lookon · manage AI" width="720" />
 </p>
 
+<p align="center">
+  <img src="docs/readme/ai-support-banner.png" alt="Lookon admite 17 IA / Agents" width="880" />
+</p>
+
+<p align="center">
+  <img src="docs/readme/local-import-banner.png" alt="Importación local · 11 fuentes" width="880" />
+</p>
+
+### Novedades recientes (0.11.38 → 0.11.39)
+
+- **0.11.39**: nuevas fuentes locales Marvis / Cursor (`state.vscdb`) / OpenCode / Orca; búsqueda por relevancia y salto al mensaje; exportación unificada Markdown/JSON (Obsidian); confirmación de privacidad antes de enviar; notas con marca de tiempo sin CC + pegar SRT/VTT  
+- **0.11.38**: rieles de subtítulos TED / Khan Academy al mismo nivel que Bilibili / YouTube  
+
 ### Tres pasos
 
 1. ZIP / `git clone` → Cargar descomprimida → `Alt+K`  
-2. Activa **Kilo** / **Pollinations** (o inicia sesión / conecta Agent local)  
-3. **Resumir** (`Alt+S`). Usa la barra de subtítulos en páginas de vídeo compatibles
+2. Activa **Kilo** / **Pollinations** (o inicia sesión / en «Gestionar IA» conecta Agents o BD locales: Cursor / OpenCode / Marvis / Orca — 11 fuentes)  
+3. **Resumir** (`Alt+S`). Busca en la memoria de sesión; usa la barra de subtítulos en Bilibili / YouTube / TED / Khan
 
 ### Privacidad
 

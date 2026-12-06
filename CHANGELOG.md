@@ -4,15 +4,20 @@
 
 ## [0.11.39] — 2026-12-05
 
+### 新增 / 增强
+
+- 会话记忆 · 新本机源：Marvis / Cursor（`state.vscdb`）/ OpenCode（`opencode.db`）/ Orca（`agent-session-journal.db`）可连本机库导入；「管理 AI」增加对应连接与同步入口
+- 记忆搜索：跨来源相关度排序、命中片段、跳到具体消息；同义词扩展；严格无结果时可「放宽匹配」；结果标明「本机保存」等状态
+- 导出：剪藏／解读／字幕笔记统一导出 Markdown／JSON；支持推到 Obsidian；字幕轨增加 MD／笔记 MD，时间戳笔记可推过目站剪藏
+- 隐私透明：发送前隐私确认（通道／内容范围／存储位置，可「下次不再问」）；侧栏隐私状态条（本机／云端／公共）
+- 视频学习：无 CC 时仍可记时间戳笔记，并支持导入／粘贴 SRT／VTT／`[分:秒]` 文本
+- 记忆 Agent 轨：默认不堆满图标；按打开过的网页 AI 与已连接本机源展示
+- Gemini 限流等待时先整理其他 Agent；进度文案标明 Gemini
+
 ### 修复
 
 - 侧栏记忆：Hero「更新」在异步后不再弹文件选择器（避免 Chrome「File chooser dialog can only be shown with a user activation」）；Cursor / OpenCode / Orca / Marvis 仅在连接／重新授权手势下打开选择器
 - Gemini 历史导入：收起进度条后不再被轮询强制弹出；连续零进度限流后停止自动重试，避免约 15 分钟循环
-
-### 增强
-
-- 记忆 Agent 轨：默认不堆满图标；按打开过的网页 AI 与已连接本机源展示
-- Gemini 限流等待时先整理其他 Agent；进度文案标明 Gemini
 
 ### 维护
 
