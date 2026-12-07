@@ -39,7 +39,8 @@ import {
   looksLikeOrcaShmName,
   ORCA_PARSER_VERSION,
 } from './orca-wa-sqlite.js';
-import { renderMarkdownLite } from '../shared/md-lite.js';
+import '../shared/md-lite.js';
+const renderMarkdownLite = (...args) => globalThis.LookonMdLite.renderMarkdownLite(...args);
 import {
   summarizeSearchOutcome,
   recordSearchQuery,
@@ -69,6 +70,9 @@ import {
 import {
   WEB_AGENT_REGISTRY,
   LOCAL_CONNECT_RETIRED,
+  LOCAL_ONLY_FAMILIES,
+  isAddableChatFamily,
+  isVideoFamily,
   loadWebAgentRuntime,
   patchWebAgentRuntime,
   loadPinnedAgents,
@@ -102,7 +106,11 @@ import {
   isGeminiRetryablePause,
   mergeGeminiImportProgress,
 } from './saved-gemini-api.js';
-import { resolveSqliteSource } from './sqlite-source-resolver.js';
+import {
+  resolveSqliteSource,
+  filterFilesForSqliteProduct,
+  filePathLabel,
+} from './sqlite-source-resolver.js';
 import { applyOpenConsistency, DB_PARSER_VERSION, JSONL_PARSER_VERSION } from './sync-payload.js';
 import {
   checkDbBundleUnchanged,
@@ -305,7 +313,8 @@ const PROVIDER_ICON_FILE = {
   claude: 'Claude.png',
   qwen: 'Qwen.png',
   cursor: 'Cursor.png',
-  codebuddy: 'workbuddy.png',
+  // CodeBuddy brand mark (not WorkBuddy — separate product / provider).
+  codebuddy: 'CodeBuddy.png',
   marvis: 'Marvis.png',
   opencode: 'opencode.png',
   orca: 'orca.png',
@@ -509,6 +518,22 @@ function isStatsOpen() {
   return isPrefsPageOpen('page');
 }
 
+/** Scroll the manage page to the「添加 AI」catalog (primary add path). */
+function scrollToAddAgents() {
+  closeSourcePicker();
+  closeConnectGuide();
+  const view = currentFamilySourcesView();
+  const empty = !view.catalog.length;
+  // When every chat agent is already in「我的」, scroll alone looks like a dead button.
+  if (empty) {
+    status(tr('agentAddEmpty') || '可添加的 AI 都在「我的 Agent」里了', { force: true });
+  }
+  paintSourcesCenter();
+  const addSec =
+    document.getElementById('lblAgentAdd') || document.getElementById('savedSourcesList');
+  addSec?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+}
+
 /** Full source manager lives in Settings → 会话库管理. */
 function openManage({ focusFamily = '', openPicker = false } = {}) {
   paintLabels();
@@ -531,9 +556,7 @@ function openManage({ focusFamily = '', openPicker = false } = {}) {
   paintSourcesCenter();
   requestAnimationFrame(() => {
     if (openPicker) {
-      const addSec = document.getElementById('lblAgentAdd');
-      if (addSec) addSec.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      else openSourcePicker();
+      scrollToAddAgents();
     }
     if (!fam) return;
     const card = document.querySelector(
@@ -563,7 +586,8 @@ function openAgentSourceMenu() {
   if (!sourceType) return;
   const source = findSourceByType(memorySources, sourceType);
   if (!source?.displayName) return;
-  openSourceMenu(source.id);
+  const anchor = document.getElementById('btnTranscriptManage') || null;
+  openSourceMenu(source.id, { anchorEl: anchor });
 }
 
 /** Clear #savedStatus when it mirrors the import chip (avoids twin cards). */
@@ -806,11 +830,13 @@ function paintLabels() {
   setText('lblManageAiTitle', tr('agentManageTitle') || tr('manageSectionSources'));
   setText('lblManageSources', tr('agentMineSection') || tr('manageSectionSources'));
   setText('btnSourcesSyncAll', tr('agentActionUpdate') || tr('sourcesSyncAll'));
+  // Toolbar「添加 AI」= scroll to catalog (same as card Add). Picker is manual/custom only.
   setText('btnSourcesAdd', tr('agentAddSection') || tr('sourcesAdd'));
   setText('lblSourcesImportFiles', tr('sourcesImportFiles'));
   setText('lblSourcesImportFilesSub', tr('sourcesImportFilesSub'));
-  setText('savedSourcePickerTitle', tr('agentAddSection') || tr('sourcesAddTitle'));
-  setText('savedSourcePickerLead', tr('agentConnectDedupHint') || tr('sourcesAddLead'));
+  // Picker is「手动导入 / 自定义」advanced path — not a second「添加 AI」screen.
+  setText('savedSourcePickerTitle', tr('sourcesAddTitle') || tr('agentActionConnect'));
+  setText('savedSourcePickerLead', tr('sourcesAddLead') || tr('agentConnectDedupHint'));
   setText('btnSourcePickerBack', tr('folderBack'));
   setText('lblSourceManualSep', tr('sourcesOr'));
   setText('lblSourcePickerManual', tr('sourcesImportFiles'));
@@ -2656,6 +2682,32 @@ function onHeroManageClick() {
 async function handleAgentPrimaryAction(family, action) {
   const fam = familyOfAgentId(family) || String(family || '');
   if (!fam) return;
+  // Catalog「添加」: only the ~17 chat/agent DB batch (never video sites).
+  // Local-only → folder pick; web auto-sync agents → pin + open so browse backup starts.
+  if (action === 'add') {
+    if (isVideoFamily(fam) || !isAddableChatFamily(fam)) return;
+    if (LOCAL_CONNECT_RETIRED.has(fam) && !WEB_AGENT_REGISTRY[fam]) return;
+    const type = sourceTypeForFamily(fam);
+    const localOnly = LOCAL_ONLY_FAMILIES.has(fam) || (!WEB_AGENT_REGISTRY[fam] && !!type);
+    await pinAgent(fam).catch(() => {});
+    pinnedAgents = await loadPinnedAgents().catch(() => pinnedAgents);
+    if (localOnly && type) {
+      await addSourceOfType(type);
+      return;
+    }
+    const url = WEB_AGENT_REGISTRY[fam]?.openUrl;
+    if (url) {
+      try {
+        await chrome.tabs.create({ url, active: true });
+      } catch {
+        /* ignore */
+      }
+    }
+    await markAgentVisited(fam).catch(() => {});
+    await refreshMemorySourcesUi().catch(() => {});
+    paintSourcesCenter();
+    return;
+  }
   if (action === 'connect' || action === 'reauth') {
     if (action === 'connect' && LOCAL_CONNECT_RETIRED.has(fam)) return;
     const type = sourceTypeForFamily(fam);
@@ -5647,97 +5699,123 @@ function agentRowToneClass(tone) {
   return '';
 }
 
-function renderAgentDetail(row) {
-  const parts = [];
-  if (row.web) {
-    const sub = fillTpl(tr('agentWebChannelSub') || '浏览 {name} 时自动保存', {
-      name: row.name,
-    });
-    const webActs = [
-      `<button type="button" class="saved-sources-btn is-agent" data-agent-open-web="${escapeHtml(row.family)}">${escapeHtml(tr('agentActionOpenSite') || '打开网站')}</button>`,
-    ];
-    if (row.family === 'gemini') {
-      webActs.push(
-        `<button type="button" class="saved-sources-btn is-agent is-primary" data-agent-gemini-import="1">${escapeHtml(tr('geminiImportHistory') || '导入历史')}</button>`,
-      );
-    }
-    parts.push(`<div class="saved-agent-channel" data-channel="web">
-      <div class="saved-agent-channel-main">
-        <p class="saved-agent-channel-title">${escapeHtml(tr('agentWebChannelTitle') || '网页会话')}</p>
-        <p class="saved-agent-channel-sub">${escapeHtml(sub)}</p>
-      </div>
-      <div class="saved-agent-channel-acts">${webActs.join('')}</div>
-    </div>`);
+function localChannelTitle(local, typeHint = '') {
+  const src = local?.source;
+  const type = src?.type || typeHint || local?.type || '';
+  const customName = src?.name && src.name !== local?.adapter?.defaultName ? src.name : '';
+  if (customName) return customName;
+  if (type === 'codex') return tr('agentLocalCodexTitle') || 'Codex 会话';
+  if (type === 'claude') return tr('agentLocalClaudeTitle') || 'Claude Code';
+  return local?.name || tr('agentLocalChannelTitle') || '本机数据';
+}
+
+function localMethodHint(type) {
+  const adapter = getSourceAdapter(type);
+  if (adapter?.connectGuide?.mode === 'files') {
+    return tr('agentLocalMethodFiles') || '同步方式：选择本机数据库文件后，可立即同步并自动更新';
   }
-  for (const local of row.locals || []) {
-    const src = local.source;
-    const ago = formatCodexSyncAgo(src?.lastSyncAt);
-    const customName = src?.name && src.name !== local.adapter?.defaultName ? src.name : '';
-    const title = customName || (
-      src?.type === 'codex'
-        ? tr('agentLocalCodexTitle') || 'Codex 会话'
-        : src?.type === 'claude'
-          ? tr('agentLocalClaudeTitle') || 'Claude Code'
-          : local.name || tr('agentLocalChannelTitle') || '电脑版会话'
+  return tr('agentLocalMethodDir') || '同步方式：连接本机目录后，可立即同步并自动更新';
+}
+
+function localProgressLine(src, { reauth = false } = {}) {
+  if (reauth) return tr('agentActionReauth') || '需要重新授权';
+  const ago = formatCodexSyncAgo(src?.lastSyncAt) || '—';
+  const resultLine = formatLastResultSummary(src?.lastResult, tr, { fillTpl });
+  const time = fillTpl(tr('agentLocalLastSync') || '最近同步 {ago}', { ago });
+  return [time, resultLine].filter(Boolean).join(' · ');
+}
+
+/** Web actions only — no second「网页自动同步」title (header already explains). */
+function renderWebActions(row) {
+  const hint = fillTpl(tr('agentWebHowHint') || '浏览 {name} 时自动同步；打开网页即可开始', {
+    name: row.name,
+  });
+  const acts = [
+    `<button type="button" class="saved-sources-btn is-agent is-primary" data-agent-open-web="${escapeHtml(row.family)}">${escapeHtml(tr('agentActionOpenSite') || '打开网页')}</button>`,
+  ];
+  if (row.family === 'gemini') {
+    acts.push(
+      `<button type="button" class="saved-sources-btn is-agent" data-agent-gemini-import="1">${escapeHtml(tr('geminiImportHistory') || '导入历史')}</button>`,
     );
-    const resultLine = formatLastResultSummary(src?.lastResult, tr, { fillTpl });
-    const connectedMeta = local.connected
-      ? [
-          fillTpl(tr('agentLocalChannelConnected') || '已连接 · 最近更新 {ago}', {
-            ago: ago || '—',
-          }),
-          resultLine,
-        ]
-          .filter(Boolean)
-          .join(' · ')
-      : tr('agentSummaryCatalogConnect') || '';
-    const reauth = sourceNeedsHardReauth(src);
-    const path = sourcePath(src);
-    const auto = src?.autoSync !== false;
-    const command = (act, key, attrs = '') =>
-      `<button type="button" data-source-act-inline="${act}" ${attrs}>${escapeHtml(tr(key))}</button>`;
-    const controls = local.connected || reauth
-      ? `${path ? `<p class="saved-agent-path"><span title="${escapeHtml(path)}">${escapeHtml(path)}</span>${command('copyPath', 'copyCodexPath')}</p>` : ''}
-        <div class="saved-agent-cmd">
-          <div class="saved-agent-cmd-row is-sync">
-            ${command(reauth ? 'reauth' : 'sync', reauth ? 'agentActionReauth' : 'sourcesSyncNow', 'class="saved-sources-btn is-agent is-primary"')}
-            ${command('toggleAuto', auto ? 'sourcesPauseAuto' : 'sourcesResumeAuto', `class="saved-agent-switch" aria-label="${escapeHtml(tr('agentAutoSync'))}" aria-pressed="${auto}"`)}
-          </div>
-          <div class="saved-agent-cmd-row is-folder">${command('changeDir', 'codexChangeDir')}${command('importFiles', 'sourcesImportFiles')}</div>
-          <div class="saved-agent-cmd-row is-manage">
-            ${command('rename', 'sourcesRename')}
-            <button type="button" data-agent-view-chats="${escapeHtml(row.family)}">${escapeHtml(tr('agentViewChats'))}</button>
-            ${command('disconnect', 'sourcesDisconnect', 'class="is-danger"')}
-          </div>
-        </div>`
-      : `<button type="button" class="saved-sources-btn is-agent is-primary" data-agent-connect="${escapeHtml(row.family)}" data-source-type="${escapeHtml(local.type || '')}">${escapeHtml(tr('agentActionConnect'))}</button>`;
-    parts.push(`<div class="saved-agent-channel is-local" data-channel="local" data-source-id="${escapeHtml(local.sourceId)}">
-      <div class="saved-agent-channel-main">
-        <p class="saved-agent-channel-title">${escapeHtml(title)}</p>
-        <p class="saved-agent-channel-sub">${escapeHtml(reauth ? tr('agentActionReauth') : connectedMeta)}</p>
-      </div>
-      ${controls}
-    </div>`);
   }
-  // Offer connect when family supports local but no local channel row yet.
+  return `<div class="saved-agent-fact" data-channel="web">
+    <p class="saved-agent-fact-hint">${escapeHtml(hint)}</p>
+    <div class="saved-agent-fact-acts">${acts.join('')}</div>
+  </div>`;
+}
+
+/** Local connected: progress/time + one Sync + ⋯ (no duplicate pause/view buttons). */
+function renderLocalStatus(row, local) {
+  const src = local.source;
+  const reauth = sourceNeedsHardReauth(src);
+  const type = local.type || src?.type || '';
+  const title = localChannelTitle(local);
+  const progress = localProgressLine(src, { reauth });
+  const method = localMethodHint(type);
+  const autoOff = src?.autoSync === false;
+  const autoNote = autoOff
+    ? `<p class="saved-agent-fact-note">${escapeHtml(tr('agentLocalAutoPaused') || '自动同步已暂停')}</p>`
+    : '';
+  const primary = reauth
+    ? `<button type="button" class="saved-sources-btn is-agent is-primary" data-source-act-inline="reauth">${escapeHtml(tr('agentActionReauth') || '重新授权')}</button>`
+    : `<button type="button" class="saved-sources-btn is-agent is-primary" data-source-act-inline="sync">${escapeHtml(tr('sourcesSyncNow') || '立即同步')}</button>`;
+  return `<div class="saved-agent-fact is-local" data-channel="local" data-source-id="${escapeHtml(local.sourceId)}">
+    <p class="saved-agent-fact-title">${escapeHtml(title)}</p>
+    <p class="saved-agent-fact-progress">${escapeHtml(progress)}</p>
+    <p class="saved-agent-fact-method">${escapeHtml(method)}</p>
+    ${autoNote}
+    <div class="saved-agent-fact-acts">
+      ${primary}
+      <button type="button" class="saved-agent-more" data-source-menu="${escapeHtml(local.sourceId)}" data-menu-compact="1" title="${escapeHtml(tr('manageTitle') || '管理')}" aria-label="${escapeHtml(tr('manageTitle') || '管理')}">⋯</button>
+    </div>
+  </div>`;
+}
+
+/** Not connected: one clear CTA + how-to (web agents get a quieter link style). */
+function renderLocalConnect(row, type, { secondary = false } = {}) {
+  const title = secondary
+    ? tr('agentLocalOptionalTitle') || '本机数据（可选）'
+    : localChannelTitle(null, type);
+  const how = secondary
+    ? tr('agentLocalOptionalSub') || '需要更全历史时，再连接本机数据'
+    : tr('agentLocalHowHint') || '连接后可查看同步进度与时间，并自动更新';
+  const method = localMethodHint(type);
+  const btnClass = secondary ? 'saved-agent-local-link' : 'saved-sources-btn is-agent is-primary';
+  const label = tr('agentActionConnect') || '补充本机历史';
+  return `<div class="saved-agent-fact${secondary ? ' is-optional' : ' is-local'}" data-channel="local-empty">
+    <p class="saved-agent-fact-title">${escapeHtml(title)}</p>
+    <p class="saved-agent-fact-hint">${escapeHtml(how)}</p>
+    <p class="saved-agent-fact-method">${escapeHtml(method)}</p>
+    <div class="saved-agent-fact-acts">
+      <button type="button" class="${btnClass}" data-agent-connect="${escapeHtml(row.family)}" data-source-type="${escapeHtml(type)}">${escapeHtml(label)}</button>
+    </div>
+  </div>`;
+}
+
+/**
+ * Per-agent detail by situation — never two equal「网页 / 本机」panels.
+ * web-only | web+local-offer | web+local-linked | local-only-offer | local-only-linked
+ */
+function renderAgentDetail(row) {
+  const locals = row.locals || [];
   const localTypes = LOCAL_CONNECT_RETIRED.has(row.family)
     ? []
     : localTypesForFamily(row.family);
-  if (localTypes.length && !(row.locals || []).length) {
-    const type = localTypes[0];
-    const title =
-      type === 'codex'
-        ? tr('agentLocalCodexTitle') || 'Codex 会话'
-        : type === 'claude'
-          ? tr('agentLocalClaudeTitle') || 'Claude Code'
-          : tr('agentLocalChannelTitle') || '电脑版会话';
-    parts.push(`<div class="saved-agent-channel" data-channel="local-empty">
-      <div class="saved-agent-channel-main">
-        <p class="saved-agent-channel-title">${escapeHtml(title)}</p>
-        <p class="saved-agent-channel-sub">${escapeHtml(tr('agentConnectDedupHint') || '')}</p>
-      </div>
-      <button type="button" class="saved-sources-btn is-agent is-primary" data-agent-connect="${escapeHtml(row.family)}" data-source-type="${escapeHtml(type)}">${escapeHtml(tr('agentActionConnect') || '连接电脑版')}</button>
-    </div>`);
+  const hasWeb = !!row.web;
+  const linked = locals.filter((l) => l.connected || sourceNeedsHardReauth(l.source));
+  const offerType = localTypes[0] || '';
+
+  if (!hasWeb) {
+    if (linked.length) return linked.map((l) => renderLocalStatus(row, l)).join('');
+    if (offerType) return renderLocalConnect(row, offerType, { secondary: false });
+    return '';
+  }
+
+  const parts = [renderWebActions(row)];
+  if (linked.length) {
+    for (const local of linked) parts.push(renderLocalStatus(row, local));
+  } else if (offerType) {
+    parts.push(renderLocalConnect(row, offerType, { secondary: true }));
   }
   return parts.join('');
 }
@@ -5756,12 +5834,10 @@ function geminiAgentImportMetaLine() {
 }
 
 function agentCardSummary(row) {
-  const lastResult =
-    (row.locals || []).map((l) => l.source?.lastResult).find((r) => r && typeof r === 'object') ||
-    null;
+  // Header stays high-level (web/local state + time). Sync counters live in local detail.
   let summary = formatAgentSummaryText(row.summary, tr, {
     formatAgo: formatCodexSyncAgo,
-    lastResult,
+    lastResult: null,
     fillTpl,
   });
   if (row.family === 'gemini') {
@@ -5771,30 +5847,25 @@ function agentCardSummary(row) {
   return summary;
 }
 
-/** Catalog rows stay as expandable cards. */
+/** Catalog rows: flat「添加」— no nested channels / second 添加 AI screen. */
 function renderAgentCard(row) {
   const summary = agentCardSummary(row);
-  const act = row.summary?.primaryAction || 'update';
+  const act = row.summary?.primaryAction || 'add';
   const actLabel = primaryActionLabel(act, tr);
   const ico = providerIconHtml(row.icon || row.family);
-  const expanded = expandedAgentFamily === row.family;
   const tone = agentRowToneClass(row.summary?.tone);
   const actBtn = actLabel
-    ? `<button type="button" class="saved-sources-btn is-agent saved-agent-primary" data-agent-primary="${escapeHtml(act)}" data-agent-family="${escapeHtml(row.family)}">${escapeHtml(actLabel)}</button>`
+    ? `<button type="button" class="saved-sources-btn is-agent is-primary saved-agent-primary" data-agent-primary="${escapeHtml(act)}" data-agent-family="${escapeHtml(row.family)}">${escapeHtml(actLabel)}</button>`
     : '';
-  return `<article class="saved-agent-card saved-source-card ${tone}${expanded ? ' is-open' : ''}" role="listitem" data-agent-family="${escapeHtml(row.family)}">
+  return `<article class="saved-agent-card saved-source-card is-catalog ${tone}" role="listitem" data-agent-family="${escapeHtml(row.family)}">
     <div class="saved-agent-row">
-      <button type="button" class="saved-agent-toggle" data-agent-toggle="${escapeHtml(row.family)}" aria-expanded="${expanded ? 'true' : 'false'}">
-        <span class="saved-source-ico-wrap" aria-hidden="true">${ico}</span>
-        <span class="saved-agent-copy">
-          <span class="saved-source-name">${escapeHtml(row.name)}</span>
-          <span class="saved-source-meta">${escapeHtml(summary)}</span>
-        </span>
-        <span class="saved-manage-chev" aria-hidden="true">${expanded ? '˅' : '›'}</span>
-      </button>
+      <span class="saved-source-ico-wrap" aria-hidden="true">${ico}</span>
+      <span class="saved-agent-copy">
+        <span class="saved-source-name">${escapeHtml(row.name)}</span>
+        <span class="saved-source-meta">${escapeHtml(summary)}</span>
+      </span>
       ${actBtn}
     </div>
-    <div class="saved-agent-detail" ${expanded ? '' : 'hidden'}>${expanded ? renderAgentDetail(row) : ''}</div>
   </article>`;
 }
 
@@ -5854,13 +5925,19 @@ function paintSourcesCenter() {
   chunks.push(`<p class="saved-agent-section" id="lblAgentAdd">${escapeHtml(tr('agentAddSection') || '添加 AI')}</p>`);
   if (!view.catalog.length) {
     chunks.push(
-      `<button type="button" class="saved-source-card is-empty is-action" data-open-source-picker="1">${escapeHtml(
-        tr('agentAddEmpty') || '选择要添加的 AI',
-      )}</button>`,
+      `<div class="saved-source-card is-empty">${escapeHtml(
+        tr('agentAddEmpty') || '可添加的 AI 都在「我的 Agent」里了',
+      )}</div>`,
     );
   } else {
     chunks.push(...view.catalog.map(renderAgentCard));
   }
+  // Manual / custom import stays secondary — not a parallel「添加 AI」path.
+  chunks.push(
+    `<button type="button" class="saved-agent-manual-link" data-open-source-picker="1">${escapeHtml(
+      tr('sourcesAddTitle') || '手动导入 / 自定义',
+    )}</button>`,
+  );
   listEl.innerHTML = chunks.join('');
 }
 
@@ -6039,9 +6116,83 @@ function closeConnectGuide() {
   if (host) host.hidden = true;
 }
 
+/**
+ * After folder/db link succeeds: leave the guide and show 管理 AI again.
+ * Prefs memory page stays open (opened by openConnectGuide / openManage).
+ */
+function finishConnectGuideSuccess(type) {
+  if (!type || connectGuideType !== type) return false;
+  const fam = familyForSourceType(type) || familyOfAgentId(type) || type;
+  closeConnectGuide();
+  paintSourcesCenter();
+  paintLabels();
+  requestAnimationFrame(() => {
+    const card = document.querySelector(
+      `#savedSourcesList [data-agent-family="${CSS.escape(fam)}"]`,
+    );
+    const target =
+      card || document.getElementById('lblAgentMine') || document.getElementById('savedSourcesList');
+    target?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  });
+  return true;
+}
+
 function setConnectGuideStatus(text) {
   const el = document.getElementById('savedConnectGuideStatus');
   if (el) el.textContent = String(text || '');
+}
+
+/** Keep guide status in sync when a pick/import fails while the guide is open. */
+function tipConnectGuideIfOpen(message) {
+  if (!connectGuideType) return;
+  const text = String(message || '').trim();
+  if (!text) return;
+  setConnectGuideStatus(text);
+}
+
+function connectGuideFolderLabel(path) {
+  const parts = String(path || '')
+    .replace(/\\/g, '/')
+    .split('/')
+    .filter(Boolean);
+  const last = parts[parts.length - 1] || '';
+  return last.replace(/^%|%$/g, '') || last;
+}
+
+function guideT(key, fallback) {
+  const v = tr(key);
+  return v && v !== key ? v : fallback;
+}
+
+function connectGuideCopiedStatus(path, { pickerOpen = false } = {}) {
+  const folder = connectGuideFolderLabel(path) || guideT('connectGuidePickFolder', '目标文件夹');
+  if (pickerOpen) {
+    return fillTpl(
+      guideT('connectGuidePickerOpened', '选择器已打开 — Ctrl+V 粘贴并回车进入「{folder}」'),
+      { folder },
+    );
+  }
+  // Keep idle status short — lead + button already explain the paste step.
+  return guideT('connectGuidePathCopied', '路径已复制');
+}
+
+function connectGuideNoMatchStatus(path) {
+  const folder = connectGuideFolderLabel(path) || guideT('connectGuidePickFolder', '目标文件夹');
+  return fillTpl(
+    guideT(
+      'connectGuideNoMatch',
+      '未匹配到数据文件。请确认已粘贴下方路径并进入「{folder}」后再选一次',
+    ),
+    { folder },
+  );
+}
+
+function pathHintFromGuide() {
+  return (
+    document.getElementById('savedConnectGuidePathRow')?.dataset?.path ||
+    document.getElementById('savedConnectGuidePath')?.textContent ||
+    ''
+  );
 }
 
 async function resolveConnectGuidePath(type) {
@@ -6092,48 +6243,56 @@ function paintConnectGuide() {
       { name },
     );
   }
+  // Exactly one primary action — never show files + folder together.
+  // AppData sqlite uses files (db+wal only). Folder webkitdirectory triggers Chrome's
+  // scary「上传数千文件」prompt even though we discard everything except db/wal.
+  const allowFolder = !!guide?.allowFolder || !!guide?.webkitDirectory;
+  const mode = guide?.mode || (allowFolder ? 'directory' : 'files');
+  const filesPrimary = mode === 'files' && !guide?.webkitDirectory;
+  // One short line — numbered steps / select-hint removed (too much process text).
   if (lead) {
-    lead.textContent =
-      tr('connectGuideLead') || '按步骤操作；打开本页时会默认复制路径到剪贴板。';
+    if (filesPrimary && guide?.selectHintKey) {
+      lead.textContent =
+        tr(guide.selectHintKey) ||
+        tr('connectGuideLead') ||
+        '路径已复制。粘贴后只多选数据库与 WAL（不要选整个文件夹）。';
+    } else {
+      lead.textContent =
+        tr('connectGuideLead') || '路径已复制。打开选择器后 Ctrl+V 粘贴并回车。';
+    }
   }
-  const stepsRaw = guide?.stepsKey ? tr(guide.stepsKey) : tr('connectGuideStepsDir');
-  const steps = String(stepsRaw || '')
-    .split(/\n+/)
-    .map((s) => s.replace(/^\d+[\.\、]\s*/, '').trim())
-    .filter(Boolean);
   if (stepsEl) {
-    stepsEl.innerHTML = steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('');
+    stepsEl.innerHTML = '';
+    stepsEl.hidden = true;
   }
   if (hintEl) {
-    hintEl.textContent = guide?.selectHintKey
-      ? tr(guide.selectHintKey) || ''
-      : tr('connectGuideSelectDir') || '';
+    hintEl.textContent = '';
+    hintEl.hidden = true;
   }
   void resolveConnectGuidePath(connectGuideType).then((path) => {
     if (pathEl) pathEl.textContent = path || '—';
+    const row = document.getElementById('savedConnectGuidePathRow');
+    if (row) row.dataset.path = path || '';
   });
-  const allowFiles = guide?.allowFiles !== false;
-  const allowFolder = !!guide?.allowFolder;
-  const mode = guide?.mode || (allowFolder ? 'directory' : 'files');
   if (btnFiles) {
-    btnFiles.hidden = !allowFiles;
-    btnFiles.classList.toggle('is-primary-act', mode === 'files');
+    btnFiles.hidden = !filesPrimary;
+    btnFiles.classList.toggle('is-primary-act', filesPrimary);
   }
   if (btnFolder) {
-    btnFolder.hidden = !allowFolder;
-    btnFolder.classList.toggle('is-primary-act', mode === 'directory');
+    btnFolder.hidden = filesPrimary;
+    btnFolder.classList.toggle('is-primary-act', !filesPrimary);
   }
   setText('btnConnectGuideBack', tr('folderBack'));
   setText('btnConnectGuideCopy', tr('connectGuideCopyPath') || tr('copyCodexPath') || '复制路径');
   setText('lblConnectGuidePickFiles', tr('connectGuidePickFiles') || '选择文件');
   setText(
     'lblConnectGuidePickFilesSub',
-    tr('connectGuidePickFilesSub') || '在文件对话框地址栏粘贴路径后多选',
+    tr('connectGuidePickFilesSub') || '粘贴路径后多选数据库与 WAL（约 2 个文件）',
   );
   setText('lblConnectGuidePickFolder', tr('connectGuidePickFolder') || '选择文件夹');
   setText(
     'lblConnectGuidePickFolderSub',
-    tr('connectGuidePickFolderSub') || '在文件夹对话框地址栏粘贴路径后确认',
+    tr('connectGuidePickFolderSub') || '打开后粘贴路径并回车',
   );
 }
 
@@ -6148,14 +6307,18 @@ async function openConnectGuide(type, { intent = 'connect' } = {}) {
   connectGuideIntent = intent === 'change' ? 'change' : 'connect';
   closeSourcePicker();
   closeCustomSetup();
+  // ConnectGuide lives under #sheetPrefs. Transcript/gear actions open from
+  // #sheetSaved (stacks above) — surface prefs so first-time paste tip is visible.
+  openManage({ focusFamily: familyForSourceType(type) || type });
   paintConnectGuide();
   const host = document.getElementById('savedConnectGuide');
   if (host) host.hidden = false;
+  const path = await resolveConnectGuidePath(type).catch(() => '');
   const copied = await copyConnectGuidePath().catch(() => false);
   setConnectGuideStatus(
     copied
-      ? tr('connectGuidePathCopied') || '路径已复制 — 在选择器地址栏 Ctrl+V 后回车'
-      : tr('connectGuideCopyFailed') || '无法自动复制，请手动复制下方路径',
+      ? connectGuideCopiedStatus(path, { pickerOpen: false })
+      : tr('connectGuideCopyFailed') || '无法自动复制，请先点「复制路径」，再打开选择器粘贴',
   );
   return true;
 }
@@ -6164,23 +6327,48 @@ async function openConnectGuide(type, { intent = 'connect' } = {}) {
 function connectGuidePickFiles() {
   const type = connectGuideType;
   if (!type) return;
-  if (!tryOpenManualImportPicker(type)) {
+  // Remind paste BEFORE opening — path was copied when the guide opened.
+  const pathHint =
+    document.getElementById('savedConnectGuidePathRow')?.dataset?.path ||
+    document.getElementById('savedConnectGuidePath')?.textContent ||
+    '';
+  setConnectGuideStatus(connectGuideCopiedStatus(pathHint, { pickerOpen: true }));
+  if (!tryOpenManualImportPicker(type, { directory: false })) {
     setConnectGuideStatus(
       tr('connectGuideCancelled') || '无法打开文件选择器 — 请再点一次「选择文件」',
     );
     return;
   }
-  setConnectGuideStatus(
-    tr('connectGuideOpeningFiles') || '已打开文件选择器 — 粘贴路径后多选目标文件',
-  );
+  void copyConnectGuidePath()
+    .then((copied) => {
+      const path =
+        document.getElementById('savedConnectGuidePathRow')?.dataset?.path || pathHint;
+      setConnectGuideStatus(
+        copied
+          ? connectGuideCopiedStatus(path, { pickerOpen: true })
+          : tr('connectGuideCopyFailed') || '请手动复制下方路径，粘贴到选择器地址栏',
+      );
+    })
+    .catch(() => {});
 }
 
 /** Trigger directory picker / import flow (gesture must stay on this click). */
 async function connectGuidePickFolder() {
   const type = connectGuideType;
   if (!type) return;
-  setConnectGuideStatus(tr('connectGuideOpeningFolder') || '正在打开文件夹选择器…');
+  const pathHint =
+    document.getElementById('savedConnectGuidePathRow')?.dataset?.path ||
+    document.getElementById('savedConnectGuidePath')?.textContent ||
+    '';
+  // Tell user to paste BEFORE / as the picker opens (path already on clipboard from guide open).
+  setConnectGuideStatus(connectGuideCopiedStatus(pathHint, { pickerOpen: true }));
   try {
+    // AppData sqlite sources are files-primary (db+wal). Never open webkitdirectory
+    // from the folder button — Chrome's「上传数千文件」warning is the wrong UX.
+    if (isAppDataFilePickSource(type)) {
+      connectGuidePickFiles();
+      return;
+    }
     if (type === 'codex') await importCodexDirectoryFlow({ forcePick: true });
     else if (type === 'workbuddy') await importWorkbuddyDirectoryFlow({ forcePick: true });
     else if (type === 'dsh') await importDshDirectoryFlow({ forcePick: true });
@@ -6195,29 +6383,29 @@ async function connectGuidePickFolder() {
     } else if (type === 'orca') {
       await importOrcaDirPickFlow({ fileFallbackOnCancel: false });
     } else if (type === 'cursor') {
-      // AppData folder picker is blocked — fall back to files.
       connectGuidePickFiles();
       return;
     } else {
       setConnectGuideStatus(tr('failed'));
       return;
     }
-    // Success closes via saveNamedDirHandle / mark*Linked; cancel keeps the guide open.
+    // Still open ⇒ cancel or no data matched — never say bare「已取消」when they picked wrong.
     if (connectGuideType === type) {
-      setConnectGuideStatus(
-        tr('connectGuideCancelled') || '已取消选择 — 可再次点下方按钮重试',
-      );
+      const path = (await resolveConnectGuidePath(type).catch(() => '')) || pathHint;
+      setConnectGuideStatus(connectGuideNoMatchStatus(path));
     }
   } catch (err) {
     if (err?.name === 'AbortError') {
-      setConnectGuideStatus(tr('connectGuideCancelled') || '已取消选择');
+      setConnectGuideStatus(
+        tr('connectGuideCancelled') || '已取消选择 — 可再点下方按钮，粘贴路径后重试',
+      );
       return;
     }
     setConnectGuideStatus(syncErrorStatus(err, { product: getSourceAdapter(type)?.label || type }));
   }
 }
 
-function openSourceMenu(sourceId) {
+function openSourceMenu(sourceId, { compact = false, anchorEl = null } = {}) {
   activeSourceMenuId = sourceId;
   const source = memorySources.find((s) => s.id === sourceId);
   const menu = document.getElementById('savedSourceMenu');
@@ -6226,13 +6414,53 @@ function openSourceMenu(sourceId) {
   if (autoLbl) {
     autoLbl.textContent = source.autoSync === false ? tr('sourcesResumeAuto') : tr('sourcesPauseAuto');
   }
+  // Compact detail already shows「立即同步」— hide the duplicate menu row.
+  const syncRow = menu.querySelector('[data-source-act="sync"]');
+  if (syncRow) syncRow.hidden = !!compact;
+  const sheet = menu.querySelector('.saved-source-menu-sheet');
+  if (sheet && anchorEl && typeof anchorEl.getBoundingClientRect === 'function') {
+    const rect = anchorEl.getBoundingClientRect();
+    const vw = Math.max(320, window.innerWidth || 320);
+    const vh = Math.max(320, window.innerHeight || 320);
+    const preferW = Math.min(320, Math.max(240, vw - 16));
+    const left = Math.min(Math.max(8, rect.right - preferW), Math.max(8, vw - preferW - 8));
+    const below = rect.bottom + 8;
+    const above = rect.top - 8;
+    const top = below + 260 <= vh ? below : Math.max(8, above - 260);
+    menu.dataset.anchor = '1';
+    sheet.style.position = 'fixed';
+    sheet.style.left = `${left}px`;
+    sheet.style.top = `${top}px`;
+    sheet.style.width = `${preferW}px`;
+    sheet.style.maxHeight = `min(60vh, ${Math.max(220, vh - 16)}px)`;
+    sheet.style.overflowY = 'auto';
+  } else if (sheet) {
+    delete menu.dataset.anchor;
+    sheet.style.position = '';
+    sheet.style.left = '';
+    sheet.style.top = '';
+    sheet.style.width = '';
+    sheet.style.maxHeight = '';
+    sheet.style.overflowY = '';
+  }
   menu.hidden = false;
 }
 
 function closeSourceMenu() {
   activeSourceMenuId = '';
   const menu = document.getElementById('savedSourceMenu');
-  if (menu) menu.hidden = true;
+  if (!menu) return;
+  delete menu.dataset.anchor;
+  const sheet = menu.querySelector('.saved-source-menu-sheet');
+  if (sheet) {
+    sheet.style.position = '';
+    sheet.style.left = '';
+    sheet.style.top = '';
+    sheet.style.width = '';
+    sheet.style.maxHeight = '';
+    sheet.style.overflowY = '';
+  }
+  menu.hidden = true;
 }
 
 function sourcePath(source) {
@@ -6462,9 +6690,13 @@ function isAppDataFilePickSource(type) {
  * Open the hidden file input while user activation is still valid.
  * Must run before any await — otherwise Chrome throws
  * "File chooser dialog can only be shown with a user activation."
+ * `directory: true` uses webkitdirectory so AppData folders can be picked;
+ * import handlers then force-match db/wal from the FileList.
+ * @param {string} type
+ * @param {{ directory?: boolean }} [opts]
  * @returns {boolean} true if click was dispatched
  */
-function tryOpenManualImportPicker(type) {
+function tryOpenManualImportPicker(type, { directory = false } = {}) {
   const input = pickManualImportInput(type);
   if (!input) {
     const manual = document.getElementById('savedSourcesManual');
@@ -6473,6 +6705,17 @@ function tryOpenManualImportPicker(type) {
   }
   try {
     input.value = '';
+  } catch {
+    /* ignore */
+  }
+  try {
+    if (directory) {
+      input.setAttribute('webkitdirectory', '');
+      input.setAttribute('directory', '');
+    } else {
+      input.removeAttribute('webkitdirectory');
+      input.removeAttribute('directory');
+    }
   } catch {
     /* ignore */
   }
@@ -6492,6 +6735,11 @@ function tryOpenManualImportPicker(type) {
   }
 }
 
+/** AppData / sqlite: folder via webkitdirectory → forced auto-match of db/wal. */
+function openWebkitDirectoryImport(type) {
+  return tryOpenManualImportPicker(type, { directory: true });
+}
+
 async function handleSourceMenuAction(act) {
   const source = memorySources.find((s) => s.id === activeSourceMenuId);
   closeSourceMenu();
@@ -6504,6 +6752,7 @@ async function runSourceAction(source, act) {
   else if (act === 'toggleAuto') await toggleSourceAutoSync(source);
   else if (act === 'changeDir' || act === 'reauth') {
     const adapter = getSourceAdapter(source.type);
+    // openConnectGuide surfaces prefs + paste tip (sheetSaved would hide the guide).
     if (adapter?.connectGuide) await openConnectGuide(source.type, { intent: 'change' });
     else await syncSourceById(source.id, { forcePick: true });
   } else if (act === 'copyPath') await copySourcePath(source);
@@ -6675,6 +6924,7 @@ async function saveCodexDirHandle(handle) {
     needsReauth: false,
     autoEnabled: autoLocalJsonl,
   });
+  finishConnectGuideSuccess('codex');
   paintLabels();
 }
 
@@ -7616,13 +7866,14 @@ async function markMarvisLinked(displayName) {
     lastSyncAt: Date.now(),
   }).catch(() => {});
   await markAgentVisited('marvis').catch(() => {});
-  if (connectGuideType === 'marvis') closeConnectGuide();
+  finishConnectGuideSuccess('marvis');
   paintSourcesCenter();
 }
 
 /** @param {File|Blob|{ getFile?: Function, name?: string }} entry */
 async function asMarvisBlob(entry) {
   if (!entry) return null;
+  if (entry._blob) return entry._blob;
   if (typeof entry.getFile === 'function') {
     try {
       return await entry.getFile();
@@ -7637,11 +7888,36 @@ async function asMarvisBlob(entry) {
 
 /**
  * Resolve product DB files via unified SqliteSourceResolver (pairs WAL/SHM by basename).
+ * Folder picks (webkitdirectory) are filtered and path-scored for forced auto-match.
  * @param {'cursor'|'marvis'|'opencode'|'orca'} product
  * @param {ArrayLike} files
  */
 function resolveProductDbSource(product, files) {
-  return resolveSqliteSource({ product, files });
+  const list = Array.from(files || []);
+  const filtered = filterFilesForSqliteProduct(product, list);
+  return resolveSqliteSource({
+    product,
+    files: filtered.length ? filtered : list,
+  });
+}
+
+/** When a whole folder is picked, only keep known transcript jsonl paths. */
+function filterProductJsonlFiles(product, files) {
+  const list = Array.from(files || []);
+  const fromFolder = list.some((f) => f?.webkitRelativePath || f?.path);
+  if (!fromFolder) return list.filter((f) => /\.jsonl$/i.test(String(f?.name || '')));
+  const prod = String(product || '').toLowerCase();
+  return list.filter((f) => {
+    const p = filePathLabel(f);
+    if (!/\.jsonl$/i.test(p)) return false;
+    if (prod === 'cursor') {
+      return /agent-transcripts/i.test(p) || /\/transcripts\//i.test(p);
+    }
+    if (prod === 'marvis') {
+      return /marvis[_-]?qa/i.test(p) || /\/database\//i.test(p);
+    }
+    return true;
+  });
 }
 
 /**
@@ -7884,16 +8160,8 @@ async function importMarvisFiles(fileList, { quiet = false } = {}) {
   const files = [...(fileList || [])];
   if (!files.length) return { sessions: 0 };
 
-  const jsonlFiles = [];
-  const other = [];
-  for (const file of files) {
-    const name = file?.name || file?.handle?.name || '';
-    if (/\.jsonl$/i.test(name)) {
-      jsonlFiles.push(file);
-    } else {
-      other.push(file);
-    }
-  }
+  const jsonlFiles = filterProductJsonlFiles('marvis', files);
+  const other = files.filter((f) => !/\.jsonl$/i.test(filePathLabel(f)));
 
   let totalSessions = 0;
   let added = 0;
@@ -7901,12 +8169,14 @@ async function importMarvisFiles(fileList, { quiet = false } = {}) {
   const resolved = resolveProductDbSource('marvis', other);
   if (resolved.error === 'ambiguous_main' && !quiet) {
     status(tr('marvisDirEmpty') || '找到多个数据库，请只选择 data.db', { force: true });
+    tipConnectGuideIfOpen(connectGuideNoMatchStatus(pathHintFromGuide()));
   } else if (resolved.error === 'main_missing_for_sidecar' && !quiet) {
     status(
       tr('marvisDbNoWalHint') ||
         '只选了 WAL/SHM：请同时选中 data.db（或整个目录）。',
       { force: true },
     );
+    tipConnectGuideIfOpen(connectGuideNoMatchStatus(pathHintFromGuide()));
   } else if (resolved.mainFile) {
     const out = await importMarvisDbBundle(
       {
@@ -7937,6 +8207,9 @@ async function importMarvisFiles(fileList, { quiet = false } = {}) {
         (result?.skippedUnchanged || 0) >
       0;
     if (touched) await markMarvisLinked(marvisDirName || 'marvis_qa.jsonl');
+  }
+  if (!totalSessions && !resolved.mainFile && !jsonlFiles.length && !quiet) {
+    tipConnectGuideIfOpen(connectGuideNoMatchStatus(pathHintFromGuide()));
   }
   return { sessions: totalSessions, added, updated, scannedFiles: files.length };
 }
@@ -8087,6 +8360,7 @@ async function saveWbDirHandle(handle) {
     needsReauth: false,
     error: null,
   });
+  finishConnectGuideSuccess('workbuddy');
   paintLabels();
 }
 
@@ -8166,17 +8440,28 @@ async function pickWbDirectory() {
     return null;
   }
   // Never auto-copy path — paste hints are optional via overflow「复制路径」.
+  // Open picker FIRST. Awaiting loadWbDirHandle / dirHasJsonlQuick burns user
+  // activation and Chrome refuses showDirectoryPicker (更换目录 looks broken).
   status(tr('wbDirPasteHint') || tr('codexAutoLocateHint'));
   const opts = { id: WB_PICKER_ID, mode: 'read' };
-  const prev = await loadWbDirHandle();
-  if (
-    prev &&
-    !isLikelyDocumentsFolder(prev.name) &&
-    (isLikelyWorkbuddyName(prev.name) || (await dirHasJsonlQuick(prev)))
-  ) {
-    opts.startIn = prev;
+  let handle;
+  try {
+    handle = await showDirectoryPicker(opts);
+  } catch (err) {
+    if (
+      err?.name === 'NotAllowedError' ||
+      /user activation/i.test(String(err?.message || ''))
+    ) {
+      status(tr('codexStatusNeedAuth') || tr('agentSummaryNeedReauth') || '请再点一次以选择文件夹', {
+        force: true,
+      });
+      tipConnectGuideIfOpen(
+        tr('connectGuideCancelled') || '无法打开文件夹选择器 — 请再点一次，粘贴路径后重试',
+      );
+      return null;
+    }
+    throw err;
   }
-  const handle = await showDirectoryPicker(opts);
   // Wrong pick must not wipe an existing WorkBuddy connection; name alone insufficient.
   const verdict = await acceptPickedSessionDir(handle, {
     hasSessionFiles: dirHasJsonlQuick,
@@ -8184,6 +8469,9 @@ async function pickWbDirectory() {
   });
   if (!verdict.ok) {
     status(tr(pickedDirStatusKey(verdict.reason)) || tr('codexDirWrong'));
+    tipConnectGuideIfOpen(
+      connectGuideNoMatchStatus(pathHintFromGuide() || wbProjectsPathHint()),
+    );
     return null;
   }
   await saveWbDirHandle(handle);
@@ -8333,6 +8621,7 @@ async function saveDshDirHandle(handle) {
     needsReauth: false,
     error: null,
   });
+  finishConnectGuideSuccess('dsh');
   paintLabels();
 }
 
@@ -8436,17 +8725,27 @@ async function pickDshDirectory() {
     return null;
   }
   // Never auto-copy path — paste hints are optional via overflow「复制路径」.
+  // Open picker FIRST — awaiting loadDshDirHandle burns user activation.
   status(tr('dshDirPasteHint') || tr('codexAutoLocateHint'));
   const opts = { id: DSH_PICKER_ID, mode: 'read' };
-  const prev = await loadDshDirHandle();
-  if (
-    prev &&
-    !isLikelyDocumentsFolder(prev.name) &&
-    (isLikelyDshName(prev.name) || (await dirHasJsonlQuick(prev)))
-  ) {
-    opts.startIn = prev;
+  let handle;
+  try {
+    handle = await showDirectoryPicker(opts);
+  } catch (err) {
+    if (
+      err?.name === 'NotAllowedError' ||
+      /user activation/i.test(String(err?.message || ''))
+    ) {
+      status(tr('codexStatusNeedAuth') || tr('agentSummaryNeedReauth') || '请再点一次以选择文件夹', {
+        force: true,
+      });
+      tipConnectGuideIfOpen(
+        tr('connectGuideCancelled') || '无法打开文件夹选择器 — 请再点一次，粘贴路径后重试',
+      );
+      return null;
+    }
+    throw err;
   }
-  const handle = await showDirectoryPicker(opts);
   // Wrong pick must not wipe an existing DSH connection; name alone insufficient.
   const verdict = await acceptPickedSessionDir(handle, {
     hasSessionFiles: dirHasJsonlQuick,
@@ -8454,6 +8753,7 @@ async function pickDshDirectory() {
   });
   if (!verdict.ok) {
     status(tr(pickedDirStatusKey(verdict.reason)) || tr('codexDirWrong'));
+    tipConnectGuideIfOpen(connectGuideNoMatchStatus(pathHintFromGuide() || dshSessionsPathHint()));
     return null;
   }
   await saveDshDirHandle(handle);
@@ -8560,6 +8860,15 @@ function isLikelyMinimaxName(name) {
   );
 }
 
+async function dirHasMinimaxSessionsQuick(dirHandle, opts) {
+  const api = globalThis.LookonMinimaxImport;
+  if (typeof api?.dirHasMinimaxSessionsQuick === 'function') {
+    return api.dirHasMinimaxSessionsQuick(dirHandle, opts);
+  }
+  // Fallback: shallow probe only (import script missing).
+  return dirHasJsonlQuick(dirHandle);
+}
+
 async function clearMmDirHandle() {
   try {
     const db = await openCodexHandleDb();
@@ -8603,6 +8912,7 @@ async function saveMmDirHandle(handle) {
     needsReauth: false,
     error: null,
   });
+  finishConnectGuideSuccess('minimax');
   paintLabels();
 }
 
@@ -8720,24 +9030,36 @@ async function pickMmDirectory() {
     return null;
   }
   // Never auto-copy path — paste hints are optional via overflow「复制路径」.
+  // Open picker FIRST — awaiting loadMmDirHandle burns user activation.
   status(tr('mmDirPasteHint') || tr('codexAutoLocateHint'));
   const opts = { id: MM_PICKER_ID, mode: 'read' };
-  const prev = await loadMmDirHandle();
-  if (
-    prev &&
-    !isLikelyDocumentsFolder(prev.name) &&
-    (isLikelyMinimaxName(prev.name) || (await dirHasJsonlQuick(prev)))
-  ) {
-    opts.startIn = prev;
+  let handle;
+  try {
+    handle = await showDirectoryPicker(opts);
+  } catch (err) {
+    if (
+      err?.name === 'NotAllowedError' ||
+      /user activation/i.test(String(err?.message || ''))
+    ) {
+      status(tr('codexStatusNeedAuth') || tr('agentSummaryNeedReauth') || '请再点一次以选择文件夹', {
+        force: true,
+      });
+      tipConnectGuideIfOpen(
+        tr('connectGuideCancelled') || '无法打开文件夹选择器 — 请再点一次，粘贴路径后重试',
+      );
+      return null;
+    }
+    throw err;
   }
-  const handle = await showDirectoryPicker(opts);
   // Wrong pick must not wipe an existing MiniMax connection; name alone insufficient.
+  // Must use deep probe — sessions live under YYYY/MM/DD/<dir>/messages.jsonl.
   const verdict = await acceptPickedSessionDir(handle, {
-    hasSessionFiles: dirHasJsonlQuick,
+    hasSessionFiles: dirHasMinimaxSessionsQuick,
     isDocuments: isLikelyDocumentsFolder,
   });
   if (!verdict.ok) {
     status(tr(pickedDirStatusKey(verdict.reason)) || tr('codexDirWrong'));
+    tipConnectGuideIfOpen(connectGuideNoMatchStatus(pathHintFromGuide() || mmSessionsPathHint()));
     return null;
   }
   await saveMmDirHandle(handle);
@@ -8753,6 +9075,7 @@ async function importMinimaxFromDirectory(dirHandle, { quiet = false } = {}) {
   const entries = await collectMinimaxSessionFiles(dirHandle);
   if (!entries.length) {
     if (!quiet) status(tr('mmDirEmpty'));
+    tipConnectGuideIfOpen(connectGuideNoMatchStatus(pathHintFromGuide() || mmSessionsPathHint()));
     return;
   }
   await importMinimaxFiles(
@@ -8956,7 +9279,7 @@ async function saveNamedDirHandle(dirKey, type, nameKey, nameRef, handle, pathHi
   });
   const fam = familyForSourceType(type) || familyOfAgentId(type);
   if (fam) await markAgentVisited(fam).catch(() => {});
-  if (connectGuideType === type) closeConnectGuide();
+  finishConnectGuideSuccess(type);
   paintLabels();
 }
 
@@ -9402,7 +9725,7 @@ async function markCursorLinked(displayName) {
     lastSyncAt: Date.now(),
   }).catch(() => {});
   await markAgentVisited('cursor').catch(() => {});
-  if (connectGuideType === 'cursor') closeConnectGuide();
+  finishConnectGuideSuccess('cursor');
   paintSourcesCenter();
 }
 
@@ -9624,15 +9947,9 @@ async function importCursorFiles(fileList, { quiet = false } = {}) {
     return { sessions: 0 };
   }
 
-  const jsonlFiles = [];
-  const other = [];
-  const names = [];
-  for (const file of files) {
-    const name = String(file?.name || file?.handle?.name || '');
-    names.push(name || '(unnamed)');
-    if (/\.jsonl$/i.test(name)) jsonlFiles.push(file);
-    else other.push(file);
-  }
+  const jsonlFiles = filterProductJsonlFiles('cursor', files);
+  const other = files.filter((f) => !/\.jsonl$/i.test(filePathLabel(f)));
+  const names = files.map((f) => filePathLabel(f) || '(unnamed)');
 
   if (!quiet) {
     status(
@@ -9670,11 +9987,11 @@ async function importCursorFiles(fileList, { quiet = false } = {}) {
     added += out?.added || 0;
     updated += out?.updated || 0;
   } else if (other.length && !quiet) {
-    status(
+    const msg =
       (tr('cursorDirEmpty') || '未识别到 state.vscdb') +
-        ` · 已选：${names.slice(0, 6).join(', ')}`,
-      { force: true },
-    );
+      ` · 已选：${names.slice(0, 6).join(', ')}`;
+    status(msg, { force: true });
+    tipConnectGuideIfOpen(connectGuideNoMatchStatus(pathHintFromGuide()));
   }
   if (jsonlFiles.length && parseApi.buildCursorImportPayloads) {
     const result = await importAgentJsonlFiles(jsonlFiles, {
@@ -9693,12 +10010,12 @@ async function importCursorFiles(fileList, { quiet = false } = {}) {
       0;
     if (touched) await markCursorLinked(cursorDirName || 'agent-transcripts');
   }
-  if (!totalSessions && !bundle.main && !jsonlFiles.length && !quiet) {
-    status(
+  if (!totalSessions && !resolved.mainFile && !jsonlFiles.length && !quiet) {
+    const msg =
       (tr('cursorDirEmpty') || '未找到 Cursor 会话') +
-        ` · 已选：${names.slice(0, 6).join(', ')}`,
-      { force: true },
-    );
+      ` · 已选：${names.slice(0, 6).join(', ')}`;
+    status(msg, { force: true });
+    tipConnectGuideIfOpen(connectGuideNoMatchStatus(pathHintFromGuide()));
   }
   return { sessions: totalSessions, added, updated, scannedFiles: files.length };
 }
@@ -9806,11 +10123,14 @@ async function importCursorFromDirectory(dirHandle, { quiet = false } = {}) {
   );
 }
 
-/** AppData in-place multi-select for state.vscdb + WAL. */
+/**
+ * AppData file multi-select — only state.vscdb + WAL (≈2 files).
+ * Never webkitdirectory: Chrome warns「上传数千文件」for globalStorage.
+ */
 async function importCursorFilePickFlow() {
   // Click FIRST — any await (clipboard) burns the user gesture and Chrome
   // throws / ignores the chooser ("File chooser dialog can only be shown…").
-  const opened = tryOpenManualImportPicker('cursor');
+  const opened = tryOpenManualImportPicker('cursor', { directory: false });
   const copied = await copyCursorGlobalStoragePath().catch(() => false);
   if (!opened) {
     statusLocalReauth('Cursor', 'cursor');
@@ -9818,20 +10138,22 @@ async function importCursorFilePickFlow() {
   }
   status(
     copied
-      ? tr('cursorDirPasteHint')
+      ? tr('cursorDirPasteHint') ||
+          tr('connectGuideSelectCursor') ||
+          '路径已复制 — 粘贴后多选 state.vscdb 与 WAL（不要选整个文件夹）'
       : tr('sourceDetectCursor') || tr('cursorDirPasteHint'),
     { force: true },
   );
 }
 
-/** First connect: file multi-select only (Chrome blocks AppData directory picker). */
+/** First connect: precise file multi-select (Chrome blocks AppData directory picker). */
 async function importCursorConnectFlow() {
   await importCursorFilePickFlow();
 }
 
 /**
  * Cursor interactive pick — file multi-select only.
- * Never call showDirectoryPicker: Chrome blocks AppData with「含有系统文件」.
+ * Never call showDirectoryPicker / webkitdirectory on AppData.
  */
 async function importCursorDirPickFlow() {
   await importCursorFilePickFlow();
@@ -10147,7 +10469,7 @@ async function markOpencodeLinked(displayName) {
     lastSyncAt: Date.now(),
   }).catch(() => {});
   await markAgentVisited('opencode').catch(() => {});
-  if (connectGuideType === 'opencode') closeConnectGuide();
+  finishConnectGuideSuccess('opencode');
   paintSourcesCenter();
 }
 
@@ -10362,11 +10684,13 @@ async function importOpencodeFiles(fileList, { quiet = false } = {}) {
   const files = Array.from(fileList || []);
   if (!files.length) {
     if (!quiet) status(tr('opencodeDirEmpty') || '未选择文件', { force: true });
+    tipConnectGuideIfOpen(connectGuideNoMatchStatus(pathHintFromGuide()));
     return { sessions: 0 };
   }
   const resolved = resolveProductDbSource('opencode', files);
   if (resolved.error === 'ambiguous_main' && !quiet) {
     status(tr('opencodeDirEmpty') || '找到多个数据库，请只选择 opencode.db', { force: true });
+    tipConnectGuideIfOpen(connectGuideNoMatchStatus(pathHintFromGuide()));
     return { sessions: 0, failedFiles: 1 };
   }
   if (resolved.error === 'main_missing_for_sidecar' && !quiet) {
@@ -10375,6 +10699,7 @@ async function importOpencodeFiles(fileList, { quiet = false } = {}) {
         '只选了 WAL/SHM：请同时选中 opencode.db（或整个目录）。',
       { force: true },
     );
+    tipConnectGuideIfOpen(connectGuideNoMatchStatus(pathHintFromGuide()));
     return { sessions: 0, failedFiles: 1 };
   }
   if (!resolved.mainFile) {
@@ -10384,6 +10709,7 @@ async function importOpencodeFiles(fileList, { quiet = false } = {}) {
         force: true,
       });
     }
+    tipConnectGuideIfOpen(connectGuideNoMatchStatus(pathHintFromGuide()));
     return { sessions: 0, failedFiles: 1 };
   }
   return importOpencodeDbBundle(
@@ -10443,7 +10769,8 @@ async function importOpencodeFromDirectory(dirHandle, { quiet = false } = {}) {
 }
 
 async function importOpencodeFilePickFlow() {
-  const opened = tryOpenManualImportPicker('opencode');
+  // Precise multi-select — never webkitdirectory (Chrome「上传数千文件」scare).
+  const opened = tryOpenManualImportPicker('opencode', { directory: false });
   const copied = await copyOpencodeDataPath().catch(() => false);
   if (!opened) {
     statusLocalReauth('OpenCode', 'opencode');
@@ -10602,7 +10929,7 @@ async function markOrcaLinked(displayName) {
     lastSyncAt: Date.now(),
   }).catch(() => {});
   await markAgentVisited('orca').catch(() => {});
-  if (connectGuideType === 'orca') closeConnectGuide();
+  finishConnectGuideSuccess('orca');
   paintSourcesCenter();
 }
 
@@ -10819,6 +11146,7 @@ async function importOrcaFiles(fileList, { quiet = false } = {}) {
   const files = Array.from(fileList || []);
   if (!files.length) {
     if (!quiet) status(tr('orcaDirEmpty') || '未选择文件', { force: true });
+    tipConnectGuideIfOpen(connectGuideNoMatchStatus(pathHintFromGuide()));
     return { sessions: 0 };
   }
   const resolved = resolveProductDbSource('orca', files);
@@ -10826,6 +11154,7 @@ async function importOrcaFiles(fileList, { quiet = false } = {}) {
     status(tr('orcaDirEmpty') || '找到多个数据库，请只选择 agent-session-journal.db', {
       force: true,
     });
+    tipConnectGuideIfOpen(connectGuideNoMatchStatus(pathHintFromGuide()));
     return { sessions: 0, failedFiles: 1 };
   }
   if (resolved.error === 'main_missing_for_sidecar' && !quiet) {
@@ -10834,6 +11163,7 @@ async function importOrcaFiles(fileList, { quiet = false } = {}) {
         '只选了 WAL/SHM：请同时选中 agent-session-journal.db（或整个目录）。',
       { force: true },
     );
+    tipConnectGuideIfOpen(connectGuideNoMatchStatus(pathHintFromGuide()));
     return { sessions: 0, failedFiles: 1 };
   }
   if (!resolved.mainFile) {
@@ -10843,6 +11173,7 @@ async function importOrcaFiles(fileList, { quiet = false } = {}) {
         force: true,
       });
     }
+    tipConnectGuideIfOpen(connectGuideNoMatchStatus(pathHintFromGuide()));
     return { sessions: 0, failedFiles: 1 };
   }
   return importOrcaDbBundle(
@@ -10904,7 +11235,8 @@ async function importOrcaFromDirectory(dirHandle, { quiet = false } = {}) {
 }
 
 async function importOrcaFilePickFlow() {
-  const opened = tryOpenManualImportPicker('orca');
+  // Precise multi-select — never webkitdirectory (Chrome「上传数千文件」scare).
+  const opened = tryOpenManualImportPicker('orca', { directory: false });
   const copied = await copyOrcaDataPath().catch(() => false);
   if (!opened) {
     statusLocalReauth('Orca', 'orca');
@@ -11170,7 +11502,8 @@ async function importMarvisFromDirectory(dirHandle, { quiet = false } = {}) {
  */
 async function importMarvisFilePickFlow() {
   // Click FIRST — await clipboard would burn the user gesture.
-  const opened = tryOpenManualImportPicker('marvis');
+  // Precise multi-select of data.db + WAL — never whole-folder webkitdirectory.
+  const opened = tryOpenManualImportPicker('marvis', { directory: false });
   const copied = await copyMarvisExportPath().catch(() => false);
   if (!opened) {
     statusLocalReauth('Marvis', 'marvis');
@@ -11865,9 +12198,8 @@ function bind() {
     syncAgentFamily('', { quiet: false }).catch(() => {});
   });
   document.getElementById('btnSourcesAdd')?.addEventListener('click', () => {
-    // Always open the desktop/custom source picker — scrolling to「添加 AI」
-    // catalog is a no-op when every family already sits in「我的 Agent」.
-    openSourcePicker();
+    // Toolbar「添加 AI」= same path as catalog cards (scroll). Picker is manual/custom only.
+    scrollToAddAgents();
   });
   document.getElementById('btnSourcePickerBack')?.addEventListener('click', () => {
     closeSourcePicker();
@@ -11935,6 +12267,14 @@ function bind() {
   document.getElementById('savedSourcesList')?.addEventListener('click', (e) => {
     if (e.target.closest('[data-open-source-picker]')) {
       openSourcePicker();
+      return;
+    }
+    const more = e.target.closest('[data-source-menu]');
+    if (more) {
+      openSourceMenu(more.getAttribute('data-source-menu') || '', {
+        compact: more.getAttribute('data-menu-compact') === '1',
+        anchorEl: more,
+      });
       return;
     }
     const chats = e.target.closest('[data-agent-view-chats]');
@@ -12388,6 +12728,7 @@ globalThis.LookonSavedPanel = {
   refresh,
   openManage,
   closeManage,
+  setViewMode,
   paintSourcesCenter,
   paintLabels,
   paintMemoryStats: () => paintMemoryStats(),

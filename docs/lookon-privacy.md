@@ -1,8 +1,8 @@
 # 过目 Lookon（Chrome 扩展）隐私政策
 
 **适用产品**：过目 Lookon —— Chrome 应用商店上的 Chrome 扩展（Manifest V3）  
-**最近更新**：2026-12-05  
-**扩展版本**：0.11.40
+**最近更新**：2026-12-07  
+**扩展版本**：0.11.41
 
 > 本政策适用于过目 Lookon 这个 Chrome 扩展。它与「过目站」（my.onetone.app）和「一声 OneTone」桌面端
 > 是不同产品：桌面端的隐私政策见 https://www.onetone.app/privacy 。过目站与本扩展由同一开发者维护；
@@ -86,7 +86,7 @@
 | Pollinations 公共通道 | `text.pollinations.ai` 等 | 内容数据；你选用该通道时，或启用公共备用且 Kilo 失败／超时／401–403 串行回落时 | 服务商站点：https://pollinations.ai/ |
 | Claude.ai / Gemini 等（历史同步） | `claude.ai`、`gemini.google.com` 等 | 使用已登录会话拉取对话列表／正文到**本机**；不发往过目服务器 | 各服务商站点政策 |
 | Jina Reader（可选） | `r.jina.ai` | 仅清理敏感／追踪参数后的文章 URL | https://jina.ai/legal/ |
-| 页内字幕翻译（免费） | `translate.googleapis.com`、`api.mymemory.translated.net` | 用户打开视频轨「译文／双语」时的字幕句；目标语言跟随过目界面语言 | 各服务商站点政策 |
+| 页内字幕翻译（免费） | `translate.googleapis.com`、`api.mymemory.translated.net`、`lingva.ml`、`lingva.lunar.icu` | 用户打开视频轨「译文／双语」时的字幕句；目标语言跟随过目界面语言；Lingva 为 Google／MyMemory 不可用时的公开实例兜底 | 各服务商站点政策 |
 | 过目站（同一开发者） | 不主动 HTTP；经页面 `postMessage` | 见第 3.1 节 | 本政策第 3.1 节 |
 
 ChatGPT／DeepSeek／豆包／元宝／MiniMax／Qwen／Perplexity 等：打开这些站点时，扩展可能注入本机脚本做目录／快照／收藏；**解读**时正文只发往你当前选定的解读通道。

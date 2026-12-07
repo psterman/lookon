@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   pickChatOrg,
   selectActiveLineage,
+  claudeDetailToOutlinePrompts,
   claudeApiToPayload,
   filterSummariesNeedingFetch,
 } from '../src/saved/saved-claude-api.js';
@@ -52,6 +53,17 @@ const fixture = JSON.parse(readFileSync(join(dir, 'fixtures/saved-claude-api.jso
   assert.equal(payload.conversation.lastActivityAt, Date.parse('2026-11-30T12:00:00.000000Z'));
   assert.equal(claudeApiToPayload({}), null);
   assert.equal(claudeApiToPayload({ uuid: 'x', chat_messages: [] }), null);
+}
+
+{
+  const prompts = claudeDetailToOutlinePrompts(fixture.detail);
+  assert.equal(prompts.length, 1);
+  assert.equal(prompts[0].question, 'Hello Claude');
+  assert.equal(prompts[0].answer, 'Active branch reply');
+  assert.equal(prompts[0].messageId, 'm-u1');
+  assert.equal(prompts[0].outlineIndex, 0);
+  assert.doesNotMatch(prompts[0].answer, /secret/);
+  assert.equal(claudeDetailToOutlinePrompts({ chat_messages: [] }).length, 0);
 }
 
 {

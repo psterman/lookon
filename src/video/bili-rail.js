@@ -186,18 +186,98 @@
     }
   }
 
+  function syncLangButtons() {
+    if (!tipEl) return;
+    tipEl.querySelectorAll('[data-act^="lang-"]').forEach((btn) => {
+      const mode = String(btn.getAttribute('data-act') || '').replace(/^lang-/, '');
+      btn.classList.toggle('is-on', mode === langMode);
+    });
+  }
+
+  /** Chinese CC → en bilingual; other langs → UI language. */
+  function activeTranslateTarget() {
+    let zhHit = 0;
+    let other = 0;
+    for (let i = 0; i < Math.min(segments.length, 24); i += 1) {
+      const content = String(segments[i]?.content || '').trim();
+      if (!content) continue;
+      const cjk = (content.match(/[\u4e00-\u9fff]/g) || []).length;
+      const letters = (content.match(/[A-Za-z]/g) || []).length;
+      if (cjk >= 2 && cjk >= letters) zhHit += 1;
+      else other += 1;
+    }
+    // Coding tutorials often mix English tokens — treat Chinese-dominant as ZH→EN.
+    if (zhHit > 0 && zhHit >= other) return 'en';
+    if (zhHit > 0 && zhHit >= Math.ceil((zhHit + other) * 0.4)) return 'en';
+    return translateTargetCode();
+  }
+
+  function cueHasUsableTranslation(s, target) {
+    const content = String(s?.content || '').trim();
+    const zh = String(s?.contentZh || '').trim();
+    if (!zh || zh === content) return false;
+    const t = String(target || 'zh-CN').toLowerCase();
+    const cjk = (zh.match(/[\u4e00-\u9fff]/g) || []).length;
+    const letters = (zh.match(/[A-Za-z]/g) || []).length;
+    // Fake EN (still Chinese) or fake ZH (still English) → treat as missing.
+    if ((t === 'en' || t.startsWith('en')) && cjk >= 2 && cjk >= letters) return false;
+    if (t.startsWith('zh') && letters >= 4 && letters > cjk) return false;
+    return true;
+  }
+
+  function cueNeedsTranslation(s, target) {
+    const content = String(s?.content || '').trim();
+    if (!content) return false;
+    const t = String(target || 'zh-CN').toLowerCase();
+    const cjk = (content.match(/[\u4e00-\u9fff]/g) || []).length;
+    const letters = (content.match(/[A-Za-z]/g) || []).length;
+    if (t.startsWith('zh')) {
+      if (cjk >= 2 && cjk >= letters) return false;
+    } else if (t === 'en' || t.startsWith('en')) {
+      const hiraKata = (content.match(/[\u3040-\u30ff]/g) || []).length;
+      const hangul = (content.match(/[\uac00-\ud7af]/g) || []).length;
+      if (letters >= 4 && letters > cjk + hiraKata + hangul) return false;
+    }
+    return !cueHasUsableTranslation(s, target);
+  }
+
+  function countNeedZh() {
+    const target = activeTranslateTarget();
+    const cap = Math.min(segments.length, 800);
+    let n = 0;
+    for (let i = 0; i < cap; i += 1) {
+      if (cueNeedsTranslation(segments[i], target)) n += 1;
+    }
+    return n;
+  }
+
   async function setLangMode(mode) {
-    langMode = normalizeLangMode(mode);
+    const next = normalizeLangMode(mode);
+    const prev = langMode;
+    langMode = next;
+    // Soft switch: update texts in place — full tip rebuild feels laggy on long catalogs.
+    tipBuiltFor = `${segments.length}:${lastUrl}:${langMode}:${L('exportSubs')}`;
+    syncLangButtons();
+    if (tipIsOpen()) paintCatalogTexts();
     try {
-      await chrome.storage.local.set({ [LANG_MODE_KEY]: langMode });
+      void chrome.storage.local.set({ [LANG_MODE_KEY]: langMode });
     } catch {
       /* ignore */
     }
-    tipBuiltFor = '';
-    if (tipIsOpen()) buildTipShell(true);
-    if (langMode !== 'orig') {
-      ensureRailTranslations().catch(() => {});
+    if (langMode === 'orig') {
+      translateGen += 1;
+      translating = false;
+      paintTranslateProgress(0, 0);
+      return;
     }
+    // zh ↔ bi is display-only when nothing left to translate, or a run is already going.
+    if (!countNeedZh()) {
+      paintTranslateProgress(0, 0);
+      return;
+    }
+    // Display-only zh↔bi while in flight; re-click same mode may retry after quota fail.
+    if (translating && (prev === 'zh' || prev === 'bi') && prev !== next) return;
+    ensureRailTranslations().catch(() => {});
   }
 
   function parseTranslateBatchAnswer(raw) {
@@ -232,11 +312,13 @@
     return 'zh-CN';
   }
 
-  function cacheKeyForVideo(bvid) {
-    return `bili:${bvid}:${translateTargetCode()}`;
+  function cacheKeyForVideo(bvid, target = '') {
+    const t = String(target || activeTranslateTarget());
+    return `bili:${bvid}:${t}`;
   }
 
-  async function persistTranslationMap(bvid, map) {
+  async function persistTranslationMap(bvid, map, target = '') {
+    const t = String(target || activeTranslateTarget());
     try {
       const data = await chrome.storage.local.get('lookon_video_translation_cache');
       const bag =
@@ -244,10 +326,10 @@
         typeof data.lookon_video_translation_cache === 'object'
           ? { ...data.lookon_video_translation_cache }
           : {};
-      bag[cacheKeyForVideo(bvid)] = {
+      bag[cacheKeyForVideo(bvid, t)] = {
         at: Date.now(),
         map: { ...map },
-        target: translateTargetCode(),
+        target: t,
       };
       await chrome.storage.local.set({ lookon_video_translation_cache: bag });
     } catch {
@@ -255,16 +337,20 @@
     }
   }
 
-  async function translateBatchRowsViaChat(batch) {
-    const target =
-      (globalThis.LookonVideoRailTranslate &&
-        globalThis.LookonVideoRailTranslate.targetLangLabel &&
-        globalThis.LookonVideoRailTranslate.targetLangLabel()) ||
-      '简体中文';
+  async function translateBatchRowsViaChat(batch, targetCode = '') {
+    const code = String(targetCode || activeTranslateTarget()).toLowerCase();
+    const dest =
+      code === 'en' || code.startsWith('en')
+        ? 'English'
+        : code === 'zh-tw'
+          ? '繁體中文'
+          : code.startsWith('zh')
+            ? '简体中文'
+            : code || '简体中文';
     const lines = batch.map(
       (b) => `${b.index}\t${String(b.content || '').replace(/\s+/g, ' ').trim()}`,
     );
-    const prompt = `将下列字幕译成${target}。只输出 JSON 数组，不要 markdown，不要解释。格式：[{"i":数字,"zh":"译文"}]。i 必须与左侧序号一致。\n\n${lines.join('\n')}`;
+    const prompt = `Translate the following subtitles into ${dest}. Output JSON array only — no markdown, no explanation. Format: [{"i":number,"zh":"translation"}]. Keep each i identical to the left index.\n\n${lines.join('\n')}`;
     const res = await runtimeSend({
       type: 'chat',
       payload: {
@@ -278,15 +364,84 @@
   }
 
   async function translateBatchRows(batch) {
+    const target = activeTranslateTarget();
     const api = globalThis.LookonVideoRailTranslate;
     const prov = api && typeof api.getProvider === 'function' ? api.getProvider() : 'auto';
-    if (prov === 'llm') return translateBatchRowsViaChat(batch);
-    if (api && typeof api.translateBatch === 'function') {
-      const freeRows = await api.translateBatch(batch);
-      if (freeRows.some((r) => r && r.useLlm)) return translateBatchRowsViaChat(batch);
-      return freeRows.filter((r) => r && Number.isFinite(r.i) && r.i >= 0 && r.zh);
-    }
-    return [];
+    // auto/llm: SW free rails + quiet public-model fallback (no sidepanel chat chips).
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(
+          {
+            type: 'rail_translate',
+            payload: {
+              items: batch.map((b) => ({
+                i: Number(b.index),
+                text: String(b.content || '').replace(/\s+/g, ' ').trim(),
+              })),
+              target,
+              provider: prov === 'llm' ? 'llm' : prov,
+            },
+          },
+          (res) => {
+            if (chrome.runtime.lastError) {
+              resolve([]);
+              return;
+            }
+            if (res && res.code === 'use_llm') {
+              translateBatchRowsViaChat(batch, target).then(resolve, () => resolve([]));
+              return;
+            }
+            if (
+              res &&
+              (res.code === 'quota' ||
+                res.code === 'blocked' ||
+                res.code === 'no_llm' ||
+                res.code === 'timeout') &&
+              !res.rows?.length
+            ) {
+              // Last resort content-script chat only when user explicitly picked AI.
+              if (prov === 'llm') {
+                translateBatchRowsViaChat(batch, target).then(resolve, () => resolve([]));
+                return;
+              }
+              resolve([]);
+              return;
+            }
+            const byIndex = new Map(
+              batch.map((b) => [
+                Number(b.index),
+                String(b.content || '').replace(/\s+/g, ' ').trim(),
+              ]),
+            );
+            const rows = Array.isArray(res?.rows) ? res.rows : [];
+            resolve(
+              rows
+                .map((r) => ({
+                  i: Number(r?.i),
+                  zh: String(r?.zh || '').trim(),
+                }))
+                .filter((r) => {
+                  if (!Number.isFinite(r.i) || r.i < 0 || !r.zh) return false;
+                  const src = byIndex.get(r.i) || '';
+                  if (!src || r.zh === src) return false;
+                  const cjk = (r.zh.match(/[\u4e00-\u9fff]/g) || []).length;
+                  const letters = (r.zh.match(/[A-Za-z]/g) || []).length;
+                  if (
+                    (target === 'en' || String(target).startsWith('en')) &&
+                    cjk >= 2 &&
+                    cjk >= letters
+                  ) {
+                    return false;
+                  }
+                  return true;
+                }),
+            );
+          },
+        );
+      } catch {
+        resolve([]);
+      }
+    });
   }
 
   function paintTranslateProgress(done, total) {
@@ -358,16 +513,15 @@
     if (langMode === 'orig' || !segments.length) return;
     const gen = ++translateGen;
     translating = true;
+    const target = activeTranslateTarget();
     segments = await mergeCachedZh(segments);
     if (gen !== translateGen) return;
     paintCatalogTexts();
     const need = [];
     const cap = Math.min(segments.length, 800);
     for (let i = 0; i < cap; i += 1) {
-      const content = String(segments[i]?.content || '').trim();
-      if (!content) continue;
-      if (String(segments[i]?.contentZh || '').trim()) continue;
-      need.push({ index: i, content });
+      if (!cueNeedsTranslation(segments[i], target)) continue;
+      need.push({ index: i, content: String(segments[i]?.content || '').trim() });
     }
     if (!need.length) {
       translating = false;
@@ -426,17 +580,20 @@
           return zh ? { ...s, contentZh: zh } : s;
         });
         done = queue.filter((q) => String(segments[q.index]?.contentZh || '').trim()).length;
-        await persistTranslationMap(bvid, map);
+        await persistTranslationMap(bvid, map, target);
         paintTranslateProgress(Math.min(queue.length, done), queue.length);
         paintCatalogTexts();
       }
       if (gen === translateGen) {
+        const stillNeed = countNeedZh() > 0;
         flashToast(
-          gotAny
+          gotAny && !stillNeed
             ? langMode === 'bi'
               ? L('translateDoneBi')
               : L('translateDone')
-            : L('translateFail'),
+            : gotAny
+              ? L('translateFail')
+              : L('translateQuota') || L('translateFail'),
         );
       }
     } finally {
@@ -1017,7 +1174,7 @@
     return sortedSelectedIdx()
       .map((i) => segments[i])
       .filter(Boolean)
-      .map((s) => String(s.content || '').trim())
+      .map((s) => segmentLineText(s).trim())
       .filter(Boolean)
       .join('\n');
   }
@@ -1026,13 +1183,13 @@
     return sortedSelectedIdx()
       .map((i) => segments[i])
       .filter(Boolean)
-      .map((s) => `[${ts(s.from)}] ${s.content}`)
+      .map((s) => `[${ts(s.from)}] ${segmentLineText(s)}`)
       .join('\n');
   }
 
   function focusPlainText() {
     const s = segments[focusIdx];
-    return s ? String(s.content || '').trim() : '';
+    return s ? segmentLineText(s).trim() : '';
   }
 
   function quoteSelectionText(withTime) {
@@ -1041,7 +1198,8 @@
     }
     const s = segments[focusIdx];
     if (!s) return '';
-    return (withTime ? `[${ts(s.from)}] ${s.content}` : s.content).slice(0, 8000);
+    const body = segmentLineText(s);
+    return (withTime ? `[${ts(s.from)}] ${body}` : body).slice(0, 8000);
   }
 
   async function askWithSelection(prompt, draft, withTime = true) {
@@ -1504,6 +1662,13 @@
           margin: 2px 0 0; font: 400 12px/1.35 system-ui, sans-serif; color: #6f8576;
           white-space: pre-wrap; word-break: break-word;
         }
+        .tip-detail-zh {
+          margin: 4px 0 0; font: 400 13px/1.45 system-ui, sans-serif; color: #4a6354;
+          white-space: pre-wrap; word-break: break-word;
+        }
+        .tip-detail.is-bi .tip-detail-q {
+          white-space: pre-wrap; word-break: break-word;
+        }
         .tip-tr-progress {
           position: relative;
           margin: 0 12px 8px;
@@ -1760,23 +1925,45 @@
       q.className = 'tip-detail-q';
       t.after(q);
     }
+    detail.classList.toggle('is-bi', langMode === 'bi' && !!s);
+    let zhEl = detail.querySelector('.tip-detail-zh');
     if (s) {
       t.hidden = false;
       t.textContent = ts(s.from);
       q.style.color = '';
-      q.textContent = segmentLineText(s);
+      if (langMode === 'bi') {
+        q.textContent = String(s.content || '');
+        const zh = String(s.contentZh || '').trim();
+        if (zh && zh !== String(s.content || '').trim()) {
+          if (!zhEl) {
+            zhEl = document.createElement('p');
+            zhEl.className = 'tip-detail-zh';
+            q.after(zhEl);
+          }
+          zhEl.hidden = false;
+          zhEl.textContent = zh;
+        } else if (zhEl) {
+          zhEl.remove();
+          zhEl = null;
+        }
+      } else {
+        if (zhEl) zhEl.remove();
+        q.textContent = segmentLineText(s);
+      }
     } else {
       t.hidden = true;
       q.style.color = '#6f8576';
       q.textContent = L('peekHint');
+      if (zhEl) zhEl.remove();
     }
 
     let b = detail.querySelector('.tip-detail-batch');
+    const afterEl = detail.querySelector('.tip-detail-zh') || q;
     if (batch.length) {
       if (!b) {
         b = document.createElement('pre');
         b.className = 'tip-detail-batch';
-        q.after(b);
+        afterEl.after(b);
       }
       b.hidden = false;
       b.textContent = batch.slice(0, 40).join('\n') + (batch.length > 40 ? '\n…' : '');
@@ -2555,17 +2742,18 @@
       const data = await chrome.storage.local.get('lookon_video_translation_cache');
       const bag = data.lookon_video_translation_cache;
       if (!bag || typeof bag !== 'object') return list;
-      const keyed = bag[cacheKeyForVideo(bvid)];
+      const target = activeTranslateTarget();
+      const keyed = bag[cacheKeyForVideo(bvid, target)];
       const legacy = bag[`bili:${bvid}`];
       let map = null;
       if (keyed && keyed.map && typeof keyed.map === 'object') map = keyed.map;
-      else if (translateTargetCode() === 'zh-CN' && legacy && legacy.map && typeof legacy.map === 'object') {
+      else if (target === 'zh-CN' && legacy && legacy.map && typeof legacy.map === 'object') {
         map = legacy.map;
       } else {
-        const want = `:${translateTargetCode()}`;
+        const want = `:${target}`;
         const prefix = `bili:${bvid}`;
         for (const [k, entry] of Object.entries(bag)) {
-          if (k === cacheKeyForVideo(bvid) || (k.startsWith(prefix) && k.endsWith(want))) {
+          if (k === cacheKeyForVideo(bvid, target) || (k.startsWith(prefix) && k.endsWith(want))) {
             if (entry && entry.map && typeof entry.map === 'object') {
               map = entry.map;
               break;
@@ -2575,6 +2763,7 @@
       }
       if (!map) return list;
       return list.map((s, i) => {
+        if (String(s?.contentZh || '').trim()) return s;
         const zh = String(map[String(i)] || '').trim();
         return zh ? { ...s, contentZh: zh } : s;
       });
@@ -2583,22 +2772,31 @@
     }
   }
 
-  async function fetchSegments() {
+  function mapIncomingSegments(rawList) {
+    return (Array.isArray(rawList) ? rawList : [])
+      .filter((s) => s && typeof s.from === 'number')
+      .map((s) => {
+        const content = String(s.content || '').trim();
+        const contentZh = String(s.contentZh || '').trim();
+        const row = {
+          from: s.from,
+          to: typeof s.to === 'number' ? s.to : undefined,
+          content,
+        };
+        if (contentZh && contentZh !== content) row.contentZh = contentZh;
+        return row;
+      })
+      .filter((s) => s.content);
+  }
+
+  async function fetchSegments({ force = false } = {}) {
     if (!isVideoPage()) return [];
     const res = await runtimeSend({
       type: 'bili_rail_load',
-      payload: { url: location.href },
+      payload: { url: location.href, force: !!force },
     });
     if (!res || !res.ok || !Array.isArray(res.segments)) return [];
-    const mapped = res.segments
-      .filter((s) => s && typeof s.from === 'number')
-      .map((s) => ({
-        from: s.from,
-        to: typeof s.to === 'number' ? s.to : undefined,
-        content: String(s.content || '').trim(),
-      }))
-      .filter((s) => s.content);
-    return mergeCachedZh(mapped);
+    return mergeCachedZh(mapIncomingSegments(res.segments));
   }
 
   async function refresh(force) {
@@ -2615,7 +2813,8 @@
       bindVideoWatch();
       return;
     }
-    const segs = await fetchSegments();
+    const prevUrl = lastUrl;
+    const segs = await fetchSegments({ force: !!force });
     if (gen !== bootGen) return;
     lastUrl = url;
     segments = segs;
@@ -2623,9 +2822,17 @@
     focusIdx = -1;
     selected = new Set();
     tipBuiltFor = '';
+    // New video cancels prior translate; resume if 中文/双语 still on.
+    if (prevUrl && prevUrl !== url) {
+      translateGen += 1;
+      translating = false;
+    }
     paintRail();
     bindVideoWatch();
     syncActiveFromVideo();
+    if (langMode !== 'orig' && segments.length) {
+      ensureRailTranslations().catch(() => {});
+    }
   }
 
   globalThis.addEventListener?.('lookon-video-rail-lang', () => {
@@ -2673,15 +2880,24 @@
       else refresh(true);
     }
     if (changes[LANG_MODE_KEY]) {
-      langMode = normalizeLangMode(changes[LANG_MODE_KEY].newValue);
-      tipBuiltFor = '';
-      if (tipIsOpen()) buildTipShell(true);
+      const next = normalizeLangMode(changes[LANG_MODE_KEY].newValue);
+      if (next === langMode) {
+        syncLangButtons();
+      } else {
+        langMode = next;
+        tipBuiltFor = `${segments.length}:${lastUrl}:${langMode}:${L('exportSubs')}`;
+        syncLangButtons();
+        if (tipIsOpen()) paintCatalogTexts();
+        if (langMode !== 'orig' && countNeedZh()) {
+          ensureRailTranslations().catch(() => {});
+        }
+      }
     }
     if (changes.lookon_video_translation_cache && segments.length) {
       mergeCachedZh(segments).then((withZh) => {
         segments = withZh;
-        tipBuiltFor = '';
-        if (tipIsOpen()) buildTipShell(true);
+        tipBuiltFor = `${segments.length}:${lastUrl}:${langMode}:${L('exportSubs')}`;
+        if (tipIsOpen()) paintCatalogTexts();
       });
     }
   });
@@ -2690,14 +2906,7 @@
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'bili_rail_push' && Array.isArray(msg.payload?.segments)) {
       if (!prefOn) return;
-      const mapped = msg.payload.segments
-        .filter((s) => s && typeof s.from === 'number' && String(s.content || '').trim())
-        .map((s) => ({
-          from: s.from,
-          to: typeof s.to === 'number' ? s.to : undefined,
-          content: String(s.content || '').trim(),
-        }));
-      mergeCachedZh(mapped).then((withZh) => {
+      mergeCachedZh(mapIncomingSegments(msg.payload.segments)).then((withZh) => {
         segments = withZh;
         lastUrl = location.href.split('?')[0];
         tipBuiltFor = '';

@@ -1,6 +1,6 @@
 /** WorkBuddy web: /app/conversation/{id} + .cr-markdown / .cr-self-message. */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
@@ -14,6 +14,8 @@ assert.match(page, /bag\.workbuddy/);
 assert.match(src, /cr-markdown/);
 assert.match(src, /cr-self-message/);
 assert.match(src, /chat\|conversation/);
+assert.match(src, /nearestPrecedingUser|nodeAppearsBefore/);
+assert.match(src, /pending:\s*true/);
 assert.match(bg, /chat\|conversation/);
 
 const sandbox = { URL, globalThis: {} };
@@ -39,13 +41,65 @@ const fixture = `<!doctype html><html><body>
     <div class="cr-message-list__content">
       <div class="cr-document">
         <div class="cr-self-message"><div class="cr-self-bubble"><div class="cr-user-content">你好</div></div></div>
+        <!-- Extra tool/stream fragment: must NOT steal users[1] via index pairing -->
+        <div class="cr-text-block"><div class="cr-markdown"><p>工具调用中…</p></div></div>
         <div class="cr-text-block"><div class="cr-markdown"><p>你好！我是智能助手</p></div></div>
-        <div class="cr-self-message"><div class="cr-user-content">1</div></div>
+        <div class="cr-self-message"><div class="cr-user-content">选第1项</div></div>
         <div class="cr-text-block"><div class="cr-markdown"><p>你是想选第 1 项吗？</p></div></div>
+        <!-- Trailing user with no answer yet → pending catalog row -->
+        <div class="cr-self-message"><div class="cr-user-content">再解释一下目录完整性</div></div>
       </div>
     </div>
   </div>
 </body></html>`;
+
+function assertCatalog(out) {
+  // 2 answered turns (tool fragment collapsed into first) + 1 pending user.
+  assert.equal(out.n, 3, JSON.stringify(out));
+  assert.match(out.texts[0], /智能助手/);
+  assert.match(out.questions[0], /你好/);
+  assert.ok(!/工具调用/.test(out.texts[0]) || /智能助手/.test(out.texts[0]));
+  assert.match(out.texts[1], /第 1 项/);
+  assert.match(out.questions[1], /选第1项/);
+  assert.match(out.questions[2], /目录完整性/);
+  assert.equal(out.pending[2], true);
+  assert.equal(out.texts[2], '');
+}
+
+let ranDom = false;
+
+const linkedomPath = join(dir, '.tools/node_modules/linkedom/worker.js');
+if (existsSync(linkedomPath)) {
+  const { parseHTML } = await import(pathToFileURL(linkedomPath).href);
+  const { window, document } = parseHTML(fixture);
+  if (window.Node) {
+    window.Node.DOCUMENT_POSITION_PRECEDING ??= 2;
+    window.Node.DOCUMENT_POSITION_FOLLOWING ??= 4;
+  }
+  const box = {
+    window,
+    document,
+    Node: window.Node,
+    HTMLElement: window.HTMLElement,
+    URL,
+    location: {
+      href: share,
+      pathname: '/app/conversation/2126599146943488000',
+    },
+    globalThis: {},
+  };
+  box.globalThis = box;
+  vm.createContext(box);
+  vm.runInContext(src, box, { filename: 'saved-web-extra.js' });
+  const list = box.LookonSavedAdapters.workbuddy.candidates(document);
+  assertCatalog({
+    n: list.length,
+    texts: list.map((c) => c.text),
+    questions: list.map((c) => c.question),
+    pending: list.map((c) => !!c.pending),
+  });
+  ranDom = true;
+}
 
 let playwright;
 try {
@@ -71,16 +125,17 @@ if (playwright?.chromium) {
           n: list.length,
           texts: list.map((c) => c.text),
           questions: list.map((c) => c.question),
+          pending: list.map((c) => !!c.pending),
         };
       });
-      assert.equal(out.n, 2);
-      assert.match(out.texts[0], /智能助手/);
-      assert.match(out.questions[0], /你好/);
-      assert.match(out.texts[1], /第 1 项/);
+      assertCatalog(out);
+      ranDom = true;
     } finally {
       await browser.close();
     }
   }
 }
+
+assert.ok(ranDom, 'WorkBuddy DOM catalog check requires linkedom (.tools) or Playwright');
 
 console.log('saved workbuddy web: ok');

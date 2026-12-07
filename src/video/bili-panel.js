@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Bilibili sidepanel: auto digest on detect, subtitle catalog + click seek,
  * search / bilingual / notes / export.
  */
@@ -21,6 +21,13 @@ import {
   setSharedLangMode,
   paintLangModeButtons,
   ensureSegmentTranslations,
+  translateBatchFree,
+  getLastFreeTranslateCode,
+  loadTranslationMap,
+  mergeZhOntoSegments,
+  segmentNeedsTranslation,
+  resolveBiliTranslateTarget,
+  uiLangToTranslateTarget,
   loadNotesBag,
   addNoteForVideo,
   deleteNoteForVideo,
@@ -32,6 +39,7 @@ import {
   renderNoSubtitleEmptyHtml,
   bindNoSubtitleEmpty,
 } from './video-transcript-panel.js';
+import { getUiLang } from '../i18n/i18n.js';
 
 /** @type {null | {
  *  url: string,
@@ -51,6 +59,12 @@ export const BILI_SUB_CATALOG_KEY = 'lookon_bili_sub_catalog';
 let subCatalogOn = true;
 let activeSegIndex = -1;
 let translating = false;
+let translateGen = 0;
+/** Force dual-track reload once per video when bilingual has no contentZh. */
+let biForceReloadFor = '';
+/** Skip auto-resume spam after free translate quota/timeout (ms epoch). */
+/** @type {Map<string, number>} */
+const freeTranslateCoolUntil = new Map();
 /** @type {null | ReturnType<typeof createSearchController>} */
 let searchCtl = null;
 /** @type {null | {
@@ -123,7 +137,8 @@ function paintLearnChrome(on) {
   const showNotes = !!on && hasVideo && subCatalogOn;
   if (bar) bar.hidden = !showBar;
   if (notes) notes.hidden = !showNotes;
-  if (showBar) paintLangModeButtons(el('biliLangMode'), getSharedLangMode());
+  // Lang lives in the top toolbar — always keep pressed state in sync.
+  paintLangModeButtons(el('biliLangMode'), getSharedLangMode());
   if (showNotes) refreshNotesUi().catch(() => {});
 }
 
@@ -197,6 +212,7 @@ function paintAutoToggle() {
   if (wrap) {
     wrap.title = tip;
     wrap.setAttribute('aria-label', tip);
+    wrap.classList.toggle('is-on', !!autoDigestOn);
   }
   if (chk) chk.setAttribute('aria-label', tip);
 }
@@ -423,56 +439,133 @@ async function send(type, payload) {
   return chrome.runtime.sendMessage({ type, payload });
 }
 
-async function askModelSilent(prompt) {
-  const res = await send('chat', {
-    freeAsk: true,
-    question: prompt,
-    title: '字幕翻译',
-    text: '',
-  });
-  return String(res?.answer || res?.content || '').trim();
-}
-
-async function applyLangMode(mode, { translate = true } = {}) {
+async function applyLangMode(mode, { translate = true, fromResume = false } = {}) {
+  const prev = getSharedLangMode();
   await setSharedLangMode(mode);
   paintLangModeButtons(el('biliLangMode'), getSharedLangMode());
-  if (!state?.segments?.length) {
-    paintSegments();
+  // Immediate repaint so orig/zh/bi switch doesn't wait on storage or batches.
+  paintSegments();
+  if (!state?.segments?.length) return;
+
+  const m = getSharedLangMode();
+  if (m === 'orig') {
+    translateGen += 1;
+    translating = false;
     return;
   }
-  const m = getSharedLangMode();
-  if (m !== 'orig' && !translating) {
-    translating = true;
-    if (translate) {
-      apiRef?.toast?.(apiRef?.t('vidTranslating') || '正在翻译字幕…');
-    }
-    paintSegments();
-    try {
-      const next = await ensureSegmentTranslations({
-        segments: state.segments,
-        platform: 'bili',
-        videoId: String(state.video?.bvid || '') + ':' + String(state.video?.cid || ''),
-        mode: m,
-        aroundIndex: activeSegIndex >= 0 ? activeSegIndex : 0,
-        askModel: translate ? askModelSilent : null,
-        onProgress: translate ? (msg) => apiRef?.toast?.(msg) : undefined,
-        onBatch: (segs) => {
-          if (getSharedLangMode() === 'orig') return;
-          state = { ...state, segments: segs };
-          paintSegments();
-        },
-        shouldAbort: () => getSharedLangMode() === 'orig',
-      });
-      state = { ...state, segments: next };
-    } catch {
-      if (translate) {
-        apiRef?.toast?.(apiRef?.t('vidTranslateFail') || '翻译失败，仍显示原文');
-      }
-    } finally {
-      translating = false;
-    }
+
+  // zh ↔ bi display-only while a run is in flight — re-click same mode may retry.
+  if (translating && (prev === 'zh' || prev === 'bi') && prev !== m) return;
+
+  const videoId = String(state.video?.bvid || '') + ':' + String(state.video?.cid || '');
+  // After quota/timeout, auto-resume must not keep toasting「翻译字幕 0/n…」.
+  if (
+    translate &&
+    fromResume &&
+    videoId !== ':' &&
+    Date.now() < (freeTranslateCoolUntil.get(videoId) || 0)
+  ) {
+    return;
   }
-  paintSegments();
+  // Manual re-click clears cooldown so user can retry.
+  if (translate && !fromResume && videoId !== ':') freeTranslateCoolUntil.delete(videoId);
+
+  const gen = ++translateGen;
+  translating = true;
+  try {
+    // Chinese CC → English bilingual; other langs → UI language.
+    let target = resolveBiliTranslateTarget(
+      state.segments,
+      uiLangToTranslateTarget(getUiLang?.() || 'zh'),
+    );
+    const cached = await loadTranslationMap('bili', videoId, target);
+    if (gen !== translateGen) return;
+    if (cached) {
+      state = { ...state, segments: mergeZhOntoSegments(state.segments, cached) };
+      paintSegments();
+    }
+    // Dual-track may already have contentZh — force refresh once if empty.
+    let need = (state.segments || []).some((s) => segmentNeedsTranslation(s, target));
+    let hasContentZh = (state.segments || []).some((s) =>
+      String(s?.contentZh || '').trim(),
+    );
+    if (!hasContentZh && !need && videoId !== ':' && biForceReloadFor !== videoId) {
+      biForceReloadFor = videoId;
+      apiRef?.toast?.(apiRef?.t('biliLoading') || '拉取字幕中…');
+      await loadTranscript({ force: true, quiet: true, resumeTranslate: false });
+      if (gen !== translateGen) return;
+      paintSegments();
+      target = resolveBiliTranslateTarget(
+        state.segments,
+        uiLangToTranslateTarget(getUiLang?.() || 'zh'),
+      );
+      need = (state.segments || []).some((s) => segmentNeedsTranslation(s, target));
+      hasContentZh = (state.segments || []).some((s) => String(s?.contentZh || '').trim());
+      if (hasContentZh && !need) {
+        translating = false;
+        paintSegments();
+        return;
+      }
+    }
+    if (!need) {
+      translating = false;
+      return;
+    }
+    if (translate) {
+      apiRef?.toast?.(
+        target === 'en'
+          ? apiRef?.t('vidTranslatingEn') || '正在翻译成英文…'
+          : apiRef?.t('vidTranslating') || '正在翻译字幕…',
+      );
+    }
+    // Free rails first; SW quietly falls back to public model (no chat「未完成」spam).
+    // No onProgress toasts: they were stuck on「翻译字幕 0/18…」when free APIs die.
+    const next = await ensureSegmentTranslations({
+      segments: state.segments,
+      platform: 'bili',
+      videoId,
+      mode: m,
+      target,
+      aroundIndex: activeSegIndex >= 0 ? activeSegIndex : 0,
+      translateBatch: translate
+        ? (batch) => translateBatchFree(batch, { target })
+        : null,
+      onBatch: (segs) => {
+        if (gen !== translateGen || getSharedLangMode() === 'orig') return;
+        state = { ...state, segments: segs };
+        paintSegments();
+      },
+      shouldAbort: () => gen !== translateGen || getSharedLangMode() === 'orig',
+    });
+    if (gen === translateGen) {
+      state = { ...state, segments: next };
+      const stillNeed =
+        translate &&
+        (state.segments || []).some((s) => segmentNeedsTranslation(s, target));
+      if (!stillNeed && translate) {
+        if (videoId !== ':') freeTranslateCoolUntil.delete(videoId);
+      } else if (stillNeed) {
+        if (videoId !== ':') freeTranslateCoolUntil.set(videoId, Date.now() + 3 * 60 * 1000);
+        const code = getLastFreeTranslateCode();
+        apiRef?.toast?.(
+          code === 'no_llm'
+            ? apiRef?.t('vidTranslateNoLlm') ||
+                '免费翻译不可用，且未开通公共模型，请先在设置里启用 Kilo 等通道'
+            : code === 'quota' || code === 'timeout' || code === 'blocked'
+              ? apiRef?.t('vidTranslateQuota') ||
+                  '翻译通道繁忙，请稍后再试（可在字幕轨切到 AI）'
+              : apiRef?.t('vidTranslateFail') || '翻译失败，仍显示原文',
+        );
+      }
+    }
+  } catch {
+    if (translate && gen === translateGen) {
+      apiRef?.toast?.(apiRef?.t('vidTranslateFail') || '翻译失败，仍显示原文');
+    }
+  } finally {
+    if (gen === translateGen) translating = false;
+  }
+  if (gen === translateGen) paintSegments();
 }
 
 async function refreshNotesUi() {
@@ -521,16 +614,19 @@ async function hasHostsQuiet() {
   }
 }
 
-async function loadTranscript({ force = false, quiet = false } = {}) {
+async function loadTranscript({ force = false, quiet = false, resumeTranslate = true } = {}) {
   if (busy) return state;
   busy = true;
   if (!quiet) setStatus(apiRef?.t('biliLoading') || '拉取字幕中…');
+  let shouldResume = false;
   try {
     const okHost = quiet ? await hasHostsQuiet() : await ensureHostsFromPanel();
     if (!okHost) {
       if (!quiet) setStatus(apiRef?.t('biliNeedPerm') || '需要授权 B站相关域名', 'err');
       return null;
     }
+    const prevKey =
+      String(state?.video?.bvid || '') + ':' + String(state?.video?.cid || '');
     const res = await send('bili_load', { force, alreadyGranted: true });
     if (!res || !res.ok) {
       const code = res && (res.code || res.error);
@@ -558,6 +654,13 @@ async function loadTranscript({ force = false, quiet = false } = {}) {
       }
       return null;
     }
+    const nextKey =
+      String(res.video?.bvid || '') + ':' + String(res.video?.cid || '');
+    // Switching videos: cancel in-flight translate from the previous page.
+    if (prevKey && nextKey && prevKey !== nextKey) {
+      translateGen += 1;
+      translating = false;
+    }
     state = {
       url: res.url,
       tabId: res.tabId,
@@ -569,18 +672,21 @@ async function loadTranscript({ force = false, quiet = false } = {}) {
           : null,
       folderTitle: res.folderTitle || '',
     };
-    // Re-apply cached translations if any
+    // Hydrate cache only here — network translate resumes after busy unlock.
     if (getSharedLangMode() !== 'orig' && state.segments.length) {
       try {
-        state.segments = await ensureSegmentTranslations({
-          segments: state.segments,
-          platform: 'bili',
-          videoId: String(state.video?.bvid || '') + ':' + String(state.video?.cid || ''),
-          mode: getSharedLangMode(),
-          askModel: null,
-        });
+        const target = resolveBiliTranslateTarget(
+          state.segments,
+          uiLangToTranslateTarget(getUiLang?.() || 'zh'),
+        );
+        const videoId = nextKey;
+        const cached = await loadTranslationMap('bili', videoId, target);
+        if (cached) {
+          state = { ...state, segments: mergeZhOntoSegments(state.segments, cached) };
+        }
+        shouldResume = resumeTranslate;
       } catch {
-        /* ignore */
+        shouldResume = resumeTranslate;
       }
     }
     paintSummary();
@@ -591,6 +697,7 @@ async function loadTranscript({ force = false, quiet = false } = {}) {
       // 无字幕：保持折叠 + 待命提示，勿强行展开挫败空态
       if (!quiet) setStatus('');
       paintLearnChrome(false);
+      shouldResume = false;
     } else {
       setStatus('');
     }
@@ -602,6 +709,10 @@ async function loadTranscript({ force = false, quiet = false } = {}) {
     return null;
   } finally {
     busy = false;
+    // New video while 中文/双语 is on — restart free translate (was cache-only before).
+    if (shouldResume && getSharedLangMode() !== 'orig' && state?.segments?.length) {
+      void applyLangMode(getSharedLangMode(), { translate: true, fromResume: true });
+    }
   }
 }
 
@@ -841,28 +952,6 @@ export function initBiliPanel(api) {
   });
   el('biliCatalogWrap')?.addEventListener('click', (e) => e.stopPropagation());
 
-  el('btnBiliAuth')?.addEventListener('click', async (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const ok = await ensureHostsFromPanel();
-    if (!ok) {
-      setStatus(apiRef?.t('biliNeedPerm') || '未授予权限', 'err');
-      return;
-    }
-    const authBtn = el('btnBiliAuth');
-    if (authBtn) {
-      authBtn.hidden = true;
-      authBtn.classList.remove('is-auth-nudge');
-    }
-    const st = await loadTranscript({ force: false, quiet: true });
-    if (st?.segments?.length) maybeAutoDigest();
-    else {
-      setStatus('');
-      paintSegments();
-      paintLearnChrome(false);
-    }
-  });
-
   const subList = el('biliSubList');
   bindNoSubtitleEmpty(subList, {
     t: (k, v) => apiRef?.t?.(k, v) || k,
@@ -965,11 +1054,6 @@ export async function refreshBiliPanelForUrl(url) {
   activeSegIndex = -1;
 
   const granted = await hasHostsQuiet();
-  const authBtn = el('btnBiliAuth');
-  if (authBtn) {
-    authBtn.hidden = true;
-    authBtn.classList.remove('is-auth-nudge');
-  }
   if (!granted) {
     setStatus('');
     paintSummary();

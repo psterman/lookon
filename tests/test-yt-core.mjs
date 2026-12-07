@@ -80,13 +80,21 @@ const track = pickCaptionTrack([
   { languageCode: 'zh-Hans', baseUrl: 'https://b' },
   { languageCode: 'zh-CN', kind: 'asr', baseUrl: 'https://c' },
 ]);
-assert.equal(track.languageCode, 'zh-Hans');
-assert.equal(track.baseUrl, 'https://b');
+// EN-first so bilingual can attach ZH as contentZh.
+assert.equal(track.languageCode, 'en');
+assert.equal(track.baseUrl, 'https://a');
 assert.equal(
   pickCaptionTracksOrdered([
     { languageCode: 'en', kind: 'asr', baseUrl: 'https://a' },
     { languageCode: 'zh-Hans', baseUrl: 'https://b' },
   ])[0].languageCode,
+  'en',
+);
+assert.equal(
+  pickCaptionTracksOrdered([
+    { languageCode: 'en', kind: 'asr', baseUrl: 'https://a' },
+    { languageCode: 'zh-Hans', baseUrl: 'https://b' },
+  ])[1].languageCode,
   'zh-Hans',
 );
 

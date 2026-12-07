@@ -75,6 +75,80 @@ if (!api.looksLikeMinimaxJsonl(fixture, 'messages.jsonl')) throw new Error('dete
   if (!/^mmdir:[0-9a-f]+$/i.test(folderId)) throw new Error('folder path id ' + folderId);
 }
 
+/** Mock FileSystemDirectoryHandle tree for deep MiniMax layout probes. */
+function mockFsTree(tree) {
+  function asHandle(node, name) {
+    if (node && typeof node === 'object' && node.__file) {
+      return { kind: 'file', name };
+    }
+    const children = node && typeof node === 'object' ? node : {};
+    return {
+      kind: 'directory',
+      name,
+      async *entries() {
+        for (const [childName, childNode] of Object.entries(children)) {
+          yield [childName, asHandle(childNode, childName)];
+        }
+      },
+      async getDirectoryHandle(childName) {
+        const child = children[childName];
+        if (!child || child.__file) {
+          const err = new Error('NotFoundError');
+          err.name = 'NotFoundError';
+          throw err;
+        }
+        return asHandle(child, childName);
+      },
+    };
+  }
+  return asHandle(tree, 'root');
+}
+
+// Deep layout: sessions/YYYY/MM/DD/<dir>/messages.jsonl — must accept.
+{
+  const sessions = mockFsTree({
+    2026: {
+      '09': {
+        18: {
+          sess_abc: { 'messages.jsonl': { __file: true }, 'manifest.json': { __file: true } },
+        },
+      },
+    },
+  });
+  if (!(await api.dirHasMinimaxSessionsQuick(sessions))) {
+    throw new Error('deep sessions probe should find messages.jsonl');
+  }
+}
+
+// .minimax root with v2/sessions nested — must accept via fast path.
+{
+  const home = mockFsTree({
+    v2: {
+      sessions: {
+        2026: {
+          11: {
+            30: {
+              folder1: { 'messages.jsonl': { __file: true } },
+            },
+          },
+        },
+      },
+    },
+    sqlite: { junk: { __file: true } },
+  });
+  if (!(await api.dirHasMinimaxSessionsQuick(home))) {
+    throw new Error('.minimax/v2/sessions probe should find messages.jsonl');
+  }
+}
+
+// Empty year folders only — reject.
+{
+  const empty = mockFsTree({ 2026: { '01': { '02': {} } } });
+  if (await api.dirHasMinimaxSessionsQuick(empty)) {
+    throw new Error('empty date tree should not pass');
+  }
+}
+
 const liveRoot = join(process.env.USERPROFILE || '', '.minimax', 'v2', 'sessions');
 if (existsSync(liveRoot)) {
   function walk(d, acc = []) {

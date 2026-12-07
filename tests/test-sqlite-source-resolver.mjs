@@ -12,6 +12,9 @@ import {
   fingerprintsMatch,
   pickPreferredMain,
   looksLikeMarvisDbName,
+  filterFilesForSqliteProduct,
+  pathPreferScore,
+  filePathLabel,
 } from '../src/saved/sqlite-source-resolver.js';
 
 assert.equal(basenameOf('C:/x/state.vscdb'), 'state.vscdb');
@@ -256,5 +259,53 @@ assert.equal(paired.wal.name, 'data.db-wal');
 assert.equal(paired.shm, null);
 
 assert.equal(resolveSqliteSource({ product: 'nope' }).error, 'unknown_product');
+
+// Forced folder auto-match: webkitRelativePath filter + path preference.
+{
+  const folderFiles = [
+    { name: 'readme.txt', size: 1, webkitRelativePath: 'User/readme.txt' },
+    { name: 'state.vscdb', size: 50, webkitRelativePath: 'User/Cache/state.vscdb' },
+    {
+      name: 'state.vscdb',
+      size: 200,
+      webkitRelativePath: 'User/globalStorage/state.vscdb',
+    },
+    {
+      name: 'state.vscdb-wal',
+      size: 20,
+      webkitRelativePath: 'User/globalStorage/state.vscdb-wal',
+    },
+    {
+      name: 'state.vscdb-shm',
+      size: 1,
+      webkitRelativePath: 'User/globalStorage/state.vscdb-shm',
+    },
+    { name: 'noise.db', size: 999, webkitRelativePath: 'User/noise.db' },
+  ];
+  const filtered = filterFilesForSqliteProduct('cursor', folderFiles);
+  assert.equal(filtered.length, 4);
+  assert.ok(filtered.every((f) => /state\.vscdb/i.test(basenameOf(f.name))));
+  assert.ok(pathPreferScore('User/globalStorage/state.vscdb', 'cursor') > pathPreferScore('User/Cache/state.vscdb', 'cursor'));
+  assert.equal(filePathLabel(folderFiles[2]), 'User/globalStorage/state.vscdb');
+
+  const resolved = resolveSqliteSource({ product: 'cursor', files: filtered });
+  assert.equal(resolved.error, null);
+  assert.match(String(resolved.mainFile.name), /globalStorage\/state\.vscdb$/i);
+  assert.match(String(resolved.walFile.name), /state\.vscdb-wal$/i);
+  assert.equal(resolved.consistency, 'paired');
+}
+
+{
+  const marvisFolder = filterFilesForSqliteProduct('marvis', [
+    { name: 'data.db', size: 10, webkitRelativePath: 'User/a/other/data.db' },
+    { name: 'data.db', size: 10, webkitRelativePath: 'User/big/database/data.db' },
+    { name: 'data.db-wal', size: 2, webkitRelativePath: 'User/big/database/data.db-wal' },
+    { name: 'skip.json', size: 1, webkitRelativePath: 'User/big/database/skip.json' },
+  ]);
+  assert.equal(marvisFolder.length, 3);
+  const resolved = resolveSqliteSource({ product: 'marvis', files: marvisFolder });
+  assert.match(String(resolved.mainFile.name), /\/database\/data\.db$/i);
+  assert.ok(resolved.walFile);
+}
 
 console.log('test-sqlite-source-resolver: ok');

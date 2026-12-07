@@ -34,7 +34,7 @@ function clamp(n, lo, hi, fallback) {
 }
 
 /**
- * One surface's tip typography + density (bar list or page detail).
+ * One surface's tip typography + density (question list or AI reply pane).
  * @param {unknown} raw
  */
 export function normalizeCatalogStyleSurface(raw) {
@@ -63,7 +63,7 @@ export function normalizeCatalogRailPos(raw) {
 
 /**
  * Tip typography for catalog preview + live tip panel.
- * Split into `bar` (directory list / 悬浮栏) and `page` (left detail / 大卡片)
+ * Split into `bar` (right question directory / 悬浮栏) and `page` (left AI reply / 大卡片)
  * so the two scroll surfaces do not overwrite each other.
  * Legacy flat `{ fontSize, … }` migrates into both surfaces.
  * `railMark` / `railPos` are shared by chat outline, bookmark TOC, and prefs preview.

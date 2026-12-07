@@ -174,21 +174,26 @@ assert.doesNotMatch(html, /fab-tip-row/);
 assert.match(html, /fabOnboardLg/);
 assert.match(html, /总结此页/);
 assert.match(html, /bili-subs-btns/);
-assert.match(html, /bili-subs-toggles/);
+assert.match(html, /bili-auto-switch/);
+assert.match(html, /bili-subs-catalog/);
 assert.match(html, /id="biliCatalogWrap"/);
 assert.match(html, /id="ytCatalogWrap"/);
 assert.match(html, /id="openvidCatalogWrap"/);
-assert.match(html, /log-day-catalog/);
+assert.doesNotMatch(html, /id="btnBiliAuth"/);
+assert.doesNotMatch(html, /id="btnYtAuth"/);
+assert.doesNotMatch(html, /id="btnOpenvidAuth"/);
 assert.doesNotMatch(html, /id="biliSubSearchPrev"/);
 assert.doesNotMatch(html, /id="ytSubSearchPrev"/);
 assert.doesNotMatch(html, /id="biliSubSearchNext"/);
 assert.doesNotMatch(html, /id="ytSubSearchNext"/);
-// 目录开关在清空会话左侧（logDayBar 内），不在字幕 summary 工具栏
+// 目录开关在字幕标题栏左侧；自动总结为总结按钮后的开关
 const biliSummaryActs = html.match(
   /id="biliSubsDetails"[\s\S]*?<\/summary>/,
 )?.[0] || '';
-assert.doesNotMatch(biliSummaryActs, /chkBiliCatalog/);
-assert.match(html, /id="logDayBar"[\s\S]*?id="biliCatalogWrap"[\s\S]*?id="btnClear"/);
+assert.match(biliSummaryActs, /chkBiliCatalog/);
+assert.match(biliSummaryActs, /bili-auto-switch[\s\S]*?chkBiliAutoDigest/);
+assert.match(biliSummaryActs, /btnBiliDigest[\s\S]*?biliAutoWrap[\s\S]*?btnBiliSave/);
+assert.doesNotMatch(html, /id="logDayBar"[\s\S]*?id="biliCatalogWrap"/);
 // 三屏弹窗：悬浮球 → 侧栏同步 → 视频目录
 const commandsAt = html.indexOf('data-fab-demo-view="commands"');
 const sidebarAt = html.indexOf('data-fab-demo-view="sidebar"');

@@ -59,6 +59,7 @@ import './saved-import-qwen.js';
 const FILES = [
   'src/saved/saved-core.js',
   'src/saved/saved-i18n.js',
+  'src/shared/md-lite.js',
   'src/saved/saved-kimi.js',
   'src/saved/saved-chatgpt.js',
   'src/saved/saved-gemini.js',

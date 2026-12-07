@@ -31,6 +31,7 @@ assert.match(panel, /LOCAL_CONNECT_RETIRED/);
 assert.match(panel, /heroSyncHintSuppressUntil/);
 assert.match(panel, /onHeroManageClick[\s\S]*openManage/);
 assert.match(panel, /sheetSaved stacks above sheetPrefs|panel\.hidden = true/);
+assert.match(panel, /scrollToAddAgents[\s\S]*agentAddEmpty/);
 assert.match(panel, /MEMORY_ONBOARD_KEY|lookon_memory_onboarded_v1/);
 assert.match(panel, /paintMemoryOnboard/);
 assert.match(panel, /openPicker:\s*true/);
@@ -38,6 +39,40 @@ assert.match(panel, /Never auto-copy path/);
 assert.match(panel, /Wrong pick must not wipe|keep previous connection intact/i);
 assert.match(panel, /customSourcesForFamily/);
 assert.match(panel, /Always sync custom locals for this family/);
+// ConnectGuide must surface prefs (lives under sheetPrefs; gear/transcript hide it).
+{
+  const start = panel.indexOf('async function openConnectGuide');
+  const end = panel.indexOf('function connectGuidePickFiles', start);
+  const body = start >= 0 && end > start ? panel.slice(start, end) : '';
+  assert.match(body, /openManage\(\s*\{\s*focusFamily:/);
+  assert.match(body, /connectGuideCopiedStatus|connectGuideCopyFailed/);
+}
+// After folder/db link: auto-return to 管理 AI (close guide + paint sources).
+{
+  assert.match(panel, /function finishConnectGuideSuccess/);
+  assert.match(panel, /finishConnectGuideSuccess\('workbuddy'\)/);
+  assert.match(panel, /finishConnectGuideSuccess\('cursor'\)/);
+  assert.match(panel, /saveWbDirHandle[\s\S]*?finishConnectGuideSuccess\('workbuddy'\)/);
+}
+// Slim guide: hide steps/hint; never show files+folder together; CSS respects [hidden].
+{
+  const paintStart = panel.indexOf('function paintConnectGuide');
+  const paintEnd = panel.indexOf('async function openConnectGuide', paintStart);
+  const paint = paintStart >= 0 && paintEnd > paintStart ? panel.slice(paintStart, paintEnd) : '';
+  assert.match(paint, /stepsEl\.hidden\s*=\s*true/);
+  assert.match(paint, /hintEl\.hidden\s*=\s*true/);
+  assert.match(paint, /Exactly one primary action|never show files \+ folder/i);
+  const css = readFileSync(new URL('../src/saved/saved-panel.css', import.meta.url), 'utf8');
+  assert.match(css, /\.saved-manage-row\[hidden\]/);
+  assert.match(css, /#savedConnectGuideSelectHint/);
+}
+{
+  const start = panel.indexOf('async function runSourceAction');
+  const end = panel.indexOf('async function loadCodexSource', start);
+  const body = start >= 0 && end > start ? panel.slice(start, end) : '';
+  assert.match(body, /act === 'changeDir'/);
+  assert.match(body, /openConnectGuide\(source\.type,\s*\{\s*intent:\s*'change'\s*\}\)/);
+}
 // pickNamedDirectory: acceptPickedSessionDir (content required); never clearHandle on reject.
 // showDirectoryPicker must run before any await (user activation).
 {
@@ -57,6 +92,26 @@ assert.match(panel, /Always sync custom locals for this family/);
     'must not await loadPrev before showDirectoryPicker',
   );
 }
+// WorkBuddy / DSH / MiniMax: same gesture rule — no await before showDirectoryPicker.
+{
+  for (const [name, loadFn] of [
+    ['pickWbDirectory', 'loadWbDirHandle'],
+    ['pickDshDirectory', 'loadDshDirHandle'],
+    ['pickMmDirectory', 'loadMmDirHandle'],
+  ]) {
+    const start = panel.indexOf(`async function ${name}`);
+    const end = panel.indexOf('\nasync function ', start + 10);
+    const body = start >= 0 && end > start ? panel.slice(start, end) : '';
+    const pickerIdx = body.indexOf('showDirectoryPicker');
+    const loadAwait = body.search(new RegExp(`await\\s+${loadFn}\\s*\\(`));
+    assert.ok(pickerIdx >= 0, `${name} opens showDirectoryPicker`);
+    assert.ok(
+      loadAwait < 0 || loadAwait > pickerIdx,
+      `${name} must not await ${loadFn} before showDirectoryPicker`,
+    );
+    assert.match(body, /NotAllowedError/, `${name} handles gesture burn`);
+  }
+}
 // AppData DB sources: Hero Update never opens a chooser after awaits.
 assert.match(panel, /tryOpenManualImportPicker|isAppDataFilePickSource/);
 assert.match(panel, /File chooser dialog can only be shown with a user activation/);
@@ -75,6 +130,21 @@ assert.match(panel, /File chooser dialog can only be shown with a user activatio
     // Non-forcePick path must not fall through to FilePickFlow after awaits.
     const forcePickBlock = body.match(/if\s*\(\s*forcePick\s*\)\s*\{[\s\S]*?\n\s*\}/);
     assert.ok(forcePickBlock, `${name} has forcePick early return`);
+  }
+}
+// Precise db+wal multi-select — never webkitdirectory (Chrome「上传数千文件」scare).
+{
+  for (const name of [
+    'importCursorFilePickFlow',
+    'importOpencodeFilePickFlow',
+    'importOrcaFilePickFlow',
+    'importMarvisFilePickFlow',
+  ]) {
+    const start = panel.indexOf(`async function ${name}`);
+    const end = panel.indexOf('\nasync function ', start + 10);
+    const body = start >= 0 && end > start ? panel.slice(start, end) : '';
+    assert.match(body, /directory:\s*false/, `${name} uses file multi-select`);
+    assert.doesNotMatch(body, /directory:\s*true/, `${name} must not webkitdirectory`);
   }
 }
 assert.match(html, /saved-sources-btn is-agent/);
@@ -244,13 +314,27 @@ assert.match(html, /id="prefsMemoryHub"/);
 assert.match(html, /id="savedSourcesList"/);
 assert.match(html, /data-pref-page="memory"/);
 assert.match(html, /data-i18n="autoWebMemory"/);
-// 添加 AI toolbar must open the source picker (not only scroll to empty catalog).
-assert.match(panel, /btnSourcesAdd[\s\S]*?openSourcePicker\(\)/);
-assert.match(panel, /data-open-source-picker/);
+// Toolbar「添加 AI」scrolls to catalog; SourcePicker is manual/custom only.
+assert.match(panel, /function scrollToAddAgents/);
+assert.match(
+  panel,
+  /getElementById\('btnSourcesAdd'\)[\s\S]{0,280}?scrollToAddAgents\(\)/,
+);
 assert.doesNotMatch(
   panel,
-  /btnSourcesAdd[\s\S]*?lblAgentAdd[\s\S]*?scrollIntoView[\s\S]*?return;/,
+  /getElementById\('btnSourcesAdd'\)[\s\S]{0,280}?openSourcePicker\(\)/,
 );
+assert.match(panel, /data-open-source-picker/);
+assert.match(panel, /saved-agent-manual-link/);
+assert.match(panel, /savedSourcePickerTitle[\s\S]*?sourcesAddTitle/);
+assert.match(panel, /same path as catalog|scroll to catalog|manual\/custom only/i);
+assert.match(panel, /action === 'add'/);
+assert.match(panel, /isAddableChatFamily|VIDEO_FAMILIES|isVideoFamily/);
+assert.match(panel, /is-catalog/);
+assert.match(panel, /Catalog rows: flat/);
+assert.match(panel, /renderLocalStatus|renderWebActions|agentLocalOptionalTitle/);
+assert.match(panel, /filesPrimary|One primary action from adapter mode/);
+assert.match(panel, /Per-agent detail by situation|never two equal/);
 // 我的 Agent: horizontal icon tabs + detail panel (not a vertical card list).
 assert.match(panel, /function renderMineAgents/);
 assert.match(panel, /saved-mine-tabs/);
@@ -334,31 +418,61 @@ for (const lang of Object.keys(packs)) {
 console.log('saved agent rail: ok');
 
 {
-  const render = panel.slice(panel.indexOf('function renderAgentDetail('), panel.indexOf('function geminiAgentImportMetaLine('));
-  const detail = vm.runInNewContext(render + '\nrenderAgentDetail', {
+  // Helpers live above renderAgentDetail — slice from localChannelTitle through gemini meta.
+  const start = panel.indexOf('function localChannelTitle(');
+  const end = panel.indexOf('function geminiAgentImportMetaLine(');
+  assert.ok(start >= 0 && end > start, 'renderAgentDetail helper block');
+  const render = panel.slice(start, end);
+  const sandboxBase = {
     tr: (key) => key,
     escapeHtml: String,
-    fillTpl: (value) => value,
-    formatCodexSyncAgo: () => '',
-    formatLastResultSummary: () => '',
-    sourceNeedsHardReauth: (source) => source.needsReauth,
+    fillTpl: (tpl, vars) => String(tpl || '').replace(/\{(\w+)\}/g, (_, k) => vars?.[k] ?? ''),
+    formatCodexSyncAgo: () => '刚刚',
+    formatLastResultSummary: () => '新增 2',
+    sourceNeedsHardReauth: (source) => !!source?.needsReauth,
     sourcePath: () => '/sessions',
+    getSourceAdapter: () => ({ connectGuide: { mode: 'directory' } }),
     LOCAL_CONNECT_RETIRED: new Set(),
     localTypesForFamily: () => [],
-  });
-  const source = { type: 'codex', autoSync: true };
-  const row = { family: 'chatgpt', locals: [{ sourceId: 'local-1', connected: true, source }] };
+  };
+  const detail = vm.runInNewContext(render + '\nrenderAgentDetail', sandboxBase);
+
+  // Local-only linked: progress + sync + ⋯ (no pause / view-chats soup).
+  const source = { type: 'cursor', autoSync: true, lastSyncAt: Date.now() };
+  const row = {
+    family: 'cursor',
+    locals: [{ sourceId: 'local-1', connected: true, source, type: 'cursor' }],
+  };
   const connected = detail(row);
-  for (const act of ['sync', 'toggleAuto', 'copyPath', 'changeDir', 'importFiles', 'rename', 'disconnect']) {
-    assert.ok(connected.includes(`data-source-act-inline="${act}"`), act);
-  }
-  assert.match(connected, /data-agent-view-chats="chatgpt"/);
-  assert.match(connected, /aria-pressed="true"/);
-  assert.doesNotMatch(connected, /data-source-more/);
+  assert.match(connected, /saved-agent-fact is-local|data-channel="local"/);
+  assert.match(connected, /data-source-act-inline="sync"/);
+  assert.match(connected, /data-source-menu="local-1"/);
+  assert.match(connected, /data-menu-compact="1"/);
+  assert.match(connected, /新增 2|agentLocalLastSync|刚刚/);
+  assert.doesNotMatch(connected, /data-source-act-inline="toggleAuto"/);
+  assert.doesNotMatch(connected, /data-agent-view-chats/);
+  assert.doesNotMatch(connected, /agentWebChannelTitle|网页自动同步/);
+
   source.autoSync = false;
   source.needsReauth = true;
   const denied = detail(row);
-  assert.match(denied, /aria-pressed="false"/);
   assert.match(denied, /data-source-act-inline="reauth"/);
   assert.doesNotMatch(denied, /data-source-act-inline="sync"/);
+
+  // Web + optional local offer (no dual equal channels).
+  const withOffer = vm.runInNewContext(render + '\nrenderAgentDetail', {
+    ...sandboxBase,
+    localTypesForFamily: (fam) => (fam === 'chatgpt' ? ['codex'] : []),
+  })({
+    family: 'chatgpt',
+    name: 'ChatGPT',
+    web: { openUrl: 'https://chatgpt.com' },
+    locals: [],
+  });
+  assert.match(withOffer, /data-channel="web"/);
+  assert.match(withOffer, /data-agent-open-web="chatgpt"/);
+  assert.match(withOffer, /is-optional/);
+  assert.match(withOffer, /data-agent-connect="chatgpt"/);
+  assert.match(withOffer, /data-source-type="codex"/);
+  assert.doesNotMatch(withOffer, /agentWebChannelTitle/);
 }

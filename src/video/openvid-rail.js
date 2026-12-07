@@ -555,24 +555,67 @@
     }
   }
 
+  function syncLangButtons() {
+    if (!tipEl) return;
+    tipEl.querySelectorAll('[data-act^="lang-"]').forEach((btn) => {
+      const mode = String(btn.getAttribute('data-act') || '').replace(/^lang-/, '');
+      btn.classList.toggle('is-on', mode === langMode);
+    });
+  }
+
+  function cueNeedsZh(s) {
+    const content = String(s?.content || '').trim();
+    if (!content) return false;
+    if (String(s?.contentZh || '').trim()) return false;
+    const cjk = (content.match(/[\u4e00-\u9fff]/g) || []).length;
+    if (cjk >= 2) {
+      const letters = (content.match(/[A-Za-z]/g) || []).length;
+      if (cjk >= letters) return false;
+    }
+    return true;
+  }
+
+  function countNeedZh() {
+    const cap = Math.min(segments.length, 800);
+    let n = 0;
+    for (let i = 0; i < cap; i += 1) if (cueNeedsZh(segments[i])) n += 1;
+    return n;
+  }
+
   async function setLangMode(mode) {
-    langMode = normalizeLangMode(mode);
+    const next = normalizeLangMode(mode);
+    const prev = langMode;
+    langMode = next;
+    // Soft switch: update texts in place — full tip rebuild feels laggy on long catalogs.
+    tipBuiltFor = `${segments.length}:${lastUrl}:${langMode}:${L('exportSubs')}`;
+    syncLangButtons();
+    if (tipIsOpen()) paintCatalogTexts();
     try {
-      await chrome.storage.local.set({ [LANG_MODE_KEY]: langMode });
+      void chrome.storage.local.set({ [LANG_MODE_KEY]: langMode });
     } catch {
       /* ignore */
     }
-    tipBuiltFor = '';
-    if (tipIsOpen()) buildTipShell(true);
-    if (langMode !== 'orig') {
-      translateGen += 1; // cancel in-flight run, then start fresh
-      translating = false;
-      ensureRailTranslations().catch(() => {});
-    } else {
-      translateGen += 1;
+    if (langMode === 'orig') {
+      translateGen += 1; // cancel in-flight run
       translating = false;
       paintTranslateProgress(0, 0);
+      return;
     }
+    // zh ↔ bi is display-only when nothing left to translate, or a run is already going.
+    if (!countNeedZh()) {
+      paintTranslateProgress(0, 0);
+      if (
+        prev === 'orig' &&
+        segments.length &&
+        !segments.some((s) => String(s?.contentZh || '').trim())
+      ) {
+        flashToast(L('alreadyZh') || '字幕已是中文，无需再译');
+      }
+      return;
+    }
+    // Display-only zh↔bi while in flight; re-click same mode may retry after quota fail.
+    if (translating && (prev === 'zh' || prev === 'bi') && prev !== next) return;
+    ensureRailTranslations().catch(() => {});
   }
 
   function parseTranslateBatchAnswer(raw) {
@@ -768,10 +811,8 @@
     const need = [];
     const cap = Math.min(segments.length, 800);
     for (let i = 0; i < cap; i += 1) {
-      const content = String(segments[i]?.content || '').trim();
-      if (!content) continue;
-      if (String(segments[i]?.contentZh || '').trim()) continue;
-      need.push({ index: i, content });
+      if (!cueNeedsZh(segments[i])) continue;
+      need.push({ index: i, content: String(segments[i]?.content || '').trim() });
     }
     if (!need.length) {
       translating = false;
@@ -1473,7 +1514,7 @@
     return sortedSelectedIdx()
       .map((i) => segments[i])
       .filter(Boolean)
-      .map((s) => String(s.content || '').trim())
+      .map((s) => segmentLineText(s).trim())
       .filter(Boolean)
       .join('\n');
   }
@@ -1482,13 +1523,13 @@
     return sortedSelectedIdx()
       .map((i) => segments[i])
       .filter(Boolean)
-      .map((s) => `[${ts(s.from)}] ${s.content}`)
+      .map((s) => `[${ts(s.from)}] ${segmentLineText(s)}`)
       .join('\n');
   }
 
   function focusPlainText() {
     const s = segments[focusIdx];
-    return s ? String(s.content || '').trim() : '';
+    return s ? segmentLineText(s).trim() : '';
   }
 
   function quoteSelectionText(withTime) {
@@ -1497,7 +1538,8 @@
     }
     const s = segments[focusIdx];
     if (!s) return '';
-    return (withTime ? `[${ts(s.from)}] ${s.content}` : s.content).slice(0, 8000);
+    const body = segmentLineText(s);
+    return (withTime ? `[${ts(s.from)}] ${body}` : body).slice(0, 8000);
   }
 
   async function askWithSelection(prompt, draft, withTime = true) {
@@ -1975,6 +2017,13 @@
           margin: 2px 0 0; font: 400 12px/1.35 system-ui, sans-serif; color: #6f8576;
           white-space: pre-wrap; word-break: break-word;
         }
+        .tip-detail-zh {
+          margin: 4px 0 0; font: 400 13px/1.45 system-ui, sans-serif; color: #4a6354;
+          white-space: pre-wrap; word-break: break-word;
+        }
+        .tip-detail.is-bi .tip-detail-q {
+          white-space: pre-wrap; word-break: break-word;
+        }
         .tip-tr-progress {
           position: relative;
           margin: 0 12px 8px;
@@ -2219,23 +2268,45 @@
       q.className = 'tip-detail-q';
       t.after(q);
     }
+    detail.classList.toggle('is-bi', langMode === 'bi' && !!s);
+    let zhEl = detail.querySelector('.tip-detail-zh');
     if (s) {
       t.hidden = false;
       t.textContent = ts(s.from);
       q.style.color = '';
-      q.textContent = segmentLineText(s);
+      if (langMode === 'bi') {
+        q.textContent = String(s.content || '');
+        const zh = String(s.contentZh || '').trim();
+        if (zh && zh !== String(s.content || '').trim()) {
+          if (!zhEl) {
+            zhEl = document.createElement('p');
+            zhEl.className = 'tip-detail-zh';
+            q.after(zhEl);
+          }
+          zhEl.hidden = false;
+          zhEl.textContent = zh;
+        } else if (zhEl) {
+          zhEl.remove();
+          zhEl = null;
+        }
+      } else {
+        if (zhEl) zhEl.remove();
+        q.textContent = segmentLineText(s);
+      }
     } else {
       t.hidden = true;
       q.style.color = '#6f8576';
       q.textContent = L('peekHint');
+      if (zhEl) zhEl.remove();
     }
 
     let b = detail.querySelector('.tip-detail-batch');
+    const afterEl = detail.querySelector('.tip-detail-zh') || q;
     if (batch.length) {
       if (!b) {
         b = document.createElement('pre');
         b.className = 'tip-detail-batch';
-        q.after(b);
+        afterEl.after(b);
       }
       b.hidden = false;
       b.textContent = batch.slice(0, 40).join('\n') + (batch.length > 40 ? '\n…' : '');
@@ -3049,6 +3120,7 @@
       const map = entry && entry.map && typeof entry.map === 'object' ? entry.map : null;
       if (!map) return list;
       return list.map((s, i) => {
+        if (String(s?.contentZh || '').trim()) return s;
         const zh = String(map[String(i)] || '').trim();
         return zh ? { ...s, contentZh: zh } : s;
       });
@@ -3066,11 +3138,18 @@
     if (!res || !res.ok || !Array.isArray(res.segments)) return [];
     const mapped = res.segments
       .filter((s) => s && typeof s.from === 'number')
-      .map((s) => ({
-        from: s.from,
-        to: typeof s.to === 'number' ? s.to : undefined,
-        content: String(s.content || '').trim(),
-      }))
+      .map((s) => {
+        const content = String(s.content || '').trim();
+        const contentZh = String(s.contentZh || '').trim();
+        const row = {
+          from: s.from,
+          to: typeof s.to === 'number' ? s.to : undefined,
+          content,
+        };
+        // Keep TED native bilingual zh when present; cache merge can still fill gaps.
+        if (contentZh && contentZh !== content) row.contentZh = contentZh;
+        return row;
+      })
       .filter((s) => s.content);
     return mergeCachedZh(mapped);
   }
@@ -3251,15 +3330,24 @@
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
       if (changes[LANG_MODE_KEY]) {
-        langMode = normalizeLangMode(changes[LANG_MODE_KEY].newValue);
-        tipBuiltFor = '';
-        if (tipIsOpen()) buildTipShell(true);
+        const next = normalizeLangMode(changes[LANG_MODE_KEY].newValue);
+        if (next === langMode) {
+          syncLangButtons();
+        } else {
+          langMode = next;
+          tipBuiltFor = `${segments.length}:${lastUrl}:${langMode}:${L('exportSubs')}`;
+          syncLangButtons();
+          if (tipIsOpen()) paintCatalogTexts();
+          if (langMode !== 'orig' && countNeedZh()) {
+            ensureRailTranslations().catch(() => {});
+          }
+        }
       }
       if (changes.lookon_video_translation_cache && segments.length) {
         mergeCachedZh(segments).then((withZh) => {
           segments = withZh;
-          tipBuiltFor = '';
-          if (tipIsOpen()) buildTipShell(true);
+          tipBuiltFor = `${segments.length}:${lastUrl}:${langMode}:${L('exportSubs')}`;
+          if (tipIsOpen()) paintCatalogTexts();
         });
       }
     });

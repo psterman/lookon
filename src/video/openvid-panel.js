@@ -120,7 +120,17 @@ function paintSummary() {
 
 function paintAutoToggle() {
   const chk = el('chkOpenvidAutoDigest');
+  const wrap = el('openvidAutoWrap');
   if (chk) chk.checked = !!autoDigestOn;
+  const tip = autoDigestOn
+    ? apiRef?.t('biliAutoDigestOn') || '已开启：下次进入自动总结'
+    : apiRef?.t('biliAutoDigestOff') || '已关闭自动总结';
+  if (wrap) {
+    wrap.title = tip;
+    wrap.setAttribute('aria-label', tip);
+    wrap.classList.toggle('is-on', !!autoDigestOn);
+  }
+  if (chk) chk.setAttribute('aria-label', tip);
 }
 
 function paintCatalogToggle() {
@@ -455,30 +465,6 @@ export function initOpenvidPanel(api) {
   });
   el('openvidCatalogWrap')?.addEventListener('click', (e) => e.stopPropagation());
 
-  el('btnOpenvidAuth')?.addEventListener('click', async (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const ok = await ensureHostsFromPanel();
-    if (!ok) {
-      setStatus(apiRef?.t('openvidNeedPerm') || '未授予权限', 'err');
-      return;
-    }
-    const authBtn = el('btnOpenvidAuth');
-    if (authBtn) {
-      authBtn.hidden = true;
-      authBtn.classList.remove('is-auth-nudge');
-    }
-    const st = await loadTranscript({ force: false, quiet: true });
-    if (st?.segments?.length) maybeAutoDigest();
-    else {
-      setStatus('');
-      const details = el('openvidSubsDetails');
-      if (details) details.open = true;
-      paintSegments();
-      paintNotesVisibility();
-    }
-  });
-
   el('btnOpenvidNoteAdd')?.addEventListener('click', async (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -678,11 +664,6 @@ export async function refreshOpenvidPanelForUrl(url) {
   };
 
   const granted = await hasHostsQuiet();
-  const authBtn = el('btnOpenvidAuth');
-  if (authBtn) {
-    authBtn.hidden = true;
-    authBtn.classList.remove('is-auth-nudge');
-  }
   if (!granted) {
     setStatus('');
     paintSummary();

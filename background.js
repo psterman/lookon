@@ -2920,6 +2920,63 @@ function railTextLikelyTarget(text, target) {
   return false;
 }
 
+/** Drop same-language / Chinese-as-English fakes that would hide the bilingual line. */
+function railTranslationUsable(src, out, target) {
+  const s = String(src || '').trim();
+  const o = String(out || '').trim();
+  if (!o || o === s) return false;
+  const tl = String(target || '').toLowerCase();
+  const han = (o.match(/[\u4e00-\u9fff]/g) || []).length;
+  const latin = (o.match(/[A-Za-z]/g) || []).length;
+  if (tl === 'en' || tl.startsWith('en')) {
+    if (han >= 2 && han >= latin) return false;
+  }
+  if (tl.startsWith('zh')) {
+    if (latin >= 4 && latin > han) return false;
+  }
+  return true;
+}
+
+function filterRailTranslateRows(rows, srcByIndex, target) {
+  const list = Array.isArray(rows) ? rows : [];
+  return list.filter((row) => {
+    const i = Number(row?.i);
+    const zh = String(row?.zh || '').trim();
+    if (!Number.isFinite(i) || !zh) return false;
+    const src = srcByIndex instanceof Map ? srcByIndex.get(i) : '';
+    return railTranslationUsable(src, zh, target);
+  });
+}
+
+/** Timed fetch for free translators — hanging Google/Lingva was freezing「翻译字幕 n/m…」. */
+async function railFetch(url, timeoutMs = 7000) {
+  const ms = Math.max(1500, Number(timeoutMs) || 7000);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { signal: ctrl.signal });
+  } catch (e) {
+    if (e?.name === 'AbortError') {
+      throw Object.assign(new Error('rail_fetch_timeout'), { code: 'timeout', status: 408 });
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function railHardFail(err) {
+  const code = String(err?.code || '');
+  const status = Number(err?.status) || 0;
+  return (
+    code === 'gtx_blocked' ||
+    code === 'mm_quota' ||
+    code === 'timeout' ||
+    status === 429 ||
+    status === 503
+  );
+}
+
 async function translateTextGoogleGtx(text, target) {
   const q = String(text || '').trim();
   if (!q) return '';
@@ -2928,12 +2985,12 @@ async function translateTextGoogleGtx(text, target) {
     encodeURIComponent(target) +
     '&dt=t&q=' +
     encodeURIComponent(q.slice(0, 1800));
-  const res = await fetch(url);
+  const res = await railFetch(url, 7000);
   const raw = await res.text();
   if (!res.ok) throw Object.assign(new Error(`gtx_${res.status}`), { status: res.status });
   // Captcha / HTML interstitial — treat as hard failure so we fall back.
   if (!raw || /^\s*</.test(raw) || /sorry\/index|traffic|captcha/i.test(raw)) {
-    throw Object.assign(new Error('gtx_blocked'), { code: 'gtx_blocked' });
+    throw Object.assign(new Error('gtx_blocked'), { code: 'gtx_blocked', status: 429 });
   }
   let data;
   try {
@@ -2957,25 +3014,59 @@ async function translateTextMyMemory(text, target) {
     encodeURIComponent(clipped) +
     '&langpair=' +
     encodeURIComponent(langpair);
-  const res = await fetch(url);
+  const res = await railFetch(url, 7000);
   if (!res.ok) throw Object.assign(new Error(`mm_${res.status}`), { status: res.status });
   const data = await res.json();
   const out = String(data?.responseData?.translatedText || '').trim();
   if (Number(data?.responseStatus) === 429 || /MYMEMORY WARNING|QUOTA/i.test(out)) {
-    throw Object.assign(new Error('mm_quota'), { code: 'mm_quota' });
+    throw Object.assign(new Error('mm_quota'), { code: 'mm_quota', status: 429 });
   }
   if (Number(data?.responseStatus) !== 200 || !out) throw new Error('mm_empty');
   return out;
+}
+
+const LINGVA_HOSTS = ['https://lingva.ml', 'https://lingva.lunar.icu'];
+
+/** Public Lingva instances — tertiary free rail when Google/MyMemory are blocked. */
+async function translateTextLingva(text, target) {
+  const q = String(text || '').trim();
+  if (!q) return '';
+  const tl = String(target || 'en').split('-')[0] || 'en';
+  const path =
+    '/api/v1/auto/' + encodeURIComponent(tl) + '/' + encodeURIComponent(q.slice(0, 500));
+  let lastErr = new Error('lingva_empty');
+  for (const host of LINGVA_HOSTS) {
+    try {
+      const res = await railFetch(host + path, 5000);
+      if (!res.ok) {
+        lastErr = Object.assign(new Error(`lingva_${res.status}`), { status: res.status });
+        continue;
+      }
+      const data = await res.json();
+      const out = String(data?.translation || '').trim();
+      if (out && !/unavailable|error/i.test(out)) return out;
+      lastErr = new Error('lingva_empty');
+    } catch (e) {
+      lastErr = e instanceof Error ? e : new Error(String(e || 'lingva_fail'));
+      if (railHardFail(lastErr)) break;
+    }
+  }
+  throw lastErr;
 }
 
 async function translateTextFree(text, target, provider = 'auto') {
   const pref = String(provider || 'auto').toLowerCase();
   if (pref === 'mymemory') return translateTextMyMemory(text, target);
   if (pref === 'google') return translateTextGoogleGtx(text, target);
+  if (pref === 'lingva') return translateTextLingva(text, target);
   try {
     return await translateTextGoogleGtx(text, target);
   } catch {
-    return translateTextMyMemory(text, target);
+    try {
+      return await translateTextMyMemory(text, target);
+    } catch {
+      return translateTextLingva(text, target);
+    }
   }
 }
 
@@ -3015,22 +3106,40 @@ async function translateRailItemsConcurrent(items, target, provider, concurrency
   /** @type {{ i: number, zh: string }[]} */
   const out = [];
   let cursor = 0;
+  /** @type {Error | null} */
+  let hardFail = null;
+  let softFails = 0;
   const n = Math.min(Math.max(1, concurrency), Math.max(1, items.length));
   await Promise.all(
     Array.from({ length: n }, async () => {
       while (cursor < items.length) {
+        if (hardFail) return;
         const idx = cursor;
         cursor += 1;
         const item = items[idx];
         try {
           const zh = await translateTextFree(item.text, target, provider);
-          if (zh) out.push({ i: item.i, zh });
-        } catch {
-          /* skip cue */
+          if (zh && railTranslationUsable(item.text, zh, target)) {
+            out.push({ i: item.i, zh });
+            softFails = 0;
+          } else {
+            softFails += 1;
+            if (softFails >= 4 && !out.length) {
+              hardFail = Object.assign(new Error('provider_empty'), { code: 'blocked' });
+              return;
+            }
+          }
+        } catch (e) {
+          softFails += 1;
+          if (railHardFail(e) || (softFails >= 3 && !out.length)) {
+            hardFail = e instanceof Error ? e : new Error(String(e || 'provider_fail'));
+            return;
+          }
         }
       }
     }),
   );
+  if (hardFail && !out.length) throw hardFail;
   return out;
 }
 
@@ -3053,27 +3162,39 @@ async function translateRailPackGoogle(items, target) {
     const right = await translateRailPackGoogle(items.slice(mid), target);
     return [...left, ...right];
   }
+  const srcByIndex = new Map(items.map((it) => [it.i, it.text]));
   try {
     const out = await translateTextGoogleGtx(packed, target);
-    const rows = unpackRailTranslateMarked(out, items);
+    const rows = filterRailTranslateRows(unpackRailTranslateMarked(out, items), srcByIndex, target);
     if (rows.length) return rows;
-  } catch {
-    /* fall through to concurrent singles */
+  } catch (e) {
+    // Hard block / rate-limit / timeout: skip concurrent Google singles, let auto fall through.
+    if (railHardFail(e)) return [];
+    /* soft fail → concurrent singles */
   }
-  return translateRailItemsConcurrent(items, target, 'google', 6);
+  try {
+    const singles = await translateRailItemsConcurrent(items, target, 'google', 3);
+    return filterRailTranslateRows(singles, srcByIndex, target);
+  } catch {
+    return [];
+  }
 }
 
-async function railTranslateBatch(payload) {
+async function railTranslateBatchInner(payload) {
   const target = String((payload && payload.target) || 'zh-CN').trim() || 'zh-CN';
   const provider = String((payload && payload.provider) || 'auto').toLowerCase() || 'auto';
   const items = Array.isArray(payload && payload.items) ? payload.items : [];
   /** @type {{ i: number, zh: string }[]} */
   const rows = [];
   const need = [];
+  /** @type {Map<number, string>} */
+  const srcByIndex = new Map();
+  let lastFailCode = '';
   for (const it of items) {
     const i = Number(it?.i);
     const text = String(it?.text || '').replace(/\s+/g, ' ').trim();
     if (!Number.isFinite(i) || i < 0 || !text) continue;
+    srcByIndex.set(i, text);
     if (railTextLikelyTarget(text, target)) {
       rows.push({ i, zh: text });
       continue;
@@ -3085,31 +3206,278 @@ async function railTranslateBatch(payload) {
     return { ok: true, rows, target, provider };
   }
 
+  // llm is handled in railTranslateBatch (quiet public-model path).
   if (provider === 'llm') {
     return { ok: false, rows: [], target, provider, code: 'use_llm' };
   }
 
+  const pushFiltered = (list) => {
+    for (const row of filterRailTranslateRows(list, srcByIndex, target)) rows.push(row);
+  };
+
   if (provider === 'google' || provider === 'auto') {
     try {
       const packedRows = await translateRailPackGoogle(need, target);
-      for (const row of packedRows) rows.push(row);
-      // If auto and Google got nothing useful, fall through to MyMemory.
+      pushFiltered(packedRows);
+      // If auto and Google got nothing useful, fall through to MyMemory / Lingva.
       if (packedRows.length || provider === 'google') {
         rows.sort((a, b) => a.i - b.i);
-        return { ok: !!rows.length, rows, target, provider: packedRows.length ? 'google' : provider };
+        return {
+          ok: !!rows.length,
+          rows,
+          target,
+          provider: packedRows.length ? 'google' : provider,
+          code: rows.length ? '' : lastFailCode || 'blocked',
+        };
       }
-    } catch {
+    } catch (e) {
+      lastFailCode =
+        e?.code === 'gtx_blocked' || e?.status === 429
+          ? 'blocked'
+          : e?.code === 'timeout'
+            ? 'timeout'
+            : lastFailCode;
       if (provider === 'google') {
         rows.sort((a, b) => a.i - b.i);
-        return { ok: false, rows, target, provider };
+        return { ok: false, rows, target, provider, code: lastFailCode || 'blocked' };
       }
     }
   }
 
-  const mm = await translateRailItemsConcurrent(need, target, 'mymemory', 6);
-  for (const row of mm) rows.push(row);
+  if (provider === 'mymemory' || provider === 'auto') {
+    try {
+      const mm = await translateRailItemsConcurrent(need, target, 'mymemory', 4);
+      pushFiltered(mm);
+      if (mm.length || provider === 'mymemory') {
+        rows.sort((a, b) => a.i - b.i);
+        return {
+          ok: !!rows.length,
+          rows,
+          target,
+          provider: 'mymemory',
+          code: rows.length ? '' : 'quota',
+        };
+      }
+    } catch (e) {
+      lastFailCode =
+        e?.code === 'mm_quota' ? 'quota' : e?.code === 'timeout' ? 'timeout' : lastFailCode || 'quota';
+      if (provider === 'mymemory') {
+        rows.sort((a, b) => a.i - b.i);
+        return { ok: false, rows, target, provider, code: lastFailCode || 'quota' };
+      }
+    }
+  }
+
+  // Tertiary free rail when Google + MyMemory are dead — keep concurrency low + short.
+  if (provider === 'auto' || provider === 'lingva') {
+    try {
+      const lv = await translateRailItemsConcurrent(need, target, 'lingva', 2);
+      pushFiltered(lv);
+      rows.sort((a, b) => a.i - b.i);
+      return {
+        ok: !!rows.length,
+        rows,
+        target,
+        provider: 'lingva',
+        code: rows.length ? '' : lastFailCode || 'blocked',
+      };
+    } catch (e) {
+      lastFailCode = e?.code === 'timeout' ? 'timeout' : lastFailCode || 'blocked';
+    }
+  }
+
   rows.sort((a, b) => a.i - b.i);
-  return { ok: !!rows.length, rows, target, provider: 'mymemory' };
+  return { ok: !!rows.length, rows, target, provider, code: lastFailCode || 'blocked' };
+}
+
+function buildRailTranslateLlmPrompt(items, target) {
+  const t = String(target || 'zh-CN').toLowerCase();
+  const dest =
+    t === 'en' || t.startsWith('en')
+      ? 'English'
+      : t === 'zh-tw'
+        ? '繁體中文'
+        : t.startsWith('zh')
+          ? '简体中文'
+          : t === 'ja'
+            ? '日本語'
+            : t === 'ko'
+              ? '한국어'
+              : t === 'es'
+                ? 'español'
+                : t === 'ru'
+                  ? 'русский'
+                  : String(target || 'zh-CN');
+  const lines = (Array.isArray(items) ? items : []).map(
+    (it) => `${it.i}\t${String(it.text || '').replace(/\s+/g, ' ').trim()}`,
+  );
+  return `Translate the following subtitles into ${dest}. Output JSON array only — no markdown, no explanation. Format: [{"i":number,"zh":"translation"}]. Keep each i identical to the left index.\n\n${lines.join('\n')}`;
+}
+
+function parseRailTranslateLlmAnswer(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return [];
+  let jsonText = text;
+  const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
+  if (fence) jsonText = fence[1].trim();
+  const start = jsonText.indexOf('[');
+  const end = jsonText.lastIndexOf(']');
+  if (start >= 0 && end > start) jsonText = jsonText.slice(start, end + 1);
+  let parsed;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  /** @type {{ i: number, zh: string }[]} */
+  const out = [];
+  for (const row of parsed) {
+    const i = Number(row?.i ?? row?.index);
+    const zh = String(row?.zh ?? row?.text ?? '').trim();
+    if (!Number.isFinite(i) || i < 0 || !zh) continue;
+    out.push({ i, zh });
+  }
+  return out;
+}
+
+/** Prefer public OpenAI-compatible lanes — avoid kimi_web so subtitle batches don't mint sidebar chats. */
+async function pickRailTranslateLlmProviderId() {
+  const prefer = ['kilo', 'pollinations', 'raccoon', 'opencode_zen', 'workbuddy'];
+  for (const id of prefer) {
+    if (await isProviderReady(id)) return id;
+  }
+  const active = await getActiveProviderId();
+  if (
+    active &&
+    active !== 'kimi_web' &&
+    (await isProviderReady(active))
+  ) {
+    return active;
+  }
+  if (await isProviderReady('chrome_ai')) return 'chrome_ai';
+  return '';
+}
+
+/**
+ * Quiet subtitle translate via the user's ready public model.
+ * Returns rows only — never opens sidepanel chat bubbles.
+ */
+async function railTranslateViaLlm(need, target) {
+  const items = Array.isArray(need) ? need : [];
+  if (!items.length) return { ok: true, rows: [], target, provider: 'llm' };
+  const providerId = await pickRailTranslateLlmProviderId();
+  if (!providerId) {
+    return { ok: false, rows: [], target, provider: 'llm', code: 'no_llm' };
+  }
+  const srcByIndex = new Map(items.map((it) => [it.i, it.text]));
+  try {
+    // quietInternal: no streamToken → no sidepanel bubbles /「未完成」chips.
+    const res = await chat({
+      freeAsk: true,
+      question: buildRailTranslateLlmPrompt(items, target),
+      title: '字幕翻译',
+      text: '',
+      providerId,
+      allowPublicFallback: true,
+      quietInternal: true,
+    });
+    const parsed = parseRailTranslateLlmAnswer(res?.answer || res?.content || '');
+    const rows = filterRailTranslateRows(parsed, srcByIndex, target);
+    rows.sort((a, b) => a.i - b.i);
+    return {
+      ok: !!rows.length,
+      rows,
+      target,
+      provider: 'llm',
+      llmProviderId: providerId,
+      code: rows.length ? '' : 'llm_empty',
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      rows: [],
+      target,
+      provider: 'llm',
+      llmProviderId: providerId,
+      code: e?.code || 'llm_fail',
+    };
+  }
+}
+
+/**
+ * Free translators first (short cap); auto/llm fall back to quiet public-model translate.
+ * Avoids sidepanel「未完成」spam — chat() runs in SW only.
+ */
+async function railTranslateBatch(payload) {
+  const target = String((payload && payload.target) || 'zh-CN').trim() || 'zh-CN';
+  const provider = String((payload && payload.provider) || 'auto').toLowerCase() || 'auto';
+  const items = Array.isArray(payload && payload.items) ? payload.items : [];
+  const need = [];
+  for (const it of items) {
+    const i = Number(it?.i);
+    const text = String(it?.text || '').replace(/\s+/g, ' ').trim();
+    if (!Number.isFinite(i) || i < 0 || !text) continue;
+    if (!railTextLikelyTarget(text, target)) need.push({ i, text });
+  }
+
+  if (provider === 'llm') {
+    try {
+      return await raceTimeout(railTranslateViaLlm(need, target), 55000, 'llm_timeout');
+    } catch (e) {
+      return {
+        ok: false,
+        rows: [],
+        target,
+        provider: 'llm',
+        code: e?.code === 'llm_timeout' ? 'timeout' : 'llm_fail',
+      };
+    }
+  }
+
+  let freeResult;
+  try {
+    freeResult = await raceTimeout(railTranslateBatchInner(payload), 10000, 'rail_translate_timeout');
+  } catch (e) {
+    freeResult = {
+      ok: false,
+      rows: [],
+      target,
+      provider,
+      code: e?.code === 'rail_translate_timeout' || e?.code === 'timeout' ? 'timeout' : 'blocked',
+    };
+  }
+
+  const freeRows = Array.isArray(freeResult?.rows) ? freeResult.rows : [];
+  if (freeRows.length) return freeResult;
+
+  // Internalize public LLM as bilingual capability when free rails are dead.
+  if (provider === 'auto') {
+    try {
+      const llm = await raceTimeout(railTranslateViaLlm(need, target), 55000, 'llm_timeout');
+      if (llm && Array.isArray(llm.rows) && llm.rows.length) return llm;
+      return {
+        ok: false,
+        rows: [],
+        target,
+        provider: 'auto',
+        code: llm?.code || freeResult?.code || 'blocked',
+      };
+    } catch (e) {
+      return {
+        ok: false,
+        rows: [],
+        target,
+        provider: 'auto',
+        code:
+          e?.code === 'llm_timeout'
+            ? 'timeout'
+            : freeResult?.code || 'blocked',
+      };
+    }
+  }
+
+  return freeResult;
 }
 
 async function pushBiliRailToTab(tabId, segments) {

@@ -7,6 +7,8 @@ import {
   normalizeSubtitleUrl,
   parseSubtitleJson,
   pickChineseTrack,
+  pickSourceTrack,
+  isZhBiliLan,
 } from './bili-subtitle.js';
 import {
   BILI_HOST_ORIGINS,
@@ -15,11 +17,13 @@ import {
   parseBiliVideoUrl,
   isBiliVideoUrl,
 } from './bili-core.js';
+import { mergeZhByTime } from './video-transcript-core.js';
 
 const TRANSCRIPT_CACHE_TTL_MS = 24 * 3600 * 1000;
 const WBI_KEYS_TTL_MS = 12 * 3600 * 1000;
 const WBI_KEYS_STORE = 'lookon_bili_wbi_keys';
-const TRANSCRIPT_PREFIX = 'lookon_bili_tx:';
+/** v2: foreign original + Chinese contentZh when dual tracks exist. */
+const TRANSCRIPT_PREFIX = 'lookon_bili_tx_v2:';
 
 function buildBiliRequestOptions() {
   return {
@@ -214,14 +218,25 @@ export async function fetchBiliTranscript({ bvid, cid, aid, page = 1, force = fa
     };
   }
 
-  const track = pickChineseTrack(tracks);
+  const track = pickSourceTrack(tracks);
+  const zhTrack = pickChineseTrack(tracks);
   const lan = String(track?.lan || '');
   const key = transcriptKey(bvid, cid, lan);
   if (!force) {
     const bag = await chrome.storage.local.get(key);
     const cached = bag[key];
-    if (cached && Date.now() - (cached.fetchedAt || 0) < TRANSCRIPT_CACHE_TTL_MS) {
-      return { ok: true, ...cached, video: video || cached.video || null, cached: true };
+    if (
+      cached &&
+      Array.isArray(cached.segments) &&
+      cached.segments.length &&
+      Date.now() - (cached.fetchedAt || 0) < TRANSCRIPT_CACHE_TTL_MS
+    ) {
+      // Prefer cached bilingual; skip stale single-lang when dual tracks exist.
+      const hasBi = cached.segments.some((s) => String(s?.contentZh || '').trim());
+      const dual = !!(zhTrack && track && zhTrack !== track && !isZhBiliLan(track.lan));
+      if (hasBi || !dual) {
+        return { ok: true, ...cached, video: video || cached.video || null, cached: true };
+      }
     }
   }
 
@@ -242,7 +257,25 @@ export async function fetchBiliTranscript({ bvid, cid, aid, page = 1, force = fa
 
   const subtitleUrl = normalizeSubtitleUrl(track.subtitle_url);
   const json = await fetchJson(subtitleUrl, { skipCodeCheck: true });
-  const segments = parseSubtitleJson(json);
+  let segments = parseSubtitleJson(json);
+
+  // Dual-track bilingual: foreign original + Chinese as contentZh.
+  if (
+    segments.length &&
+    zhTrack?.subtitle_url &&
+    zhTrack !== track &&
+    !isZhBiliLan(track.lan)
+  ) {
+    try {
+      const zhUrl = normalizeSubtitleUrl(zhTrack.subtitle_url);
+      const zhJson = await fetchJson(zhUrl, { skipCodeCheck: true });
+      const zhSegs = parseSubtitleJson(zhJson);
+      if (zhSegs.length) segments = mergeZhByTime(segments, zhSegs);
+    } catch {
+      /* keep source-only */
+    }
+  }
+
   const record = {
     bvid,
     cid,

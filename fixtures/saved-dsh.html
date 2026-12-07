@@ -62,6 +62,52 @@
       >
         <div data-message-bubble="">Pending only question 999</div>
       </div>
+      <!-- Agent turn: user + reasoning nested under process group; response sibling. -->
+      <div
+        data-chat-flow-kind="user"
+        data-chat-turn="3"
+        data-chat-node-key="user-node-4"
+        data-chat-anchor-key="user-node-4"
+      >
+        <div data-message-bubble="">Grouped agent turn please</div>
+      </div>
+      <div data-chat-group-key="process-3" data-chat-turn="3" data-turn-process="3">
+        <div data-process-activity>已完成，用时 47秒</div>
+        <div data-step-process-body>
+          <p>The user wants a development timeline of SenseTime. Let me research this.</p>
+          <p>I have good material. Let me fetch a couple more detailed sources.</p>
+          <p>Direct fetch is blocked. Let me search for more specific timeline details.</p>
+          <p>I have enough detail to construct a solid timeline. Let me present it.</p>
+          <div
+            data-chat-flow-kind="assistant-step"
+            data-chat-turn="3"
+            data-chat-node-key="asst-reason-4"
+            data-chat-group-part="reasoning"
+          >
+            <div data-text-interaction-source="">
+              <div class="markdown"><p>hidden reasoning should not catalog</p></div>
+            </div>
+          </div>
+          <div
+            data-chat-flow-kind="tool-call"
+            data-chat-turn="3"
+            data-chat-node-key="tool-4"
+          >
+            tool chrome
+          </div>
+        </div>
+      </div>
+      <div
+        data-chat-flow-kind="assistant-step"
+        data-chat-turn="3"
+        data-chat-node-key="asst-node-4"
+        data-chat-anchor-key="asst-node-4"
+        data-chat-group-part="response"
+      >
+        <div data-text-interaction-source="">
+          <div class="markdown"><p>Grouped reply WORLD ok</p></div>
+        </div>
+      </div>
       <!-- Noise that must not become catalog rows -->
       <aside data-context-injection-body>
         <div data-chat-flow-kind="user" data-chat-turn="99" data-chat-node-key="noise-user">

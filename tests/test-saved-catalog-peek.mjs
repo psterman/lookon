@@ -15,8 +15,18 @@ assert.match(page, /function pointerInRailOrTip/);
 assert.match(page, /function cancelTipHide/);
 assert.match(page, /function catalogIsOpen/);
 assert.match(page, /function firstSentence/);
+assert.match(page, /function catalogQuestionTitle/);
 assert.match(page, /function answerPreview/);
 assert.match(page, /function fillCatalogRowBody/);
+assert.ok(
+  /qEl\.textContent\s*=\s*catalogQuestionTitle\(qRaw\)/.test(page),
+  'catalog row titles use catalogQuestionTitle (not firstSentence clip)',
+);
+assert.doesNotMatch(
+  page,
+  /qEl\.textContent\s*=\s*firstSentence\(qRaw/,
+  'catalog rows must not firstSentence-clip titles',
+);
 assert.match(page, /function quoteTurnText/);
 assert.match(page, /function quoteTurnToAi/);
 assert.match(page, /selection_ask/);
@@ -41,8 +51,87 @@ assert.doesNotMatch(page, /全部会话|管理全部/);
 assert.match(page, /lookon_fab_pos/);
 assert.match(page, /wireSavedFabDrag/);
 assert.match(page, /runtimeFab\('configure'\)/);
-assert.ok(page.includes('tip-detail'), 'catalog opens a left detail pane for full Q&A');
-assert.ok(page.includes('tip-side'), 'directory list sits in tip-side next to detail');
+assert.ok(page.includes('tip-detail'), 'catalog opens an AI reply detail pane');
+assert.ok(page.includes('tip-side'), 'question directory sits in tip-side next to detail');
+assert.ok(
+  /tip\.replaceChildren\(\s*detail\s*,\s*side\s*\)/.test(page),
+  'left = AI reply, right = question directory',
+);
+assert.ok(page.includes('fetchDeepseekOutline'), 'DeepSeek uses history_messages outline');
+assert.ok(page.includes('history_messages?chat_session_id'), 'DeepSeek outline hits chat history API');
+assert.ok(page.includes('deepseekFindMountedTurn'), 'DeepSeek jump re-homes via mounted user scan');
+assert.ok(page.includes('dedupeTimelineByQuestion'), 'catalog dedupes remount duplicate prompts');
+assert.ok(
+  /为车企说话[\s\S]{0,80}must NOT be stripped|Require a label delimiter after/.test(page),
+  'stripSpeakerChrome documents 说话 regression guard',
+);
+assert.ok(
+  /\.tip-row-q\s*\{[\s\S]*?text-align:\s*left/.test(page),
+  'catalog question body is left-aligned so line-clamp keeps the title start',
+);
+assert.ok(
+  /previousUserTurn[\s\S]{0,500}lookon-ds-user|ds-message\[data-role="user"\]/.test(page),
+  'previousUserTurn recognizes DeepSeek user bubbles',
+);
+assert.ok(page.includes('mountCatalogRowActs'), 'catalog tip-acts action buttons exist');
+assert.ok(
+  /mountCatalogRowActs\(\s*detail\s*,\s*c\s*\)/.test(page),
+  'tip-acts mount under left AI answer pane',
+);
+assert.ok(
+  /tip-detail > \.tip-acts/.test(page),
+  'answer-pane tip-acts have sticky styles',
+);
+assert.ok(
+  /tip-row-a['"]\)\?\.remove|tip-row-a \{ display: none/.test(page),
+  'catalog rows drop answer preview body',
+);
+assert.ok(page.includes('LookonMdLite'), 'AI reply pane renders Markdown via LookonMdLite');
+assert.ok(page.includes('tip-detail-a md-lite'), 'detail body uses md-lite class');
+assert.ok(page.includes('tip-think'), 'catalog tip can fold thinking text');
+assert.ok(page.includes('harvestThinkingText'), 'tip soft-fills thinking from live DOM');
+assert.match(page, /fold\.open = false/, 'thinking fold starts collapsed');
+assert.ok(/Linear sweep from estimate/.test(page), 'jump does linear sweep after binary search');
+assert.ok(page.includes('function doubaoRevealRound'), 'Doubao has dedicated virtual-list reveal');
+assert.ok(page.includes('function doubaoFindMountedTurn'), 'Doubao scans user bubbles for jump');
+assert.ok(
+  /agentId === 'doubao'[\s\S]{0,280}doubaoRevealRound/.test(page),
+  'jumpToCandidate calls doubaoRevealRound',
+);
+assert.ok(
+  page.includes('function doubaoCatalogQuestion') || page.includes('normalizeQuestion'),
+  'Doubao jump normalizes entities/attachment questions',
+);
+assert.ok(page.includes('function preferCatalogQuestion'), 'catalog prefers human prompt over [附件]');
+assert.ok(
+  /paintDetail[\s\S]{0,200}softHydrateRailAnswer/.test(page),
+  'left AI detail hydrates answer before paint',
+);
+assert.ok(
+  !/c\.order === p\.outlineIndex/.test(page),
+  'merge must not pair live viewport order to outlineIndex',
+);
+assert.ok(
+  /sortTimeline\(ordered,\s*false\)/.test(page) || /sortTimeline\(list,\s*false\)/.test(page),
+  'catalog list is pinned to outline chronology',
+);
+assert.ok(
+  /outlineIndex \+ 1/.test(page) && /tip-row-turn/.test(page),
+  'turn badge prefers outlineIndex chronology',
+);
+assert.ok(
+  !/Date\.now\(\) \+ 12_000/.test(page) && !/passes < 48/.test(page),
+  'Doubao reveal must not ping-pong for 12s',
+);
+assert.ok(
+  /Short one-way scan|never ping-pong/i.test(page),
+  'Doubao reveal uses short one-way scan',
+);
+assert.ok(
+  /agentId !== 'doubao'/.test(page) && /remountByQuestion/.test(page),
+  'Doubao jump skips remountByQuestion thrash path',
+);
+assert.ok(/bestScore < 55/.test(page), 'Doubao mount match requires firm score');
 assert.ok(!page.includes('tip-save-all'), 'catalog no longer has 全部收藏');
 assert.ok(!page.includes("type: 'saved:saveBatch'"), 'no auto/batch save into bookmarks tab');
 assert.ok(page.includes('Per-reply bookmarks only'), 'bookmarks are per-reply');
@@ -85,6 +174,41 @@ assert.ok(
   /tipWasOpen/.test(page) && /focusCatalogPeek\(idx\)/.test(page),
   'soft paintRail preserves open catalog',
 );
+assert.ok(page.includes('railPaintLock'), 'replaceChildren guarded by paint lock');
+assert.ok(page.includes('railZoneHot'), 'shared hover zone survives relatedTarget=null');
+assert.ok(page.includes('scheduleTipHide'), 'tip hide is deferred + re-checked');
+assert.ok(page.includes('catalogPinned'), 'open catalog stays pinned while reading');
+assert.ok(page.includes('composedPath'), 'outside dismiss uses composedPath (shadow retarget)');
+assert.ok(
+  /hideTip\(0,\s*\{\s*force:\s*true\s*\}\)/.test(page),
+  'intentional closes force-hide tip',
+);
+assert.ok(
+  /paintFocus\(tipIdx,\s*\{\s*soft:\s*true\s*\}\)/.test(page),
+  'sameStructure boot refresh must not remount tip-acts',
+);
+assert.ok(
+  /ol:\$\{c\.outlineIndex\}/.test(page) || /return `ol:\$\{c\.outlineIndex\}`/.test(page),
+  'rail signature uses outlineIndex without question text churn',
+);
+assert.ok(
+  /catalogPinned \|\| catalogIsOpen\(\)/.test(page),
+  'hover leave must not dismiss pinned catalog',
+);
+assert.ok(
+  /never change line-clamp on peek|row growth ↔ pointer thrash|row growth.*pointer thrash/i.test(page),
+  'peek highlight must not expand line-clamp (hover thrash)',
+);
+assert.doesNotMatch(
+  page,
+  /\.tip-row\.is-peek \.tip-row-q\s*\{[^}]*-webkit-line-clamp:\s*[3-9]/,
+  'is-peek must not raise line-clamp above the idle clamp',
+);
+assert.ok(
+  /\.tip\.is-catalog(?:,\s*\.tip\.is-catalog\.is-on)?\s*\{[^}]*transform:\s*none/.test(page) ||
+    /\.tip\.is-catalog,\s*\n?\s*\.tip\.is-catalog\.is-on\s*\{[\s\S]*?transform:\s*none/.test(page),
+  'catalog tip must not use browse-tip translateY(-50%)',
+);
 
 assert.ok(fab.includes("data-act=\"ask\"") || fab.includes("'ask'"), 'page fab menu has 提问');
 assert.ok(fab.includes('width:40px') || fab.includes('width: 40px'), 'page fab is 40px');
@@ -104,10 +228,34 @@ function firstSentence(text, max = 72) {
     .replace(/\s+/g, ' ')
     .trim();
   if (!raw) return '';
-  const cut = raw.search(/[。！？.!?\n]/);
+  let cut = -1;
+  for (let i = 0; i < raw.length && i < max; i++) {
+    const ch = raw[i];
+    if (/[。！？\n]/.test(ch)) {
+      cut = i;
+      break;
+    }
+    if (/[.!?]/.test(ch)) {
+      const next = raw[i + 1] || '';
+      const prev = raw[i - 1] || '';
+      if ((next === '' || /\s/.test(next)) && /[^\s./:]/.test(prev)) {
+        cut = i;
+        break;
+      }
+    }
+  }
   if (cut >= 0 && cut < max) {
     return raw.slice(0, cut + (/[。！？.!?]/.test(raw[cut]) ? 1 : 0));
   }
+  if (raw.length <= max) return raw;
+  return `${raw.slice(0, max).replace(/\s+$/, '')}…`;
+}
+
+function catalogQuestionTitle(text, max = 240) {
+  const raw = String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!raw) return '';
   if (raw.length <= max) return raw;
   return `${raw.slice(0, max).replace(/\s+$/, '')}…`;
 }
@@ -116,5 +264,14 @@ assert.equal(firstSentence('Hello world. More text here.'), 'Hello world.');
 assert.equal(firstSentence('Short'), 'Short');
 const long = 'x'.repeat(90);
 assert.equal(firstSentence(long), `${'x'.repeat(72)}…`);
+assert.equal(
+  firstSentence('https://github.com/foo/bar and then more.'),
+  'https://github.com/foo/bar and then more.',
+);
+assert.equal(
+  catalogQuestionTitle('https://github.com/foo/bar please review this PR carefully'),
+  'https://github.com/foo/bar please review this PR carefully',
+);
+assert.equal(catalogQuestionTitle('x'.repeat(250)), `${'x'.repeat(240)}…`);
 
 console.log('saved catalog peek: ok');

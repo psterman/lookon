@@ -50,7 +50,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | | |
 |---|---|
-| 版本 | `0.11.40`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
+| 版本 | `0.11.41`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
 | 仓库 | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | 关注 | [X @stolenothers](https://x.com/stolenothers) |
 | 安装 | [Chrome 应用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · [源码 ZIP](https://github.com/psterman/lookon/archive/refs/heads/main.zip) · Edge 可加载已解压扩展 |
@@ -76,12 +76,12 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/local-import-banner.png" alt="本机客户端导入 · 11 个源" width="880" />
 </p>
 
-### 近期更新（0.11.39 → 0.11.40）
+### 近期更新（0.11.40 → 0.11.41）
 
 | 版本 | 要点 |
 |---|---|
+| **0.11.41** | 对话目录左回复／右问题可钉住；管理 AI 一键添加与会话库快捷重开；字幕 Lingva 兜底与中↔英双语轨；Markdown／多站 DOM 采集加固 |
 | **0.11.40** | 启动引导锁定 Kilo；欢迎页合并通道 + HTTPS；演示结束后侧栏提示进记忆，正中可跳转豆包／Gemini 体验悬浮栏；收藏轨默认不全量展示 Agent |
-| **0.11.39** | 本机源 Marvis / Cursor / OpenCode / Orca；记忆搜索相关度与命中跳转；统一导出 Markdown／JSON；发送前隐私确认；无 CC 亦可记时间戳笔记 |
 
 完整条目见 [CHANGELOG.md](./CHANGELOG.md)。
 

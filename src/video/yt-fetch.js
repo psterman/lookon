@@ -17,7 +17,8 @@ import {
 import { pickCaptionTrack } from './yt-subtitle.js';
 
 const TRANSCRIPT_CACHE_TTL_MS = 24 * 3600 * 1000;
-const TRANSCRIPT_PREFIX = 'lookon_yt_tx:';
+/** v2: EN primary + contentZh bilingual; ignore pre-v2 zh-only caches. */
+const TRANSCRIPT_PREFIX = 'lookon_yt_tx_v2:';
 
 export async function hasYtHostAccess() {
   try {
@@ -139,6 +140,13 @@ async function loadCaptionsViaTab(tabId, videoId) {
           const codeOf = (t) => String(t.languageCode || '').toLowerCase();
           const isAsr = (t) => String(t.kind || '').toLowerCase() === 'asr';
           const ranked = [];
+          // English first — bilingual needs EN as content, ZH as contentZh.
+          for (const t of list) {
+            if (codeOf(t).startsWith('en') && !isAsr(t)) ranked.push(t);
+          }
+          for (const t of list) {
+            if (codeOf(t).startsWith('en') && isAsr(t)) ranked.push(t);
+          }
           const zh = ['zh-hans', 'zh-cn', 'zh', 'zh-hant', 'zh-tw', 'zh-hk'];
           for (const code of zh) {
             const hit = list.find((t) => codeOf(t) === code && !isAsr(t));
@@ -147,12 +155,6 @@ async function loadCaptionsViaTab(tabId, videoId) {
           for (const code of zh) {
             const hit = list.find((t) => codeOf(t) === code && isAsr(t));
             if (hit) ranked.push(hit);
-          }
-          for (const t of list) {
-            if (codeOf(t).startsWith('en') && !isAsr(t)) ranked.push(t);
-          }
-          for (const t of list) {
-            if (codeOf(t).startsWith('en') && isAsr(t)) ranked.push(t);
           }
           for (const t of list) ranked.push(t);
           const seen = new Set();
@@ -179,46 +181,143 @@ async function loadCaptionsViaTab(tabId, videoId) {
               }
             : null;
 
+        const isZhCode = (code) => {
+          const c = String(code || '').toLowerCase();
+          return c === 'zh' || c.startsWith('zh-') || c.includes('chinese');
+        };
+        const mergeZhByTime = (enList, zhList, windowSec = 1.75) => {
+          const en = Array.isArray(enList) ? enList : [];
+          const zh = Array.isArray(zhList) ? zhList : [];
+          if (!en.length) return zh.map((s) => ({ ...s }));
+          if (!zh.length) return en.map((s) => ({ ...s }));
+          let j = 0;
+          return en.map((s) => {
+            const t = Number(s.from) || 0;
+            while (
+              j + 1 < zh.length &&
+              Math.abs((Number(zh[j + 1].from) || 0) - t) <=
+                Math.abs((Number(zh[j].from) || 0) - t)
+            ) {
+              j += 1;
+            }
+            let best = j;
+            let bestDist = Math.abs((Number(zh[j]?.from) || 0) - t);
+            for (let k = Math.max(0, j - 4); k < Math.min(zh.length, j + 5); k += 1) {
+              const d = Math.abs((Number(zh[k].from) || 0) - t);
+              if (d < bestDist) {
+                bestDist = d;
+                best = k;
+              }
+            }
+            const text = bestDist <= windowSec ? String(zh[best]?.content || '').trim() : '';
+            return text && text !== s.content ? { ...s, contentZh: text } : { ...s };
+          });
+        };
+
+        const withTlang = (baseUrl, tlang) => {
+          try {
+            const raw = String(baseUrl || '');
+            const u = new URL(raw.startsWith('//') ? `https:${raw}` : raw);
+            u.searchParams.set('fmt', 'json3');
+            if (tlang) u.searchParams.set('tlang', String(tlang));
+            else u.searchParams.delete('tlang');
+            return u.toString();
+          } catch {
+            const base = forceJson3(baseUrl);
+            return tlang ? `${base}&tlang=${encodeURIComponent(tlang)}` : base;
+          }
+        };
+
+        const loadUrlSegs = async (url) => {
+          const res = await fetch(url, { credentials: 'include' });
+          if (!res.ok) throw new Error(`http_${res.status}`);
+          const text = await res.text();
+          if (!text || text.trimStart().startsWith('<')) throw new Error('empty_or_html');
+          const json = JSON.parse(text);
+          const segments = parseJson3(json);
+          if (!segments.length) throw new Error('empty_segments');
+          return segments.slice(0, 2500);
+        };
+
+        const loadTrackSegs = async (track, tlang = '') =>
+          loadUrlSegs(tlang ? withTlang(track.baseUrl, tlang) : forceJson3(track.baseUrl));
+
+        const attachZh = async (enSegs, enTrack, ordered) => {
+          const zhTrack = ordered.find(
+            (t) => isZhCode(t.languageCode) && t.baseUrl !== enTrack.baseUrl,
+          );
+          if (zhTrack) {
+            try {
+              const zhSegs = await loadTrackSegs(zhTrack);
+              if (zhSegs.length) return mergeZhByTime(enSegs, zhSegs);
+            } catch {
+              /* fall through to tlang */
+            }
+          }
+          // No Chinese track — use YouTube timedtext auto-translate.
+          for (const tlang of ['zh-Hans', 'zh-CN', 'zh']) {
+            try {
+              const zhSegs = await loadTrackSegs(enTrack, tlang);
+              if (zhSegs.length) return mergeZhByTime(enSegs, zhSegs);
+            } catch {
+              /* try next */
+            }
+          }
+          return enSegs;
+        };
+
         const fetchSegments = async (tracks) => {
           const ordered = rankTracks(tracks);
           let lastErr = 'no_track';
+          let primary = null;
+          let primaryTrack = null;
           for (const track of ordered.slice(0, 8)) {
-            const url = forceJson3(track.baseUrl);
             try {
-              const res = await fetch(url, { credentials: 'include' });
-              if (!res.ok) {
-                lastErr = `http_${res.status}`;
-                continue;
-              }
-              const text = await res.text();
-              if (!text || text.trimStart().startsWith('<')) {
-                lastErr = 'empty_or_html';
-                continue;
-              }
-              let json = null;
-              try {
-                json = JSON.parse(text);
-              } catch {
-                lastErr = 'not_json';
-                continue;
-              }
-              const segments = parseJson3(json);
-              if (!segments.length) {
-                lastErr = 'empty_segments';
-                continue;
-              }
-              return {
-                ok: true,
-                track: slim(track),
-                lan: String(track.languageCode || ''),
-                segments: segments.slice(0, 2500),
-                tracks: ordered.slice(0, 20).map(slim),
-              };
+              const segments = await loadTrackSegs(track);
+              primary = segments;
+              primaryTrack = track;
+              break;
             } catch (e) {
               lastErr = String((e && e.message) || e || 'fetch_failed');
             }
           }
-          return { ok: false, error: lastErr, tracks: rankTracks(tracks).slice(0, 20).map(slim) };
+          if (!primary || !primaryTrack) {
+            return { ok: false, error: lastErr, tracks: ordered.slice(0, 20).map(slim) };
+          }
+
+          let segments = primary;
+          let usedTrack = primaryTrack;
+          const code = String(primaryTrack.languageCode || '').toLowerCase();
+
+          if (code.startsWith('en')) {
+            segments = await attachZh(segments, primaryTrack, ordered);
+          } else if (isZhCode(code)) {
+            // ZH loaded first (or only ranked hit) — promote EN when available.
+            const enTrack = ordered.find((t) =>
+              String(t.languageCode || '')
+                .toLowerCase()
+                .startsWith('en'),
+            );
+            if (enTrack && enTrack.baseUrl !== primaryTrack.baseUrl) {
+              try {
+                const enSegs = await loadTrackSegs(enTrack);
+                if (enSegs.length) {
+                  segments = mergeZhByTime(enSegs, primary);
+                  usedTrack = enTrack;
+                }
+              } catch {
+                /* keep ZH-only */
+              }
+            }
+          }
+
+          return {
+            ok: true,
+            track: slim(usedTrack),
+            lan: String(usedTrack.languageCode || ''),
+            segments,
+            tracks: ordered.slice(0, 20).map(slim),
+          };
         };
 
         /** ANDROID Innertube from page origin — SW Origin:chrome-extension is blocked. */
@@ -349,17 +448,25 @@ const ytTempTabInflight = new Map();
 let ytTempTabChain = Promise.resolve();
 
 async function readYtTranscriptCache(videoId) {
-  for (const lan of ['zh-Hans', 'zh-CN', 'zh', 'zh-Hant', 'en', 'en-US', '']) {
+  // Prefer bilingual, then EN. Skip zh-only without contentZh so we refetch dual-track.
+  const order = ['en', 'en-US', '', 'zh-Hans', 'zh-CN', 'zh', 'zh-Hant'];
+  let zhOnly = null;
+  for (const lan of order) {
     try {
       const key = transcriptKey(videoId, lan);
       const bag = await chrome.storage.local.get(key);
       const cached = bag[key];
       if (
-        cached &&
-        Array.isArray(cached.segments) &&
-        cached.segments.length &&
-        Date.now() - (cached.fetchedAt || 0) < TRANSCRIPT_CACHE_TTL_MS
+        !cached ||
+        !Array.isArray(cached.segments) ||
+        !cached.segments.length ||
+        Date.now() - (cached.fetchedAt || 0) >= TRANSCRIPT_CACHE_TTL_MS
       ) {
+        continue;
+      }
+      const hasBi = cached.segments.some((s) => String(s?.contentZh || '').trim());
+      const code = String(cached.lan || lan || '').toLowerCase();
+      if (hasBi) {
         return {
           ok: true,
           ...cached,
@@ -368,10 +475,23 @@ async function readYtTranscriptCache(videoId) {
           empty: false,
         };
       }
+      if (code.startsWith('en') || code === '') {
+        // EN without zh may still gain tlang on next force; ok to serve for orig mode.
+        return {
+          ok: true,
+          ...cached,
+          cached: true,
+          via: cached.via || 'cache',
+          empty: false,
+        };
+      }
+      if (!zhOnly) zhOnly = cached;
     } catch {
       /* ignore */
     }
   }
+  // zh-only without contentZh: do not serve — force dual-track refetch.
+  void zhOnly;
   return null;
 }
 
@@ -517,9 +637,13 @@ export async function fetchYtTranscript({ videoId, force = false, tabId = null }
     return null;
   }
 
-  for (const lan of ['zh-Hans', 'zh-CN', 'zh', 'zh-Hant', 'en', 'en-US', '']) {
+  // Prefer bilingual/EN; skip zh-only without contentZh (force dual-track refetch).
+  for (const lan of ['en', 'en-US', '', 'zh-Hans', 'zh-CN', 'zh', 'zh-Hant']) {
     const hit = await readCache(lan);
-    if (hit) return hit;
+    if (!hit) continue;
+    const hasBi = (hit.segments || []).some((s) => String(s?.contentZh || '').trim());
+    const code = String(hit.lan || lan || '').toLowerCase();
+    if (hasBi || code.startsWith('en') || code === '') return hit;
   }
 
   if (tabId == null) {

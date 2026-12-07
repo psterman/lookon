@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 버전 | `0.11.40` · [Releases](https://github.com/psterman/lookon/releases) |
+| 버전 | `0.11.41` · [Releases](https://github.com/psterman/lookon/releases) |
 | 설치 | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 개인정보 | https://www.onetone.app/lookon-privacy.html |
 | 라이선스 | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="로컬 클라이언트 가져오기 · 11개 소스" width="880" />
 </p>
 
-### 최근 업데이트（0.11.39 → 0.11.40）
+### 최근 업데이트（0.11.40 → 0.11.41）
 
+- **0.11.41**: 대화 목록 왼쪽 AI 답변/오른쪽 질문 고정; AI 관리 원탭 추가; 자막 Lingva 폴백·중영 이중 트랙; Markdown/DOM 수집 강화  
 - **0.11.40**: 온보딩에서 Kilo 고정; 채널+HTTPS 환영 통합; 데모 후 기억 팁과 Doubao/Gemini 중앙 링크  
-- **0.11.39**: 로컬 Marvis / Cursor / OpenCode / Orca; 관련도 검색·히트 점프; 통합보내기; 전송 전 개인정보 확인  
 
 ### 세 단계
 

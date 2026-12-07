@@ -82,6 +82,49 @@ function parseRemoteMs(iso) {
 }
 
 /**
+ * Active lineage → catalog outline prompts (one row per human turn).
+ * Used by the page rail when Claude virtualizes older DOM turns away.
+ * @param {object} detail - full chat_conversations/{uuid} response
+ * @returns {{ question: string, answer: string, messageId: string, outlineIndex: number, pending?: boolean, userCreatedAt?: number, createdAt?: number, answerCreatedAt?: number }[]}
+ */
+export function claudeDetailToOutlinePrompts(detail) {
+  const lineage = selectActiveLineage(detail?.chat_messages, detail?.current_leaf_message_uuid);
+  const prompts = [];
+  for (let i = 0; i < lineage.length; i++) {
+    const m = lineage[i];
+    if (mapSender(m?.sender) !== 'user') continue;
+    const question = String(messagePlainText(m) || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (question.length < 2) continue;
+    let answer = '';
+    let answerCreatedAt = 0;
+    for (let j = i + 1; j < lineage.length; j++) {
+      const n = lineage[j];
+      const role = mapSender(n?.sender);
+      if (role === 'user') break;
+      if (role === 'assistant') {
+        const t = messagePlainText(n);
+        if (t.length > answer.length) answer = t;
+        const at = parseRemoteMs(n?.created_at);
+        if (at > answerCreatedAt) answerCreatedAt = at;
+      }
+    }
+    const userCreatedAt = parseRemoteMs(m?.created_at) || 0;
+    prompts.push({
+      question,
+      answer,
+      messageId: String(m?.uuid || ''),
+      outlineIndex: prompts.length,
+      ...(answer ? {} : { pending: true }),
+      ...(userCreatedAt ? { userCreatedAt, createdAt: userCreatedAt } : {}),
+      ...(answerCreatedAt ? { answerCreatedAt } : {}),
+    });
+  }
+  return prompts;
+}
+
+/**
  * @param {object} detail - full chat_conversations/{uuid} response
  * @returns {{ conversation: object, messages: object[], remoteUpdatedAt: string } | null}
  */
@@ -164,6 +207,7 @@ export function conversationUpdatedAtMap(conversations) {
 const api = {
   pickChatOrg,
   selectActiveLineage,
+  claudeDetailToOutlinePrompts,
   claudeApiToPayload,
   filterSummariesNeedingFetch,
   conversationUpdatedAtMap,

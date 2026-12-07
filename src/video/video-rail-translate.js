@@ -127,9 +127,8 @@
   function translateBatch(items) {
     const list = Array.isArray(items) ? items : [];
     if (!list.length) return Promise.resolve([]);
-    if (provider === 'llm') {
-      return Promise.resolve([{ i: -1, zh: '', useLlm: true }]);
-    }
+    // auto: free rails then quiet public LLM in SW. llm: public model only.
+    // (No sidepanel chat chips — do not bounce useLlm back to content-script chat.)
     return new Promise((resolve) => {
       try {
         chrome.runtime.sendMessage(
@@ -149,6 +148,7 @@
               resolve([]);
               return;
             }
+            // Legacy signal — keep for older SW builds.
             if (res && res.code === 'use_llm') {
               resolve([{ i: -1, zh: '', useLlm: true }]);
               return;

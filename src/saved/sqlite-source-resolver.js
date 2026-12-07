@@ -126,33 +126,110 @@ function productMatchers(product) {
   return null;
 }
 
+/** Relative path when present (webkitdirectory), else basename. */
+export function filePathLabel(f) {
+  return String(f?.webkitRelativePath || f?.path || f?.name || f?.handle?.name || '').replace(
+    /\\/g,
+    '/',
+  );
+}
+
 /**
- * Prefer exact preferred name, then size desc. Returns null if tied ambiguity.
+ * Prefer known product paths when a whole folder is selected (forced auto-match).
+ * @param {string} label
+ * @param {string} product
+ */
+export function pathPreferScore(label, product) {
+  const p = String(label || '')
+    .replace(/\\/g, '/')
+    .toLowerCase();
+  const prod = String(product || '').toLowerCase();
+  const base = basenameOf(p).toLowerCase();
+  if (prod === 'cursor') {
+    if (p.includes('/globalstorage/') && base === 'state.vscdb') return 5;
+    if (base === 'state.vscdb') return 2;
+  }
+  if (prod === 'marvis') {
+    if (/\/database\/data\.db$/i.test(p)) return 5;
+    if (base === 'data.db') return 3;
+  }
+  if (prod === 'opencode') {
+    if (base === 'opencode.db' && !/\/(backup|tmp|cache|old)\//i.test(p)) return 4;
+  }
+  if (prod === 'orca') {
+    if (base === 'agent-session-journal.db') return 4;
+  }
+  return 0;
+}
+
+/**
+ * Keep only main/wal/shm candidates from a folder FileList; stamp relative path as name.
+ * @param {SqliteProduct|string} product
+ * @param {ArrayLike|null|undefined} files
+ */
+export function filterFilesForSqliteProduct(product, files) {
+  const matchers = productMatchers(product);
+  if (!matchers) return [];
+  const out = [];
+  for (const f of Array.from(files || [])) {
+    if (!f) continue;
+    const label = filePathLabel(f);
+    const base = basenameOf(label);
+    if (!matchers.isMain(base) && !matchers.isWal(base) && !matchers.isShm(base)) continue;
+    if (f.webkitRelativePath || f.path) {
+      out.push({
+        name: label,
+        size: f.size,
+        lastModified: f.lastModified,
+        type: f.type,
+        arrayBuffer: (...args) => f.arrayBuffer(...args),
+        slice: (...args) => f.slice(...args),
+        stream: typeof f.stream === 'function' ? (...args) => f.stream(...args) : undefined,
+        webkitRelativePath: f.webkitRelativePath || f.path,
+        _blob: f,
+      });
+    } else {
+      out.push(f);
+    }
+  }
+  return out;
+}
+
+/**
+ * Prefer exact preferred name, then known path, then size desc.
  * @param {Array<{ name?: string, handle?: { name?: string }, size?: number }>} mains
  * @param {string} preferredMain
+ * @param {string} [product]
  */
-export function pickPreferredMain(mains, preferredMain) {
+export function pickPreferredMain(mains, preferredMain, product = '') {
   if (!mains.length) return { main: null, ambiguous: false };
   const pref = String(preferredMain || '').toLowerCase();
   const scored = mains.map((f) => {
-    const n = basenameOf(f.name || f.handle?.name || '').toLowerCase();
+    const label = filePathLabel(f);
+    const n = basenameOf(label || f.name || f.handle?.name || '').toLowerCase();
     const preferred = n === pref ? 2 : 1;
-    return { f, preferred, size: Number(f.size) || 0, name: n };
+    const pathScore = pathPreferScore(label, product);
+    return { f, preferred, pathScore, size: Number(f.size) || 0, name: n };
   });
   scored.sort((a, b) => {
     if (a.preferred !== b.preferred) return b.preferred - a.preferred;
+    if (a.pathScore !== b.pathScore) return b.pathScore - a.pathScore;
     if (a.size !== b.size) return b.size - a.size;
     return a.name.localeCompare(b.name);
   });
   const top = scored[0];
   const tied = scored.filter(
-    (s) => s.preferred === top.preferred && s.size === top.size && s.name !== top.name,
+    (s) =>
+      s.preferred === top.preferred &&
+      s.pathScore === top.pathScore &&
+      s.size === top.size &&
+      s.name !== top.name,
   );
-  // Same preferred rank + same size + different names → ambiguous
+  // Same preferred rank + same path score + same size + different names → ambiguous
   if (tied.length && top.preferred === 1) {
     return { main: null, ambiguous: true, candidates: scored.map((s) => s.f) };
   }
-  // Two preferred mains with same name shouldn't happen; if two preferred files differ by path only, pick largest.
+  // Same basename under different folders → prefer path score / largest (not ambiguous).
   return { main: top.f, ambiguous: false, extras: scored.slice(1).map((s) => s.f) };
 }
 
@@ -371,7 +448,7 @@ export function resolveSqliteSource(input = {}) {
     };
   }
 
-  const picked = pickPreferredMain(mains, preferredMain);
+  const picked = pickPreferredMain(mains, preferredMain, product);
   if (picked.ambiguous) {
     return {
       product,

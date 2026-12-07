@@ -93,7 +93,14 @@ async function hasSessionFiles(handle) {
   assert.doesNotMatch(panel, /!nameOk\s*&&\s*!contentOk/);
   assert.match(panel, /API failed[\s\S]*partial:\s*true[\s\S]*api_failed_dom_ok|api_failed_dom_ok/);
   assert.match(panel, /validate:\s*async\s*\(h\)\s*=>\s*\(await collectQwenChatsJsonl/);
-  assert.match(panel, /validate:\s*async\s*\(h\)\s*=>\s*\(await collectCursorTranscriptJsonl/);
+  // Cursor now reuses linked folder / file-pick; contentCheck + acceptPickedSessionDir still required.
+  assert.match(panel, /hasSessionFiles:\s*contentCheck/);
+  assert.match(panel, /collectCursorTranscriptJsonl|collectCursorGlobalStorageFiles/);
+  // MiniMax sessions are YYYY/MM/DD deep — must not use shallow dirHasJsonlQuick alone.
+  assert.match(
+    panel,
+    /pickMmDirectory[\s\S]*hasSessionFiles:\s*dirHasMinimaxSessionsQuick/,
+  );
 }
 
 console.log('test-saved-dir-pick: ok');

@@ -49,6 +49,31 @@ assert.equal(claude.supports('https://claude.ai/chat/abc-123'), true);
 assert.equal(claude.supports('https://claude.ai/new'), false);
 assert.equal(claude.supports('http://127.0.0.1:7890/'), false);
 assert.equal(claude.conversationId('https://claude.ai/chat/abc-123'), 'abc-123');
+assert.match(src, /data-is-streaming/);
+assert.match(src, /transcript-row/);
+assert.match(src, /claudePickTurnNodes/);
+assert.match(src, /claudeHtmlToMd/);
+assert.match(page, /fetchClaudeOutline/);
+assert.match(page, /fetchClaudeApiOutline/);
+assert.match(page, /claudeDetailToOutlinePrompts/);
+assert.match(page, /\/api\/organizations/);
+assert.match(page, /chat_conversations/);
+assert.match(page, /tree=True&rendering_mode=messages/);
+assert.ok(
+  /fetchClaudeApiOutline\(adapter\)[\s\S]{0,120}fetchMemoryPlatformOutline\(adapter,\s*'claude'\)/.test(
+    page,
+  ),
+  'Claude outline prefers live API then memory fallback',
+);
+assert.ok(
+  /Keep newlines in answer|never normBlob/.test(page),
+  'Claude API outline must keep answer newlines for md-lite',
+);
+assert.doesNotMatch(
+  page,
+  /const t = normBlob\(claudeApiMessageText/,
+  'Claude outline answers must not be normBlob-collapsed',
+);
 
 let playwright;
 try {
@@ -74,15 +99,23 @@ if (playwright?.chromium) {
           n: list.length,
           texts: list.map((c) => c.text),
           questions: list.map((c) => c.question),
+          pending: list.map((c) => !!c.pending),
           platform: LookonSavedAdapters.claude.record(
             list[0],
             'https://claude.ai/chat/offline-test',
           ).platform,
         };
       });
-      assert.equal(out.n, 2);
+      assert.equal(out.n, 4, JSON.stringify(out));
       assert.match(out.texts[0], /Hello WORLD 123/);
+      assert.match(out.texts[0], /## 购买时机/);
+      assert.match(out.texts[0], /- 红米4K/);
       assert.match(out.questions[0], /Claude catalog/);
+      assert.match(out.texts[2], /Modern assistant reply WORLD ok/);
+      assert.match(out.questions[2], /Modern DOM without assistant testid/);
+      assert.equal(out.pending[3], true);
+      assert.match(out.questions[3], /Pending only Claude question 999/);
+      assert.equal(out.texts[3], '');
       assert.equal(out.platform, 'claude');
     } finally {
       await browser.close();

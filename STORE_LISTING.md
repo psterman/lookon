@@ -10,7 +10,7 @@
 
 - short_name：`过目`
 - 英文曾用名：Lookon
-- 版本：`0.11.40`（须与 `manifest.json` 一致）
+- 版本：`0.11.41`（须与 `manifest.json` 一致）
 
 ## 简介（≤132 字）
 
@@ -22,43 +22,41 @@ AI阅读助手：读懂网页，记住并找回你和AI一起读过、问过的�
 
 ## 功能更新清单（商店「更新内容」粘贴 · 简要）
 
-> 本次上传 **0.11.40** 时，更新说明可只贴最新两版；下列供对照 / 审核备注。
+> 本次上传 **0.11.41** 时，更新说明可只贴最新两版；下列供对照 / 审核备注。
 
 ```
+0.11.41
+• 对话页 AI 目录：左栏 AI 回复预览、右栏问题目录；目录可钉住阅读；多站 DOM 采集与思考折叠更稳
+• 管理 AI：「添加 AI」一键添加；快捷重开区分记忆会话／会话库管理；CodeBuddy 独立图标
+• 视频字幕：免费翻译增加 Lingva 兜底；中文为主轨可译英；YouTube／TED 优先双语 EN+ZH
+• Markdown 渲染与元宝／Gemini 等边界修复
+
 0.11.40
-• 启动引导：欢迎页锁定推荐通道 Kilo（不可改选其他大模型）；合并「选通道 + 全网 HTTPS」
-• 悬浮球演示后留在侧栏：提示卡引导点左下角进会话记忆；正中可跳转豆包／Gemini 体验网页悬浮栏
-• 记忆／收藏 Agent 轨默认不全量展示图标（按打开过的网页 AI 与已连接本机源）
-• （承接 0.11.39）本机源 Marvis／Cursor／OpenCode／Orca；记忆搜索相关度与命中跳转；统一导出；隐私确认
-
-0.11.39
-• 会话记忆 · 新本机源：Marvis / Cursor（state.vscdb）/ OpenCode / Orca；「管理 AI」连接与同步
-• 记忆搜索：相关度排序、命中片段、跳到具体消息；「放宽匹配」；本机保存状态
-• 导出 Markdown／JSON（可推 Obsidian）；无 CC 亦可记时间戳笔记；隐私确认与状态条
-
-0.11.38
-• TED／Khan Academy：与 B站／YouTube 同级接入（品牌图标、平台识别、字幕学习轨）
+• 启动引导：欢迎页锁定推荐通道 Kilo；合并「选通道 + 全网 HTTPS」
+• 悬浮球演示后留在侧栏：提示卡引导进会话记忆；正中可跳转豆包／Gemini 体验网页悬浮栏
+• 记忆／收藏 Agent 轨默认不全量展示图标
 ```
 
 英文（可选 · 仅最新版）：
 
 ```
-0.11.40
-• Onboarding: welcome locks to recommended Kilo; merge channel + all-HTTPS permission
-• After fab demo: stay on chat; tip card opens session memory; center tip links Doubao (CN) / Gemini (intl) to try page fab
-• Memory/favorites agent rail no longer lists every agent by default
-• Continues 0.11.39: local Marvis/Cursor/OpenCode/Orca; relevance search; unified export; privacy confirm
+0.11.41
+• Chat catalog: AI reply left / questions right, pin to read; stronger multi-site DOM harvest
+• Manage AI: one-tap add; reopen shortcuts for memory vs library; CodeBuddy brand icon
+• Subtitles: Lingva free-translate fallback; EN↔ZH bilingual rails; less stuck progress
+• Markdown polish and Yuanbao/Gemini edge fixes
 
-0.11.39
-• Session memory · new local sources: Marvis / Cursor / OpenCode / Orca
-• Memory search relevance + jump-to-message; Markdown/JSON export; privacy confirm
+0.11.40
+• Onboarding locks to Kilo; welcome merges channel + HTTPS
+• After fab demo: tip card opens memory; center tip links Doubao/Gemini
+• Agent rail no longer lists every agent by default
 ```
 
-## 0.11.40 相对现网 · 权限说明
+## 0.11.41 相对现网 · 权限说明
 
-> **相对已审／已打的 0.11.26～0.11.38：权限清单无增减。** 若后台仍停在 0.10.97，上传时仍须按下表补齐（与 0.11.26 同一套）。
+> **相对 0.11.40：新增固定主机** `https://lingva.ml/*`、`https://lingva.lunar.icu/*`（字幕免费翻译兜底）。其余权限相对 0.11.26～0.11.40 无增减。若后台仍停在 0.10.97，上传时仍须按下表补齐（与 0.11.26 同一套）。
 
-上传 0.11.40 后，Chrome 开发者后台「隐私权 / 权限理由」至少补齐下列项（相对现网 0.10.97 清单）：
+上传 0.11.41 后，Chrome 开发者后台「隐私权 / 权限理由」至少补齐下列项（相对现网 0.10.97 清单）：
 | 项 | 相对 0.10.97 | 后台动作 |
 |---|---|---|
 | `alarms` | **新增** | 新增权限理由：用户主动历史导入时，侧栏关闭后分批继续拉取 |
@@ -74,7 +72,7 @@ AI阅读助手：读懂网页，记住并找回你和AI一起读过、问过的�
 | 主机权限合并大框 | 须整段替换 | 用本文「固定主机权限域名」+ `CHROME_PRIVACY_DASHBOARD.md` 主机权限段 |
 | 单一用途说明 | 文案需改 | 写入「本机会话记忆／单条收藏」，避免像第二用途 |
 | 数据用途／接收方 | 文案需改 | 披露 Claude／Gemini 主动历史同步；会话记忆本机 IndexedDB |
-| 公开隐私政策 | 文案需改 | https://www.onetone.app/lookon-privacy.html 须改为 **0.11.40**，并写明可选本机 Gemini（Chrome）及只读本机 Agent／库导入 |
+| 公开隐私政策 | 文案需改 | https://www.onetone.app/lookon-privacy.html 须改为 **0.11.41**，并写明可选本机 Gemini（Chrome）、Lingva 字幕翻译兜底及只读本机 Agent／库导入 |
 | 本机 Gemini 口径 | **相对 0.11.26 文案** | 商店详情／隐私：已下发「Gemini 本机」；仅 Google Chrome 显示；本机推理，无新增主机权限 |
 | `localhost` / `127.0.0.1` | **不得出现在商店 ZIP** | 打包脚本已剥离；后台也不要按源码清单勾选 |
 | 可选 `http://*/*`、`<all_urls>` | 源码有 | **商店包已剥离**（打包脚本）；后台只填 `https://*/*` + 过目站 |
@@ -210,7 +208,7 @@ https://api.mymemory.translated.net/*
 
 | 冲突点 | 现象 | 正确口径 / 处理 |
 |---|---|---|
-| 版本号分裂 | 旧文档写 `0.10.98` / `0.11.26` / `0.11.27` / `0.11.37` | **一律以 `manifest.json` = `0.11.40` 为准**；商店后台、隐私页、截图说明同步 |
+| 版本号分裂 | 旧文档写 `0.10.98` / `0.11.26` / `0.11.27` / `0.11.37` / `0.11.40` | **一律以 `manifest.json` = `0.11.41` 为准**；商店后台、隐私页、截图说明同步 |
 | 本机 Gemini | 旧稿「未下发」vs 现已在通道列表 | **产品口径：Google Chrome 可选用本机 Gemini**；Edge 不展示；勿夸大设备兼容性 |
 | localhost 主机权限 | 源码含 `127.0.0.1:3080` / `localhost:3080`；旧 STORE 要求商店包勿含 | **商店 ZIP 必须剥离**（打包脚本已做）。勿把含 localhost 的解压目录直接 zip 上传 |
 | 权限表不全 | 旧隐私稿未列 `alarms`、`unlimitedStorage` 及 ChatGPT/Claude/… 等对话站 | 以后台 **最终 ZIP 的 manifest** 为准逐项填写；本文与 `CHROME_PRIVACY_DASHBOARD.md` 已对齐 |
@@ -227,9 +225,9 @@ https://api.mymemory.translated.net/*
 
 ## 商店还需准备
 
-1. 截图 ≥1 张（1280×800 或 640×400），须与 **0.11.40** 实际界面一致（建议：全屏「通道与模型」、侧栏解读、会话记忆／管理 AI、对话页 AI 目录、字幕学习轨；跟随解读／悬浮球／划词／过目站联动／公共备用默认关闭）
+1. 截图 ≥1 张（1280×800 或 640×400），须与 **0.11.41** 实际界面一致（建议：全屏「通道与模型」、侧栏解读、会话记忆／管理 AI、对话页 AI 目录、字幕学习轨；跟随解读／悬浮球／划词／过目站联动／公共备用默认关闭）
 2. Chrome 开发者账号，且已启用两步验证
-3. 隐私政策 URL 可匿名 HTTPS 打开，版本表述与本包一致（**线上页需先改为 0.11.40**）
-4. 打包：`node scripts/package-lookon-store.mjs` → 上传 `artifacts/lookon-chrome-store/lookon-0.11.40.zip`（勿含 `.git` / `node_modules` / localhost / `.tmp*`；应含 `LICENSE` / `NOTICE`）
+3. 隐私政策 URL 可匿名 HTTPS 打开，版本表述与本包一致（**线上页需先改为 0.11.41**）
+4. 打包：`node scripts/package-lookon-store.mjs` → 上传 `artifacts/lookon-chrome-store/lookon-0.11.41.zip`（勿含 `.git` / `node_modules` / localhost / `.tmp*`；应含 `LICENSE` / `NOTICE`）
 5. 详情页显著说明：云端通道会收到用户选择发送的正文／提示；本机 Gemini 在设备上推理；启用公共备用后还可能发往 Pollinations
 6. 提交审核备注可写：默认侧栏解读；增强功能默认关；会话记忆默认本机保存、不同步到过目服务器；本机 Agent／库导入只读；本机 Gemini 无新增主机权限；商店包无 localhost 权限

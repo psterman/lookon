@@ -17,6 +17,17 @@ export function parseSubtitleJson(json) {
     .filter((segment) => segment.content.length > 0);
 }
 
+export function isZhBiliLan(lan) {
+  const c = String(lan || '').toLowerCase();
+  return (
+    c === 'zh' ||
+    c.startsWith('zh-') ||
+    c === 'ai-zh' ||
+    c.includes('chinese') ||
+    c.includes('中')
+  );
+}
+
 export function pickChineseTrack(tracks) {
   if (!Array.isArray(tracks) || tracks.length === 0) return null;
   const priority = ['zh-CN', 'zh-Hans', 'ai-zh', 'zh-Hant', 'zh'];
@@ -24,7 +35,23 @@ export function pickChineseTrack(tracks) {
     const hit = tracks.find((track) => String(track.lan ?? '').toLowerCase() === lang.toLowerCase());
     if (hit) return hit;
   }
-  return tracks[0];
+  return tracks.find((t) => isZhBiliLan(t?.lan)) || null;
+}
+
+/**
+ * Prefer non-Chinese as original when a Chinese track also exists (bilingual).
+ * Falls back to Chinese-only / first track.
+ */
+export function pickSourceTrack(tracks) {
+  if (!Array.isArray(tracks) || tracks.length === 0) return null;
+  const list = tracks.filter((t) => t && (t.subtitle_url || t.subtitleUrl));
+  if (!list.length) return null;
+  const zh = pickChineseTrack(list);
+  const nonZh = list.find((t) => !isZhBiliLan(t.lan));
+  // Dual-track: foreign original + Chinese translation.
+  if (nonZh && zh && nonZh !== zh) return nonZh;
+  if (zh) return zh;
+  return list[0];
 }
 
 export function secondsToTimestamp(seconds) {

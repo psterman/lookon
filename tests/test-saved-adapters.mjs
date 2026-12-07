@@ -137,10 +137,17 @@ try {
   assert.equal(gemOut.n, 2);
   assert.equal(gemOut.messageId, 'gemini-turn-1');
   assert.match(gemOut.question, /Chinese keywords|Rust/);
+  // Nested .query-text + .query-text-line must not tile the prompt twice.
+  assert.equal(
+    (gemOut.question.match(/Chinese keywords/g) || []).length,
+    1,
+    gemOut.question,
+  );
+  assert.ok(!/^你说/.test(gemOut.question), gemOut.question);
   assert.match(gemOut.text, /Hello WORLD 123/);
   assert.equal(gemOut.platform, 'gemini');
 
-  async function checkCn(name, url, idKey) {
+  async function checkCn(name, url, idKey, expectN = 2) {
     const page = await context.newPage();
     await page.goto(url);
     await page.addScriptTag({ path: join(harness, 'saved-kimi.js') });
@@ -161,7 +168,7 @@ try {
     assert.equal(out.supports, true, name);
     assert.equal(out.badHome, false, name + ' home');
     assert.equal(out.conversationId, 'offline-test', name);
-    assert.equal(out.n, 2, name + ' ' + JSON.stringify(out));
+    assert.equal(out.n, expectN, name + ' ' + JSON.stringify(out));
     assert.equal(out.messageId, idKey, name);
     assert.match(out.text, /Hello WORLD 123/, name);
     assert.equal(out.platform, name);
@@ -170,7 +177,8 @@ try {
 
   await checkCn('deepseek', 'https://chat.deepseek.com/a/chat/s/offline-test', 'ds-answer-1');
   await checkCn('doubao', 'https://www.doubao.com/chat/offline-test', 'db-answer-1');
-  await checkCn('yuanbao', 'https://yuanbao.tencent.com/chat/offline-test', 'yb-answer-1');
+  // Yuanbao fixture keeps a pending trailing user (+ collapses think fragment).
+  await checkCn('yuanbao', 'https://yuanbao.tencent.com/chat/offline-test', 'yb-answer-1', 3);
 
   console.log('saved adapters: chatgpt + gemini + deepseek + doubao + yuanbao fixture parse passed');
 } finally {

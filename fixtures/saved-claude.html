@@ -10,18 +10,25 @@
       padding: 16px;
     }
     [data-testid='user-message'],
-    [data-testid='assistant-message'] {
+    [data-testid='assistant-message'],
+    [data-is-streaming] {
       padding: 12px;
       border-bottom: 1px solid #ddd;
     }
   </style>
   <main>
+    <!-- Legacy / still-common: assistant-message testid -->
     <div data-test-render-count="1">
       <div data-testid="user-message">How does Claude catalog keywords 123 work?</div>
     </div>
     <div data-test-render-count="2">
       <div data-testid="assistant-message">
-        <div class="standard-markdown"><p>Claude keeps Hello WORLD 123 on the rail.</p></div>
+        <div class="standard-markdown">
+          <p>Claude keeps Hello WORLD 123 on the rail.</p>
+          <h2>购买时机</h2>
+          <p>二月更合适。</p>
+          <ul><li>红米4K</li><li>Dell UltraSharp</li></ul>
+        </div>
       </div>
     </div>
     <div data-test-render-count="3">
@@ -31,6 +38,20 @@
       <div data-testid="assistant-message">
         <div class="standard-markdown"><p>Use the glowing rail to jump turns.</p></div>
       </div>
+    </div>
+    <!-- 2026 layout: no assistant-message testid; streaming flag + markdown -->
+    <div data-test-render-count="5">
+      <div data-testid="user-message">Modern DOM without assistant testid?</div>
+    </div>
+    <div data-test-render-count="6">
+      <div data-is-streaming="false">
+        <h2 class="sr-only">Claude responded:</h2>
+        <div class="standard-markdown"><p>Modern assistant reply WORLD ok.</p></div>
+      </div>
+    </div>
+    <!-- Pending user turn -->
+    <div data-test-render-count="7">
+      <div data-testid="user-message">Pending only Claude question 999</div>
     </div>
   </main>
 </html>

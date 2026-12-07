@@ -23,10 +23,161 @@ export function normalizeLangMode(raw) {
   return 'orig';
 }
 
-export function translationCacheKey(platform, videoId) {
+/** Cue already looks like Chinese — translating again is wasteful. */
+export function textLooksChinese(text) {
+  const s = String(text || '').trim();
+  if (!s) return false;
+  const cjk = (s.match(/[\u4e00-\u9fff]/g) || []).length;
+  if (cjk < 2) return false;
+  const letters = (s.match(/[A-Za-z]/g) || []).length;
+  return cjk >= letters;
+}
+
+/** Cue already looks like English. */
+export function textLooksEnglish(text) {
+  const s = String(text || '').trim();
+  if (!s) return false;
+  const letters = (s.match(/[A-Za-z]/g) || []).length;
+  if (letters < 4) return false;
+  const cjk = (s.match(/[\u4e00-\u9fff]/g) || []).length;
+  const hiraKata = (s.match(/[\u3040-\u30ff]/g) || []).length;
+  const hangul = (s.match(/[\uac00-\ud7af]/g) || []).length;
+  return letters > cjk + hiraKata + hangul;
+}
+
+/** True when text already matches the translate target (skip re-translate). */
+export function textLooksLikeTarget(text, target) {
+  const t = String(target || 'zh-CN').toLowerCase();
+  if (t.startsWith('zh')) return textLooksChinese(text);
+  if (t === 'en' || t.startsWith('en-')) return textLooksEnglish(text);
+  return false;
+}
+
+/**
+ * True when most sampled cues are already Chinese (skip zh/bi network translate).
+ * @param {unknown} segments
+ * @param {number} [sample]
+ * @param {number} [ratio] — default 0.7; B站中英夹杂字幕可用更低阈值
+ */
+export function segmentsMostlyChinese(segments, sample = 24, ratio = 0.7) {
+  const list = (Array.isArray(segments) ? segments : []).filter((s) =>
+    String(s?.content || '').trim(),
+  );
+  if (!list.length) return false;
+  const take = list.slice(0, Math.max(1, sample));
+  let hit = 0;
+  for (const s of take) {
+    if (textLooksChinese(s.content)) hit += 1;
+  }
+  const need = Math.max(1, Math.ceil(take.length * Math.min(1, Math.max(0.1, Number(ratio) || 0.7))));
+  return hit >= need;
+}
+
+/** Map Lookon UI lang id → machine-translate target code. */
+export function uiLangToTranslateTarget(uiLang) {
+  const lang = String(uiLang || 'zh').trim();
+  if (lang === 'zh-TW') return 'zh-TW';
+  if (lang === 'zh') return 'zh-CN';
+  return lang || 'zh-CN';
+}
+
+/**
+ * Bilibili bilingual target:
+ * - Chinese CC (incl. coding videos with English tokens) → English
+ * - other languages → UI / browser language
+ */
+export function resolveBiliTranslateTarget(segments, uiTarget = 'zh-CN') {
+  const list = (Array.isArray(segments) ? segments : []).filter((s) =>
+    String(s?.content || '').trim(),
+  );
+  if (!list.length) return String(uiTarget || 'zh-CN').trim() || 'zh-CN';
+  const take = list.slice(0, 24);
+  let zh = 0;
+  let other = 0;
+  for (const s of take) {
+    if (textLooksChinese(s.content)) zh += 1;
+    else other += 1;
+  }
+  // Chinese-dominant (or tie): bilingual means 中文原文 + 英文译文.
+  if (zh > 0 && zh >= other) return 'en';
+  // Soft fallback for mixed tracks that still lean Chinese.
+  if (segmentsMostlyChinese(segments, 24, 0.4)) return 'en';
+  return String(uiTarget || 'zh-CN').trim() || 'zh-CN';
+}
+
+/**
+ * True when contentZh is a real second-language line for `target`
+ * (rejects same-text and Chinese-as-"English" fakes that break bilingual).
+ */
+export function segmentHasUsableTranslation(seg, target = 'zh-CN') {
+  const content = String(seg?.content || '').trim();
+  const zh = String(seg?.contentZh || '').trim();
+  if (!zh || zh === content) return false;
+  const t = String(target || 'zh-CN').toLowerCase();
+  // Target English but "translation" is still Chinese → unusable.
+  if ((t === 'en' || t.startsWith('en-')) && textLooksChinese(zh) && !textLooksEnglish(zh)) {
+    return false;
+  }
+  // Target Chinese but "translation" is still English → unusable.
+  if (t.startsWith('zh') && textLooksEnglish(zh) && !textLooksChinese(zh)) {
+    return false;
+  }
+  return true;
+}
+
+/** Whether a cue still needs a translation into `target` for zh/bi modes. */
+export function segmentNeedsTranslation(seg, target = 'zh-CN') {
+  const content = String(seg?.content || '').trim();
+  if (!content) return false;
+  if (textLooksLikeTarget(content, target)) return false;
+  return !segmentHasUsableTranslation(seg, target);
+}
+
+/** @deprecated use segmentNeedsTranslation(seg, 'zh-CN') */
+export function segmentNeedsZhTranslation(seg) {
+  return segmentNeedsTranslation(seg, 'zh-CN');
+}
+
+/**
+ * Align Chinese cues onto a source list by nearest timestamp (TED / YT bilingual).
+ * @param {Array<{ from?: number, content?: string, contentZh?: string }>} sourceList
+ * @param {Array<{ from?: number, content?: string }>} zhList
+ * @param {number} [windowSec]
+ */
+export function mergeZhByTime(sourceList, zhList, windowSec = 1.75) {
+  const src = Array.isArray(sourceList) ? sourceList : [];
+  const zh = Array.isArray(zhList) ? zhList : [];
+  if (!src.length) return zh.map((s) => ({ ...s }));
+  if (!zh.length) return src.map((s) => ({ ...s }));
+  let j = 0;
+  return src.map((s) => {
+    const t = Number(s.from) || 0;
+    while (
+      j + 1 < zh.length &&
+      Math.abs((Number(zh[j + 1].from) || 0) - t) <= Math.abs((Number(zh[j].from) || 0) - t)
+    ) {
+      j += 1;
+    }
+    let best = j;
+    let bestDist = Math.abs((Number(zh[j]?.from) || 0) - t);
+    for (let k = Math.max(0, j - 4); k < Math.min(zh.length, j + 5); k += 1) {
+      const d = Math.abs((Number(zh[k].from) || 0) - t);
+      if (d < bestDist) {
+        bestDist = d;
+        best = k;
+      }
+    }
+    const text = bestDist <= windowSec ? String(zh[best]?.content || '').trim() : '';
+    if (text && text !== s.content) return { ...s, contentZh: text };
+    return { ...s };
+  });
+}
+
+export function translationCacheKey(platform, videoId, target = '') {
   const p = String(platform || '').trim() || 'vid';
   const id = String(videoId || '').trim() || 'unknown';
-  return `${p}:${id}`;
+  const t = String(target || '').trim();
+  return t ? `${p}:${id}:${t}` : `${p}:${id}`;
 }
 
 export function videoNotesKey(platform, videoId) {
@@ -243,11 +394,28 @@ export function segmentDisplayText(seg, mode) {
  * Prompt for one translation batch. Expects JSON array only.
  * @param {Array<{ index: number, content: string }>} batch
  */
-export function buildTranslateBatchPrompt(batch) {
+export function buildTranslateBatchPrompt(batch, target = 'zh-CN') {
   const lines = (Array.isArray(batch) ? batch : []).map(
     (b) => `${b.index}\t${String(b.content || '').replace(/\s+/g, ' ').trim()}`,
   );
-  return `将下列字幕译成简体中文。只输出 JSON 数组，不要 markdown，不要解释。格式：[{"i":数字,"zh":"译文"}]。i 必须与左侧序号一致。
+  const t = String(target || 'zh-CN').toLowerCase();
+  const dest =
+    t === 'en' || t.startsWith('en')
+      ? 'English'
+      : t === 'zh-tw'
+        ? '繁體中文'
+        : t.startsWith('zh')
+          ? '简体中文'
+          : t === 'ja'
+            ? '日本語'
+            : t === 'ko'
+              ? '한국어'
+              : t === 'es'
+                ? 'español'
+                : t === 'ru'
+                  ? 'русский'
+                  : String(target || 'zh-CN');
+  return `Translate the following subtitles into ${dest}. Output JSON array only — no markdown, no explanation. Format: [{"i":number,"zh":"translation"}]. Keep each i identical to the left index.
 
 ${lines.join('\n')}`;
 }
@@ -291,14 +459,13 @@ export function parseTranslateBatchAnswer(raw) {
  */
 export function translationBatches(segments, batchSize = TRANSLATE_BATCH_SIZE, opts = {}) {
   const size = Math.max(1, Math.min(40, Number(batchSize) || TRANSLATE_BATCH_SIZE));
+  const target = String(opts.target || 'zh-CN');
   const list = Array.isArray(segments) ? segments : [];
   const need = [];
   const cap = Math.min(list.length, VIDEO_TRANSLATION_MAX_SEGS);
   for (let i = 0; i < cap; i += 1) {
-    const content = String(list[i]?.content || '').trim();
-    if (!content) continue;
-    if (String(list[i]?.contentZh || '').trim()) continue;
-    need.push({ index: i, content });
+    if (!segmentNeedsTranslation(list[i], target)) continue;
+    need.push({ index: i, content: String(list[i]?.content || '').trim() });
   }
   const around = Number(opts?.aroundIndex);
   if (Number.isFinite(around) && around >= 0) {

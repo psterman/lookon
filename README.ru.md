@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| Версия | `0.11.40` · [Releases](https://github.com/psterman/lookon/releases) |
+| Версия | `0.11.41` · [Releases](https://github.com/psterman/lookon/releases) |
 | Установка | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | Конфиденциальность | https://www.onetone.app/lookon-privacy.html |
 | Лицензия | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="Локальный импорт · 11 источников" width="880" />
 </p>
 
-### Недавние обновления (0.11.39 → 0.11.40)
+### Недавние обновления (0.11.40 → 0.11.41)
 
+- **0.11.41**: каталог — ответ ИИ слева / вопросы справа с закреплением; быстрое добавление ИИ; субтитры Lingva и EN↔ZH; усиление Markdown/DOM  
 - **0.11.40**: онбординг фиксирует Kilo; экран приветствия объединяет канал + HTTPS; после демо — подсказка памяти и ссылка Doubao/Gemini  
-- **0.11.39**: локальные Marvis / Cursor / OpenCode / Orca; поиск по релевантности; единый экспорт; подтверждение приватности  
 
 ### Три шага
 

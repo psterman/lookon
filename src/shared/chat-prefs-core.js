@@ -17,12 +17,14 @@ export const REOPEN_AUTO_MS = 10 * 60 * 1000;
  */
 export const REOPEN_COMMON_PAGES = Object.freeze([
   { id: 'chat', labelKey: 'reopenPageChat', hintKey: 'reopenPageChatSub' },
+  // Memory sessions panel (sheetSaved) — primary「记忆会话」destination.
   { id: 'saved', labelKey: 'reopenPageSaved', hintKey: 'reopenPageSavedSub' },
+  // Prefs → 会话库管理 (sources / 管理 AI), kept next to saved so both are visible.
+  { id: 'memory', labelKey: 'reopenPageMemory', hintKey: 'reopenPageMemorySub' },
   { id: 'settings', labelKey: 'reopenPageSettings', hintKey: 'reopenPageSettingsSub' },
   { id: 'history', labelKey: 'reopenPageHistory', hintKey: 'reopenPageHistorySub' },
   { id: 'tpl', labelKey: 'reopenPageTpl', hintKey: 'reopenPageTplSub' },
   { id: 'catalog', labelKey: 'reopenPageCatalog', hintKey: 'reopenPageCatalogSub' },
-  { id: 'memory', labelKey: 'reopenPageMemory', hintKey: 'reopenPageMemorySub' },
 ]);
 
 const REOPEN_PAGE_IDS = new Set(REOPEN_COMMON_PAGES.map((p) => p.id));

@@ -13,7 +13,7 @@ function assert(cond, msg) {
 assert(/function previousUserTurn/.test(page), 'previousUserTurn helper missing');
 assert(/questionNode/.test(kimi), 'kimi adapter must expose questionNode');
 assert(
-  /live\.questionNode[\s\S]{0,80}previousUserTurn\(live\.node\)/.test(page),
+  /questionNode[\s\S]{0,160}previousUserTurn\((?:live|anchorLive)\?\.node\)/.test(page),
   'jumpToCandidate must settle onto user question',
 );
 assert(

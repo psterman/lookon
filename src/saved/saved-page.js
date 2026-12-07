@@ -1,7 +1,7 @@
 (() => {
   // Isolated world only. Do not touch the page until saved:enable — and never mutate
   // React/Angular chat trees (that white-screens fragile SPAs).
-  const LOOKON_SAVED_BUILD = '20261202-fab-edge-material';
+  const LOOKON_SAVED_BUILD = '20261207-qwen-ticks';
   const bag = globalThis.LookonSavedAdapters || {};
   const adapters = () =>
     [
@@ -45,6 +45,16 @@
   let railActive = -1;
   let railTipIndex = -1;
   let tipHideTimer = 0;
+  /** True while paintRail replaces dots — destroyed nodes fire bogus pointerleave. */
+  let railPaintLock = false;
+  /** Pointer is inside rail or catalog tip (survives relatedTarget=null gaps). */
+  let railZoneHot = false;
+  /**
+   * Catalog tip stays open while reading — hover leave alone must not dismiss it.
+   * Cleared on outside click / Esc / force-hide actions.
+   */
+  let catalogPinned = false;
+  let lastPtr = { x: 0, y: 0 };
   /** Live catalog tip controller — set while tip is an open is-catalog panel. */
   let catalogCtl = null;
 
@@ -58,7 +68,22 @@
   }
 
   function pointerInRailOrTip(related) {
-    return relatedInside(ui?.rail, related) || relatedInside(ui?.tip, related);
+    if (relatedInside(ui?.rail, related) || relatedInside(ui?.tip, related)) return true;
+    // Crossing the rail↔tip gap often yields relatedTarget=null; probe under the cursor.
+    try {
+      const root = ui?.host?.shadowRoot;
+      if (root && typeof root.elementFromPoint === 'function') {
+        const inner = root.elementFromPoint(lastPtr.x, lastPtr.y);
+        if (relatedInside(ui?.rail, inner) || relatedInside(ui?.tip, inner)) return true;
+      }
+      const stack = document.elementsFromPoint?.(lastPtr.x, lastPtr.y) || [];
+      for (const el of stack) {
+        if (relatedInside(ui?.rail, el) || relatedInside(ui?.tip, el)) return true;
+      }
+    } catch {
+      /* ignore */
+    }
+    return false;
   }
 
   function cancelTipHide() {
@@ -66,6 +91,20 @@
       clearTimeout(tipHideTimer);
       tipHideTimer = 0;
     }
+  }
+
+  function scheduleTipHide(delay = 320) {
+    if (railPaintLock) return;
+    // Open catalog is pinned — hover-gap leave must not close while reading the preview.
+    if (catalogPinned || catalogIsOpen()) return;
+    if (railZoneHot) return;
+    cancelTipHide();
+    tipHideTimer = setTimeout(() => {
+      tipHideTimer = 0;
+      // Re-check — pointer may have entered tip via the hit bridge during the delay.
+      if (railPaintLock || catalogPinned || railZoneHot || pointerInRailOrTip(null)) return;
+      hideTip(0);
+    }, Math.max(0, delay));
   }
 
   function catalogIsOpen() {
@@ -82,12 +121,20 @@
     return exact || LookonSavedStrings[base] || LookonSavedStrings.en || {};
   };
 
-  /** Drop host chrome like「你说」/「Gemini 说」so tip UI can re-label from LookOn lang pack. */
+  /**
+   * Drop host chrome like「你说」/「Gemini 说：」so tip UI can re-label from LookOn lang pack.
+   * Require a label delimiter after 说/said — bare「…说话…」must NOT be stripped
+   * (that was clipping DeepSeek titles like「韩路…为车企说话，…」down to「话，…」).
+   */
   function stripSpeakerChrome(text) {
     return String(text || '')
       .replace(/^\s*(你说|您说|你說|您說|You(?:\s+said|\s+say)?)\s*[:：]?\s*/i, '')
       .replace(
-        /^\s*([A-Za-z][\w.+-]{0,24}|[\u4e00-\u9fff]{1,16})\s*(说|說|says?|said)\s*[:：]?\s*/i,
+        /^\s*([A-Za-z][\w.+-]{0,24}|[\u4e00-\u9fff]{1,12})\s*(说|說|says?|said)\s*[:：]\s*/i,
+        '',
+      )
+      .replace(
+        /^\s*([A-Za-z][\w.+-]{0,24}|[\u4e00-\u9fff]{1,12})\s*(说|說|says?|said)\s+(?=["“‘'A-Za-z\u4e00-\u9fff])/i,
         '',
       )
       .trim();
@@ -130,6 +177,13 @@
   function ensureUi() {
     if (ui?.host?.isConnected) return ui;
     // SPA/React often replaces body nodes — host disconnects without tearDown.
+    // Remember open catalog so a remount can restore rail + preview (not blank both).
+    const reopenIdx =
+      (catalogPinned || railTipIndex >= 0) && railRows.length
+        ? Math.max(0, Math.min(railRows.length - 1, railTipIndex))
+        : -1;
+    const keepRows = railRows.slice();
+    const keepActive = railActive;
     // Drop stale drag wiring or the new fab mounts with fabDragWired=true and no listeners.
     try {
       if (typeof fabDragUnwire === 'function') fabDragUnwire();
@@ -139,6 +193,13 @@
     fabDragWired = false;
     fabDragWiredEl = null;
     fabDragState = null;
+    if (ui?.dismissCatalog) {
+      try {
+        document.removeEventListener('pointerdown', ui.dismissCatalog, true);
+      } catch {
+        /* ignore */
+      }
+    }
     if (ui?.host) {
       try {
         ui.host.remove();
@@ -147,6 +208,7 @@
       }
     }
     ui = null;
+    catalogCtl = null;
     if (!document.body) return null;
     // Homepage / non-chat: never mount hosts (SPA blank-screen risk).
     if (!adapterFor()) return null;
@@ -176,7 +238,7 @@
       :host { font: 13px/1.4 system-ui, -apple-system, sans-serif; color: #1c3224; }
       * { box-sizing: border-box; }
       .fab, .fab-wrap, .fab-menu, .panel, .toast, .load, .rail, .tip,
-      .tip-side, .tip-head, .tip-catalog, .tip-row, .tip-acts, .tip-acts button, .tip-ask {
+      .tip-detail, .tip-side, .tip-head, .tip-catalog, .tip-row, .tip-acts, .tip-acts button, .tip-ask {
         pointer-events: auto;
       }
       .shell {
@@ -480,7 +542,21 @@
       }
       /* Hit bridge toward the rail so the pointer can reach tip actions. */
       .tip.is-on::after {
-        content: ''; position: absolute; left: 100%; top: -10px; bottom: -10px;
+        content: ''; position: absolute; left: 100%; top: -24px; bottom: -24px;
+        width: 48px;
+      }
+      .tip.is-catalog.is-on::after {
+        width: 44px;
+      }
+      /* Catalog: never inherit browse-tip translateY(-50%) or its transform transition. */
+      .tip.is-catalog,
+      .tip.is-catalog.is-on {
+        transform: none;
+        transition: opacity .18s ease;
+      }
+      /* Rail hit bridge toward tip — covers the gap that yields relatedTarget=null. */
+      .rail::before {
+        content: ''; position: absolute; right: 100%; top: 0; bottom: 0;
         width: 28px;
       }
       .tip-kicker {
@@ -498,6 +574,16 @@
       .tip-acts {
         display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px;
       }
+      /* Left answer pane: same pills, sticky under long replies. */
+      .tip-detail > .tip-acts {
+        justify-content: flex-start;
+        flex-shrink: 0;
+        position: sticky;
+        bottom: 0;
+        margin-top: 10px;
+        padding: 8px 0 2px;
+        background: linear-gradient(180deg, rgba(247,250,248,0), #f7faf8 28%);
+      }
       .tip-acts button {
         min-height: 28px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
         border: 1px solid #d1d5db; background: #fff; color: #111827;
@@ -513,29 +599,32 @@
       }
       .tip-acts button.primary:hover { background: #f9fafb; }
       .tip-acts button:disabled { opacity: .65; cursor: wait; }
-      /* Catalog + left detail pane: full Q&A reflow left of the directory list. */
+      /* Catalog: left AI reply + right question directory.
+       * Fixed height + pinned top (no translateY(-50%)): hovering rows only swaps
+       * scrollable panes — the outer box must not resize or the panel bounces. */
       .tip.is-catalog {
-        right: 28px; top: 50%;
+        right: 28px;
+        top: max(48px, calc((100vh - min(78vh, 640px)) / 2));
         width: min(760px, 90vw); max-width: min(760px, 90vw);
-        max-height: min(78vh, 640px); padding: 0;
+        height: min(78vh, 640px);
+        max-height: min(78vh, 640px);
+        min-height: min(78vh, 640px);
+        padding: 0;
         display: flex; flex-direction: row; align-items: stretch; gap: 0;
         overflow: hidden;
+        transform: none;
       }
       :host([data-rail-pos="top"]) .tip.is-catalog {
         top: max(48px, 8vh); bottom: auto;
-        transform: translateX(6px);
+        height: min(70vh, 560px);
         max-height: min(70vh, 560px);
-      }
-      :host([data-rail-pos="top"]) .tip.is-catalog.is-on {
-        transform: translateX(0);
+        min-height: min(70vh, 560px);
       }
       :host([data-rail-pos="bottom"]) .tip.is-catalog {
         top: auto; bottom: max(48px, 8vh);
-        transform: translateX(6px);
+        height: min(70vh, 560px);
         max-height: min(70vh, 560px);
-      }
-      :host([data-rail-pos="bottom"]) .tip.is-catalog.is-on {
-        transform: translateX(0);
+        min-height: min(70vh, 560px);
       }
       .tip-detail {
         flex: 1 1 56%; min-width: 0; overflow-y: auto; overflow-x: hidden;
@@ -571,33 +660,138 @@
       .tip-detail.is-scroll-grab::-webkit-scrollbar-thumb {
         background: rgba(90,114,98,.62);
       }
-      /* Left detail = page surface typography. */
+      /* Left AI reply = page surface typography. */
       .tip-detail-q {
-        margin: 0 0 12px;
-        font: 650 calc(var(--cat-fs, 12.5px) + 1.5px)/var(--cat-lh, 1.45) system-ui, sans-serif;
-        color: #243b2c; text-indent: var(--cat-indent, 0px);
-        white-space: pre-wrap; word-break: break-word;
+        margin: 0 0 8px;
+        font: 650 11px/1.3 system-ui, sans-serif;
+        letter-spacing: .02em; color: #6f8576;
+        text-indent: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
       .tip-detail-a {
         margin: 0;
         font: 400 var(--cat-fs, 12.5px)/calc(var(--cat-lh, 1.45) + 0.1) system-ui, sans-serif;
-        color: #5f7464; text-indent: var(--cat-indent, 0px);
-        white-space: pre-wrap; word-break: break-word;
+        color: #243b2c; text-indent: var(--cat-indent, 0px);
+        word-break: break-word;
       }
+      /* MD blocks: no first-line indent — indent makes multi-heading replies look flush/odd. */
+      .tip-detail-a.md-lite { text-indent: 0; }
+      .tip-detail-a.md-lite > :first-child { margin-top: 0; }
+      .tip-detail-a.md-lite > :last-child { margin-bottom: 0; }
+      .tip-detail-a.md-lite p { margin: 0 0 0.65em; }
+      .tip-detail-a.md-lite h1,
+      .tip-detail-a.md-lite h2,
+      .tip-detail-a.md-lite h3 {
+        margin: 0.85em 0 0.35em; font-size: 1.05em; line-height: 1.35; color: #1c3224;
+        font-weight: 700;
+      }
+      .tip-detail-a.md-lite ul,
+      .tip-detail-a.md-lite ol { margin: 0 0 0.65em; padding-left: 1.25em; }
+      .tip-detail-a.md-lite li { margin: 0.18em 0; }
+      .tip-detail-a.md-lite code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.9em; padding: 0.1em 0.35em; border-radius: 4px;
+        background: rgba(28,50,36,.06);
+      }
+      .tip-detail-a.md-lite pre {
+        margin: 0.55em 0; padding: 10px 12px; border-radius: 8px; overflow: auto;
+        background: #eef3ef; border: 1px solid #d7e4da;
+      }
+      .tip-detail-a.md-lite pre code { padding: 0; background: transparent; font-size: 12px; line-height: 1.5; }
+      .tip-detail-a.md-lite .md-table-wrap { overflow: auto; margin: 0.55em 0; }
+      .tip-detail-a.md-lite .md-table { border-collapse: collapse; width: 100%; font-size: 0.95em; }
+      .tip-detail-a.md-lite .md-table th,
+      .tip-detail-a.md-lite .md-table td {
+        border: 1px solid #d7e4da; padding: 6px 8px; text-align: left; vertical-align: top;
+      }
+      .tip-detail-a.md-lite .md-table th { background: #eef6ef; font-weight: 650; }
+      .tip-detail-a.md-lite .md-img { max-width: 100%; height: auto; border-radius: 8px; }
+      .tip-detail-a.md-lite .md-math,
+      .tip-detail-a.md-lite .md-math-block {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        color: #3d5646;
+      }
+      .tip-detail-a.md-lite .md-math-block {
+        margin: 0.55em 0; padding: 8px 10px; border-radius: 8px; background: #eef3ef;
+        white-space: pre-wrap;
+      }
+      .tip-detail-a.md-lite a { color: #235f38; }
+      .tip-detail-a.md-lite strong { font-weight: 700; color: #1c3224; }
+      .tip-detail-a.md-lite blockquote {
+        margin: 0.45em 0; padding: 0.35em 0 0.35em 0.75em;
+        border-left: 3px solid #c5d9cb; color: #3d5646;
+      }
+      .tip-detail-a.md-lite .md-cue {
+        margin: 0 0 0.35em;
+        font-variant-numeric: tabular-nums;
+      }
+      .tip-detail-a.md-lite .md-cue-t {
+        color: #6f8576; font-weight: 650; margin-right: 0.25em;
+      }
+      .tip-think {
+        margin: 0 0 0.65em;
+        border: 1px solid #d7e5db;
+        border-radius: 10px;
+        background: #f4faf5;
+        overflow: hidden;
+      }
+      .tip-think > summary {
+        list-style: none;
+        cursor: pointer;
+        user-select: none;
+        padding: 7px 10px;
+        font: 650 11px/1.35 system-ui, sans-serif;
+        color: #4a6352;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .tip-think > summary::-webkit-details-marker { display: none; }
+      .tip-think > summary::before {
+        content: '';
+        width: 0; height: 0;
+        border-top: 4px solid transparent;
+        border-bottom: 4px solid transparent;
+        border-left: 5px solid #6f8576;
+        transform: translateY(0.5px);
+        transition: transform .12s ease;
+      }
+      .tip-think[open] > summary::before { transform: rotate(90deg) translateX(1px); }
+      .tip-think > summary:hover { background: #eaf4ec; }
+      .tip-think-body {
+        margin: 0;
+        padding: 0 10px 10px;
+        max-height: min(36vh, 280px);
+        overflow: auto;
+        font: 12px/1.5 system-ui, sans-serif;
+        color: #3d5646;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .tip-think-body.md-lite p { margin: 0 0 0.45em; }
+      .tip-think-body.md-lite > :last-child { margin-bottom: 0; }
       :host([data-cat-display="compact"]) .tip-detail {
-        padding: calc(var(--cat-pad, 14px) * 0.7) calc(var(--cat-pad, 14px) * 0.8);
+        padding: calc(var(--cat-pad, 14px) * 0.65) calc(var(--cat-pad, 14px) * 0.75);
       }
-      :host([data-cat-display="compact"]) .tip-detail-q { margin-bottom: 8px; }
-      :host([data-cat-display="compact"]) .tip-detail-a { display: none; }
+      :host([data-cat-display="compact"]) .tip-detail-q { margin-bottom: 4px; font-size: 10px; }
+      :host([data-cat-display="compact"]) .tip-detail-a {
+        font-size: calc(var(--cat-fs, 12.5px) - 0.5px);
+        line-height: calc(var(--cat-lh, 1.45) + 0.02);
+      }
+      :host([data-cat-display="compact"]) .tip-detail-a.md-lite p { margin-bottom: 0.4em; }
+      :host([data-cat-display="compact"]) .tip-detail-a.md-lite pre { padding: 8px 10px; }
       :host([data-cat-display="detail"]) .tip-detail {
-        padding: calc(var(--cat-pad, 14px) * 1.15) calc(var(--cat-pad, 14px) + 4px);
+        padding: calc(var(--cat-pad, 14px) * 1.2) calc(var(--cat-pad, 14px) + 6px);
       }
-      :host([data-cat-display="detail"]) .tip-detail-q { margin-bottom: 14px; }
+      :host([data-cat-display="detail"]) .tip-detail-q { margin-bottom: 10px; }
+      :host([data-cat-display="detail"]) .tip-detail-a {
+        font-size: calc(var(--cat-fs, 12.5px) + 0.5px);
+        line-height: calc(var(--cat-lh, 1.45) + 0.15);
+      }
       .tip-detail-empty {
         margin: 0; font: 12px/1.45 system-ui, sans-serif; color: #8a9b8e;
       }
       .tip-side {
-        flex: 0 0 min(300px, 42%); width: min(300px, 42vw);
+        flex: 0 0 min(280px, 40%); width: min(280px, 40vw);
         display: flex; flex-direction: column; gap: 8px;
         padding: 10px 10px 12px; min-height: 0; max-height: min(78vh, 640px);
         box-sizing: border-box;
@@ -641,10 +835,10 @@
       .tip-catalog.is-scroll-grab::-webkit-scrollbar-thumb {
         background: rgba(90,114,98,.62);
       }
-      /* Floating-bar rows: bar surface vars (independent of page detail). */
+      /* Right question directory: bar surface vars (no answer preview). */
       .tip-row {
         appearance: none; border: 0; background: transparent; cursor: pointer;
-        display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+        display: flex; flex-direction: column; align-items: stretch; gap: 3px;
         width: 100%; text-align: right;
         padding: calc(var(--cat-bar-pad, 10px) * 0.8) var(--cat-bar-pad, 10px);
         border-radius: 10px;
@@ -658,38 +852,31 @@
         margin: 0;
         font: 650 var(--cat-bar-fs, 12.5px)/var(--cat-bar-lh, 1.4) system-ui, sans-serif;
         color: #243b2c; text-indent: var(--cat-bar-indent, 0px);
+        /* Left-align body: parent tip-row is text-align:right; right+line-clamp clips the start. */
+        text-align: left;
         display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
         overflow: hidden; white-space: pre-wrap; word-break: break-word;
       }
-      .tip-row-a {
-        margin: 0;
-        font: 400 calc(var(--cat-bar-fs, 12.5px) - 1px)/calc(var(--cat-bar-lh, 1.4) + 0.05) system-ui, sans-serif;
-        color: #5f7464; text-indent: var(--cat-bar-indent, 0px);
-        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-        overflow: hidden; white-space: pre-wrap; word-break: break-word;
-      }
+      .tip-row-a { display: none !important; }
+      /* Highlight only — never change line-clamp on peek/on (row growth ↔ pointer leave thrash). */
       .tip-row.is-on .tip-row-q, .tip-row.is-peek .tip-row-q {
-        -webkit-line-clamp: 3; color: #1c3224;
+        color: #1c3224;
       }
-      .tip-row.is-on .tip-row-a, .tip-row.is-peek .tip-row-a {
-        -webkit-line-clamp: 5; color: #3d5646;
+      :host([data-cat-bar-display="compact"]) .tip-row {
+        padding: calc(var(--cat-bar-pad, 10px) * 0.45) calc(var(--cat-bar-pad, 10px) * 0.7);
+        gap: 1px;
       }
-      :host([data-cat-bar-display="compact"]) .tip-row-a { display: none; }
-      :host([data-cat-bar-display="compact"]) .tip-row.is-on .tip-row-q,
-      :host([data-cat-bar-display="compact"]) .tip-row.is-peek .tip-row-q {
-        -webkit-line-clamp: 2;
+      :host([data-cat-bar-display="compact"]) .tip-row-turn { display: none; }
+      :host([data-cat-bar-display="compact"]) .tip-row-q {
+        -webkit-line-clamp: 1;
       }
-      :host([data-cat-bar-display="detail"]) .tip-row-q { -webkit-line-clamp: 3; }
-      :host([data-cat-bar-display="detail"]) .tip-row-a { -webkit-line-clamp: 4; }
-      :host([data-cat-bar-display="detail"]) .tip-row.is-on .tip-row-q,
-      :host([data-cat-bar-display="detail"]) .tip-row.is-peek .tip-row-q {
-        -webkit-line-clamp: 5;
+      :host([data-cat-bar-display="normal"]) .tip-row-q { -webkit-line-clamp: 2; }
+      :host([data-cat-bar-display="detail"]) .tip-row {
+        padding: calc(var(--cat-bar-pad, 10px) * 1.05) calc(var(--cat-bar-pad, 10px) + 2px);
+        gap: 5px;
       }
-      :host([data-cat-bar-display="detail"]) .tip-row.is-on .tip-row-a,
-      :host([data-cat-bar-display="detail"]) .tip-row.is-peek .tip-row-a {
-        -webkit-line-clamp: 8;
-      }
-      .tip-row .tip-acts { margin-top: 4px; }
+      :host([data-cat-bar-display="detail"]) .tip-row-q { -webkit-line-clamp: 4; }
+      .tip-row .tip-acts { margin-top: 4px; justify-content: flex-end; }
       .tip-row:hover { background: #f3f7f4; }
       .tip-row.is-on, .tip-row.is-peek {
         background: #eef6ef;
@@ -835,29 +1022,93 @@
     tip.setAttribute('role', 'status');
     tip.hidden = true;
     tip.addEventListener('pointerenter', () => {
+      railZoneHot = true;
       cancelTipHide();
     });
     tip.addEventListener('pointerleave', (e) => {
+      if (railPaintLock) return;
       if (pointerInRailOrTip(e.relatedTarget)) return;
-      hideTip(180);
+      // Pinned catalog stays up — only outside click / Esc dismisses.
+      if (catalogPinned || catalogIsOpen()) return;
+      railZoneHot = false;
+      scheduleTipHide(360);
+    });
+    tip.addEventListener('pointermove', (e) => {
+      lastPtr = { x: e.clientX, y: e.clientY };
     });
     rail.addEventListener('pointerenter', () => {
+      railZoneHot = true;
       cancelTipHide();
     });
     rail.addEventListener('pointerleave', (e) => {
+      if (railPaintLock) return;
       if (pointerInRailOrTip(e.relatedTarget)) return;
-      hideTip(280);
+      if (catalogPinned || catalogIsOpen()) return;
+      railZoneHot = false;
+      scheduleTipHide(360);
     });
+    rail.addEventListener('pointermove', (e) => {
+      lastPtr = { x: e.clientX, y: e.clientY };
+    });
+    // Click outside rail+tip dismisses a pinned catalog (hover leave must not).
+    // Use composedPath — document targets are retargeted to the host in open shadow roots,
+    // so a naive e.target check would force-close the tip on every click inside it.
+    const onPtrDown = (e) => {
+      if (!catalogPinned && !catalogIsOpen()) return;
+      const path =
+        typeof e.composedPath === 'function' ? e.composedPath() : [e.target, e.srcElement];
+      for (const n of path) {
+        if (!n) continue;
+        if (n === rail || n === tip) return;
+        if (relatedInside(rail, n) || relatedInside(tip, n)) return;
+      }
+      hideTip(0, { force: true });
+    };
+    root.addEventListener('pointerdown', onPtrDown);
+    try {
+      document.addEventListener('pointerdown', onPtrDown, true);
+    } catch {
+      /* ignore */
+    }
     const edgeGuide = document.createElement('div');
     edgeGuide.className = 'edge-guide';
     edgeGuide.setAttribute('aria-hidden', 'true');
     shell.append(panel, load, fabWrap);
     root.append(style, shell, rail, tip, edgeGuide);
     document.body.append(host);
-    ui = { host, root, fab, fabWrap, fabMenu, panel, load, rail, tip, shell, edgeGuide };
+    ui = {
+      host,
+      root,
+      fab,
+      fabWrap,
+      fabMenu,
+      panel,
+      load,
+      rail,
+      tip,
+      shell,
+      edgeGuide,
+      dismissCatalog: onPtrDown,
+    };
     applyCatalogStyle();
     syncRailTheme();
     syncFabAppearance();
+    // Host was remounted mid-preview — restore dots + pinned catalog instead of blanking both.
+    if (keepRows.length) {
+      queueMicrotask(() => {
+        if (!ui?.host?.isConnected) return;
+        paintRail(keepRows, keepActive, { silent: true });
+        if (reopenIdx >= 0) {
+          catalogPinned = true;
+          railZoneHot = true;
+          try {
+            openCatalogPeek(reopenIdx);
+          } catch {
+            /* ignore */
+          }
+        }
+      });
+    }
     return ui;
   }
 
@@ -935,6 +1186,8 @@
     railActive = -1;
     railTipIndex = -1;
     catalogCtl = null;
+    catalogPinned = false;
+    railZoneHot = false;
     stopMemoryWatch();
     if (tipHideTimer) {
       clearTimeout(tipHideTimer);
@@ -949,6 +1202,13 @@
       stopFabLayerWatch();
     } catch {
       /* ignore */
+    }
+    if (ui?.dismissCatalog) {
+      try {
+        document.removeEventListener('pointerdown', ui.dismissCatalog, true);
+      } catch {
+        /* ignore */
+      }
     }
     if (ui) {
       try {
@@ -1162,16 +1422,35 @@
     let messages = [];
     try {
       const live = typeof adapter.candidates === 'function' ? adapter.candidates() : [];
-      if (adapter.id === 'chatgpt' || adapter.id === 'dsh' || adapter.id === 'perplexity') {
+      if (
+        adapter.id === 'chatgpt' ||
+        adapter.id === 'dsh' ||
+        adapter.id === 'perplexity' ||
+        adapter.id === 'doubao' ||
+        adapter.id === 'deepseek' ||
+        adapter.id === 'yuanbao'
+      ) {
         const outline =
           adapter.id === 'chatgpt'
             ? await fetchChatgptOutline(adapter)
             : adapter.id === 'dsh'
               ? await fetchDshOutline(adapter)
-              : await fetchPerplexityOutline(adapter);
+              : adapter.id === 'doubao'
+                ? await fetchDoubaoOutline(adapter)
+                : adapter.id === 'deepseek'
+                  ? await fetchDeepseekOutline(adapter)
+                  : adapter.id === 'yuanbao'
+                    ? await fetchYuanbaoOutline(adapter)
+                    : await fetchPerplexityOutline(adapter);
         if (outline?.length) {
           messages = memoryMessagesFromCandidates(mergeOutlineWithLive(outline, live));
-        } else if (adapter.id === 'dsh' || adapter.id === 'perplexity') {
+        } else if (
+          adapter.id === 'dsh' ||
+          adapter.id === 'perplexity' ||
+          adapter.id === 'doubao' ||
+          adapter.id === 'deepseek' ||
+          adapter.id === 'yuanbao'
+        ) {
           const route = location.pathname;
           if (route !== timelineRoute) resetTimelineMemory(route);
           const seed = live[0]?.node || document.body;
@@ -1298,19 +1577,30 @@
     }
   }
 
-  function hideTip(delay = 0) {
+  function hideTip(delay = 0, opts = {}) {
+    if (delay > 0) {
+      scheduleTipHide(delay);
+      return;
+    }
     cancelTipHide();
+    // Hover leave paths must not close while pinned / still in the rail/tip zone.
+    // Explicit actions (总结/翻译/提问/Esc/点外侧) pass { force: true }.
+    if (!opts.force && (railPaintLock || railZoneHot || catalogPinned)) return;
+    railZoneHot = false;
+    catalogPinned = false;
     const tip = ui?.tip;
     if (!tip) return;
-    const go = () => {
-      tip.classList.remove('is-on', 'is-catalog');
-      tip.hidden = true;
-      tip.replaceChildren();
-      railTipIndex = -1;
-      catalogCtl = null;
-    };
-    if (delay > 0) tipHideTimer = setTimeout(go, delay);
-    else go();
+    tip.classList.remove('is-on', 'is-catalog');
+    tip.hidden = true;
+    tip.replaceChildren();
+    tip.style.top = '';
+    tip.style.bottom = '';
+    tip.style.transform = '';
+    tip.style.height = '';
+    tip.style.maxHeight = '';
+    tip.style.minHeight = '';
+    railTipIndex = -1;
+    catalogCtl = null;
   }
 
   function firstSentence(text, max = 72) {
@@ -1318,11 +1608,39 @@
       .replace(/\s+/g, ' ')
       .trim();
     if (!raw) return '';
-    const cut = raw.search(/[。！？.!?\n]/);
+    // Cut on CJK/strong terminators, or `.!?` only when they end a sentence
+    // (not mid-URL like https://github.com/…).
+    let cut = -1;
+    for (let i = 0; i < raw.length && i < max; i++) {
+      const ch = raw[i];
+      if (/[。！？\n]/.test(ch)) {
+        cut = i;
+        break;
+      }
+      if (/[.!?]/.test(ch)) {
+        const next = raw[i + 1] || '';
+        const prev = raw[i - 1] || '';
+        // Keep https://github.com/… intact; allow "end. Next"
+        if (/[.!?]/.test(ch) && (next === '' || /\s/.test(next)) && /[^\s./:]/.test(prev)) {
+          cut = i;
+          break;
+        }
+      }
+    }
     // Full first sentence keeps its terminator; ellipsis only when max-clipped.
     if (cut >= 0 && cut < max) {
       return raw.slice(0, cut + (/[。！？.!?]/.test(raw[cut]) ? 1 : 0));
     }
+    if (raw.length <= max) return raw;
+    return `${raw.slice(0, max).replace(/\s+$/, '')}…`;
+  }
+
+  /** Catalog directory title — keep the full prompt; CSS line-clamp does visual trim. */
+  function catalogQuestionTitle(text, max = 240) {
+    const raw = String(text || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!raw) return '';
     if (raw.length <= max) return raw;
     return `${raw.slice(0, max).replace(/\s+$/, '')}…`;
   }
@@ -1350,7 +1668,12 @@
   function fillCatalogRowBody(row, c, expanded) {
     if (!row || !c) return;
     const L = labels();
-    const turn = c.dims?.turn;
+    // Prefer outlineIndex (API chronology) over a stale dims.turn left after a bad merge.
+    const turn = Number.isInteger(c.outlineIndex)
+      ? c.outlineIndex + 1
+      : Number.isInteger(c.dims?.turn)
+        ? c.dims.turn
+        : null;
     let turnEl = row.querySelector('.tip-row-turn');
     if (turn != null) {
       if (!turnEl) {
@@ -1369,27 +1692,15 @@
       qEl.className = 'tip-row-q';
       row.append(qEl);
     }
-    const qRaw = stripSpeakerChrome(c.question) || L.unknownQuestion || '';
-    qEl.textContent = expanded ? clipPreview(qRaw, 160) : firstSentence(qRaw, 72);
-
-    let aEl = row.querySelector('.tip-row-a');
-    const aText = answerPreview(
-      { ...c, text: stripSpeakerChrome(c.text), question: stripSpeakerChrome(c.question) },
-      expanded ? 220 : 100,
-    );
-    if (aText) {
-      if (!aEl) {
-        aEl = document.createElement('p');
-        aEl.className = 'tip-row-a';
-        qEl.after(aEl);
-      }
-      aEl.textContent = aText;
-    } else if (aEl) {
-      aEl.remove();
-    }
-
-    // Full Q&A lives in the left tip-detail pane — no native title tooltip.
+    const qNorm =
+      adapterFor()?.id === 'doubao' ? doubaoCatalogQuestion(c.question) || c.question : c.question;
+    const qRaw = stripSpeakerChrome(qNorm) || L.unknownQuestion || '';
+    // Directory lists questions only — AI reply lives in the left tip-detail pane.
+    // Prefer full prompt + CSS line-clamp; firstSentence(96) clipped URLs at "." and titles mid-phrase.
+    qEl.textContent = catalogQuestionTitle(qRaw);
+    // No native title tooltip — browser tooltips steal hover and feel like flicker.
     row.removeAttribute('title');
+    row.querySelector('.tip-row-a')?.remove();
   }
 
   /** Bookmark + copy + common commands on the highlighted catalog row. */
@@ -1458,7 +1769,7 @@
         label: L.cmdSummarize || '总结',
         run: async () => {
           await runtimeFab('summarize');
-          hideTip();
+          hideTip(0, { force: true });
         },
       },
       translate: {
@@ -1466,7 +1777,7 @@
         label: L.cmdTranslate || '翻译',
         run: async () => {
           await runtimeFab('translate');
-          hideTip();
+          hideTip(0, { force: true });
         },
       },
       shot: {
@@ -1474,7 +1785,7 @@
         label: L.cmdScreenshot || '截图',
         run: async () => {
           await runtimeFab('screenshot');
-          hideTip();
+          hideTip(0, { force: true });
         },
       },
       ask: {
@@ -1482,7 +1793,7 @@
         label: L.cmdAsk || '提问',
         run: async () => {
           await runtimeFab('ask');
-          hideTip();
+          hideTip(0, { force: true });
         },
       },
     };
@@ -1506,7 +1817,7 @@
         acts.append(
           mk(label, async () => {
             await runtimeFab('prompt_by_id', { tplId: item.id.slice(4), label });
-            hideTip();
+            hideTip(0, { force: true });
           }, false),
         );
         return;
@@ -1593,6 +1904,8 @@
   function focusCatalogPeek(focusIndex) {
     if (!railRows.length) return;
     cancelTipHide();
+    railZoneHot = true;
+    catalogPinned = true;
     const focus = Math.max(
       0,
       Math.min(railRows.length - 1, focusIndex >= 0 ? focusIndex : railActive),
@@ -1615,6 +1928,10 @@
     const tip = box?.tip;
     if (!tip || !railRows.length) return;
     cancelTipHide();
+    // Pin immediately — tip can appear under a stationary cursor without pointerenter,
+    // and hover-leave must not blank the preview while the user is reading it.
+    railZoneHot = true;
+    catalogPinned = true;
     const L = labels();
     const focus = Math.max(
       0,
@@ -1622,10 +1939,15 @@
     );
     railTipIndex = focus;
     tip.classList.add('is-catalog');
-    // Clear inline coords so host[data-rail-pos] CSS (top/mid/bottom) can apply.
-    tip.style.top = '';
-    tip.style.bottom = '';
-    tip.style.transform = '';
+    // Pin catalog dock immediately — never inherit browse-tip top:50% + translateY(-50%).
+    tip.style.bottom = 'auto';
+    tip.style.transform = 'none';
+    tip.style.height = 'min(78vh, 640px)';
+    tip.style.maxHeight = 'min(78vh, 640px)';
+    tip.style.minHeight = 'min(78vh, 640px)';
+    if (!tip.style.top) {
+      tip.style.top = 'max(48px, calc((100vh - min(78vh, 640px)) / 2))';
+    }
 
     const head = document.createElement('div');
     head.className = 'tip-head';
@@ -1643,7 +1965,8 @@
     catalog.setAttribute('aria-label', L.pickAnswer || L.saveLatest || 'Timeline');
     bindLightScroll(catalog);
 
-    let askFocusIdx = focus;
+    // -1 so the first paintPeekFocus always applies row classes (same-idx short-circuit).
+    let askFocusIdx = -1;
     const ask = document.createElement('div');
     ask.className = 'tip-ask';
     const askInput = document.createElement('input');
@@ -1670,7 +1993,7 @@
               ? L.askQuoteSent || '已送到侧栏'
               : L.askQuoteDraft || '已引用到侧栏输入框',
         );
-        if (out.panelOpened !== false) hideTip();
+        if (out.panelOpened !== false) hideTip(0, { force: true });
       } catch (err) {
         toast(L[err.message] || L.failed || 'Failed');
       } finally {
@@ -1691,7 +2014,7 @@
       }
       if (e.key === 'Escape') {
         e.preventDefault();
-        hideTip();
+        hideTip(0, { force: true });
       }
     });
     askInput.addEventListener('click', (e) => e.stopPropagation());
@@ -1700,25 +2023,83 @@
     const detail = document.createElement('div');
     detail.className = 'tip-detail';
     detail.setAttribute('role', 'article');
-    detail.setAttribute('aria-label', L.pickAnswer || '问答预览');
+    detail.setAttribute('aria-label', L.pickAnswer || 'AI 回复');
     bindLightScroll(detail);
 
     const paintDetail = (idx) => {
+      // Hydrate before paint — Doubao attachment rows often lack outline answer text.
+      softHydrateRailAnswer(idx);
       const c = railRows[idx];
+      if (!c) {
+        detail.replaceChildren();
+        return;
+      }
+      // Soft-fill thinking from live DOM when harvest skipped it.
+      if (!String(c.thinking || '').trim()) {
+        const thinkLive = harvestThinkingText(c);
+        if (thinkLive) {
+          c.thinking = thinkLive;
+          railRows[idx] = c;
+        }
+      }
+      const qNorm =
+        adapterFor()?.id === 'doubao' ? doubaoCatalogQuestion(c.question) || c.question : c.question;
+      const qBody = stripSpeakerChrome(String(qNorm || '').replace(/\r\n/g, '\n'));
+      const aRaw = doubaoSanitizeAnswer(c.text || '');
+      const aBody = stripSpeakerChrome(String(aRaw || '').replace(/\r\n/g, '\n'));
+      const thinkBody = stripSpeakerChrome(String(c.thinking || '').replace(/\r\n/g, '\n')).trim();
+      const hasAnswer = Boolean(aBody && aBody !== qBody && normBlob(aBody) !== normBlob(qBody));
+      const hasThink = Boolean(thinkBody && normBlob(thinkBody).length >= 2);
+      const sig = `${idx}|${hasAnswer ? 1 : 0}|${aBody.length}|${normBlob(aBody).slice(0, 48)}|t${thinkBody.length}`;
+      // Avoid left-pane flicker when soft-hydrate finds nothing new.
+      if (detail.dataset.paintSig === sig && detail.childElementCount) {
+        // Soft path still needs answer acts (收藏/复制/…) under the reply.
+        if (!detail.querySelector('.tip-acts')) mountCatalogRowActs(detail, c);
+        return;
+      }
+      detail.dataset.paintSig = sig;
       detail.replaceChildren();
-      if (!c) return;
-      const qBody = stripSpeakerChrome(String(c.question || '').replace(/\r\n/g, '\n'));
-      const aBody = stripSpeakerChrome(String(c.text || '').replace(/\r\n/g, '\n'));
-      const you = L.youSaid || 'You';
-      const ai = fill(L.aiSaid || '{name}', { name: agentDisplayName() });
-      const q = document.createElement('p');
-      q.className = 'tip-detail-q';
-      q.textContent = qBody ? `${you}\n${qBody}` : you + '\n' + (L.unknownQuestion || '…');
-      detail.append(q);
-      if (aBody && aBody !== qBody) {
-        const a = document.createElement('p');
-        a.className = 'tip-detail-a';
-        a.textContent = `${ai}\n${aBody}`;
+      // Left pane = AI reply (Markdown); right directory lists questions only.
+      const label = document.createElement('p');
+      label.className = 'tip-detail-q';
+      label.textContent = fill(L.aiSaid || '{name}', { name: agentDisplayName() });
+      detail.append(label);
+      const render =
+        globalThis.LookonMdLite && typeof globalThis.LookonMdLite.renderMarkdownLite === 'function'
+          ? globalThis.LookonMdLite.renderMarkdownLite
+          : null;
+      if (hasThink) {
+        const fold = document.createElement('details');
+        fold.className = 'tip-think';
+        // Stay collapsed by default — expand only when the reader asks.
+        fold.open = false;
+        const sum = document.createElement('summary');
+        const headLine = thinkBody
+          .split(/\n+/)
+          .map((s) => s.trim())
+          .find(Boolean);
+        // Prefer DSH process title「已完成，用时 47秒」when present.
+        sum.textContent =
+          headLine && /已完成|用时|Completed|finished|took\s+\d/i.test(headLine)
+            ? headLine.slice(0, 48)
+            : L.thinkingFold || '思考过程';
+        const body = document.createElement('div');
+        body.className = 'tip-think-body md-lite';
+        // Drop the header line from the body when it already labels the fold.
+        let thinkRender = thinkBody;
+        if (headLine && sum.textContent === headLine.slice(0, 48)) {
+          thinkRender = thinkBody.slice(headLine.length).replace(/^\n+/, '');
+        }
+        if (render) body.innerHTML = render(thinkRender || thinkBody);
+        else body.textContent = thinkRender || thinkBody;
+        fold.append(sum, body);
+        detail.append(fold);
+      }
+      if (hasAnswer) {
+        const a = document.createElement('div');
+        a.className = 'tip-detail-a md-lite';
+        if (render) a.innerHTML = render(aBody);
+        else a.textContent = aBody;
         detail.append(a);
       } else {
         const empty = document.createElement('p');
@@ -1729,32 +2110,32 @@
           : L.noAnswer || '暂无回答正文';
         detail.append(empty);
       }
+      // Function pills live under the AI answer (not the right-hand question row).
+      mountCatalogRowActs(detail, c);
     };
 
-    const paintPeekFocus = (idx) => {
+    const paintPeekFocus = (idx, _opts = {}) => {
+      const same = askFocusIdx === idx;
       askFocusIdx = idx;
       railTipIndex = idx;
       // Soft-fill answer from whatever is currently mounted (no scroll on hover).
       softHydrateRailAnswer(idx);
-      catalog.querySelectorAll('.tip-row').forEach((el) => {
-        const i = Number(el.dataset.railI);
-        const on = i === railActive;
-        const peek = i === idx && i !== railActive;
-        el.classList.toggle('is-on', on);
-        el.classList.toggle('is-peek', peek);
-        el.setAttribute('aria-selected', on || peek ? 'true' : 'false');
-        fillCatalogRowBody(el, railRows[i], on || peek);
-      });
-      clearCatalogRowActs(catalog);
-      const row = catalog.querySelector(`.tip-row[data-rail-i="${idx}"]`);
-      const c = railRows[idx];
-      if (row && c) mountCatalogRowActs(row, c);
-      paintDetail(idx);
-      try {
-        row?.scrollIntoView({ block: 'nearest' });
-      } catch {
-        /* ignore */
+      if (!same) {
+        catalog.querySelectorAll('.tip-row').forEach((el) => {
+          const i = Number(el.dataset.railI);
+          const on = i === railActive;
+          const peek = i === idx && i !== railActive;
+          el.classList.toggle('is-on', on);
+          el.classList.toggle('is-peek', peek);
+          el.setAttribute('aria-selected', on || peek ? 'true' : 'false');
+          // Do not rewrite row text / expand clamp on peek — row growth ↔ pointer thrash.
+        });
+        // Acts moved to tip-detail; clear any leftover row pills from older builds.
+        clearCatalogRowActs(catalog);
       }
+      // paintDetail is paintSig-guarded — cheap when answer text unchanged.
+      paintDetail(idx);
+      // Never scrollIntoView on hover — it scrolls ancestors and makes the panel jump.
     };
 
     let focusBtn = null;
@@ -1770,7 +2151,7 @@
       row.addEventListener('pointerenter', () => {
         cancelTipHide();
         setRailClasses(railActive, i);
-        paintPeekFocus(i);
+        paintPeekFocus(i, { soft: true });
       });
       const jump = (e) => {
         if (e.target.closest('button, input, textarea, .tip-ask')) return;
@@ -1791,18 +2172,38 @@
     const side = document.createElement('div');
     side.className = 'tip-side';
     side.append(head, catalog, ask);
+    // Left = AI reply (+ tip-acts); right = question directory.
     tip.replaceChildren(detail, side);
     catalogCtl = {
       paintFocus: paintPeekFocus,
       rowCount: railRows.length,
       kicker,
     };
-    paintPeekFocus(focus);
+    paintPeekFocus(focus, { soft: false });
     tip.hidden = false;
+    // Sync is-on so pointer-events work before the first move (rAF-only left a dead gap).
+    tip.classList.add('is-on');
+    // Lock pixel geometry after layout — freeze top/height so hover never reflows the shell.
     requestAnimationFrame(() => {
-      tip.classList.add('is-on');
       try {
-        focusBtn?.scrollIntoView({ block: 'nearest' });
+        const r = tip.getBoundingClientRect();
+        if (r.height > 0) {
+          tip.style.top = `${Math.round(r.top)}px`;
+          tip.style.bottom = 'auto';
+          tip.style.transform = 'none';
+          tip.style.height = `${Math.round(r.height)}px`;
+          tip.style.maxHeight = `${Math.round(r.height)}px`;
+          tip.style.minHeight = `${Math.round(r.height)}px`;
+        }
+        // Scroll catalog list only (not the page / tip shell).
+        const catalogEl = tip.querySelector('.tip-catalog');
+        if (focusBtn && catalogEl && catalogEl.contains(focusBtn)) {
+          const cRect = catalogEl.getBoundingClientRect();
+          const bRect = focusBtn.getBoundingClientRect();
+          if (bRect.top < cRect.top || bRect.bottom > cRect.bottom) {
+            catalogEl.scrollTop += bRect.top - cRect.top - cRect.height * 0.2;
+          }
+        }
       } catch {
         /* ignore */
       }
@@ -1870,9 +2271,101 @@
     });
   }
 
+  /** Drop Doubao search-meta JSON (`multi_reference` etc.) from catalog MD preview. */
+  function doubaoSanitizeAnswer(text) {
+    const raw = String(text || '');
+    if (!raw) return '';
+    try {
+      const fn = adapterFor()?.sanitizeAnswer;
+      if (typeof fn === 'function') {
+        const out = fn(raw);
+        if (out != null) return String(out);
+      }
+    } catch {
+      /* ignore */
+    }
+    const s = raw.trim();
+    if (
+      s[0] === '{' &&
+      (/"multi_reference"\s*:/.test(s) ||
+        /"search_references"\s*:/.test(s) ||
+        /"search_queries"\s*:/.test(s))
+    ) {
+      return '';
+    }
+    return raw;
+  }
+
+  /** Pull think/reasoning text for catalog tip fold (DeepSeek / DSH / generic). */
+  function harvestThinkingText(c) {
+    if (!c) return '';
+    const existing = String(c.thinking || '').trim();
+    if (existing.length >= 2) return existing.slice(0, 12000);
+    const adapter = adapterFor();
+    try {
+      if (adapter?.id === 'deepseek') {
+        const node = c.node?.isConnected
+          ? c.node
+          : c.question
+            ? deepseekFindMountedTurn(c.question)?.node
+            : null;
+        const fn = globalThis.LookonSavedAdapters?.deepseek?.thinkingFromNode;
+        if (typeof fn === 'function' && node) {
+          const t = String(fn(node) || '').trim();
+          if (t.length >= 2) return t.slice(0, 12000);
+        }
+        const think =
+          node?.querySelector?.(
+            '.ds-think-content, .ds-think, [class*="think-content"], details[class*="think"]',
+          ) || null;
+        if (think) {
+          const t = String(think.innerText || think.textContent || '')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim();
+          if (t.length >= 2) return t.slice(0, 12000);
+        }
+      }
+      if (adapter?.id === 'dsh') {
+        const turn =
+          Number.isFinite(c.turnIndex) ? c.turnIndex : Number.isFinite(c.outlineIndex) ? c.outlineIndex : NaN;
+        const node = c.node?.isConnected ? c.node : null;
+        const scope =
+          document.querySelector('[data-chat-flow], [data-slot="conversation.chat.flow"], main') ||
+          document;
+        // Prefer adapter helper — harvests process body + reasoning trail.
+        const near = globalThis.LookonSavedAdapters?.dsh?.thinkingNear;
+        if (typeof near === 'function') {
+          const t = String(near(scope, turn, node) || '').trim();
+          if (t.length >= 2) return t.slice(0, 24000);
+        }
+        if (node) {
+          let cur = node.previousElementSibling;
+          for (let hop = 0; cur && hop < 10; hop++, cur = cur.previousElementSibling) {
+            if (!cur.hasAttribute?.('data-chat-group-key') && !cur.hasAttribute?.('data-turn-process')) {
+              const kind = String(cur.getAttribute?.('data-chat-flow-kind') || '');
+              if (kind === 'user' || kind === 'steering') break;
+              continue;
+            }
+            const header = cur.querySelector?.('[data-process-activity]') || cur;
+            const body =
+              cur.querySelector?.('[data-step-process-body], [data-step-process-content]') || null;
+            const chunks = [
+              String(header?.innerText || header?.textContent || '').trim(),
+              String(body?.innerText || body?.textContent || '').trim(),
+            ].filter((t) => t.length >= 2);
+            if (chunks.length) return chunks.join('\n\n').slice(0, 24000);
+          }
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    return '';
+  }
+
   function answerMissing(c) {
     const q = normBlob(c?.question);
-    const t = normBlob(c?.text);
+    const t = normBlob(doubaoSanitizeAnswer(c?.text));
     // Real answer text wins — pending must not hide an already-harvested body.
     if (t && t !== q) return false;
     return !t || t === q;
@@ -1895,16 +2388,32 @@
 
   function patchRailAnswer(idx, live) {
     if (idx < 0 || idx >= railRows.length || !live) return false;
-    const text = String(live.text || live.answer || '').trim();
-    const q = normBlob(live.question || railRows[idx].question);
-    if (!text || normBlob(text) === q) return false;
     const prev = railRows[idx];
+    const question = preferCatalogQuestion(live.question, prev.question);
+    const q = normBlob(question);
+    const incoming = doubaoSanitizeAnswer(String(live.text || live.answer || '').trim());
+    const keep = doubaoSanitizeAnswer(String(prev.text || '').trim());
+    // Allow answer fill, or question-only fix when outline has a clearer prompt.
+    const text =
+      incoming && normBlob(incoming) !== q
+        ? incoming
+        : keep && normBlob(keep) !== q
+          ? keep
+          : '';
+    const qChanged = q && q !== normBlob(prev.question);
+    const nextThink =
+      String(live.thinking || '').trim() || String(prev.thinking || '').trim() || '';
+    const thinkChanged =
+      nextThink && normBlob(nextThink) !== normBlob(String(prev.thinking || ''));
+    if ((!text || normBlob(text) === q) && !qChanged && !thinkChanged) return false;
+    if (!text && !qChanged && !thinkChanged) return false;
     const next = {
       ...prev,
       ...live,
-      question: prev.question || live.question,
-      text,
-      pending: undefined,
+      question: question || prev.question,
+      text: text || prev.text || '',
+      thinking: nextThink || undefined,
+      pending: text ? undefined : live.pending ?? prev.pending,
       node: live.node?.isConnected ? live.node : prev.node,
       questionNode: live.questionNode?.isConnected ? live.questionNode : prev.questionNode,
       key: prev.key || candidateKey(prev),
@@ -1914,14 +2423,49 @@
       (c) => (c.key || candidateKey(c)) === (next.key || candidateKey(next)),
     );
     if (tIdx >= 0) timelineAccum[tIdx] = { ...timelineAccum[tIdx], ...next };
-    rememberOutlineAnswer(next.question, text);
+    if (text) rememberOutlineAnswer(next.question, text);
     return true;
   }
 
-  /** Fill answer from currently mounted DOM — no scrolling. */
+  /** Fill answer (and fix weak questions) from outline / mounted DOM — no scrolling. */
   function softHydrateRailAnswer(idx) {
     const c = railRows[idx];
-    if (!c || !answerMissing(c)) return false;
+    if (!c) return false;
+    // Outline / API may already have the full Q+A even when DOM is virtualized away.
+    const fromOutline = (outlineCache.prompts || []).find(
+      (p) =>
+        p &&
+        (questionMatches(p.question, c.question) ||
+          questionMatches(doubaoCatalogQuestion(p.question), doubaoCatalogQuestion(c.question)) ||
+          (c.messageId && p.messageId && c.messageId === p.messageId) ||
+          (Number.isInteger(c.outlineIndex) && c.outlineIndex === p.outlineIndex)),
+    );
+    if (fromOutline) {
+      const nextQ = preferCatalogQuestion(fromOutline.question, c.question);
+      const nextA = String(fromOutline.answer || '').trim();
+      const nextThink = String(fromOutline.thinking || '').trim();
+      const needQ = nextQ && normBlob(nextQ) !== normBlob(c.question);
+      const needA = answerMissing(c) && nextA;
+      const needThink = nextThink && !String(c.thinking || '').trim();
+      if (needQ || needA || needThink) {
+        if (
+          patchRailAnswer(idx, {
+            ...c,
+            question: nextQ || c.question,
+            text: nextA || c.text,
+            thinking: nextThink || c.thinking,
+            pending: nextA ? undefined : c.pending,
+            messageId: fromOutline.messageId || c.messageId,
+            outlineIndex: Number.isInteger(fromOutline.outlineIndex)
+              ? fromOutline.outlineIndex
+              : c.outlineIndex,
+          })
+        ) {
+          return true;
+        }
+      }
+    }
+    if (!answerMissing(c)) return false;
     if (adapterFor()?.id === 'perplexity') {
       // Visible turn: scrape answer from the matching workflow entry first.
       const fromEntry = perplexityHarvestEntryAnswer(c.question);
@@ -1929,7 +2473,34 @@
       const fromVisible = perplexityHarvestVisibleAnswer(c.question, idx);
       if (fromVisible && patchRailAnswer(idx, fromVisible)) return true;
     }
-    const live = resolveLiveCandidate(c);
+    if (adapterFor()?.id === 'doubao') {
+      const q = doubaoCatalogQuestion(c.question) || c.question;
+      const mounted = doubaoFindMountedTurn(q);
+      if (mounted && !answerMissing(mounted)) {
+        // Prefer live human prompt over `[附件]…` catalog stub.
+        const nextQ = preferCatalogQuestion(mounted.question, q);
+        if (patchRailAnswer(idx, { ...mounted, question: nextQ })) return true;
+      }
+    }
+    if (adapterFor()?.id === 'deepseek' && c.question) {
+      const mounted = deepseekFindMountedTurn(c.question);
+      if (mounted) {
+        const nextQ = preferCatalogQuestion(mounted.question, c.question);
+        if (
+          patchRailAnswer(idx, {
+            ...mounted,
+            question: nextQ,
+            text: answerMissing(c) ? mounted.text : c.text || mounted.text,
+          })
+        ) {
+          return true;
+        }
+      }
+    }
+    const live = resolveLiveCandidate({
+      ...c,
+      question: doubaoCatalogQuestion(c.question) || c.question,
+    });
     if (live && !answerMissing(live) && patchRailAnswer(idx, live)) return true;
     const all = adapterFor()?.candidates?.() || [];
     const hit = all.find(
@@ -1937,21 +2508,14 @@
         x &&
         !answerMissing(x) &&
         (questionMatches(x.question, c.question) ||
-          (c.messageId && x.messageId && c.messageId === x.messageId)),
+          questionMatches(x.question, doubaoCatalogQuestion(c.question)) ||
+          (c.messageId && x.messageId && c.messageId === x.messageId) ||
+          (Number.isInteger(c.outlineIndex) &&
+            Number.isInteger(x.outlineIndex) &&
+            c.outlineIndex === x.outlineIndex) ||
+          (Number.isInteger(c.order) && Number.isInteger(x.order) && c.order === x.order)),
     );
     if (hit && patchRailAnswer(idx, hit)) return true;
-    // Outline / API / export may already have the reply even when DOM is virtualized away.
-    const fromOutline = (outlineCache.prompts || []).find(
-      (p) =>
-        p &&
-        String(p.answer || '').trim() &&
-        (questionMatches(p.question, c.question) ||
-          (c.messageId && p.messageId && c.messageId === p.messageId) ||
-          (Number.isInteger(c.outlineIndex) && c.outlineIndex === p.outlineIndex)),
-    );
-    if (fromOutline?.answer) {
-      return patchRailAnswer(idx, { ...c, text: fromOutline.answer, pending: undefined });
-    }
     // Last resort: single mounted answer — attach to this row when it is the active/latest turn
     // or the on-screen question matches (pairing often mislabels sidebar chips).
     if (adapterFor()?.id === 'perplexity') {
@@ -1999,99 +2563,189 @@
     });
   }
 
+  /**
+   * Identity for in-place rail updates. Prefer stable ids / outlineIndex so soft-hydrate
+   * question upgrades (`[附件]` → real prompt) do not rebuild dots mid-hover.
+   */
+  function railRowsSignature(rows) {
+    return (rows || [])
+      .map((c) => {
+        const mid = String(c?.messageId || '').trim();
+        if (mid.length >= 6) return `id:${mid}`;
+        if (Number.isInteger(c?.outlineIndex) && c.outlineIndex >= 0) return `ol:${c.outlineIndex}`;
+        if (Number.isFinite(c?.turnIndex) && c.turnIndex >= 0) return `ti:${c.turnIndex}`;
+        if (Number.isInteger(c?.order) && c.order >= 0) return `or:${c.order}`;
+        return candidateKey(c);
+      })
+      .join('|');
+  }
+
   function paintRail(rows, activeIndex = -1, opts = {}) {
     const box = ensureUi();
     if (!box?.rail) return;
     const silent = !!opts.silent;
     const next = Array.isArray(rows) ? rows : [];
     // Silent empty harvest: keep last good rail (virtualized windows flicker empty).
+    // Also keep rail+tip while the user is reading a pinned catalog preview.
     if (!next.length) {
-      if (silent && railRows.length > 0 && box.rail && !box.rail.hidden) return;
+      if (silent && railRows.length > 0) return;
+      if ((catalogPinned || catalogIsOpen() || railZoneHot) && railRows.length > 0) return;
       syncRailTheme();
       railRows = [];
       railActive = -1;
       box.rail.replaceChildren();
       box.rail.hidden = true;
-      hideTip();
+      railZoneHot = false;
+      catalogPinned = false;
+      hideTip(0, { force: true });
       return;
     }
     const tipWasOpen = catalogIsOpen();
     const prevTip = railTipIndex;
     const prevCount = catalogCtl?.rowCount ?? -1;
+    const prevSig = railRowsSignature(railRows);
+    const nextSig = railRowsSignature(next);
     syncRailTheme();
     railRows = next;
     railActive = activeIndex >= 0 ? activeIndex : railRows.length ? railRows.length - 1 : -1;
     const rail = box.rail;
-    rail.replaceChildren();
     rail.hidden = false;
     rail.setAttribute('aria-label', labels().saveLatest || labels().pickAnswer || 'Timeline');
-    railRows.forEach((c, i) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'rail-dot' + (i === railActive ? ' is-on' : '');
-      btn.dataset.railI = String(i);
-      btn.setAttribute('aria-label', (c.question || labels().unknownQuestion || `Turn ${i + 1}`).slice(0, 80));
-      btn.innerHTML = '<i aria-hidden="true"></i>';
-      let readyTimer = 0;
-      btn.addEventListener('pointerenter', () => {
-        // Peek pill now; linger opens catalog list (no separate article-only float).
-        cancelTipHide();
-        setRailClasses(railActive, i);
-        clearTimeout(readyTimer);
-        readyTimer = setTimeout(() => {
+
+    // Same turn keys: update classes in place — bootRail used to replaceChildren every
+    // ~1s and that pointerleave(null) flicker-hid the catalog / blanked the rail.
+    const dots = rail.querySelectorAll?.('.rail-dot');
+    const sameStructure =
+      prevSig === nextSig && dots && dots.length === railRows.length && railRows.length > 0;
+    if (sameStructure) {
+      cancelTipHide();
+      dots.forEach((btn, i) => {
+        const c = railRows[i];
+        // Preserve peek/ready hover classes — only sync is-on from railActive.
+        btn.classList.toggle('is-on', i === railActive);
+        btn.dataset.railI = String(i);
+        btn.setAttribute(
+          'aria-label',
+          (c?.question || labels().unknownQuestion || `Turn ${i + 1}`).slice(0, 80),
+        );
+      });
+      if (tipWasOpen && railRows.length && catalogCtl) {
+        catalogCtl.rowCount = railRows.length;
+        if (catalogCtl.kicker) {
+          try {
+            catalogCtl.kicker.textContent = fill(
+              labels().timelineCount || labels().pickAnswer || '{n}',
+              { n: railRows.length },
+            );
+          } catch {
+            /* ignore */
+          }
+        }
+        // Do NOT focusCatalogPeek here — remounting tip-acts every boot tick flickers preview.
+        // Soft-fill left detail if hydrate found answer text; paintDetail is paintSig-guarded.
+        const tipIdx = Math.max(
+          0,
+          Math.min(railRows.length - 1, prevTip >= 0 ? prevTip : railTipIndex),
+        );
+        softHydrateRailAnswer(tipIdx);
+        const detail = box.tip?.querySelector?.('.tip-detail');
+        if (detail && typeof catalogCtl.paintFocus === 'function') {
+          try {
+            catalogCtl.paintFocus(tipIdx, { soft: true });
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+      return;
+    }
+
+    railPaintLock = true;
+    cancelTipHide();
+    try {
+      rail.replaceChildren();
+      railRows.forEach((c, i) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'rail-dot' + (i === railActive ? ' is-on' : '');
+        btn.dataset.railI = String(i);
+        btn.setAttribute(
+          'aria-label',
+          (c.question || labels().unknownQuestion || `Turn ${i + 1}`).slice(0, 80),
+        );
+        btn.innerHTML = '<i aria-hidden="true"></i>';
+        let readyTimer = 0;
+        btn.addEventListener('pointerenter', (e) => {
+          lastPtr = { x: e.clientX, y: e.clientY };
+          railZoneHot = true;
+          // Peek pill now; linger opens catalog list (no separate article-only float).
+          cancelTipHide();
+          setRailClasses(railActive, i);
+          clearTimeout(readyTimer);
+          readyTimer = setTimeout(() => {
+            setRailClasses(railActive, -1, i);
+            showCatalogPeek(i);
+          }, 320);
+        });
+        btn.addEventListener('pointerleave', (e) => {
+          clearTimeout(readyTimer);
+          if (railPaintLock) return;
+          // Shared rail+tip hover zone — leaving one dot for another must not hide.
+          if (pointerInRailOrTip(e.relatedTarget)) return;
+          if (catalogPinned || catalogIsOpen()) return;
+          setRailClasses(railActive);
+          scheduleTipHide(360);
+        });
+        btn.addEventListener('focus', () => {
+          railZoneHot = true;
+          cancelTipHide();
           setRailClasses(railActive, -1, i);
           showCatalogPeek(i);
-        }, 380);
+        });
+        btn.addEventListener('blur', (e) => {
+          if (railPaintLock) return;
+          if (pointerInRailOrTip(e.relatedTarget)) return;
+          if (catalogPinned || catalogIsOpen()) return;
+          setRailClasses(railActive);
+          scheduleTipHide(360);
+        });
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          clearTimeout(readyTimer);
+          activateRailIndex(i, { jump: true });
+        });
+        rail.append(btn);
       });
-      btn.addEventListener('pointerleave', (e) => {
-        clearTimeout(readyTimer);
-        // Shared rail+tip hover zone — leaving one dot for another must not hide.
-        if (pointerInRailOrTip(e.relatedTarget)) return;
-        setRailClasses(railActive);
-        hideTip(280);
-      });
-      btn.addEventListener('focus', () => {
-        cancelTipHide();
-        setRailClasses(railActive, -1, i);
-        showCatalogPeek(i);
-      });
-      btn.addEventListener('blur', (e) => {
-        if (pointerInRailOrTip(e.relatedTarget)) return;
-        setRailClasses(railActive);
-        hideTip(180);
-      });
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        clearTimeout(readyTimer);
-        activateRailIndex(i, { jump: true });
-      });
-      rail.append(btn);
-    });
-    // Keep newest near visual center when many turns.
-    if (railActive >= 0) {
-      const on = rail.querySelector(`[data-rail-i="${railActive}"]`);
-      try {
-        on?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      } catch {
-        /* ignore */
-      }
-    }
-    // Soft refresh: never hideTip mid-hover; rebuild or refocus catalog if it was open.
-    if (tipWasOpen && railRows.length) {
-      const idx = Math.max(0, Math.min(railRows.length - 1, prevTip >= 0 ? prevTip : railActive));
-      if (prevCount !== railRows.length) openCatalogPeek(idx);
-      else focusCatalogPeek(idx);
-      if (catalogCtl) catalogCtl.rowCount = railRows.length;
-      if (catalogCtl?.kicker) {
+      // Keep newest near visual center when many turns.
+      if (railActive >= 0) {
+        const on = rail.querySelector(`[data-rail-i="${railActive}"]`);
         try {
-          catalogCtl.kicker.textContent = fill(
-            labels().timelineCount || labels().pickAnswer || '{n}',
-            { n: railRows.length },
-          );
+          on?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         } catch {
           /* ignore */
         }
       }
+      // Soft refresh: never hideTip mid-hover; rebuild or refocus catalog if it was open.
+      if (tipWasOpen && railRows.length) {
+        const idx = Math.max(0, Math.min(railRows.length - 1, prevTip >= 0 ? prevTip : railActive));
+        if (prevCount !== railRows.length) openCatalogPeek(idx);
+        else focusCatalogPeek(idx);
+        if (catalogCtl) catalogCtl.rowCount = railRows.length;
+        if (catalogCtl?.kicker) {
+          try {
+            catalogCtl.kicker.textContent = fill(
+              labels().timelineCount || labels().pickAnswer || '{n}',
+              { n: railRows.length },
+            );
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+    } finally {
+      queueMicrotask(() => {
+        railPaintLock = false;
+      });
     }
   }
 
@@ -2130,30 +2784,47 @@
     }, 2800);
   }
 
-  /** Kimi stores the assistant bubble as candidate.node — user prompt is the previous sibling. */
+  /** User prompt is the previous sibling of the assistant bubble (Kimi / DeepSeek / …). */
   function previousUserTurn(node) {
     if (!node) return null;
+    const USER =
+      '.chat-content-item-user, .segment-user, .ds-message[data-role="user"], .ds-message.ds-message--user, .lookon-ds-user, .cr-self-message, .cr-user-content, .cb-user-message, .lookon-wb-user, .agent-chat__list__item--human, .agent-chat__list__item--user, .lookon-yb-user, [data-role="user"]';
+    const ASSIST =
+      '.chat-content-item-assistant, .segment-assistant, .ds-message[data-role="assistant"], .ds-message.ds-message--assistant, .lookon-ds-assistant, .cr-assistant-message, .cr-markdown, .cb-assistant-message, .lookon-wb-assistant, .agent-chat__list__item--ai, .lookon-yb-assistant, [data-role="assistant"]';
+    const ROW = `${USER}, ${ASSIST}, .chat-content-item, .segment, .ds-message, .cr-text-block, .agent-chat__list__item, [data-virtual-list-item-key]`;
     try {
       // Already on / inside the user prompt — do not walk to an earlier turn.
-      if (node.matches?.('.chat-content-item-user, .segment-user')) return node;
-      const nestedUser = node.closest?.('.chat-content-item-user, .segment-user');
-      if (
-        nestedUser &&
-        !node.matches?.('.chat-content-item-assistant, .segment-assistant') &&
-        !node.closest?.('.chat-content-item-assistant, .segment-assistant')
-      ) {
+      if (node.matches?.(USER)) return node;
+      const nestedUser = node.closest?.(USER);
+      if (nestedUser && !node.matches?.(ASSIST) && !node.closest?.(ASSIST)) {
         return nestedUser;
       }
-      const assist =
-        (node.matches?.('.chat-content-item-assistant, .segment-assistant') && node) ||
-        node.closest?.('.chat-content-item-assistant, .segment-assistant');
-      const start =
-        assist || node.closest?.('.chat-content-item, .segment') || node;
+      const assist = (node.matches?.(ASSIST) && node) || node.closest?.(ASSIST);
+      let start =
+        assist ||
+        node.closest?.('[data-virtual-list-item-key]') ||
+        node.closest?.(ROW) ||
+        node;
+      // DeepSeek virtual row wraps .ds-message — climb to the list item for sibling walk.
+      const vl = start.closest?.('[data-virtual-list-item-key]');
+      if (vl) start = vl;
       let prev = start.previousElementSibling;
-      for (let i = 0; prev && i < 8; i++, prev = prev.previousElementSibling) {
-        if (prev.matches?.('.chat-content-item-user, .segment-user')) return prev;
-        const inner = prev.querySelector?.('.chat-content-item-user, .segment-user');
+      for (let i = 0; prev && i < 10; i++, prev = prev.previousElementSibling) {
+        if (prev.matches?.(USER)) return prev;
+        const inner = prev.querySelector?.(USER);
         if (inner) return inner;
+        // Live DeepSeek: no data-role — user row is .ds-message without assistant markdown.
+        const ds = prev.matches?.('.ds-message')
+          ? prev
+          : prev.querySelector?.('.ds-message');
+        if (
+          ds &&
+          !ds.querySelector?.(
+            '.ds-assistant-message-main-content, .ds-markdown, .ds-think-content',
+          )
+        ) {
+          return ds;
+        }
       }
     } catch {
       /* ignore */
@@ -2174,6 +2845,10 @@
             // User prompt first — jump target is the question, not the answer.
             '[data-user-message-bubble]',
             '[data-message-author-role="user"]',
+            '[data-message-role="user"]',
+            '[data-role="user"]',
+            '[data-testid="send_message"]',
+            '[data-testid="union_message"]',
             '[data-chatgpt-search-unit-key$=":user"]',
             '[data-content-search-unit-key$=":user"]',
             '[data-thread-user-message-navigation-content]',
@@ -2188,8 +2863,12 @@
             '.group\\/conversation-turn',
             '.chat-content-item-user',
             '.segment-user',
+            '.ds-message[data-role="user"]',
+            '.lookon-ds-user',
+            '.ds-message',
             '.chat-content-item-assistant',
             '.chat-content-item',
+            '[data-virtual-list-item-key]',
           ].join(','),
         ) || node
       );
@@ -2222,6 +2901,15 @@
     const adapter = adapterFor();
     const list = adapter?.candidates?.() || [];
     const qNeedle = normBlob(c.question);
+    const ids = [c.messageId, c.answerMessageId, c.answerId]
+      .map((x) => String(x || '').trim())
+      .filter((x) => x.length >= 6);
+    if (ids.length) {
+      const byId = list.find(
+        (x) => x.node?.isConnected && x.messageId && ids.includes(String(x.messageId)),
+      );
+      if (byId && (!qNeedle || questionMatches(byId.question, qNeedle) || !byId.question)) return byId;
+    }
     if (qNeedle.length >= 2) {
       const hits = list.filter((x) => questionMatches(x.question, qNeedle) && x.node?.isConnected);
       if (hits.length === 1) return hits[0];
@@ -2232,15 +2920,29 @@
           const byTurn = hits.find((x) => x.turnIndex === c.turnIndex);
           if (byTurn) return byTurn;
         }
+        if (Number.isInteger(c.outlineIndex)) {
+          const byOl = hits.find((x) => x.outlineIndex === c.outlineIndex);
+          if (byOl) return byOl;
+        }
         if (Number.isInteger(c.order)) {
           const byOrder = hits.find((x) => x.order === c.order);
           if (byOrder) return byOrder;
         }
       }
-    }
-    if (c.messageId) {
-      const byId = list.find((x) => x.messageId && x.messageId === c.messageId && x.node?.isConnected);
-      if (byId && (!qNeedle || questionMatches(byId.question, qNeedle) || !byId.question)) return byId;
+      // Looser: leading sentence / prefix (API outline text often trims differently).
+      if (!hits.length && qNeedle.length >= 8) {
+        const lead = qNeedle.slice(0, Math.min(28, qNeedle.length));
+        const soft = list.find((x) => {
+          if (!x.node?.isConnected) return false;
+          const lq = normBlob(x.question);
+          if (!lq) return false;
+          if (lq.includes(lead)) return true;
+          // Catalog may hold the full prompt while live harvest only saw a suffix.
+          const liveLead = lq.slice(0, Math.min(28, lq.length));
+          return liveLead.length >= 8 && qNeedle.includes(liveLead);
+        });
+        if (soft) return soft;
+      }
     }
     if (c.node?.isConnected) return c;
     return null;
@@ -2383,7 +3085,9 @@
 
   // Prefer stable ids; bare question text collapses repeats ("继续" / "你看看").
   function candidateKey(c) {
-    if (c?.messageId && String(c.messageId).length >= 8) return `id:${c.messageId}`;
+    const mid = String(c?.messageId || '').trim();
+    // DeepSeek virtual keys are short (`ds-vl-1`); still stable within a session.
+    if (mid.length >= 6) return `id:${mid}`;
     // Outline index before turnIndex — API order is the full catalog when DOM is partial.
     if (Number.isInteger(c?.outlineIndex) && c.outlineIndex >= 0) {
       return `ol:${c.outlineIndex}:${normBlob(c?.question).slice(0, 40)}`;
@@ -2531,8 +3235,15 @@
             ? prev.questionNode
             : live.questionNode || prev.questionNode || null,
       text: (!live.pending && live.text) || prev.text,
-      question: live.question || prev.question,
-      messageId: live.messageId || prev.messageId,
+      // Prefer the clearer human prompt — live virtual windows often truncate / chrome-pollute.
+      question: preferCatalogQuestion(live.question, prev.question),
+      // Keep the longer stable id (outline UUID > short ds-vl-* remount churn).
+      messageId: (() => {
+        const a = String(live.messageId || '').trim();
+        const b = String(prev.messageId || '').trim();
+        if (a.length >= b.length && a.length >= 6) return a;
+        return b || a || prev.messageId;
+      })(),
       turnIndex: Number.isFinite(live.turnIndex) ? live.turnIndex : prev.turnIndex,
       outlineIndex: Number.isFinite(live.outlineIndex) ? live.outlineIndex : prev.outlineIndex,
       pending: live.pending && prev.pending ? true : live.pending && !prev.text ? true : undefined,
@@ -2669,9 +3380,152 @@
     }
   }
 
-  /** Outline from already-imported ~/.dsh/sessions (IndexedDB 会话), when DOM is virtualized. */
-  async function fetchDshOutline(adapter) {
-    if (adapter?.id !== 'dsh') return null;
+  /** DeepSeek web stores Bearer in localStorage / cookie (same-origin). */
+  function deepseekAccessToken() {
+    try {
+      for (const k of ['userToken', 'token', 'authToken']) {
+        const raw = localStorage.getItem(k);
+        if (!raw) continue;
+        try {
+          const parsed = JSON.parse(raw);
+          const v = String(parsed?.value || parsed?.token || '').trim();
+          if (v.length >= 16) return v;
+        } catch {
+          const v = String(raw || '').trim();
+          if (v.length >= 16) return v;
+        }
+      }
+      const m = document.cookie.match(/(?:^|;\s*)(?:auth_token|token)=([^;]+)/);
+      if (m) {
+        const v = decodeURIComponent(m[1] || '').trim();
+        if (v.length >= 16) return v;
+      }
+    } catch {
+      /* ignore */
+    }
+    return '';
+  }
+
+  /**
+   * Full DeepSeek turn list via history_messages — fills virtualized gaps so the
+   * catalog is not short one / waiting on click-to-remount.
+   */
+  async function fetchDeepseekOutline(adapter) {
+    if (adapter?.id !== 'deepseek') return null;
+    const id = adapter.conversationId?.(location.href);
+    if (!id) return null;
+    const route = location.pathname;
+    if (outlineCache.route === route && outlineCache.prompts?.length && Date.now() - outlineCache.at < 15000) {
+      return outlineCache.prompts;
+    }
+    const toPrompts =
+      typeof adapter.messagesToPrompts === 'function'
+        ? adapter.messagesToPrompts.bind(adapter)
+        : null;
+    if (!toPrompts) return null;
+    try {
+      const headers = {
+        accept: '*/*',
+        'x-client-platform': 'web',
+        'x-client-version': '1.0.0-always',
+        'x-app-version': '20241129.1',
+      };
+      const token = deepseekAccessToken();
+      if (token) headers.authorization = `Bearer ${token}`;
+      const res = await fetch(
+        `/api/v0/chat/history_messages?chat_session_id=${encodeURIComponent(id)}`,
+        { method: 'GET', credentials: 'include', headers },
+      );
+      if (!res.ok) throw new Error(`http ${res.status}`);
+      const data = await res.json();
+      if (data?.code != null && Number(data.code) !== 0) throw new Error('biz');
+      const biz = data?.data?.biz_data || data?.biz_data || data?.data || {};
+      const messages = Array.isArray(biz.chat_messages)
+        ? biz.chat_messages
+        : Array.isArray(biz.messages)
+          ? biz.messages
+          : [];
+      const prompts = toPrompts(messages);
+      if (prompts?.length) {
+        const fromMsgs = prompts.reduce(
+          (acc, p) => {
+            const u = sourceTimeMs(p.userCreatedAt || p.createdAt);
+            const a = sourceTimeMs(p.answerCreatedAt);
+            if (u && (!acc.createdAt || u < acc.createdAt)) acc.createdAt = u;
+            if (a && a > acc.lastActivityAt) acc.lastActivityAt = a;
+            if (u && u > acc.lastActivityAt) acc.lastActivityAt = u;
+            return acc;
+          },
+          { createdAt: 0, lastActivityAt: 0 },
+        );
+        outlineCache = {
+          route,
+          prompts,
+          at: Date.now(),
+          createdAt: fromMsgs.createdAt || undefined,
+          lastActivityAt: fromMsgs.lastActivityAt || fromMsgs.createdAt || undefined,
+          timeSource: 'api',
+        };
+        return prompts;
+      }
+    } catch {
+      /* fall through to memory / DOM */
+    }
+    // Fallback: previously snapped memory for this chat.
+    try {
+      const listed = await runtimeSend({
+        type: 'saved:memoryList',
+        platform: 'deepseek',
+        query: id,
+      });
+      const convs = Array.isArray(listed?.conversations) ? listed.conversations : [];
+      const conv =
+        convs.find((c) => String(c.externalId || '') === id) ||
+        convs.find((c) => String(c.externalId || '').includes(id)) ||
+        null;
+      if (!conv?.id) return null;
+      const pack = await runtimeSend({ type: 'saved:memoryMessages', id: conv.id });
+      const msgs = Array.isArray(pack?.messages) ? pack.messages : [];
+      const fromMem = [];
+      for (let i = 0; i < msgs.length; i++) {
+        const m = msgs[i];
+        if (String(m?.role || '') !== 'user') continue;
+        if (m.hiddenAt) continue;
+        const question = normBlob(m.content || m.text || '');
+        if (question.length < 2) continue;
+        let answer = '';
+        let answerCreatedAt = 0;
+        for (let j = i + 1; j < msgs.length; j++) {
+          const n = msgs[j];
+          if (String(n?.role || '') === 'user') break;
+          if (String(n?.role || '') === 'assistant') {
+            const t = normBlob(n.content || n.text || '');
+            if (t.length > answer.length) answer = t;
+            const at = sourceTimeMs(n.createdAt || n.timestamp);
+            if (at > answerCreatedAt) answerCreatedAt = at;
+          }
+        }
+        const userCreatedAt = sourceTimeMs(m.createdAt || m.timestamp) || 0;
+        fromMem.push({
+          question,
+          answer,
+          messageId: String(m.externalId || m.id || ''),
+          outlineIndex: fromMem.length,
+          ...(userCreatedAt ? { userCreatedAt, createdAt: userCreatedAt } : {}),
+          ...(answerCreatedAt ? { answerCreatedAt } : {}),
+        });
+      }
+      if (!fromMem.length) return null;
+      outlineCache = { route, prompts: fromMem, at: Date.now(), timeSource: 'memory' };
+      return fromMem;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Memory outline for a web/local platform when the live DOM is sparse / virtualized. */
+  async function fetchMemoryPlatformOutline(adapter, platform) {
+    if (adapter?.id !== platform) return null;
     const id = adapter.conversationId?.(location.href);
     if (!id) return null;
     const route = location.pathname + (location.search || '');
@@ -2681,7 +3535,7 @@
     try {
       const listed = await runtimeSend({
         type: 'saved:memoryList',
-        platform: 'dsh',
+        platform,
         query: id,
       });
       const convs = Array.isArray(listed?.conversations) ? listed.conversations : [];
@@ -2727,6 +3581,180 @@
     } catch {
       return null;
     }
+  }
+
+  /** Outline from already-imported ~/.dsh/sessions (IndexedDB 会话), when DOM is virtualized. */
+  async function fetchDshOutline(adapter) {
+    return fetchMemoryPlatformOutline(adapter, 'dsh');
+  }
+
+  /** Prefer chat-capable org (mirrors LookonClaudeApi.pickChatOrg). */
+  function claudePickChatOrg(orgs) {
+    const list = Array.isArray(orgs) ? orgs : [];
+    const withChat = list.find((o) => {
+      const caps = o?.capabilities;
+      return Array.isArray(caps) && caps.map(String).includes('chat') && o?.uuid;
+    });
+    if (withChat?.uuid) return withChat;
+    return list.find((o) => o?.uuid) || null;
+  }
+
+  /** Walk parent_message_uuid leaf→root; return root→leaf (mirrors LookonClaudeApi). */
+  function claudeSelectActiveLineage(messages, leafUuid) {
+    const list = Array.isArray(messages) ? messages : [];
+    if (!list.length) return [];
+    const leaf = String(leafUuid || '').trim();
+    if (!leaf) return list.slice();
+    const byId = new Map();
+    for (const m of list) {
+      const id = String(m?.uuid || '').trim();
+      if (id) byId.set(id, m);
+    }
+    if (!byId.has(leaf)) return list.slice();
+    const chain = [];
+    const seen = new Set();
+    let cur = leaf;
+    while (cur && byId.has(cur) && !seen.has(cur)) {
+      seen.add(cur);
+      const msg = byId.get(cur);
+      chain.push(msg);
+      const parent = msg?.parent_message_uuid;
+      cur =
+        parent && parent !== '00000000-0000-4000-8000-000000000000' ? String(parent) : '';
+    }
+    chain.reverse();
+    return chain.length ? chain : list.slice();
+  }
+
+  function claudeApiBlockText(blocks) {
+    if (typeof blocks === 'string') return blocks.trim();
+    if (!Array.isArray(blocks)) return '';
+    return blocks
+      .map((b) => {
+        if (!b || typeof b !== 'object') return typeof b === 'string' ? b : '';
+        const t = String(b.type || '').toLowerCase();
+        if (t === 'text') return typeof b.text === 'string' ? b.text : '';
+        return '';
+      })
+      .filter(Boolean)
+      .join('\n')
+      .trim();
+  }
+
+  function claudeApiMessageText(msg) {
+    const fromBlocks = claudeApiBlockText(msg?.content);
+    if (fromBlocks) return fromBlocks;
+    return String(msg?.text || '').trim();
+  }
+
+  function claudeApiMapSender(sender) {
+    const s = String(sender || '').toLowerCase();
+    if (s === 'human' || s === 'user') return 'user';
+    if (s === 'assistant' || s === 'claude') return 'assistant';
+    return '';
+  }
+
+  /** chat_conversations detail → catalog outline prompts (one row per human turn). */
+  function claudeDetailToOutlinePrompts(detail) {
+    const lineage = claudeSelectActiveLineage(
+      detail?.chat_messages,
+      detail?.current_leaf_message_uuid,
+    );
+    const prompts = [];
+    for (let i = 0; i < lineage.length; i++) {
+      const m = lineage[i];
+      if (claudeApiMapSender(m?.sender) !== 'user') continue;
+      // Keep newlines in answer so tip md-lite can parse ## / lists (never normBlob).
+      const questionRaw = String(claudeApiMessageText(m) || '').trim();
+      if (normBlob(questionRaw).length < 2) continue;
+      let answer = '';
+      let answerCreatedAt = 0;
+      for (let j = i + 1; j < lineage.length; j++) {
+        const n = lineage[j];
+        const role = claudeApiMapSender(n?.sender);
+        if (role === 'user') break;
+        if (role === 'assistant') {
+          const t = String(claudeApiMessageText(n) || '').trim();
+          if (t.length > answer.length) answer = t;
+          const at = sourceTimeMs(n?.created_at);
+          if (at > answerCreatedAt) answerCreatedAt = at;
+        }
+      }
+      const userCreatedAt = sourceTimeMs(m?.created_at) || 0;
+      prompts.push({
+        question: questionRaw,
+        answer,
+        messageId: String(m?.uuid || ''),
+        outlineIndex: prompts.length,
+        ...(answer ? {} : { pending: true }),
+        ...(userCreatedAt ? { userCreatedAt, createdAt: userCreatedAt } : {}),
+        ...(answerCreatedAt ? { answerCreatedAt } : {}),
+      });
+    }
+    return prompts;
+  }
+
+  /**
+   * Live Claude.ai session API outline — fills turns virtualized out of the DOM.
+   * Same cookie session as the open tab (credentials: include).
+   */
+  async function fetchClaudeApiOutline(adapter) {
+    if (adapter?.id !== 'claude') return null;
+    const id = adapter.conversationId?.(location.href);
+    if (!id) return null;
+    const route = location.pathname + (location.search || '');
+    if (outlineCache.route === route && outlineCache.prompts && Date.now() - outlineCache.at < 15000) {
+      return outlineCache.prompts;
+    }
+    try {
+      const headers = { accept: 'application/json' };
+      const orgRes = await fetch('/api/organizations', {
+        credentials: 'include',
+        headers,
+      });
+      if (orgRes.status === 401 || orgRes.status === 403 || !orgRes.ok) return null;
+      const orgs = await orgRes.json();
+      const org = claudePickChatOrg(orgs);
+      if (!org?.uuid) return null;
+      const detailUrl =
+        `/api/organizations/${encodeURIComponent(org.uuid)}/chat_conversations/${encodeURIComponent(id)}` +
+        `?tree=True&rendering_mode=messages&render_all_tools=true`;
+      const res = await fetch(detailUrl, { credentials: 'include', headers });
+      if (res.status === 401 || res.status === 403 || !res.ok) return null;
+      const detail = await res.json();
+      const prompts = claudeDetailToOutlinePrompts(detail);
+      if (!prompts.length) return null;
+      const fromMsgs = prompts.reduce(
+        (acc, p) => {
+          const u = sourceTimeMs(p.userCreatedAt || p.createdAt);
+          const a = sourceTimeMs(p.answerCreatedAt);
+          if (u && (!acc.createdAt || u < acc.createdAt)) acc.createdAt = u;
+          if (a && a > acc.lastActivityAt) acc.lastActivityAt = a;
+          if (u && u > acc.lastActivityAt) acc.lastActivityAt = u;
+          return acc;
+        },
+        { createdAt: 0, lastActivityAt: 0 },
+      );
+      const convCreated = sourceTimeMs(detail?.created_at) || 0;
+      const convUpdated = sourceTimeMs(detail?.updated_at) || 0;
+      outlineCache = {
+        route,
+        prompts,
+        at: Date.now(),
+        createdAt: fromMsgs.createdAt || convCreated || undefined,
+        lastActivityAt: fromMsgs.lastActivityAt || convUpdated || convCreated || undefined,
+        timeSource: 'api',
+      };
+      return prompts;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Live API first; fall back to synced Claude memory when cookies/API miss. */
+  async function fetchClaudeOutline(adapter) {
+    if (adapter?.id !== 'claude') return null;
+    return (await fetchClaudeApiOutline(adapter)) || fetchMemoryPlatformOutline(adapter, 'claude');
   }
 
   /** Strip Perplexity clock prefixes from query strings. */
@@ -3085,6 +4113,262 @@
   }
 
   // Authoritative oldest→newest user prompts from ChatGPT's own conversation graph.
+  /**
+   * Full Doubao turn list via /im/chain/single (cmd 3100).
+   * Virtual list only mounts a viewport slice — DOM candidates alone miss older turns.
+   */
+  /**
+   * Yuanbao full catalog via POST /api/user/agent/conversation/v1/detail.
+   * Virtual list only mounts a window — outline bypasses that like Doubao/DeepSeek.
+   */
+  async function fetchYuanbaoOutline(adapter) {
+    if (adapter?.id !== 'yuanbao') return null;
+    const id = adapter.conversationId?.(location.href);
+    if (!id || id.length < 8) return null;
+    const route = location.pathname;
+    if (outlineCache.route === route && outlineCache.prompts?.length && Date.now() - outlineCache.at < 15000) {
+      return outlineCache.prompts;
+    }
+    const toPrompts =
+      typeof adapter.detailToPrompts === 'function'
+        ? adapter.detailToPrompts.bind(adapter)
+        : null;
+    if (!toPrompts) return null;
+
+    const all = [];
+    const seen = new Set();
+    const pageSize = 50;
+    try {
+      for (let page = 0; page < 40; page++) {
+        const res = await fetch('/api/user/agent/conversation/v1/detail', {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            accept: 'application/json, text/plain, */*',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            conversationId: id,
+            offset: page * pageSize,
+            limit: pageSize,
+          }),
+        });
+        if (!res.ok) break;
+        let data = null;
+        try {
+          data = await res.json();
+        } catch {
+          break;
+        }
+        const convs = Array.isArray(data?.convs)
+          ? data.convs
+          : Array.isArray(data?.data?.convs)
+            ? data.data.convs
+            : [];
+        if (!convs.length) break;
+        let newCount = 0;
+        for (const c of convs) {
+          const mid = String(c?.id || '').trim();
+          const key = mid || `ix:${c?.index || ''}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          all.push(c);
+          newCount += 1;
+        }
+        if (!data?.hasMore || !newCount) break;
+      }
+    } catch {
+      /* DOM timeline still used */
+    }
+
+    const prompts = toPrompts({ convs: all });
+    if (!prompts?.length) return null;
+    const fromMsgs = prompts.reduce(
+      (acc, p) => {
+        const u = sourceTimeMs(p.userCreatedAt || p.createdAt);
+        const a = sourceTimeMs(p.answerCreatedAt);
+        if (u && (!acc.createdAt || u < acc.createdAt)) acc.createdAt = u;
+        if (a && a > acc.lastActivityAt) acc.lastActivityAt = a;
+        if (u && u > acc.lastActivityAt) acc.lastActivityAt = u;
+        return acc;
+      },
+      { createdAt: 0, lastActivityAt: 0 },
+    );
+    outlineCache = {
+      route,
+      prompts,
+      at: Date.now(),
+      createdAt: fromMsgs.createdAt || undefined,
+      lastActivityAt: fromMsgs.lastActivityAt || fromMsgs.createdAt || undefined,
+      timeSource: fromMsgs.createdAt || fromMsgs.lastActivityAt ? 'api' : undefined,
+    };
+    return prompts;
+  }
+
+  async function fetchDoubaoOutline(adapter) {
+    if (adapter?.id !== 'doubao') return null;
+    const id = adapter.conversationId?.(location.href);
+    if (!id) return null;
+    const route = location.pathname;
+    if (outlineCache.route === route && outlineCache.prompts?.length && Date.now() - outlineCache.at < 15000) {
+      return outlineCache.prompts;
+    }
+    const pull =
+      typeof adapter.imPullPayload === 'function'
+        ? adapter.imPullPayload.bind(adapter)
+        : null;
+    const fromPayload =
+      typeof adapter.imMessagesFromPayload === 'function'
+        ? adapter.imMessagesFromPayload.bind(adapter)
+        : null;
+    const toPrompts =
+      typeof adapter.imMessagesToPrompts === 'function'
+        ? adapter.imMessagesToPrompts.bind(adapter)
+        : null;
+    if (!pull || !fromPayload || !toPrompts) return null;
+
+    const all = [];
+    const seen = new Set();
+    let anchor = 9007199254740991;
+    const maxPages = 30;
+    try {
+      for (let page = 0; page < maxPages; page++) {
+        const body = pull(id, { anchorIndex: anchor, direction: 1, limit: 50 });
+        const res = await fetch('/im/chain/single?aid=497858&device_platform=web&language=zh', {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            accept: 'application/json, text/plain, */*',
+            'content-type': 'application/json; encoding=utf-8',
+            'agw-js-conv': 'str',
+          },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) break;
+        let data = null;
+        try {
+          data = await res.json();
+        } catch {
+          break;
+        }
+        if (data?.status_code != null && Number(data.status_code) !== 0) break;
+        const pack = fromPayload(data);
+        const batch = Array.isArray(pack?.messages) ? pack.messages : [];
+        if (!batch.length) break;
+        let newCount = 0;
+        const indexes = [];
+        for (const msg of batch) {
+          const mid = String(msg?.message_id || msg?.messageId || '').trim();
+          const key = mid || `ix:${msg?.index_in_conv || ''}:${doubaoMsgFingerprint(msg)}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          all.push(msg);
+          newCount += 1;
+          const ix = Number(msg?.index_in_conv);
+          if (Number.isFinite(ix)) indexes.push(ix);
+        }
+        if (!pack.hasMore || !newCount || !indexes.length) break;
+        const next = Math.min(...indexes) - 1;
+        if (next < 0 || next >= anchor) break;
+        anchor = next;
+      }
+    } catch {
+      /* fall through — DOM timeline still used */
+    }
+
+    const prompts = toPrompts(all);
+    if (!prompts?.length) {
+      // Fallback: previously snapped memory for this chat (if any).
+      try {
+        const listed = await runtimeSend({
+          type: 'saved:memoryList',
+          platform: 'doubao',
+          query: id,
+        });
+        const convs = Array.isArray(listed?.conversations) ? listed.conversations : [];
+        const conv =
+          convs.find((c) => String(c.externalId || '') === id) ||
+          convs.find((c) => String(c.externalId || '').includes(id)) ||
+          null;
+        if (conv?.id) {
+          const pack = await runtimeSend({ type: 'saved:memoryMessages', id: conv.id });
+          const msgs = Array.isArray(pack?.messages) ? pack.messages : [];
+          const fromMem = [];
+          for (let i = 0; i < msgs.length; i++) {
+            const m = msgs[i];
+            if (String(m?.role || '') !== 'user') continue;
+            if (m.hiddenAt) continue;
+            const question = normBlob(m.content || m.text || '');
+            if (question.length < 2) continue;
+            let answer = '';
+            let answerCreatedAt = 0;
+            for (let j = i + 1; j < msgs.length; j++) {
+              const n = msgs[j];
+              if (String(n?.role || '') === 'user') break;
+              if (String(n?.role || '') === 'assistant') {
+                const t = normBlob(n.content || n.text || '');
+                if (t.length > answer.length) answer = t;
+                const at = sourceTimeMs(n.createdAt || n.timestamp);
+                if (at > answerCreatedAt) answerCreatedAt = at;
+              }
+            }
+            const userCreatedAt = sourceTimeMs(m.createdAt || m.timestamp) || 0;
+            fromMem.push({
+              question,
+              answer,
+              messageId: String(m.externalId || m.id || ''),
+              outlineIndex: fromMem.length,
+              ...(userCreatedAt ? { userCreatedAt, createdAt: userCreatedAt } : {}),
+              ...(answerCreatedAt ? { answerCreatedAt } : {}),
+            });
+          }
+          if (fromMem.length) {
+            outlineCache = { route, prompts: fromMem, at: Date.now(), timeSource: 'memory' };
+            return fromMem;
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+      return null;
+    }
+
+    const fromMsgs = prompts.reduce(
+      (acc, p) => {
+        const u = sourceTimeMs(p.userCreatedAt || p.createdAt);
+        const a = sourceTimeMs(p.answerCreatedAt);
+        if (u && (!acc.createdAt || u < acc.createdAt)) acc.createdAt = u;
+        if (a && a > acc.lastActivityAt) acc.lastActivityAt = a;
+        if (u && u > acc.lastActivityAt) acc.lastActivityAt = u;
+        return acc;
+      },
+      { createdAt: 0, lastActivityAt: 0 },
+    );
+    outlineCache = {
+      route,
+      prompts,
+      at: Date.now(),
+      createdAt: fromMsgs.createdAt || undefined,
+      lastActivityAt: fromMsgs.lastActivityAt || fromMsgs.createdAt || undefined,
+      timeSource: 'api',
+    };
+    return prompts;
+  }
+
+  function doubaoMsgFingerprint(msg) {
+    try {
+      const t = String(
+        msg?.content_block?.[0]?.content?.text_block?.text ||
+          msg?.content ||
+          msg?.tts_content ||
+          '',
+      ).slice(0, 48);
+      return t;
+    } catch {
+      return '';
+    }
+  }
+
   async function fetchChatgptOutline(adapter) {
     if (adapter?.id !== 'chatgpt') return null;
     const id = adapter.conversationId?.(location.href);
@@ -3205,9 +4489,19 @@
       const q = normBlob(c?.question);
       return outline.some((p) => {
         if (c?.messageId && p.messageId && c.messageId === p.messageId) return true;
-        if (Number.isInteger(c?.outlineIndex) && c.outlineIndex === p.outlineIndex) return true;
         const pq = normBlob(p.question);
         if (q && pq && q === pq) return true;
+        // outlineIndex alone is not enough — stale viewport indexes falsely "covered" live rows.
+        if (
+          Number.isInteger(c?.outlineIndex) &&
+          c.outlineIndex === p.outlineIndex &&
+          q &&
+          pq &&
+          (questionMatches(q, pq) ||
+            questionMatches(doubaoCatalogQuestion(q), doubaoCatalogQuestion(pq)))
+        ) {
+          return true;
+        }
         if (!p.attachmentOnly && pq.length >= 12 && questionMatches(c?.question, p.question)) return true;
         return false;
       });
@@ -3228,45 +4522,90 @@
             questionMatches(c.question, p.question),
         );
       }
+      if (hitIdx < 0) {
+        // Doubao attachment outline (`[附件] name.md`) ↔ live「帮我核验事实」+ file chip.
+        // Only scan question/before — matching against answer text false-paired other turns.
+        const pq = doubaoCatalogQuestion(p.question) || p.question || '';
+        const fileNeedle = pq.startsWith('[附件]')
+          ? pq
+              .slice(4)
+              .trim()
+              .replace(/\.[a-z0-9]+$/i, '')
+              .slice(0, 28)
+          : '';
+        if (fileNeedle.length >= 4) {
+          hitIdx = (liveList || []).findIndex((c, i) => {
+            if (used.has(i)) return false;
+            const blob = normBlob(`${c.question || ''} ${c.before || ''}`);
+            return blob.includes(fileNeedle);
+          });
+        }
+      }
+      // Do NOT match live `order` / dims.turn to outlineIndex — those are viewport-relative
+      // and were swapping mixkit into early slots (第4轮 appearing between 第1/第2).
+      if (hitIdx < 0 && Number.isInteger(p.outlineIndex)) {
+        hitIdx = (liveList || []).findIndex(
+          (c, i) =>
+            !used.has(i) &&
+            Number.isInteger(c.outlineIndex) &&
+            c.outlineIndex === p.outlineIndex &&
+            (!c.question ||
+              !p.question ||
+              questionMatches(c.question, p.question) ||
+              questionMatches(
+                doubaoCatalogQuestion(c.question),
+                doubaoCatalogQuestion(p.question),
+              )),
+        );
+      }
       if (hitIdx >= 0) {
         used.add(hitIdx);
         const hit = liveList[hitIdx];
         // Prefer outline user messageId — live often carries the assistant id.
         const messageId = p.messageId || hit.messageId;
+        const question = preferCatalogQuestion(hit.question, p.question);
         return {
           ...hit,
-          question: hit.question || p.question,
+          question,
           text: (!hit.text || hit.pending) && p.answer ? p.answer : hit.text,
+          thinking: hit.thinking || p.thinking || undefined,
           pending: p.answer ? undefined : hit.pending,
           outlineIndex: p.outlineIndex,
+          order: p.outlineIndex,
           messageId,
+          answerMessageId: p.answerMessageId || hit.answerMessageId || '',
           // Prefer API/outline times; keep live DOM times only as fallback.
           userCreatedAt: p.userCreatedAt || hit.userCreatedAt || p.createdAt || hit.createdAt,
           createdAt: p.createdAt || p.userCreatedAt || hit.createdAt || hit.userCreatedAt,
           answerCreatedAt: p.answerCreatedAt || hit.answerCreatedAt,
+          dims: { ...(hit.dims || {}), turn: p.outlineIndex + 1 },
           key: candidateKey({
             messageId,
-            question: hit.question || p.question,
+            question,
             outlineIndex: p.outlineIndex,
             turnIndex: hit.turnIndex,
           }),
         };
       }
       // Unmounted / not yet scanned — still show so the timeline is not short one.
+      const q = doubaoCatalogQuestion(p.question) || p.question;
       return {
-        question: p.question,
-        text: p.answer || (p.attachmentOnly ? p.question : ''),
+        question: q,
+        text: p.answer || '',
+        thinking: p.thinking || undefined,
         messageId: p.messageId,
+        answerMessageId: p.answerMessageId || '',
         outlineIndex: p.outlineIndex,
         pending: p.answer ? undefined : true,
         node: null,
         order: p.outlineIndex,
+        total: outline.length,
         userCreatedAt: p.userCreatedAt || p.createdAt,
         createdAt: p.createdAt || p.userCreatedAt,
         answerCreatedAt: p.answerCreatedAt,
         key: candidateKey({
           messageId: p.messageId,
-          question: p.question,
+          question: q,
           outlineIndex: p.outlineIndex,
         }),
         dims: { turn: p.outlineIndex + 1, chars: 0 },
@@ -3277,13 +4616,71 @@
     (liveList || []).forEach((c, i) => {
       if (used.has(i)) return;
       if (coveredByOutline(c)) return;
+      const cq = normBlob(c?.question);
+      // Blank / orphan assistant rows become「未获取到对应问题」— never append.
+      if (cq.length < 2) return;
+      // Same prompt already in the outline map (virtual-list remount / short ds-vl keys).
+      if (
+        cq.length >= 8 &&
+        ordered.some((row) => {
+          const rq = normBlob(row?.question);
+          return rq && (rq === cq || questionMatches(rq, cq));
+        })
+      ) {
+        return;
+      }
+      // Drop stale outlineIndex from a prior wrong viewport match — append as newest.
+      const outlineIndex = ordered.length;
       ordered.push({
         ...c,
-        outlineIndex: Number.isFinite(c.outlineIndex) ? c.outlineIndex : ordered.length,
-        key: c.key || candidateKey(c),
+        outlineIndex,
+        order: outlineIndex,
+        dims: { ...(c.dims || {}), turn: outlineIndex + 1 },
+        key: c.key || candidateKey({ ...c, outlineIndex }),
       });
     });
-    return ordered;
+    // Outline map is chronological, but live inserts / stale keys can shuffle — pin order.
+    return sortTimeline(ordered, false);
+  }
+
+  /** Collapse remount duplicates that share the same human prompt. */
+  function dedupeTimelineByQuestion(list) {
+    const out = [];
+    for (const c of list || []) {
+      const q = normBlob(c?.question);
+      if (q.length >= 8) {
+        const idx = out.findIndex((row) => {
+          const rq = normBlob(row?.question);
+          return rq && (rq === q || questionMatches(rq, q));
+        });
+        if (idx >= 0) {
+          const prev = out[idx];
+          out[idx] = {
+            ...prev,
+            ...c,
+            question: preferCatalogQuestion(c.question, prev.question),
+            text: (!c.pending && c.text) || prev.text,
+            pending: c.text || prev.text ? undefined : c.pending || prev.pending,
+            messageId:
+              String(c.messageId || '').length >= String(prev.messageId || '').length
+                ? c.messageId || prev.messageId
+                : prev.messageId || c.messageId,
+            node: c.node?.isConnected ? c.node : prev.node,
+            questionNode: c.questionNode?.isConnected ? c.questionNode : prev.questionNode,
+            outlineIndex: Number.isInteger(prev.outlineIndex) ? prev.outlineIndex : c.outlineIndex,
+            order: Number.isInteger(prev.outlineIndex)
+              ? prev.outlineIndex
+              : Number.isInteger(prev.order)
+                ? prev.order
+                : c.order,
+            key: prev.key || c.key || candidateKey(prev),
+          };
+          continue;
+        }
+      }
+      out.push(c);
+    }
+    return out;
   }
 
   // Never scroll the host while harvesting — that is what blanks AI replies.
@@ -3301,7 +4698,11 @@
     const outline =
       (await fetchChatgptOutline(adapter)) ||
       (await fetchDshOutline(adapter)) ||
-      (await fetchPerplexityOutline(adapter));
+      (await fetchClaudeOutline(adapter)) ||
+      (await fetchPerplexityOutline(adapter)) ||
+      (await fetchDoubaoOutline(adapter)) ||
+      (await fetchDeepseekOutline(adapter)) ||
+      (await fetchYuanbaoOutline(adapter));
     let list;
     if (outline?.length) {
       // Full prompt list from the API / imported jsonl, then overlay whatever is mounted.
@@ -3315,6 +4716,21 @@
     } else {
       list = sortTimeline(timelineAccum.slice(), reverse);
     }
+    list = dedupeTimelineByQuestion(list);
+    // Never keep prompt-less ghosts (show up as「未获取到对应问题」until click remounts).
+    // Also drop Perplexity「（续）」orphan-answer ghosts that used to pad a fake last turn.
+    list = list.filter((c) => {
+      const raw = String(c?.question || '').trim();
+      if (/^（续）|^\(续\)/.test(raw)) return false;
+      return normBlob(raw).length >= 2;
+    });
+    timelineAccum = dedupeTimelineByQuestion(
+      list.map((c, i) => ({
+        ...c,
+        key: c.key || candidateKey(c),
+        order: Number.isInteger(c.outlineIndex) ? c.outlineIndex : i,
+      })),
+    );
 
     scheduleMemorySnapshot();
 
@@ -3333,25 +4749,34 @@
     const view = Math.max(1, viewport.clientHeight);
     let lo = 0;
     let hi = range;
+    const total = Math.max(1, Number(tip.total) || railRows.length || 1);
+    const tipOrder = Number.isInteger(tip.order)
+      ? tip.order
+      : Number.isInteger(tip.outlineIndex)
+        ? tip.outlineIndex
+        : Number.isFinite(tip.turnIndex)
+          ? tip.turnIndex
+          : -1;
     let estimate = range * 0.5;
-    if (Number.isInteger(tip.order) && tip.total > 1) {
-      estimate = (range * tip.order) / Math.max(1, tip.total - 1);
-    } else if (Number.isFinite(tip.outlineIndex) && tip.total > 1) {
-      estimate = (range * tip.outlineIndex) / Math.max(1, tip.total - 1);
-    } else if (Number.isFinite(tip.turnIndex) && tip.turnIndex >= 0) {
-      estimate = Math.min(range, tip.turnIndex * view * 0.75);
+    if (tipOrder >= 0 && total > 1) {
+      estimate = (range * tipOrder) / Math.max(1, total - 1);
     }
 
-    for (let hop = 0; hop < 10; hop++) {
+    for (let hop = 0; hop < 16; hop++) {
       if (gen != null && gen !== jumpGen) return null;
-      const live = resolveLiveCandidate(tip);
-      if (live?.node?.isConnected) return live;
+      let live = resolveLiveCandidate(tip);
+      if (!live?.node?.isConnected && adapterFor()?.id === 'doubao' && tip.question) {
+        live = doubaoFindMountedTurn(tip.question);
+      }
+      if (!live?.node?.isConnected && adapterFor()?.id === 'deepseek' && tip.question) {
+        live = deepseekFindMountedTurn(tip.question);
+      }
+      if (live?.node?.isConnected || live?.questionNode?.isConnected) return live;
 
       // Bracket using the grow-only list indexes, not live DOM order
       // (ChatGPT column-reverse puts newest first in the DOM).
-      const tipOrder = Number.isInteger(tip.order) ? tip.order : tip.outlineIndex;
       const tipKey = candidateKey(tip);
-      if (Number.isInteger(tipOrder) && timelineAccum.length) {
+      if (tipOrder >= 0 && timelineAccum.length) {
         const liveKeys = new Set(
           (adapterFor()?.candidates?.() || [])
             .filter((c) => c.node?.isConnected)
@@ -3379,14 +4804,51 @@
       // Approach in sub-viewport steps when far — ChatGPT drops the target on huge jumps.
       const cur = readScrollOffset(viewport);
       const delta = clamped - cur;
-      const step = view * 0.85;
+      const step = view * 0.7;
       const next =
-        Math.abs(delta) > step * 1.2 ? cur + Math.sign(delta || 1) * step : clamped;
+        Math.abs(delta) > step * 1.15 ? cur + Math.sign(delta || 1) * step : clamped;
       await forceScrollTo(viewport, next);
-      if (next <= lo + 1) lo = Math.min(lo + view * 0.25, hi);
-      else if (next >= hi - 1) hi = Math.max(hi - view * 0.25, lo);
+      await waitDomQuiet(viewport, 180);
+      if (next <= lo + 1) lo = Math.min(lo + view * 0.2, hi);
+      else if (next >= hi - 1) hi = Math.max(hi - view * 0.2, lo);
     }
-    return resolveLiveCandidate(tip);
+
+    let hit =
+      resolveLiveCandidate(tip) ||
+      (adapterFor()?.id === 'doubao' && tip.question ? doubaoFindMountedTurn(tip.question) : null) ||
+      (adapterFor()?.id === 'deepseek' && tip.question
+        ? deepseekFindMountedTurn(tip.question)
+        : null);
+    if (hit?.node?.isConnected || hit?.questionNode?.isConnected) return hit;
+
+    // Linear sweep from estimate when binary search stalls (virtual lists / Doubao).
+    const sweepStart = Math.max(0, Math.min(range, estimate));
+    const directions = [1, -1];
+    for (const dir of directions) {
+      for (let stepN = 1; stepN <= 12; stepN++) {
+        if (gen != null && gen !== jumpGen) return null;
+        const next = Math.max(0, Math.min(range, sweepStart + dir * stepN * view * 0.75));
+        await forceScrollTo(viewport, next);
+        await waitDomQuiet(viewport, 140);
+        hit =
+          resolveLiveCandidate(tip) ||
+          (adapterFor()?.id === 'doubao' && tip.question
+            ? doubaoFindMountedTurn(tip.question)
+            : null) ||
+          (adapterFor()?.id === 'deepseek' && tip.question
+            ? deepseekFindMountedTurn(tip.question)
+            : null);
+        if (hit?.node?.isConnected || hit?.questionNode?.isConnected) return hit;
+        if ((dir > 0 && next >= range) || (dir < 0 && next <= 0)) break;
+      }
+    }
+    return (
+      resolveLiveCandidate(tip) ||
+      (adapterFor()?.id === 'doubao' && tip.question ? doubaoFindMountedTurn(tip.question) : null) ||
+      (adapterFor()?.id === 'deepseek' && tip.question
+        ? deepseekFindMountedTurn(tip.question)
+        : null)
+    );
   }
 
   // Align with scrollTo only — never scrollIntoView (reflows ChatGPT virtual list).
@@ -3485,10 +4947,15 @@
     const gen = ++jumpGen;
     const tip = {
       messageId: c?.messageId || null,
+      answerMessageId: c?.answerMessageId || c?.answerId || null,
       text: c?.text || '',
       question: c?.question || '',
-      order: c?.order,
-      total: c?.total,
+      order: Number.isInteger(c?.order)
+        ? c.order
+        : Number.isInteger(c?.outlineIndex)
+          ? c.outlineIndex
+          : c?.order,
+      total: Number.isInteger(c?.total) && c.total > 0 ? c.total : railRows.length || c?.total,
       turnIndex: c?.turnIndex,
       outlineIndex: c?.outlineIndex,
       node: c?.node || null,
@@ -3523,8 +4990,9 @@
     };
 
     const run = async () => {
+      const agentId = adapterFor()?.id;
       // Perplexity /session rounds: remount the matching entry, then harvest its answer.
-      if (adapterFor()?.id === 'perplexity' && tip.question) {
+      if (agentId === 'perplexity' && tip.question) {
         if (!silent && answerMissing(c)) {
           toast(L.answerPending || L.jumping || '正在加载回复…');
         }
@@ -3532,13 +5000,38 @@
         await frames(8);
         await new Promise((r) => setTimeout(r, 420));
       }
+      // Doubao v_list: calm reveal only (estimate + short scan). No remount thrash after.
+      if (agentId === 'doubao' && tip.question) {
+        // Attachment turns may still carry raw entities JSON from an older outline cache.
+        tip.question = doubaoCatalogQuestion(tip.question) || tip.question;
+        if (!silent) toast(L.jumping || L.loading || '…');
+        await doubaoRevealRound(tip.question, tip);
+        await frames(4);
+      }
 
-      const seed = tip.questionNode || tip.node || document.body;
-      const viewport = findScrollContainer(seed) || adapterFor()?.scrollContainer?.();
+      const seed = tip.questionNode || tip.node || null;
+      const viewport =
+        (seed && findScrollContainer(seed)) ||
+        adapterFor()?.scrollContainer?.() ||
+        findScrollContainer(document.body);
       let live = resolveLiveCandidate(tip);
+      if (!live?.node?.isConnected && agentId === 'doubao' && tip.question) {
+        live = doubaoFindMountedTurn(tip.question);
+      }
+      if (!live?.node?.isConnected && agentId === 'deepseek' && tip.question) {
+        live = deepseekFindMountedTurn(tip.question);
+      }
 
       if (live?.node?.isConnected && tip.question && !questionMatches(live.question, tip.question)) {
-        live = null;
+        // Keep if soft prefix still matches (outline vs live wording drift).
+        const q = normBlob(tip.question);
+        const lq = normBlob(live.question);
+        if (
+          !(q.length >= 8 && lq.includes(q.slice(0, 20))) &&
+          !(lq.length >= 8 && q.includes(lq.slice(0, 20)))
+        ) {
+          live = null;
+        }
       }
 
       // Prefer still-mounted handle over scrolling the virtual list.
@@ -3549,8 +5042,13 @@
           live = tip;
         }
       }
+      if (!live?.node?.isConnected && tip.questionNode?.isConnected) {
+        live = { ...tip, node: tip.questionNode, questionNode: tip.questionNode };
+      }
 
-      if (!live?.node?.isConnected && viewport) {
+      // Doubao: never fall through to remountByQuestion (binary + linear thrash).
+      // Reveal already did a bounded estimate scan; miss → fail toast, don't sweep again.
+      if (!live?.node?.isConnected && viewport && agentId !== 'doubao') {
         if (!silent) toast(L.jumping || L.loading || '…');
         live = await remountByQuestion(tip, viewport, gen);
       }
@@ -3563,6 +5061,12 @@
           ? harvestPerplexityAnswer(tip.question)
           : null) ||
         resolveLiveCandidate(tip) ||
+        (adapterFor()?.id === 'doubao' && tip.question
+          ? doubaoFindMountedTurn(tip.question)
+          : null) ||
+        (adapterFor()?.id === 'deepseek' && tip.question
+          ? deepseekFindMountedTurn(tip.question)
+          : null) ||
         (adapterFor()?.candidates?.() || []).find(
           (x) => tip.question && questionMatches(x.question, tip.question) && !answerMissing(x),
         ) ||
@@ -3578,12 +5082,20 @@
         }
       }
 
-      if (!live?.node?.isConnected && !refreshed?.node?.isConnected) {
+      if (
+        !live?.node?.isConnected &&
+        !live?.questionNode?.isConnected &&
+        !refreshed?.node?.isConnected &&
+        !refreshed?.questionNode?.isConnected
+      ) {
         if (!silent) toast(L.jumpFailed || L.missing || 'Jump failed');
         return false;
       }
 
-      const anchorLive = refreshed?.node?.isConnected ? refreshed : live;
+      const anchorLive =
+        refreshed?.node?.isConnected || refreshed?.questionNode?.isConnected
+          ? refreshed
+          : live;
       // Homing target = user question (Kimi sibling / stored questionNode), not the answer.
       const qNode =
         (anchorLive.questionNode?.isConnected && anchorLive.questionNode) ||
@@ -3863,6 +5375,378 @@
         /* ignore */
       }
     }
+  }
+
+  /** Drop Doubao `{"text":…}` / entities leftovers so catalog + jump match the visible prompt. */
+  function doubaoCatalogQuestion(question) {
+    let raw = String(question || '').trim();
+    if (!raw) return '';
+    try {
+      const n = adapterFor()?.normalizeQuestion?.(raw);
+      if (n && String(n).trim()) return String(n).trim();
+    } catch {
+      /* ignore */
+    }
+    // Plain envelope: {"text":"李跳跳官方已经停止更新了吗？"}
+    if (/^\{\s*"text"\s*:/.test(raw)) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed?.text === 'string' && parsed.text.trim()) raw = parsed.text.trim();
+      } catch {
+        const m = raw.match(/^\{\s*"text"\s*:\s*"((?:\\.|[^"\\])*)"/);
+        if (m) {
+          try {
+            raw = JSON.parse(`"${m[1]}"`);
+          } catch {
+            raw = m[1];
+          }
+        }
+      }
+    }
+    if (/^\s*\{\s*"entities"\s*:/.test(raw) || (/"entity_type"\s*:/.test(raw) && /"file_name"\s*:/.test(raw))) {
+      const texts = [];
+      for (const m of raw.matchAll(/"(?:text|plain_text)"\s*:\s*"((?:\\.|[^"\\])*)"/g)) {
+        try {
+          texts.push(JSON.parse(`"${m[1]}"`));
+        } catch {
+          /* ignore */
+        }
+      }
+      if (texts.length) return texts.join('\n').trim();
+      const file = raw.match(/"file_name"\s*:\s*"((?:\\.|[^"\\])*)"/);
+      if (file) {
+        try {
+          return `[附件] ${JSON.parse(`"${file[1]}"`)}`;
+        } catch {
+          return `[附件] ${file[1]}`;
+        }
+      }
+      return '';
+    }
+    return raw;
+  }
+
+  /** Prefer a human prompt over `[附件]…` / JSON envelopes when merging outline ∪ live. */
+  function preferCatalogQuestion(a, b) {
+    const score = (q0) => {
+      const q = doubaoCatalogQuestion(q0) || String(q0 || '').trim();
+      if (!q) return -1;
+      if (/^\s*\{/.test(q) && /"text"|"entities"|"entity_type"/.test(q)) return 0;
+      if (q.startsWith('[附件]')) return 1;
+      return 10 + Math.min(80, q.length);
+    };
+    const sa = score(a);
+    const sb = score(b);
+    if (sa === sb) return doubaoCatalogQuestion(a) || a || b || '';
+    return sa > sb
+      ? doubaoCatalogQuestion(a) || a || ''
+      : doubaoCatalogQuestion(b) || b || '';
+  }
+
+  /** Score Doubao user-bubble text against a catalog question. */
+  function doubaoQuestionScore(text, question) {
+    const t = normBlob(text);
+    const q = normBlob(doubaoCatalogQuestion(question));
+    if (!t || !q || t.length < 2) return 0;
+    if (t === q) return 100;
+    if (questionMatches(t, q)) return 75;
+    // Attachment-only catalog rows: match the file chip name in the user bubble.
+    if (q.startsWith('[附件]')) {
+      const name = q.slice(4).trim();
+      const lead = name.slice(0, Math.min(24, name.length));
+      if (lead.length >= 4 && t.includes(lead)) return 70;
+    }
+    const lead = q.slice(0, Math.min(32, q.length));
+    if (lead.length >= 8 && t.includes(lead)) return 55;
+    // Soft reverse-includes caused false settles onto assistant / sibling turns.
+    return 0;
+  }
+
+  /**
+   * Doubao v_list often mounts the user bubble before the assistant reply.
+   * Scan user DOM nodes only — never bare assistant unions (soft-match false hits).
+   */
+  function doubaoFindMountedTurn(question) {
+    const q = normBlob(doubaoCatalogQuestion(question));
+    if (q.length < 2) return null;
+    const nodes = Array.from(
+      document.querySelectorAll(
+        [
+          '[data-testid="send_message"]',
+          '[data-message-role="user"]',
+          '[class*="sendMessage"]',
+        ].join(','),
+      ),
+    );
+    let best = null;
+    let bestScore = 0;
+    let bestText = '';
+    for (const el of nodes) {
+      if (!el || !el.isConnected) continue;
+      if (el.closest?.('.lookon-saved-host')) continue;
+      if (el.closest?.('[data-testid="receive_message"]')) continue;
+      const role =
+        el.getAttribute?.('data-message-role') ||
+        el.querySelector?.('[data-message-role]')?.getAttribute('data-message-role') ||
+        '';
+      if (role === 'assistant') continue;
+      const body =
+        el.querySelector?.(
+          '[data-testid="message_text_content"], .flow-markdown-body, .md-box-root, .markdown',
+        ) || el;
+      const text = String(body.innerText || body.textContent || '').trim();
+      // File chips often sit outside message_text_content — include union text for [附件] match.
+      const union = el.closest?.('[data-testid="union_message"], [class*="inner-item-"]') || el;
+      const unionText = String(union?.innerText || union?.textContent || '').trim();
+      if (text.length < 2 && unionText.length < 2) continue;
+      if (text.length > 4000 && unionText.length > 4000) continue;
+      const score = Math.max(
+        doubaoQuestionScore(text, question),
+        doubaoQuestionScore(unionText.slice(0, 2000), question),
+      );
+      if (score > bestScore) {
+        bestScore = score;
+        best = el;
+        // Prefer the typed prompt body for catalog question, not the whole union chrome.
+        bestText = text.length >= 2 ? text : unionText;
+      }
+    }
+    // Require a firm match — soft 40s landed on the wrong turn and then remount thrashed.
+    if (!best || bestScore < 55) return null;
+    const questionNode =
+      best.closest?.('[data-testid="union_message"], [class*="inner-item-"], [class*="top-item-"]') ||
+      best;
+    let asst = null;
+    let sib = questionNode.nextElementSibling;
+    for (let i = 0; sib && i < 5; i++, sib = sib.nextElementSibling) {
+      const hit =
+        sib.querySelector?.(
+          '[data-testid="receive_message"], [data-message-role="assistant"]',
+        ) ||
+        (sib.matches?.('[data-testid="receive_message"], [data-message-role="assistant"]')
+          ? sib
+          : null);
+      if (hit) {
+        asst = hit.closest?.('[data-testid="union_message"], [class*="inner-item-"]') || hit;
+        break;
+      }
+    }
+    const asstBody =
+      asst?.querySelector?.(
+        '[data-testid="message_text_content"], .flow-markdown-body, .md-box-root, .markdown',
+      ) || asst;
+    const asstText = String(asstBody?.innerText || asstBody?.textContent || '').trim();
+    return {
+      questionNode,
+      node: asst || questionNode,
+      question: bestText.slice(0, 2000),
+      text: asstText.slice(0, 8000),
+      pending: asstText.length < 2 ? true : undefined,
+    };
+  }
+
+  /**
+   * DeepSeek virtual list: find a mounted user (+ following assistant) by prompt text.
+   * Outline rows often lack node handles — jump must re-home via DOM scan.
+   */
+  function deepseekFindMountedTurn(question) {
+    const q = normBlob(question);
+    if (q.length < 2) return null;
+    const readUser = (node) => {
+      try {
+        const full = normBlob(String(node?.innerText || node?.textContent || ''));
+        const body =
+          node.querySelector?.(
+            '.ds-markdown, .f-markdown, [class*="user-message"], [class*="bubble"]',
+          ) || null;
+        if (!body) return full;
+        const focused = normBlob(String(body.innerText || body.textContent || ''));
+        if (focused.length >= 2 && full.includes(focused) && full.length > focused.length + 8) {
+          return full;
+        }
+        return focused.length >= 2 ? focused : full;
+      } catch {
+        return normBlob(String(node?.innerText || node?.textContent || ''));
+      }
+    };
+    const isAssist = (node) => {
+      try {
+        if (
+          node.matches?.(
+            '.ds-message[data-role="assistant"], .ds-message.ds-message--assistant, [data-role="assistant"], .lookon-ds-assistant',
+          )
+        ) {
+          return true;
+        }
+        return Boolean(
+          node.querySelector?.(
+            '.ds-assistant-message-main-content, .ds-markdown, .ds-think-content',
+          ),
+        );
+      } catch {
+        return false;
+      }
+    };
+    const isUser = (node) => {
+      try {
+        if (
+          node.matches?.(
+            '.ds-message[data-role="user"], .ds-message.ds-message--user, [data-role="user"], .lookon-ds-user',
+          )
+        ) {
+          return true;
+        }
+        if (isAssist(node)) return false;
+        return Boolean(node.matches?.('.ds-message') && readUser(node).length >= 1);
+      } catch {
+        return false;
+      }
+    };
+    const roots = Array.from(
+      document.querySelectorAll(
+        '[data-virtual-list-item-key] .ds-message, .ds-message, .lookon-ds-user, .lookon-ds-assistant',
+      ),
+    );
+    let best = null;
+    let bestScore = 0;
+    for (const node of roots) {
+      if (!node?.isConnected || !isUser(node)) continue;
+      if (node.closest?.('.lookon-saved-host')) continue;
+      const text = readUser(node);
+      if (text.length < 2) continue;
+      let score = 0;
+      if (text === q) score = 100;
+      else if (questionMatches(text, q)) score = 80;
+      else if (q.length >= 8 && text.includes(q.slice(0, Math.min(24, q.length)))) score = 70;
+      else if (text.length >= 8 && q.includes(text.slice(0, Math.min(24, text.length)))) score = 65;
+      if (score > bestScore) {
+        bestScore = score;
+        best = { node, text };
+      }
+    }
+    if (!best || bestScore < 55) return null;
+    const questionNode = best.node;
+    const row =
+      questionNode.closest?.('[data-virtual-list-item-key]') || questionNode;
+    let asst = null;
+    let sib = row.nextElementSibling;
+    for (let i = 0; sib && i < 6; i++, sib = sib.nextElementSibling) {
+      const ds =
+        (sib.matches?.('.ds-message') && sib) || sib.querySelector?.('.ds-message');
+      if (ds && isAssist(ds)) {
+        asst = ds;
+        break;
+      }
+    }
+    const asstBody =
+      asst?.querySelector?.(
+        '.ds-assistant-message-main-content, .ds-markdown, .markdown-body',
+      ) || asst;
+    const asstText = String(asstBody?.innerText || asstBody?.textContent || '').trim();
+    return {
+      questionNode,
+      node: asst || questionNode,
+      question: best.text.slice(0, 2000),
+      text: asstText.slice(0, 8000),
+      pending: asstText.length < 2 ? true : undefined,
+    };
+  }
+
+  /**
+   * Remount a Doubao virtual-list turn without thrashing the scrollbar.
+   * Estimate by outline order, then a short one-way scan — never ping-pong for seconds.
+   */
+  async function doubaoRevealRound(question, tip) {
+    const q = normBlob(doubaoCatalogQuestion(question));
+    if (q.length < 4) return false;
+    const adapter = adapterFor();
+    const sc =
+      adapter?.scrollContainer?.() ||
+      document.querySelector(
+        [
+          '[data-testid="message-list"] .scroller',
+          '.v_list .scroller',
+          '[class*="v_list_scroller"]',
+        ].join(', '),
+      ) ||
+      document.querySelector('[data-testid="message-list"], .v_list') ||
+      null;
+    if (!sc) return false;
+
+    const tryHit = () =>
+      resolveLiveCandidate(tip || { question }) || doubaoFindMountedTurn(question);
+
+    const settle = async (hit) => {
+      const el = hit?.questionNode?.isConnected
+        ? hit.questionNode
+        : hit?.node?.isConnected
+          ? hit.node
+          : null;
+      if (!el) return false;
+      // Prefer scrollTop math over scrollIntoView — Doubao v_list fights native scrollIntoView.
+      scrollNodeIntoView(el, { align: 'start', unpin: true });
+      await frames(3);
+      return true;
+    };
+
+    let hit = tryHit();
+    if (await settle(hit)) return true;
+
+    // Light unpin only when we actually need to move (avoid entry-time jitter).
+    try {
+      sc.dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true, cancelable: true }));
+    } catch {
+      /* ignore */
+    }
+
+    const view = Math.max(240, sc.clientHeight || 600);
+    const step = view * 0.85;
+    const total = Math.max(1, Number(tip?.total) || railRows.length || 1);
+    const order = Number.isInteger(tip?.order)
+      ? tip.order
+      : Number.isInteger(tip?.outlineIndex)
+        ? tip.outlineIndex
+        : -1;
+    const range = Math.max(0, (sc.scrollHeight || 0) - (sc.clientHeight || 0));
+    if (range <= 0) {
+      hit = tryHit();
+      return settle(hit);
+    }
+
+    // Older turns near top — jump near the outline fraction once.
+    let estimate = range * 0.5;
+    if (order >= 0 && total > 1) {
+      estimate = (range * order) / Math.max(1, total - 1);
+    }
+    try {
+      if (typeof sc.scrollTo === 'function') sc.scrollTo({ top: estimate, behavior: 'auto' });
+      else sc.scrollTop = estimate;
+    } catch {
+      sc.scrollTop = estimate;
+    }
+    await waitDomQuiet(sc, 180);
+    hit = tryHit();
+    if (await settle(hit)) return true;
+
+    // Short one-way scan around the estimate (up to ~8 steps each side) — no 12s ping-pong.
+    const dirs = order >= total / 2 ? [-1, 1] : [1, -1];
+    for (const dir of dirs) {
+      for (let n = 1; n <= 8; n++) {
+        const next = Math.max(0, Math.min(range, estimate + dir * n * step));
+        try {
+          if (typeof sc.scrollTo === 'function') sc.scrollTo({ top: next, behavior: 'auto' });
+          else sc.scrollTop = next;
+        } catch {
+          sc.scrollTop = next;
+        }
+        await new Promise((r) => setTimeout(r, 90));
+        hit = tryHit();
+        if (await settle(hit)) return true;
+        if ((dir < 0 && next <= 0) || (dir > 0 && next >= range)) break;
+      }
+    }
+    hit = tryHit();
+    return settle(hit);
   }
 
   /**
@@ -4338,14 +6222,19 @@
       .then((list) => {
         if (gen !== openGen) return false;
         if (!list.length) throw Error('missing');
-        const rows = list.map((c, i) => ({
-          ...c,
-          order: i,
-          outlineIndex: Number.isFinite(c.outlineIndex) ? c.outlineIndex : i,
-          total: list.length,
-          scrollHint: undefined,
-          dims: { ...(c.dims || {}), turn: i + 1 },
-        }));
+        // Pin AI目录 to outline chronology (Doubao was showing 第4轮 between 第1/第2).
+        const chronological = sortTimeline(list, false);
+        const rows = chronological.map((c, i) => {
+          const outlineIndex = Number.isFinite(c.outlineIndex) ? c.outlineIndex : i;
+          return {
+            ...c,
+            order: i,
+            outlineIndex,
+            total: chronological.length,
+            scrollHint: undefined,
+            dims: { ...(c.dims || {}), turn: outlineIndex + 1 },
+          };
+        });
         timelineAccum = rows.map((c) => ({ ...c, key: c.key || candidateKey(c) }));
         // Silent boot paints rail dots only — catalog preview opens on rail hover/focus.
         paintRail(rows, rows.length - 1, { silent: !!opts.silent });
@@ -5363,9 +7252,9 @@
       }
       if (catalogDirty && active && railTipIndex >= 0) {
         const tip = ui?.tip;
-        const row = tip?.querySelector('.tip-row.is-on') || tip?.querySelector('.tip-row');
+        const detailEl = tip?.querySelector('.tip-detail');
         const c = railRows[railTipIndex];
-        if (row && c) mountCatalogRowActs(row, c);
+        if (detailEl && c) mountCatalogRowActs(detailEl, c);
       }
     });
   } catch {

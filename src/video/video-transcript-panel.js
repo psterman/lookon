@@ -30,6 +30,13 @@ import {
   buildTranslateBatchPrompt,
   parseTranslateBatchAnswer,
   parseSubtitleImport,
+  textLooksChinese,
+  textLooksEnglish,
+  segmentsMostlyChinese,
+  segmentNeedsZhTranslation,
+  segmentNeedsTranslation,
+  uiLangToTranslateTarget,
+  resolveBiliTranslateTarget,
 } from './video-transcript-core.js';
 import { secondsToTimestamp } from './bili-subtitle.js';
 import { t, getUiLang } from '../i18n/i18n.js';
@@ -58,6 +65,13 @@ export {
   videoNotesKey,
   translationCacheKey,
   parseSubtitleImport,
+  textLooksChinese,
+  textLooksEnglish,
+  segmentsMostlyChinese,
+  segmentNeedsZhTranslation,
+  segmentNeedsTranslation,
+  uiLangToTranslateTarget,
+  resolveBiliTranslateTarget,
 };
 
 /** @type {LangMode} */
@@ -82,7 +96,8 @@ export async function loadSharedLangMode() {
 export async function setSharedLangMode(mode) {
   sharedLangMode = normalizeLangMode(mode);
   try {
-    await chrome.storage.local.set({ [VIDEO_LANG_MODE_KEY]: sharedLangMode });
+    // Don't await — UI switch should feel instant; storage can catch up.
+    void chrome.storage.local.set({ [VIDEO_LANG_MODE_KEY]: sharedLangMode });
   } catch {
     /* ignore */
   }
@@ -511,8 +526,8 @@ export function paintNotesList(listEl, notes, onSeek, onDelete) {
   }
 }
 
-export async function loadTranslationMap(platform, videoId) {
-  const key = translationCacheKey(platform, videoId);
+export async function loadTranslationMap(platform, videoId, target = '') {
+  const key = translationCacheKey(platform, videoId, target);
   try {
     const data = await chrome.storage.local.get(VIDEO_TRANSLATION_CACHE_KEY);
     return readTranslationCacheEntry(data[VIDEO_TRANSLATION_CACHE_KEY], key) || null;
@@ -521,8 +536,8 @@ export async function loadTranslationMap(platform, videoId) {
   }
 }
 
-export async function saveTranslationMap(platform, videoId, map) {
-  const key = translationCacheKey(platform, videoId);
+export async function saveTranslationMap(platform, videoId, map, target = '') {
+  const key = translationCacheKey(platform, videoId, target);
   try {
     const data = await chrome.storage.local.get(VIDEO_TRANSLATION_CACHE_KEY);
     const next = writeTranslationCacheEntry(data[VIDEO_TRANSLATION_CACHE_KEY], key, map);
@@ -533,16 +548,110 @@ export async function saveTranslationMap(platform, videoId, map) {
 }
 
 /**
+ * Free subtitle translate via background rail_translate (Google/MyMemory).
+ * Avoids chat/LLM so bilingual switch does not spam Kilo or leave「未完成」chips.
+ * @param {Array<{ index: number, content: string }>} batch
+ * @param {{ target?: string, provider?: string }} [opts]
+ * @returns {Promise<{ i: number, zh: string }[]>}
+ */
+/** Last free-translate failure code from translateBatchFree (quota/timeout/blocked). */
+let lastFreeTranslateCode = '';
+
+export function getLastFreeTranslateCode() {
+  return lastFreeTranslateCode;
+}
+
+export async function translateBatchFree(batch, opts = {}) {
+  const list = Array.isArray(batch) ? batch : [];
+  if (!list.length) return [];
+  const target = String(opts.target || 'zh-CN');
+  lastFreeTranslateCode = '';
+  try {
+    const send = chrome.runtime.sendMessage({
+      type: 'rail_translate',
+      payload: {
+        items: list.map((b) => ({
+          i: Number(b.index),
+          text: String(b.content || '').replace(/\s+/g, ' ').trim(),
+        })),
+        target,
+        provider: String(opts.provider || 'auto'),
+      },
+    });
+    // Allow free rails (~10s) + quiet public-LLM fallback (~55s) inside SW.
+    const res = await Promise.race([
+      send,
+      new Promise((_, reject) => {
+        setTimeout(() => reject(Object.assign(new Error('timeout'), { code: 'timeout' })), 60000);
+      }),
+    ]);
+    if (!res || res.code === 'use_llm') return [];
+    if (res.code === 'no_llm' && !(Array.isArray(res.rows) && res.rows.length)) {
+      lastFreeTranslateCode = 'no_llm';
+      throw Object.assign(new Error('no_llm'), { code: 'no_llm', fatal: true });
+    }
+    const byIndex = new Map(
+      list.map((b) => [Number(b.index), String(b.content || '').replace(/\s+/g, ' ').trim()]),
+    );
+    const rows = Array.isArray(res.rows) ? res.rows : [];
+    const filtered = rows
+      .map((r) => ({
+        i: Number(r?.i),
+        zh: String(r?.zh || '').trim(),
+      }))
+      .filter((r) => {
+        if (!Number.isFinite(r.i) || r.i < 0 || !r.zh) return false;
+        const src = byIndex.get(r.i) || '';
+        if (!src || r.zh === src) return false;
+        // Reject Chinese-as-English (and inverse) so bilingual can retry later.
+        if (
+          (target === 'en' || target.startsWith('en')) &&
+          /[\u4e00-\u9fff]/.test(r.zh) &&
+          !/[A-Za-z]{4,}/.test(r.zh)
+        ) {
+          return false;
+        }
+        return true;
+      });
+    const code = String(res.code || '');
+    if (
+      !filtered.length &&
+      (code === 'quota' || code === 'timeout' || code === 'blocked' || code === 'rail_translate_timeout')
+    ) {
+      lastFreeTranslateCode = code === 'rail_translate_timeout' ? 'timeout' : code;
+      const err = Object.assign(new Error(lastFreeTranslateCode), {
+        code: lastFreeTranslateCode,
+        fatal: true,
+      });
+      throw err;
+    }
+    if (!filtered.length && code) lastFreeTranslateCode = code;
+    return filtered;
+  } catch (e) {
+    if (e?.fatal) throw e;
+    lastFreeTranslateCode = e?.code === 'timeout' ? 'timeout' : lastFreeTranslateCode || 'blocked';
+    const err = Object.assign(new Error(lastFreeTranslateCode), {
+      code: lastFreeTranslateCode,
+      fatal: true,
+    });
+    throw err;
+  }
+}
+
+/**
  * Ensure segments have contentZh for zh/bi modes.
  * Progressive: paint after each batch (competitors stream partial results).
+ * Prefer translateBatch / free rail_translate over LLM chat.
  * @param {object} opts
  * @param {Array} opts.segments
  * @param {string} opts.platform
  * @param {string} opts.videoId
  * @param {LangMode} opts.mode
- * @param {(prompt: string) => Promise<string>} opts.askModel — returns answer text
+ * @param {(batch: Array<{index:number,content:string}>) => Promise<{i:number,zh:string}[]>} [opts.translateBatch]
+ * @param {(prompt: string) => Promise<string>} [opts.askModel] — LLM fallback only
  * @param {(msg: string) => void} [opts.onProgress]
  * @param {(segs: Array, info: { done: number, total: number, batch: number }) => void} [opts.onBatch]
+ * @param {string} [opts.target] — machine-translate target (zh-CN / en / …)
  * @param {number} [opts.aroundIndex] — prefer cues near playback
  * @param {() => boolean} [opts.shouldAbort]
  */
@@ -551,16 +660,22 @@ export async function ensureSegmentTranslations(opts) {
   let segs = Array.isArray(opts.segments) ? opts.segments.map((s) => ({ ...s })) : [];
   if (mode === 'orig' || !segs.length) return segs;
 
-  const cached = await loadTranslationMap(opts.platform, opts.videoId);
+  const target = String(opts.target || 'zh-CN').trim() || 'zh-CN';
+  const cached = await loadTranslationMap(opts.platform, opts.videoId, target);
   if (cached) segs = mergeZhOntoSegments(segs, cached);
 
-  const batches = translationBatches(segs, undefined, { aroundIndex: opts.aroundIndex });
+  const batches = translationBatches(segs, undefined, {
+    aroundIndex: opts.aroundIndex,
+    target,
+  });
   if (!batches.length) {
     opts.onBatch?.(segs, { done: segs.length, total: segs.length, batch: 0 });
     return segs;
   }
 
-  if (typeof opts.askModel !== 'function') {
+  const hasFree = typeof opts.translateBatch === 'function';
+  const hasLlm = typeof opts.askModel === 'function';
+  if (!hasFree && !hasLlm) {
     opts.onBatch?.(segs, { done: 0, total: 0, batch: 0 });
     return segs;
   }
@@ -575,13 +690,35 @@ export async function ensureSegmentTranslations(opts) {
     if (!rows.length) return false;
     for (const row of rows) map[String(row.i)] = row.zh;
     segs = mergeZhOntoSegments(segs, rows);
-    await saveTranslationMap(opts.platform, opts.videoId, map);
+    await saveTranslationMap(opts.platform, opts.videoId, map, target);
     opts.onBatch?.(segs, { done, total: totalNeed, batch: batchNo });
     return true;
   };
 
+  let fatalFree = false;
   const translateOneBatch = async (batch) => {
-    const prompt = buildTranslateBatchPrompt(batch);
+    if (hasFree && !fatalFree) {
+      try {
+        const freeRows = await opts.translateBatch(batch);
+        if (Array.isArray(freeRows) && freeRows.length) {
+          return freeRows
+            .map((r) => ({
+              i: Number(r?.i),
+              zh: String(r?.zh || '').trim(),
+            }))
+            .filter((r) => Number.isFinite(r.i) && r.i >= 0 && r.zh);
+        }
+        // Empty free result — channel dead; skip half-retries that spam「0/18…」.
+        fatalFree = !hasLlm;
+        if (!hasLlm) return [];
+      } catch (e) {
+        fatalFree = !hasLlm || !!e?.fatal;
+        if (!hasLlm) return [];
+        /* fall through to LLM only if provided */
+      }
+    }
+    if (!hasLlm) return [];
+    const prompt = buildTranslateBatchPrompt(batch, target);
     let answer = '';
     try {
       answer = await opts.askModel(prompt);
@@ -592,37 +729,36 @@ export async function ensureSegmentTranslations(opts) {
   };
 
   for (const batch of batches) {
-    if (opts.shouldAbort?.()) break;
+    if (opts.shouldAbort?.() || fatalFree) break;
     batchNo += 1;
-    opts.onProgress?.(
-      `翻译字幕 ${Math.min(totalNeed, done + batch.length)}/${totalNeed}…`,
-    );
     let rows = await translateOneBatch(batch);
-    // Empty parse often means the model truncated a large JSON — retry halves, don't abort all.
-    if (!rows.length && batch.length > 1) {
+    // LLM path only: empty parse often means truncated JSON — retry halves.
+    if (!rows.length && batch.length > 1 && hasLlm && !fatalFree) {
       const mid = Math.ceil(batch.length / 2);
       const left = await translateOneBatch(batch.slice(0, mid));
       if (left.length) {
-        done += mid;
+        done += left.length;
         await applyRows(left);
+        opts.onProgress?.(`翻译字幕 ${Math.min(totalNeed, done)}/${totalNeed}…`);
       }
       if (opts.shouldAbort?.()) break;
       const right = await translateOneBatch(batch.slice(mid));
       if (right.length) {
-        done += batch.length - mid;
+        done += right.length;
         await applyRows(right);
-      }
-      if (!left.length && !right.length) {
-        opts.onProgress?.(`第 ${batchNo} 批暂失败，继续下一批…`);
+        opts.onProgress?.(`翻译字幕 ${Math.min(totalNeed, done)}/${totalNeed}…`);
       }
       continue;
     }
     if (!rows.length) {
-      opts.onProgress?.(`第 ${batchNo} 批暂失败，继续下一批…`);
+      // Free channel dead — stop immediately (avoids「翻译字幕 0/18…」spam).
+      if (hasFree && !hasLlm) break;
       continue;
     }
-    done += batch.length;
+    done += rows.length;
     await applyRows(rows);
+    // Only toast after real progress — start toast already comes from applyLangMode.
+    opts.onProgress?.(`翻译字幕 ${Math.min(totalNeed, done)}/${totalNeed}…`);
   }
   await saveTranslationMap(opts.platform, opts.videoId, map);
   return segs;

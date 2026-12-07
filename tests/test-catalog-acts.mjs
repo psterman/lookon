@@ -124,7 +124,7 @@ assert.match(saved, /data-rail-pos/);
 assert.match(saved, /normalizeCatalogRailPosLocal/);
 assert.match(saved, /isCatalogTplIdLocal/);
 assert.match(saved, /is-scroll-grab/);
-assert.match(saved, /Floating-bar rows/);
+assert.match(saved, /Right question directory/);
 assert.match(saved, /data-cat-bar-display/);
 assert.match(saved, /--cat-bar-sb/);
 assert.match(saved, /--cat-page-sb/);

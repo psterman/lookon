@@ -14,6 +14,16 @@
       padding: 12px;
       border-bottom: 1px solid #ddd;
     }
+    .code-block {
+      border: 1px solid #ddd;
+      margin: 8px 0;
+    }
+    .code-lang,
+    .code-file {
+      display: inline-block;
+      padding: 2px 8px;
+      font: 12px monospace;
+    }
   </style>
   <main>
     <div class="chat-user-message">
@@ -21,7 +31,29 @@
     </div>
     <div class="qwen-chat-message-assistant chat-response-message">
       <div class="response-message-content phase-answer">
-        <div class="qwen-markdown"><p>Qwen keeps Hello WORLD 123 on the rail.</p></div>
+        <div class="qwen-markdown">
+          <p>Qwen keeps Hello WORLD 123 on the rail.</p>
+          <h2>解决方案</h2>
+          <p>修改 <strong>config.py</strong>：</p>
+          <!-- Filename + lang badges; body may already glue python onto the first ident. -->
+          <div class="code-block">
+            <span class="code-file">config.py</span>
+            <span class="code-lang">python</span>
+            <button class="copy-response-button" type="button">Copy</button>
+            <pre><code class="language-python">pythonDASHSCOPE_API_KEY = 'sk-your-dashscope-api-key-here'
+DASHSCOPE_MODEL = 'qwen-plus'
+DASHSCOPE_ENDPOINT = 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions'</code></pre>
+          </div>
+          <p>然后运行：</p>
+          <div class="code-block">
+            <span class="code-lang">bash</span>
+            <pre><code>bashpython app.py</code></pre>
+          </div>
+          <ul>
+            <li>红米4K</li>
+            <li>Dell UltraSharp</li>
+          </ul>
+        </div>
       </div>
       <button class="copy-response-button" type="button">Copy</button>
     </div>

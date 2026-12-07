@@ -17,7 +17,7 @@ const items = [
   { label: 'MiniMax', file: 'MiniMax.png', hint: '~/.minimax' },
   { label: 'DeepSeek Harness', file: 'Dsh.png', hint: '~/.dsh' },
   { label: 'Cursor', file: 'Cursor.png', hint: 'state.vscdb' },
-  { label: 'CodeBuddy', file: 'workbuddy.png', hint: '~/.codebuddy' },
+  { label: 'CodeBuddy', file: 'CodeBuddy.png', hint: '~/.codebuddy' },
   { label: 'Marvis', file: 'Marvis.png', hint: 'data.db' },
   { label: 'OpenCode', file: 'opencode.png', hint: 'opencode.db' },
   { label: 'Orca', file: 'orca.png', hint: 'journal.db' },

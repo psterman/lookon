@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   REOPEN_AUTO_MS,
+  REOPEN_COMMON_PAGES,
+  normalizeReopenPage,
   reopenMode,
   scrollMode,
   streamFxMode,
@@ -24,6 +26,23 @@ import { ttsRateValue } from '../src/shared/tts-core.js';
 assert.equal(reopenMode('always'), 'always');
 assert.equal(reopenMode('new'), 'new');
 assert.equal(reopenMode(''), 'auto');
+// Default home includes 记忆会话 (saved) next to 会话库管理 (memory).
+{
+  const ids = REOPEN_COMMON_PAGES.map((p) => p.id);
+  assert.ok(ids.includes('saved'));
+  assert.ok(ids.includes('memory'));
+  assert.ok(ids.indexOf('saved') < ids.indexOf('memory'));
+  assert.equal(normalizeReopenPage('saved').id, 'saved');
+  assert.equal(normalizeReopenPage('memory').id, 'memory');
+}
+assert.match(
+  fs.readFileSync(new URL('../src/i18n/i18n.js', import.meta.url), 'utf8'),
+  /reopenPageSaved:\s*'记忆会话'/,
+);
+assert.match(
+  fs.readFileSync(new URL('../src/ui/sidepanel.js', import.meta.url), 'utf8'),
+  /setViewMode\('memory'\)/,
+);
 assert.equal(scrollMode('follow'), 'follow');
 assert.equal(scrollMode(''), 'pause');
 assert.equal(streamFxMode('plain'), 'plain');

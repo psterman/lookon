@@ -40,6 +40,10 @@ assert.equal(
   q.conversationId('https://chat.qwen.ai/c/d04219a3-62a9-4bc6-8df3-eb485a71a73d'),
   'd04219a3-62a9-4bc6-8df3-eb485a71a73d',
 );
+assert.match(src, /qwenHtmlToMd/);
+assert.match(src, /qwenPickCodeLang/);
+assert.match(src, /language\|lang/);
+assert.match(src, /Lang badge \+ pre|pythonDASHSCOPE|glue/);
 
 let playwright;
 try {
@@ -73,6 +77,15 @@ if (playwright?.chromium) {
       });
       assert.equal(out.n, 2);
       assert.match(out.texts[0], /Hello WORLD 123/);
+      assert.match(out.texts[0], /## 解决方案/);
+      assert.match(out.texts[0], /\*\*config\.py\*\*/);
+      assert.match(out.texts[0], /```python\nDASHSCOPE_API_KEY/);
+      assert.match(out.texts[0], /```bash\npython app\.py/);
+      assert.match(out.texts[0], /- 红米4K/);
+      assert.doesNotMatch(out.texts[0], /pythonDASHSCOPE/);
+      assert.doesNotMatch(out.texts[0], /bashpython/);
+      // Filename badge must not leak as prose before the fence.
+      assert.doesNotMatch(out.texts[0], /config\.py\s*```/);
       assert.match(out.questions[0], /Qwen/);
       assert.doesNotMatch(out.texts[0], /Copy/);
       assert.equal(out.platform, 'qwen');

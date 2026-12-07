@@ -2,8 +2,8 @@
 
 与 Chrome 同源包（`node scripts/package-lookon-store.mjs --edge`）。Partner Center **只认**包内 `_locales` + `default_locale` + manifest 的 `__MSG_*__`；硬编码中文不会被识别成中文软件。
 
-- 版本：`0.11.40`（与 `manifest.json` / Chrome 文案一致）
-- 打包：`node scripts/package-lookon-store.mjs --edge` → `artifacts/lookon-edge-store/lookon-edge-0.11.40.zip`
+- 版本：`0.11.41`（与 `manifest.json` / Chrome 文案一致）
+- 打包：`node scripts/package-lookon-store.mjs --edge` → `artifacts/lookon-edge-store/lookon-edge-0.11.41.zip`
 - 上传：https://partner.microsoft.com/dashboard/microsoftedge
 - 隐私政策：`https://www.onetone.app/lookon-privacy.html`
 - Chrome 文案对照：[`STORE_LISTING.md`](STORE_LISTING.md)
@@ -26,20 +26,14 @@
 ## 功能更新清单（简要 · 与 Chrome 同口径）
 
 ```
-0.11.40
-• 启动引导：欢迎页锁定推荐通道 Kilo；合并「选通道 + 全网 HTTPS」
-• 悬浮球演示后留在侧栏：提示卡引导进会话记忆；正中可跳转豆包／Gemini 体验网页悬浮栏
-• 记忆／收藏 Agent 轨默认不全量展示图标
-• （承接 0.11.39）本机源 Marvis／Cursor／OpenCode／Orca；记忆搜索；统一导出；隐私确认
+0.11.41
+• 对话页 AI 目录：左回复／右问题可钉住；管理 AI 一键添加；字幕 Lingva 兜底与中↔英双语
+• Markdown／多站 DOM 采集加固；CodeBuddy 独立图标
 • 说明：本机 Gemini（Chrome Built-in AI）仅 Google Chrome 展示；Edge 通道列表不下发
+• 权限：新增 lingva.ml／lingva.lunar.icu（字幕免费翻译兜底）
 
-0.11.39
-• 会话记忆 · 新本机源：Marvis / Cursor / OpenCode / Orca；「管理 AI」连接与同步
-• 记忆搜索相关度与命中跳转；导出 Markdown／JSON；隐私确认与状态条
-• 说明：本机 Gemini 仅 Google Chrome 展示；Edge 不下发
-
-0.11.38
-• TED／Khan Academy：与 B站／YouTube 同级接入（品牌图标、平台识别、字幕学习轨）
+0.11.40
+• 启动引导锁定 Kilo；欢迎页合并通道 + HTTPS；演示后提示进记忆；收藏轨不全量展示
 • 说明：本机 Gemini 仅 Google Chrome 展示；Edge 不下发
 ```
 
@@ -178,7 +172,7 @@ Built-in on-device Gemini is not listed in the channel picker in this release.
 
 ## 素材
 
-1. 截图 ≥1 张（建议 1280×800），**中文 UI**，与 **0.11.40** 界面一致
+1. 截图 ≥1 张（建议 1280×800），**中文 UI**，与 **0.11.41** 界面一致
 2. Extension logo：`icons/icon128.png`（绿底眼形）
 3. 详情页显著说明：正文会发送给用户选择的第三方 AI；启用公共备用后还可能发往 Pollinations
 
@@ -189,7 +183,7 @@ Built-in on-device Gemini is not listed in the channel picker in this release.
 ## 与 Chrome 文案的冲突说明
 
 - 产品名、简介、单一用途、权限理由应与 Chrome 保持同口径；仅把「Chrome」改为「Edge / Microsoft Edge」。
-- 两边版本号必须同为 `0.11.40`；勿一边仍写 `0.11.37` / `0.11.27` / `0.11.26`。
+- 两边版本号必须同为 `0.11.41`；勿一边仍写 `0.11.40` / `0.11.37` / `0.11.27`。
 - Edge 包同样经打包脚本剥离 localhost 与点文件；zip 应含 `LICENSE` / `NOTICE`。
 
 ## 提交检查清单

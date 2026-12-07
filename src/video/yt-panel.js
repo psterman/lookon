@@ -21,6 +21,11 @@ import {
   setSharedLangMode,
   paintLangModeButtons,
   ensureSegmentTranslations,
+  translateBatchFree,
+  getLastFreeTranslateCode,
+  loadTranslationMap,
+  mergeZhOntoSegments,
+  segmentNeedsZhTranslation,
   loadNotesBag,
   addNoteForVideo,
   deleteNoteForVideo,
@@ -51,6 +56,12 @@ export const YT_SUB_CATALOG_KEY = 'lookon_yt_sub_catalog';
 let subCatalogOn = true;
 let activeSegIndex = -1;
 let translating = false;
+let translateGen = 0;
+/** Force dual-track reload once per video when bilingual has no contentZh. */
+let biForceReloadFor = '';
+/** Skip auto-resume spam after free translate quota/timeout (ms epoch). */
+/** @type {Map<string, number>} */
+const freeTranslateCoolUntil = new Map();
 /** @type {null | ReturnType<typeof createSearchController>} */
 let searchCtl = null;
 /** @type {null | {
@@ -124,7 +135,8 @@ function paintLearnChrome(on) {
   const showNotes = !!on && hasVideo && subCatalogOn;
   if (bar) bar.hidden = !showBar;
   if (notes) notes.hidden = !showNotes;
-  if (showBar) paintLangModeButtons(el('ytLangMode'), getSharedLangMode());
+  // Lang lives in the top toolbar — always keep pressed state in sync.
+  paintLangModeButtons(el('ytLangMode'), getSharedLangMode());
   if (showNotes) refreshNotesUi().catch(() => {});
 }
 
@@ -198,6 +210,7 @@ function paintAutoToggle() {
   if (wrap) {
     wrap.title = tip;
     wrap.setAttribute('aria-label', tip);
+    wrap.classList.toggle('is-on', !!autoDigestOn);
   }
   if (chk) chk.setAttribute('aria-label', tip);
 }
@@ -422,55 +435,115 @@ async function send(type, payload) {
   return chrome.runtime.sendMessage({ type, payload });
 }
 
-async function askModelSilent(prompt) {
-  const res = await send('chat', {
-    freeAsk: true,
-    question: prompt,
-    title: '字幕翻译',
-    text: '',
-  });
-  return String(res?.answer || res?.content || '').trim();
-}
-
-async function applyLangMode(mode, { translate = true } = {}) {
+async function applyLangMode(mode, { translate = true, fromResume = false } = {}) {
+  const prev = getSharedLangMode();
   await setSharedLangMode(mode);
   paintLangModeButtons(el('ytLangMode'), getSharedLangMode());
-  if (!state?.segments?.length) {
-    paintSegments();
+  // Immediate repaint so orig/zh/bi switch doesn't wait on storage or batches.
+  paintSegments();
+  if (!state?.segments?.length) return;
+
+  const m = getSharedLangMode();
+  if (m === 'orig') {
+    translateGen += 1;
+    translating = false;
     return;
   }
-  const m = getSharedLangMode();
-  if (m !== 'orig' && !translating) {
-    translating = true;
-    if (translate) apiRef?.toast?.(apiRef?.t('vidTranslating') || '正在翻译字幕…');
-    // Show cached / orig immediately; fill zh as batches arrive.
-    paintSegments();
-    try {
-      const next = await ensureSegmentTranslations({
-        segments: state.segments,
-        platform: 'yt',
-        videoId: String(state.video?.videoId || ''),
-        mode: m,
-        aroundIndex: activeSegIndex >= 0 ? activeSegIndex : 0,
-        askModel: translate ? askModelSilent : null,
-        onProgress: translate ? (msg) => apiRef?.toast?.(msg) : undefined,
-        onBatch: (segs) => {
-          if (getSharedLangMode() === 'orig') return;
-          state = { ...state, segments: segs };
-          paintSegments();
-        },
-        shouldAbort: () => getSharedLangMode() === 'orig',
-      });
-      state = { ...state, segments: next };
-    } catch {
-      if (translate) {
-        apiRef?.toast?.(apiRef?.t('vidTranslateFail') || '翻译失败，仍显示原文');
-      }
-    } finally {
-      translating = false;
-    }
+
+  // zh ↔ bi display-only while a run is in flight — re-click same mode may retry.
+  if (translating && (prev === 'zh' || prev === 'bi') && prev !== m) return;
+
+  const vid = String(state.video?.videoId || '');
+  if (translate && fromResume && vid && Date.now() < (freeTranslateCoolUntil.get(vid) || 0)) {
+    return;
   }
-  paintSegments();
+  if (translate && !fromResume && vid) freeTranslateCoolUntil.delete(vid);
+
+  const gen = ++translateGen;
+  translating = true;
+  try {
+    // Hydrate cache first so bilingual/zh shows cached lines before network batches.
+    const cached = await loadTranslationMap('yt', vid);
+    if (gen !== translateGen) return;
+    if (cached) {
+      state = { ...state, segments: mergeZhOntoSegments(state.segments, cached) };
+      paintSegments();
+    }
+    let need = (state.segments || []).some((s) => segmentNeedsZhTranslation(s));
+    let hasContentZh = (state.segments || []).some((s) =>
+      String(s?.contentZh || '').trim(),
+    );
+    // No native bilingual yet — force refetch once (EN+ZH tracks / YouTube tlang).
+    if (!hasContentZh && vid && biForceReloadFor !== vid) {
+      biForceReloadFor = vid;
+      apiRef?.toast?.(apiRef?.t('ytLoading') || '拉取字幕中…');
+      await loadTranscript({ force: true, quiet: true, resumeTranslate: false });
+      if (gen !== translateGen) return;
+      paintSegments();
+      hasContentZh = (state.segments || []).some((s) => String(s?.contentZh || '').trim());
+      need = (state.segments || []).some((s) => segmentNeedsZhTranslation(s));
+      if (hasContentZh && !need) {
+        translating = false;
+        paintSegments();
+        return;
+      }
+    }
+    if (!need) {
+      translating = false;
+      if (
+        (m === 'zh' || m === 'bi') &&
+        (state.segments || []).length &&
+        !(state.segments || []).some((s) => String(s?.contentZh || '').trim())
+      ) {
+        apiRef?.toast?.(apiRef?.t('vidAlreadyZh') || '字幕已是中文，无需再译');
+      }
+      return;
+    }
+    if (translate) apiRef?.toast?.(apiRef?.t('vidTranslating') || '正在翻译字幕…');
+    // Free rails first; SW quietly falls back to public model (no chat「未完成」spam).
+    const next = await ensureSegmentTranslations({
+      segments: state.segments,
+      platform: 'yt',
+      videoId: vid,
+      mode: m,
+      aroundIndex: activeSegIndex >= 0 ? activeSegIndex : 0,
+      translateBatch: translate ? translateBatchFree : null,
+      onBatch: (segs) => {
+        if (gen !== translateGen || getSharedLangMode() === 'orig') return;
+        state = { ...state, segments: segs };
+        paintSegments();
+      },
+      shouldAbort: () => gen !== translateGen || getSharedLangMode() === 'orig',
+    });
+    if (gen === translateGen) {
+      state = { ...state, segments: next };
+      const stillNeed =
+        translate &&
+        (state.segments || []).some((s) => segmentNeedsZhTranslation(s));
+      if (!stillNeed && translate) {
+        if (vid) freeTranslateCoolUntil.delete(vid);
+      } else if (stillNeed) {
+        if (vid) freeTranslateCoolUntil.set(vid, Date.now() + 3 * 60 * 1000);
+        const code = getLastFreeTranslateCode();
+        apiRef?.toast?.(
+          code === 'no_llm'
+            ? apiRef?.t('vidTranslateNoLlm') ||
+                '免费翻译不可用，且未开通公共模型，请先在设置里启用 Kilo 等通道'
+            : code === 'quota' || code === 'timeout' || code === 'blocked'
+              ? apiRef?.t('vidTranslateQuota') ||
+                  '翻译通道繁忙，请稍后再试（可在字幕轨切到 AI）'
+              : apiRef?.t('vidTranslateFail') || '翻译失败，仍显示原文',
+        );
+      }
+    }
+  } catch {
+    if (translate && gen === translateGen) {
+      apiRef?.toast?.(apiRef?.t('vidTranslateFail') || '翻译失败，仍显示原文');
+    }
+  } finally {
+    if (gen === translateGen) translating = false;
+  }
+  if (gen === translateGen) paintSegments();
 }
 
 async function refreshNotesUi() {
@@ -519,16 +592,18 @@ async function hasHostsQuiet() {
   }
 }
 
-async function loadTranscript({ force = false, quiet = false } = {}) {
+async function loadTranscript({ force = false, quiet = false, resumeTranslate = true } = {}) {
   if (busy) return state;
   busy = true;
   if (!quiet) setStatus(apiRef?.t('ytLoading') || '拉取字幕中…');
+  let shouldResume = false;
   try {
     const okHost = quiet ? await hasHostsQuiet() : await ensureHostsFromPanel();
     if (!okHost) {
       if (!quiet) setStatus(apiRef?.t('ytNeedPerm') || '需要授权 YouTube 相关域名', 'err');
       return null;
     }
+    const prevId = String(state?.video?.videoId || '');
     const res = await send('yt_load', { force, alreadyGranted: true });
     if (!res || !res.ok) {
       const code = res && (res.code || res.error);
@@ -554,6 +629,11 @@ async function loadTranscript({ force = false, quiet = false } = {}) {
       }
       return null;
     }
+    const nextId = String(res.video?.videoId || '');
+    if (prevId && nextId && prevId !== nextId) {
+      translateGen += 1;
+      translating = false;
+    }
     state = {
       url: res.url,
       tabId: res.tabId,
@@ -565,18 +645,16 @@ async function loadTranscript({ force = false, quiet = false } = {}) {
           : null,
       folderTitle: res.folderTitle || '',
     };
-    // Re-apply cached translations if any
+    // Cache hydrate only — free translate resumes after busy unlock.
     if (getSharedLangMode() !== 'orig' && state.segments.length) {
       try {
-        state.segments = await ensureSegmentTranslations({
-          segments: state.segments,
-          platform: 'yt',
-          videoId: String(state.video?.videoId || ''),
-          mode: getSharedLangMode(),
-          askModel: null,
-        });
+        const cached = await loadTranslationMap('yt', nextId);
+        if (cached) {
+          state = { ...state, segments: mergeZhOntoSegments(state.segments, cached) };
+        }
+        shouldResume = resumeTranslate;
       } catch {
-        /* ignore */
+        shouldResume = resumeTranslate;
       }
     }
     paintSummary();
@@ -587,6 +665,7 @@ async function loadTranscript({ force = false, quiet = false } = {}) {
       // 无字幕：保持折叠 + 待命提示，勿强行展开挫败空态
       if (!quiet) setStatus('');
       paintLearnChrome(false);
+      shouldResume = false;
     } else {
       setStatus('');
     }
@@ -598,6 +677,9 @@ async function loadTranscript({ force = false, quiet = false } = {}) {
     return null;
   } finally {
     busy = false;
+    if (shouldResume && getSharedLangMode() !== 'orig' && state?.segments?.length) {
+      void applyLangMode(getSharedLangMode(), { translate: true, fromResume: true });
+    }
   }
 }
 
@@ -836,28 +918,6 @@ export function initYtPanel(api) {
   });
   el('ytCatalogWrap')?.addEventListener('click', (e) => e.stopPropagation());
 
-  el('btnYtAuth')?.addEventListener('click', async (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const ok = await ensureHostsFromPanel();
-    if (!ok) {
-      setStatus(apiRef?.t('ytNeedPerm') || '未授予权限', 'err');
-      return;
-    }
-    const authBtn = el('btnYtAuth');
-    if (authBtn) {
-      authBtn.hidden = true;
-      authBtn.classList.remove('is-auth-nudge');
-    }
-    const st = await loadTranscript({ force: false, quiet: true });
-    if (st?.segments?.length) maybeAutoDigest();
-    else {
-      setStatus('');
-      paintSegments();
-      paintLearnChrome(false);
-    }
-  });
-
   const subList = el('ytSubList');
   bindNoSubtitleEmpty(subList, {
     t: (k, v) => apiRef?.t?.(k, v) || k,
@@ -960,11 +1020,6 @@ export async function refreshYtPanelForUrl(url) {
   activeSegIndex = -1;
 
   const granted = await hasHostsQuiet();
-  const authBtn = el('btnYtAuth');
-  if (authBtn) {
-    authBtn.hidden = true;
-    authBtn.classList.remove('is-auth-nudge');
-  }
   if (!granted) {
     setStatus('');
     paintSummary();

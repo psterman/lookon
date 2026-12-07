@@ -2,6 +2,24 @@
 
 格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本号与 `manifest.json` 对齐。
 
+## [0.11.41] — 2026-12-07
+
+### 新增 / 增强
+
+- 对话页 AI 目录：左栏 AI 回复预览、右栏问题目录；目录可钉住阅读；DeepSeek／WorkBuddy／MiniMax／Claude／Qwen／豆包等 DOM 采集与思考折叠更稳
+- 管理 AI：「添加 AI」与「我的」状态统一（目录一键添加）；视频站不进添加列表；快捷重开区分「记忆会话」与「会话库管理」；CodeBuddy 独立品牌图标
+- 视频字幕：免费翻译增加 Lingva 兜底；中文为主轨可译英；YouTube／TED 优先双语 EN+ZH；翻译超时不再卡死「翻译字幕 n/m…」
+- Markdown：CJK 断行、代码围栏、视频概览 JSON → 可读文、时间戳 cue 行渲染改进
+
+### 修复
+
+- 元宝／Gemini 等对话站目录与导入边界（含 DOM 单测）；本机 sqlite 源解析与多源同步文案
+
+### 维护
+
+- 固定主机新增 `lingva.ml`／`lingva.lunar.icu`（字幕免费翻译兜底）
+- 版本 `0.11.41`（Chrome 商店包）
+
 ## [0.11.40] — 2026-12-06
 
 ### 新增 / 增强

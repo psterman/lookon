@@ -21,7 +21,7 @@
     { id: 'minimax', label: 'MiniMax', icon: 'MiniMax.png' },
     { id: 'claude', label: 'Claude', icon: 'Claude.png' },
     { id: 'cursor', label: 'Cursor', icon: 'Cursor.png' },
-    { id: 'codebuddy', label: 'CodeBuddy', icon: 'workbuddy.png' },
+    { id: 'codebuddy', label: 'CodeBuddy', icon: 'CodeBuddy.png' },
     { id: 'opencode', label: 'OpenCode', icon: 'opencode.png' },
     { id: 'qwen', label: 'Qwen Code', icon: 'Qwen.png' },
     { id: 'perplexity', label: 'Perplexity', icon: 'Perplexity.png' },

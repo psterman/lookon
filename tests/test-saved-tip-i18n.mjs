@@ -47,22 +47,25 @@ assert.match(packs.zh.askQuotePh, /引用本轮/);
 assert.match(page, /function stripSpeakerChrome/);
 assert.match(page, /L\.askQuoteSend/);
 assert.match(page, /L\.askQuotePh/);
-assert.match(page, /L\.youSaid/);
 assert.match(page, /L\.aiSaid/);
+assert.ok(packs.zh.youSaid, 'youSaid lives in i18n packs');
 assert.ok(!page.includes("fab-float-send\">发送"), 'fab send not hard-coded Chinese');
 assert.ok(page.includes('showCatalogPeek(railTipIndex)'), 'lang switch rebuilds tip');
 
-function stripSpeakerChrome(text) {
-  return String(text || '')
-    .replace(/^\s*(你说|您说|你說|您說|You(?:\s+said|\s+say)?)\s*[:：]?\s*/i, '')
-    .replace(
-      /^\s*([A-Za-z][\w.+-]{0,24}|[\u4e00-\u9fff]{1,16})\s*(说|說|says?|said)\s*[:：]?\s*/i,
-      '',
-    )
-    .trim();
-}
+// Live implementation from saved-page.js (must require delimiter after 说).
+const m = page.match(/function stripSpeakerChrome\(text\) \{[\s\S]*?\n  \}/);
+assert.ok(m, 'stripSpeakerChrome body');
+const stripSpeakerChrome = vm.runInNewContext(`(${m[0]})`);
+
 assert.equal(stripSpeakerChrome('你说\nwhat is ai?'), 'what is ai?');
+assert.equal(stripSpeakerChrome('Gemini 说：\nAI is…'), 'AI is…');
 assert.equal(stripSpeakerChrome('Gemini 说\nAI is…'), 'AI is…');
 assert.equal(stripSpeakerChrome('You said\nhello'), 'hello');
+// Regression: bare「…说话…」must keep the leading clause (was clipped to「话，…」).
+assert.equal(
+  stripSpeakerChrome('韩路有哪些为车企说话，最后打脸的事实，给我列成表格和时间线'),
+  '韩路有哪些为车企说话，最后打脸的事实，给我列成表格和时间线',
+);
+assert.equal(stripSpeakerChrome('专家说了什么'), '专家说了什么');
 
 console.log('ok saved-tip-i18n');

@@ -12,11 +12,14 @@ import {
 import {
   parseSubtitleJson,
   pickChineseTrack,
+  pickSourceTrack,
+  isZhBiliLan,
   secondsToTimestamp,
   parseTimeToSeconds,
   snapToNearestSegment,
   segmentsToTranscriptText,
 } from '../src/video/bili-subtitle.js';
+import { mergeZhByTime } from '../src/video/video-transcript-core.js';
 import { getMixinKey, extractWbiKey, encWbi, md5Hex } from '../src/video/bili-wbi.js';
 
 assert.equal(isBiliVideoUrl('https://www.bilibili.com/video/BV1xx411c7mD'), true);
@@ -46,6 +49,33 @@ const track = pickChineseTrack([
   { lan: 'zh-CN', subtitle_url: '//b' },
 ]);
 assert.equal(track.lan, 'zh-CN');
+assert.equal(isZhBiliLan('ai-zh'), true);
+assert.equal(isZhBiliLan('en'), false);
+// Dual-track: foreign as original, Chinese kept for contentZh merge.
+assert.equal(
+  pickSourceTrack([
+    { lan: 'en', subtitle_url: '//a' },
+    { lan: 'zh-CN', subtitle_url: '//b' },
+  ]).lan,
+  'en',
+);
+assert.equal(
+  pickSourceTrack([{ lan: 'zh-CN', subtitle_url: '//b' }, { lan: 'ai-zh', subtitle_url: '//c' }])
+    .lan,
+  'zh-CN',
+);
+const merged = mergeZhByTime(
+  [
+    { from: 1, content: 'Hello' },
+    { from: 3, content: 'World' },
+  ],
+  [
+    { from: 1.1, content: '你好' },
+    { from: 3.2, content: '世界' },
+  ],
+);
+assert.equal(merged[0].contentZh, '你好');
+assert.equal(merged[1].contentZh, '世界');
 
 assert.equal(secondsToTimestamp(65), '01:05');
 assert.equal(secondsToTimestamp(3661), '1:01:01');

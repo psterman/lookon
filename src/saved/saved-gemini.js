@@ -33,28 +33,75 @@
   function stripSpeaker(text) {
     return String(text || '')
       .replace(/^\s*(你说|您说|你說|您說|You(?:\s+said|\s+say)?)\s*[:：]?\s*/i, '')
+      // Require a delimiter after「说」so「为车企说话」is not clipped.
       .replace(
-        /^\s*([A-Za-z][\w.+-]{0,24}|[\u4e00-\u9fff]{1,16})\s*(说|說|says?|said)\s*[:：]?\s*/i,
+        /^\s*([A-Za-z][\w.+-]{0,24}|[\u4e00-\u9fff]{1,12})\s*(说|說|says?|said)\s*[:：]\s*/i,
+        '',
+      )
+      .replace(
+        /^\s*([A-Za-z][\w.+-]{0,24}|[\u4e00-\u9fff]{1,12})\s*(说|說|says?|said)\s+(?=["“‘'A-Za-z\u4e00-\u9fff])/i,
         '',
       )
       .trim();
   }
 
+  /** Collapse parent+child query-text scrapes that tile the same prompt twice. */
+  function collapseTiledPrompt(text) {
+    const raw = String(text || '')
+      .replace(/\r\n/g, '\n')
+      .trim();
+    if (!raw) return '';
+    const paras = raw
+      .split(/\n+/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    const out = [];
+    for (const p of paras) {
+      if (!out.length) {
+        out.push(p);
+        continue;
+      }
+      const joined = out.join('\n');
+      // Parent .query-text re-reads every leaf → exact / prefix tile.
+      if (p === out[out.length - 1] || p === joined || joined === p) continue;
+      if (p.startsWith(joined) && p.length <= joined.length * 2 + 4) continue;
+      if (joined.startsWith(p) && joined.length <= p.length * 2 + 4) continue;
+      out.push(p);
+    }
+    let joined = out.join('\n');
+    if (out.length === 2 && out[0] === out[1]) return out[0];
+    if (joined.length >= 8 && joined.length % 2 === 0) {
+      const half = joined.length / 2;
+      if (joined.slice(0, half) === joined.slice(half)) return joined.slice(0, half).trim();
+    }
+    return joined;
+  }
+
   function userText(turn) {
     if (!turn) return '';
-    const lines = turn.querySelectorAll(
-      'user-query .query-text p.query-text-line, user-query .query-text, [data-test-id="user-query"] .query-text, user-query-content',
-    );
-    if (lines.length) {
+    const root =
+      turn.querySelector('user-query, [data-test-id="user-query"], .user-query') || turn;
+    // Prefer leaf lines only — parent .query-text duplicates the same innerText.
+    const lineNodes = root.querySelectorAll('p.query-text-line, .query-text-line');
+    if (lineNodes.length) {
       return stripSpeaker(
-        [...lines]
-          .map((n) => readable(n))
-          .filter(Boolean)
-          .join('\n'),
+        collapseTiledPrompt(
+          [...lineNodes]
+            .map((n) => readable(n))
+            .filter(Boolean)
+            .join('\n'),
+        ),
       );
     }
-    const user = turn.querySelector('user-query, [data-test-id="user-query"], .user-query');
-    return user ? stripSpeaker(readable(user)) : '';
+    const blocks = [...root.querySelectorAll('.query-text, user-query-content')].filter(
+      (n, _i, all) => !all.some((other) => other !== n && other.contains(n)),
+    );
+    if (blocks.length) {
+      return stripSpeaker(
+        collapseTiledPrompt(blocks.map((n) => readable(n)).filter(Boolean).join('\n')),
+      );
+    }
+    return stripSpeaker(collapseTiledPrompt(readable(root)));
   }
 
   const adapter = {

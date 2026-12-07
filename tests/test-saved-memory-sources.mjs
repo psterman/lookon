@@ -66,18 +66,21 @@ assert.equal(getSourceAdapter('opencode')?.pathHint, '%USERPROFILE%\\.local\\sha
 assert.match(getSourceAdapter('opencode')?.pathHintDisplay || '', /opencode\.db/i);
 assert.ok(BUILTIN_SOURCE_TYPES.includes('opencode'));
 
-// Connect guide: AppData DB sources are file-first; ~/.… trees prefer folders.
-assert.equal(getSourceAdapter('cursor')?.connectGuide?.mode, 'files');
-assert.equal(getSourceAdapter('cursor')?.connectGuide?.allowFolder, false);
+// AppData sqlite: precise file multi-select (db+wal) — never whole-folder webkitdirectory.
+for (const type of ['cursor', 'marvis', 'opencode', 'orca']) {
+  const guide = getSourceAdapter(type)?.connectGuide;
+  assert.equal(guide?.mode, 'files', `${type} files-primary`);
+  assert.equal(guide?.allowFiles, true, `${type} allowFiles`);
+  assert.equal(!!guide?.webkitDirectory, false, `${type} no webkitdirectory scare`);
+  assert.equal(!!guide?.allowFolder, false, `${type} folder off`);
+}
 assert.equal(getSourceAdapter('cursor')?.connectGuide?.stepsKey, 'connectGuideStepsCursor');
-assert.equal(getSourceAdapter('marvis')?.connectGuide?.mode, 'files');
-assert.equal(getSourceAdapter('marvis')?.connectGuide?.allowFiles, true);
-assert.equal(getSourceAdapter('marvis')?.connectGuide?.allowFolder, true);
-assert.equal(getSourceAdapter('opencode')?.connectGuide?.mode, 'files');
-assert.equal(getSourceAdapter('opencode')?.connectGuide?.allowFiles, true);
 assert.equal(getSourceAdapter('opencode')?.connectGuide?.stepsKey, 'connectGuideStepsOpencode');
 assert.equal(getSourceAdapter('codex')?.connectGuide?.mode, 'directory');
 assert.equal(getSourceAdapter('codex')?.connectGuide?.allowFolder, true);
+assert.equal(getSourceAdapter('codex')?.connectGuide?.allowFiles, false);
+assert.equal(getSourceAdapter('codebuddy')?.connectGuide?.allowFiles, false);
+assert.equal(getSourceAdapter('workbuddy')?.connectGuide?.allowFiles, false);
 for (const type of BUILTIN_SOURCE_TYPES) {
   const guide = getSourceAdapter(type)?.connectGuide;
   assert.ok(guide, `${type} missing connectGuide`);
@@ -115,6 +118,19 @@ for (const lang of Object.keys(packs)) {
     /state\.vscdb/,
     `locale ${lang} connectGuideStepsCursor`,
   );
+  // Paste how-to lives on lead / picker-opened — idle pathCopied stays short.
+  assert.match(
+    String(packs[lang].connectGuideLead || ''),
+    /Ctrl\+V|paste|粘贴|붙여|貼り付け|Pega|Вставьте|вставьте/i,
+    `locale ${lang} connectGuideLead paste hint`,
+  );
+  assert.ok(packs[lang].connectGuidePathCopied, `locale ${lang} connectGuidePathCopied`);
+  assert.match(
+    String(packs[lang].connectGuidePickerOpened || ''),
+    /\{folder\}|Ctrl\+V|paste|粘贴|вставьте/i,
+    `locale ${lang} connectGuidePickerOpened paste hint`,
+  );
+  assert.ok(packs[lang].connectGuideNoMatch, `locale ${lang} connectGuideNoMatch`);
   assert.match(
     String(packs[lang].connectGuideStepsMarvis || ''),
     /data\.db/,

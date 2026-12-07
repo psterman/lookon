@@ -4,7 +4,7 @@
   "name": "__MSG_extName__",
   "short_name": "__MSG_extShortName__",
   "description": "__MSG_extDescription__",
-  "version": "0.11.40",
+  "version": "0.11.41",
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
   },
@@ -102,7 +102,6 @@
     "http://127.0.0.1:3080/*",
     "http://localhost:3080/*",
     "https://ai-gateway.kilo.ai/*",
-
     "https://text.pollinations.ai/*",
     "https://*.pollinations.ai/*",
     "https://xiaohuanxiong.com/*",
@@ -112,7 +111,9 @@
     "https://console.opencode.ai/*",
     "https://r.jina.ai/*",
     "https://translate.googleapis.com/*",
-    "https://api.mymemory.translated.net/*"
+    "https://api.mymemory.translated.net/*",
+    "https://lingva.ml/*",
+    "https://lingva.lunar.icu/*"
   ],
   "optional_host_permissions": [
     "https://*/*",

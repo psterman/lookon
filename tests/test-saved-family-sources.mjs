@@ -7,6 +7,10 @@ import {
   FAMILY_LOCAL_SOURCE_TYPES,
   LOCAL_ONLY_FAMILIES,
   LOCAL_CONNECT_RETIRED,
+  VIDEO_FAMILIES,
+  ADDABLE_CHAT_FAMILIES,
+  isVideoFamily,
+  isAddableChatFamily,
   buildFamilySourcesView,
   summarizeAgentState,
   formatAgentSummaryText,
@@ -27,6 +31,12 @@ assert.equal(WEB_AGENT_REGISTRY.youtube.icon, 'youtube');
 assert.equal(WEB_AGENT_REGISTRY.bilibili.icon, 'bilibili');
 assert.equal(WEB_AGENT_REGISTRY.ted.icon, 'ted');
 assert.equal(WEB_AGENT_REGISTRY.khan.icon, 'khan');
+assert.equal(VIDEO_FAMILIES.size, 4);
+assert.equal(ADDABLE_CHAT_FAMILIES.size, 17, '≈17 chat agents match memory DB batch');
+assert.ok(isVideoFamily('youtube'));
+assert.ok(!isAddableChatFamily('youtube'));
+assert.ok(isAddableChatFamily('claude'));
+assert.ok(isAddableChatFamily('orca'));
 assert.deepEqual(FAMILY_LOCAL_SOURCE_TYPES.claude, ['claude']);
 assert.deepEqual(FAMILY_LOCAL_SOURCE_TYPES.marvis, ['marvis']);
 assert.deepEqual(FAMILY_LOCAL_SOURCE_TYPES.opencode, ['opencode']);
@@ -56,9 +66,31 @@ assert.ok(LOCAL_CONNECT_RETIRED.has('trae'));
   assert.ok(view.catalog.some((r) => r.family === 'opencode'), 'OpenCode must appear in 添加 AI');
   assert.ok(view.catalog.some((r) => r.family === 'orca'), 'Orca must appear in 添加 AI');
   assert.ok(!view.catalog.some((r) => r.family === 'trae'), 'Trae must not appear in 添加 AI');
+  // Video sites are not agents — never「添加 AI」.
+  for (const id of VIDEO_FAMILIES) {
+    assert.ok(!view.catalog.some((r) => r.family === id), `${id} must not appear in 添加 AI`);
+  }
+  assert.equal(view.catalog.length, 17, 'empty install lists the 17 chat agents');
+  for (const row of view.catalog) {
+    assert.ok(ADDABLE_CHAT_FAMILIES.has(row.family), `${row.family} must be in chat DB batch`);
+  }
   const ocIdx = view.catalog.findIndex((r) => r.family === 'opencode');
   const orcaIdx = view.catalog.findIndex((r) => r.family === 'orca');
   assert.ok(ocIdx >= 0 && orcaIdx > ocIdx, 'Orca should sort after OpenCode');
+}
+// YouTube / video sites are not agents — never「我的 Agent」or「添加 AI」.
+{
+  const view = buildFamilySourcesView({
+    memorySources: [],
+    conversations: [{ platform: 'youtube', id: 'v1' }],
+    visitedAgents: ['youtube'],
+    pinnedAgents: ['youtube'],
+  });
+  assert.ok(!view.mine.some((r) => r.family === 'youtube'));
+  assert.ok(!view.catalog.some((r) => r.family === 'youtube'));
+  for (const id of VIDEO_FAMILIES) {
+    assert.ok(!view.mine.some((r) => r.family === id), `${id} must not appear in 我的 Agent`);
+  }
 }
 assert.equal(familyForLocalType('codex'), 'chatgpt');
 assert.equal(familyOfPlatform('codex'), 'chatgpt');
@@ -106,10 +138,11 @@ assert.equal(familyOfPlatform('claude'), 'claude');
   assert.equal(claude.summary.primaryAction, 'update');
 }
 
-// Claude web ok + local need_auth → reauth (required).
+// Claude web ok + local need_auth → reauth (required; already in 我的).
 {
   const row = {
     family: 'claude',
+    inMine: true,
     web: {
       runtime: normalizeWebRuntime({ status: 'ok', lastSyncAt: Date.now() }),
     },
@@ -174,6 +207,7 @@ assert.equal(familyOfPlatform('claude'), 'claude');
 {
   const row = {
     family: 'chatgpt',
+    inMine: true,
     web: {
       runtime: normalizeWebRuntime({ status: 'ok', lastSyncAt: Date.now() }),
     },
@@ -293,6 +327,7 @@ assert.equal(familyOfPlatform('claude'), 'claude');
   assert.doesNotMatch(text, /no_tabs|localTruth|source:/);
   assert.equal(primaryActionLabel('update', tr), '更新');
   assert.equal(primaryActionLabel('login', tr), '去登录');
+  assert.equal(primaryActionLabel('add', (k) => ({ agentActionAdd: '添加' })[k] || k), '添加');
 
   const withResult = formatAgentSummaryText(
     { lines: ['local_connected'], lastSyncAt: Date.now(), primaryAction: 'update' },
@@ -346,7 +381,18 @@ assert.equal(familyOfPlatform('claude'), 'claude');
   assert.ok(view.catalog.some((r) => r.family === 'chatgpt'));
   for (const row of view.catalog) {
     assert.doesNotMatch(row.summary.code, /localTruth|channel|source_key/i);
+    // Catalog uses one verb「添加」— not 更新 / 连接电脑版 / 打开网站.
+    assert.equal(row.summary.primaryAction, 'add', `${row.family} catalog CTA must be add`);
+    assert.match(row.summary.code, /^catalog_add_(web|local)$/);
   }
+  const marvis = view.catalog.find((r) => r.family === 'marvis');
+  assert.equal(marvis?.summary.code, 'catalog_add_local');
+  const claude = view.catalog.find((r) => r.family === 'claude');
+  assert.equal(claude?.summary.code, 'catalog_add_web');
+  assert.equal(
+    primaryActionLabel('add', (k) => ({ agentActionAdd: '添加' })[k] || k),
+    '添加',
+  );
 }
 
 // i18n keys exist for agent manage copy.
@@ -360,6 +406,7 @@ assert.equal(familyOfPlatform('claude'), 'claude');
     'agentManageLead',
     'agentMineSection',
     'agentAddSection',
+    'agentActionAdd',
     'agentActionUpdate',
     'agentActionLogin',
     'agentActionConnect',
@@ -367,17 +414,30 @@ assert.equal(familyOfPlatform('claude'), 'claude');
     'agentSummaryNeedLogin',
     'agentSummaryNeedReauth',
     'agentSummaryWebOkLocalFail',
+    'agentSummaryCatalogAddLocal',
+    'agentSummaryCatalogAddWeb',
+    'agentLocalOptionalTitle',
+    'agentLocalOptionalSub',
     'agentWebChannelTitle',
     'agentLocalChannelTitle',
     'agentLocalCodexTitle',
     'agentConnectDedupHint',
+    'sourcesAddTitle',
   ];
   for (const lang of Object.keys(packs)) {
     for (const key of need) {
       assert.ok(packs[lang][key], `locale ${lang} missing ${key}`);
     }
-    assert.doesNotMatch(String(packs[lang].agentManageLead || ''), /数据源|通道|localTruth/);
+    assert.doesNotMatch(String(packs[lang].agentManageLead || ''), /数据源|通道|localTruth|连接电脑版|Connect desktop/);
+    assert.doesNotMatch(String(packs[lang].agentActionConnect || ''), /连接电脑版|Connect desktop/);
+    assert.ok(String(packs[lang].agentActionAdd || '').trim(), `${lang} agentActionAdd`);
+    assert.doesNotMatch(String(packs[lang].agentActionAdd || ''), /连接电脑版|Connect desktop|更新|Update/);
+    assert.doesNotMatch(String(packs[lang].sourcesAddTitle || ''), /^添加 AI$|^Add AI$/);
     assert.doesNotMatch(String(packs[lang].agentManageTitle || ''), /数据源/);
+    assert.match(
+      String(packs[lang].agentSummaryCatalogAddWeb || ''),
+      /自动同步|auto-sync|自動同期|자동 동기|sincroniza|Автосинхрон/i,
+    );
   }
 }
 

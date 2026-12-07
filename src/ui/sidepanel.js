@@ -13,7 +13,8 @@ import {
   clearChromeAiProgress,
   pctFromProgressMessage,
 } from '../providers/chrome-ai-progress.js';
-import { renderMarkdownLite } from '../shared/md-lite.js';
+import '../shared/md-lite.js';
+const renderMarkdownLite = (...args) => globalThis.LookonMdLite.renderMarkdownLite(...args);
 import { contentHash, autoCacheKey } from '../shared/auto-cache.js';
 import {
   AUTO_FOLLOW_KEY,
@@ -2356,6 +2357,10 @@ function applyReopenPanelPage(rawId) {
   if (id === 'saved') {
     closeSheet(sheetPrefs);
     closeSheet(sheetHistory);
+    // Homepage「记忆会话」→ memory tab (not bookmarks).
+    if (typeof globalThis.LookonSavedPanel?.setViewMode === 'function') {
+      globalThis.LookonSavedPanel.setViewMode('memory');
+    }
     if (typeof globalThis.LookonSavedPanel?.open === 'function') globalThis.LookonSavedPanel.open();
     else if (sheetSaved) openSheet(sheetSaved);
     return;
@@ -4274,22 +4279,14 @@ function ensureLogDateHeaders() {
   applyLogDayFilter();
 }
 
-function hasVisibleVidCatalogToggle() {
-  return ['biliCatalogWrap', 'ytCatalogWrap', 'openvidCatalogWrap'].some((id) => {
-    const wrap = document.getElementById(id);
-    return !!(wrap && !wrap.hidden);
-  });
-}
-
-/** 底部日筛选条：有消息，或视频页需显示「目录」开关时才露出。 */
+/** 底部日筛选条：有按日芯片时才露出（字幕目录开关已迁到字幕标题栏）。 */
 function syncLogDayBarVisibility() {
   const bar = document.getElementById('logDayBar');
   if (!bar) return;
   const host = document.getElementById('logDayFilter');
   const hasDays = !!(host && host.childElementCount > 0);
-  const hasVid = hasVisibleVidCatalogToggle();
-  bar.hidden = !hasDays && !hasVid;
-  bar.classList.toggle('is-vid-only', !hasDays && hasVid);
+  bar.hidden = !hasDays;
+  bar.classList.remove('is-vid-only');
 }
 
 function paintLogDayFilter() {
@@ -5710,10 +5707,8 @@ function applyCatalogPreviewActive(index) {
   });
   const detail = box.querySelector('.catalog-page-detail');
   if (detail && samples[i]) {
-    const dq = detail.querySelector('.dq');
     const da = detail.querySelector('.da');
-    if (dq) dq.textContent = samples[i].q;
-    if (da) da.textContent = samples[i].a;
+    if (da) da.innerHTML = renderMarkdownLite(samples[i].a);
   }
   const railDots = box.querySelectorAll('.catalog-rail-demo-dot');
   railDots.forEach((dot, n) => {
@@ -5752,7 +5747,7 @@ function paintCatalogPreview() {
   const bar = catalogStyle.bar;
   const page = catalogStyle.page;
   const st = catalogPreviewMode === 'page' ? page : bar;
-  // Bar vars → floating-bar rows / bar scrollbar; page vars → left detail.
+  // Bar vars → right question directory; page vars → left AI reply pane.
   box.style.setProperty('--cat-bar-fs', `${bar.fontSize}px`);
   box.style.setProperty('--cat-bar-lh', String(bar.lineHeight));
   box.style.setProperty('--cat-bar-pad', `${bar.pad}px`);
@@ -5784,15 +5779,16 @@ function paintCatalogPreview() {
   box.replaceChildren();
   if (catalogPreviewMode === 'page') {
     box.classList.add('is-page');
+    // Left = AI reply; right = questions (+ acts) for 大卡片.
     const detail = document.createElement('div');
     detail.className = 'catalog-page-detail';
     const on = samples[active] || samples[0];
     const dq = document.createElement('p');
     dq.className = 'dq';
-    dq.textContent = on ? on.q : '';
-    const da = document.createElement('p');
-    da.className = 'da';
-    da.textContent = on ? on.a : '';
+    dq.textContent = t('catalogPreviewAiLabel') || 'AI';
+    const da = document.createElement('div');
+    da.className = 'da md-lite';
+    da.innerHTML = on ? renderMarkdownLite(on.a) : '';
     detail.append(dq, da);
     bindCatalogPreviewScroll(detail);
     const side = document.createElement('div');
@@ -5803,10 +5799,7 @@ function paintCatalogPreview() {
       const q = document.createElement('p');
       q.className = 'tip-row-q';
       q.textContent = s.q;
-      const a = document.createElement('p');
-      a.className = 'tip-row-a';
-      a.textContent = s.a;
-      row.append(q, a);
+      row.append(q);
       if (n === active) appendCatalogPreviewActs(row, acts);
       side.appendChild(row);
     });
@@ -5819,10 +5812,7 @@ function paintCatalogPreview() {
       const q = document.createElement('p');
       q.className = 'tip-row-q';
       q.textContent = s.q;
-      const a = document.createElement('p');
-      a.className = 'tip-row-a';
-      a.textContent = s.a;
-      row.append(q, a);
+      row.append(q);
       if (n === active) appendCatalogPreviewActs(row, acts);
       box.appendChild(row);
     });
@@ -10722,16 +10712,30 @@ async function ask(question, opts) {
         ? String(streamBubble.bubble.getAttribute('data-raw') || '').trim()
         : '';
     const keptPartial = partial.length >= 40;
-    if (keptPartial) {
+    // Auto video digest / silent jobs: never leave「Kilo · 字幕 · 未完成」chat spam.
+    const isAutoTranscript =
+      !!opts.auto &&
+      !!(
+        opts.biliTranscript ||
+        opts.ytTranscript ||
+        opts.openvidTranscript ||
+        opts.silentUser ||
+        question === BILI_DIGEST_TOKEN ||
+        question === YT_DIGEST_TOKEN ||
+        question === OPENVID_DIGEST_TOKEN
+      );
+    if (isAutoTranscript) {
+      if (keptPartial) finishStreamBubble(partial);
+      else dropStreamBubble();
+      activeRequestPrivacy = null;
+    } else if (keptPartial) {
       finishStreamBubble(partial);
       note(t('streamStalled'), 'sys');
-      if (!opts.auto) {
-        paintFollowups(question, {
-          selection: isSelectionAsk,
-          truncated: true,
-          partial,
-        });
-      }
+      paintFollowups(question, {
+        selection: isSelectionAsk,
+        truncated: true,
+        partial,
+      });
     } else if (streamBubble) {
       clearStreamIdleWatch();
       if (thinkTimer) {

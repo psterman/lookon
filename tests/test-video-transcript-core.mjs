@@ -11,6 +11,13 @@ import {
   parseTranslateBatchAnswer,
   translationBatches,
   buildTranslateBatchPrompt,
+  textLooksChinese,
+  textLooksEnglish,
+  segmentsMostlyChinese,
+  segmentNeedsZhTranslation,
+  segmentNeedsTranslation,
+  resolveBiliTranslateTarget,
+  uiLangToTranslateTarget,
   upsertVideoNote,
   removeVideoNote,
   normalizeNotesBag,
@@ -26,6 +33,9 @@ assert.equal(normalizeLangMode('zh'), 'zh');
 assert.equal(normalizeLangMode('bi'), 'bi');
 assert.equal(normalizeLangMode(''), 'orig');
 assert.equal(translationCacheKey('yt', 'abc'), 'yt:abc');
+assert.equal(translationCacheKey('bili', 'BV1:1', 'en'), 'bili:BV1:1:en');
+assert.equal(uiLangToTranslateTarget('zh'), 'zh-CN');
+assert.equal(uiLangToTranslateTarget('en'), 'en');
 
 const segs = [
   { from: 0, to: 2, content: 'Hello world' },
@@ -87,6 +97,66 @@ assert.deepEqual(parsed, [
   { i: 1, zh: '乙' },
 ]);
 
+assert.equal(textLooksChinese('你好世界'), true);
+assert.equal(textLooksChinese('Hello world'), false);
+assert.equal(textLooksEnglish('Hello world'), true);
+assert.equal(textLooksEnglish('你好世界'), false);
+assert.equal(segmentNeedsZhTranslation({ content: 'Hello' }), true);
+assert.equal(segmentNeedsZhTranslation({ content: '你好' }), false);
+assert.equal(segmentNeedsZhTranslation({ content: 'Hello', contentZh: '你好' }), false);
+assert.equal(segmentNeedsTranslation({ content: '你好世界' }, 'en'), true);
+assert.equal(segmentNeedsTranslation({ content: 'Hello world' }, 'en'), false);
+assert.equal(segmentNeedsTranslation({ content: '你好', contentZh: 'Hello' }, 'en'), false);
+// Fake EN (contentZh still Chinese) must still need translation for bilingual.
+assert.equal(
+  segmentNeedsTranslation({ content: '删掉你这个电脑里的这个work body啊', contentZh: '删掉你这个电脑里的这个work body啊' }, 'en'),
+  true,
+);
+assert.equal(
+  segmentNeedsTranslation({ content: '那个东西就是既浪费钱', contentZh: '那个东西就是既浪费钱' }, 'en'),
+  true,
+);
+assert.equal(
+  segmentNeedsTranslation(
+    { content: '删掉你这个电脑', contentZh: 'Delete WorkBuddy from your computer' },
+    'en',
+  ),
+  false,
+);
+assert.equal(
+  segmentsMostlyChinese([
+    { content: '你有没有觉得' },
+    { content: '就是你问他一个问题' },
+    { content: '他又给我甩一大段回答' },
+  ]),
+  true,
+);
+assert.equal(
+  resolveBiliTranslateTarget([
+    { content: '你有没有觉得' },
+    { content: '就是你问他一个问题' },
+  ], 'zh-CN'),
+  'en',
+);
+// Coding tutorials: Chinese narration + English tokens still → EN bilingual.
+assert.equal(
+  resolveBiliTranslateTarget(
+    [
+      { content: '首先他会介绍你好' },
+      { content: '是一个字符串' },
+      { content: 'print 就是 Python 自带的函数' },
+      { content: '接着我点击下一步' },
+    ],
+    'zh-CN',
+  ),
+  'en',
+);
+assert.equal(
+  resolveBiliTranslateTarget([{ content: 'Hello everyone' }, { content: 'Welcome back' }], 'ja'),
+  'ja',
+);
+assert.match(buildTranslateBatchPrompt([{ index: 0, content: '你好' }], 'en'), /English/);
+
 const batches = translationBatches(
   [
     { content: 'a' },
@@ -98,6 +168,24 @@ const batches = translationBatches(
 assert.equal(batches.length, 2);
 assert.equal(batches[0][0].index, 0);
 assert.equal(batches[1][0].index, 2);
+
+const skipZh = translationBatches(
+  [{ content: '你好世界' }, { content: 'Hello' }, { content: '又是中文句子' }],
+  10,
+);
+assert.equal(skipZh.length, 1);
+assert.equal(skipZh[0].length, 1);
+assert.equal(skipZh[0][0].index, 1);
+
+const toEn = translationBatches(
+  [{ content: '你好世界' }, { content: 'Hello world' }, { content: '又是中文句子' }],
+  10,
+  { target: 'en' },
+);
+assert.equal(toEn.length, 1);
+assert.equal(toEn[0].length, 2);
+assert.equal(toEn[0][0].index, 0);
+assert.equal(toEn[0][1].index, 2);
 
 const near = translationBatches(
   [

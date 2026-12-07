@@ -68,7 +68,7 @@ export function parseTimedtextJson3(json) {
 }
 
 /**
- * Prefer Chinese / manual tracks, then English, else first.
+ * Prefer English as original (bilingual = EN + ZH), then Chinese, else first.
  * @param {Array<{ languageCode?: string, kind?: string, name?: { simpleText?: string }, baseUrl?: string }>} tracks
  */
 export function pickCaptionTracksOrdered(tracks) {
@@ -80,6 +80,12 @@ export function pickCaptionTracksOrdered(tracks) {
   const isAsr = (t) => String(t.kind || '').toLowerCase() === 'asr';
   const ranked = [];
 
+  // English first so catalog "原文" is source language; ZH attaches as contentZh when present.
+  const enManual = list.find((t) => codeOf(t).startsWith('en') && !isAsr(t));
+  if (enManual) ranked.push(enManual);
+  const enAsr = list.find((t) => codeOf(t).startsWith('en') && isAsr(t));
+  if (enAsr) ranked.push(enAsr);
+
   const zhPriority = ['zh-hans', 'zh-cn', 'zh', 'zh-hant', 'zh-tw', 'zh-hk'];
   for (const code of zhPriority) {
     const manual = list.find((t) => codeOf(t) === code && !isAsr(t));
@@ -89,11 +95,6 @@ export function pickCaptionTracksOrdered(tracks) {
     const asr = list.find((t) => codeOf(t) === code && isAsr(t));
     if (asr) ranked.push(asr);
   }
-
-  const enManual = list.find((t) => codeOf(t).startsWith('en') && !isAsr(t));
-  if (enManual) ranked.push(enManual);
-  const enAsr = list.find((t) => codeOf(t).startsWith('en') && isAsr(t));
-  if (enAsr) ranked.push(enAsr);
 
   for (const t of list) {
     if (!isAsr(t)) ranked.push(t);
@@ -109,6 +110,16 @@ export function pickCaptionTracksOrdered(tracks) {
     out.push(t);
   }
   return out;
+}
+
+export function isZhCaptionCode(code) {
+  const c = String(code || '').toLowerCase();
+  return c === 'zh' || c.startsWith('zh-') || c.includes('chinese');
+}
+
+export function isEnCaptionCode(code) {
+  const c = String(code || '').toLowerCase();
+  return c === 'en' || c.startsWith('en-') || c === 'english';
 }
 
 export function pickCaptionTrack(tracks) {

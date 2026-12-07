@@ -4,14 +4,30 @@
  * new platforms only need a registry entry + import parser.
  */
 
-/** Default connect-guide for ~/.… JSONL trees (folder picker primary). */
+/** Default connect-guide for ~/.… JSONL trees — folder only, minimal copy. */
 const DIR_CONNECT_GUIDE = {
   mode: 'directory',
-  allowFiles: true,
+  allowFiles: false,
   allowFolder: true,
   stepsKey: 'connectGuideStepsDir',
   selectHintKey: 'connectGuideSelectDir',
 };
+
+/**
+ * AppData / sqlite sources: multi-select db+wal only.
+ * Never use webkitdirectory here — Chrome warns「上传数千文件」even though we
+ * only keep the db/wal afterwards (looks like a mass upload to the user).
+ */
+function appDataSqliteConnectGuide(stepsKey, selectHintKey) {
+  return {
+    mode: 'files',
+    allowFiles: true,
+    allowFolder: false,
+    webkitDirectory: false,
+    stepsKey,
+    selectHintKey,
+  };
+}
 
 export const SOURCE_ADAPTERS = {
   codex: {
@@ -101,7 +117,7 @@ export const SOURCE_ADAPTERS = {
     // Prefer state.vscdb under globalStorage (paged via wa-sqlite). JSONL under
     // ~/.cursor/projects remains a fallback when the DB folder is not linked.
     pathHint: '%APPDATA%\\Cursor\\User\\globalStorage',
-    pathHintDisplay: '多选 state.vscdb + WAL（勿选 AppData 文件夹）',
+    pathHintDisplay: '~/%APPDATA%/Cursor/User/globalStorage（多选 state.vscdb + WAL）',
     detectBlurbKey: 'sourceDetectCursor',
     platform: 'cursor',
     handleKey: 'cursor-projects-v1',
@@ -110,14 +126,11 @@ export const SOURCE_ADAPTERS = {
     autoKey: 'lookon_memory_auto_cursor_jsonl',
     stampKey: 'lookon_memory_auto_cursor_jsonl_at',
     icon: 'cursor',
-    // Chrome blocks AppData folder picker — file multi-select only.
-    connectGuide: {
-      mode: 'files',
-      allowFiles: true,
-      allowFolder: false,
-      stepsKey: 'connectGuideStepsCursor',
-      selectHintKey: 'connectGuideSelectCursor',
-    },
+    // showDirectoryPicker blocked on AppData — multi-select db+wal (not whole folder).
+    connectGuide: appDataSqliteConnectGuide(
+      'connectGuideStepsCursor',
+      'connectGuideSelectCursor',
+    ),
   },
   codebuddy: {
     id: 'codebuddy',
@@ -158,7 +171,7 @@ export const SOURCE_ADAPTERS = {
     // Paste into the *file* picker address bar → largest user\database\
     // → multi-select data.db + data.db-wal. Directory picker cannot open AppData.
     pathHint: '%APPDATA%\\Tencent\\Marvis\\User',
-    pathHintDisplay: 'AppData\\…\\Marvis\\User\\<最大用户>\\database（多选 data.db + WAL）',
+    pathHintDisplay: 'AppData/…/Marvis/User（多选 data.db + WAL）',
     detectBlurbKey: 'sourceDetectMarvis',
     platform: 'marvis',
     handleKey: 'marvis-export-v1',
@@ -167,21 +180,17 @@ export const SOURCE_ADAPTERS = {
     autoKey: 'lookon_memory_auto_marvis_jsonl',
     stampKey: 'lookon_memory_auto_marvis_jsonl_at',
     icon: 'marvis',
-    // File multi-select for AppData; folder OK for Desktop copies.
-    connectGuide: {
-      mode: 'files',
-      allowFiles: true,
-      allowFolder: true,
-      stepsKey: 'connectGuideStepsMarvis',
-      selectHintKey: 'connectGuideSelectMarvis',
-    },
+    connectGuide: appDataSqliteConnectGuide(
+      'connectGuideStepsMarvis',
+      'connectGuideSelectMarvis',
+    ),
   },
   opencode: {
     id: 'opencode',
     label: 'OpenCode',
     defaultName: 'OpenCode',
     pathHint: '%USERPROFILE%\\.local\\share\\opencode',
-    pathHintDisplay: '多选 opencode.db + WAL（%USERPROFILE%\\.local\\share\\opencode）',
+    pathHintDisplay: '~/.local/share/opencode（多选 opencode.db + WAL）',
     detectBlurbKey: 'sourceDetectOpencode',
     platform: 'opencode',
     handleKey: 'opencode-db-v1',
@@ -190,20 +199,17 @@ export const SOURCE_ADAPTERS = {
     autoKey: 'lookon_memory_auto_opencode_jsonl',
     stampKey: 'lookon_memory_auto_opencode_jsonl_at',
     icon: 'opencode',
-    connectGuide: {
-      mode: 'files',
-      allowFiles: true,
-      allowFolder: true,
-      stepsKey: 'connectGuideStepsOpencode',
-      selectHintKey: 'connectGuideSelectOpencode',
-    },
+    connectGuide: appDataSqliteConnectGuide(
+      'connectGuideStepsOpencode',
+      'connectGuideSelectOpencode',
+    ),
   },
   orca: {
     id: 'orca',
     label: 'Orca',
     defaultName: 'Orca',
     pathHint: '%APPDATA%\\orca',
-    pathHintDisplay: '多选 agent-session-journal.db + WAL（%APPDATA%\\orca）',
+    pathHintDisplay: '%APPDATA%/orca（多选 journal.db + WAL）',
     detectBlurbKey: 'sourceDetectOrca',
     platform: 'orca',
     handleKey: 'orca-journal-v1',
@@ -212,13 +218,10 @@ export const SOURCE_ADAPTERS = {
     autoKey: 'lookon_memory_auto_orca_jsonl',
     stampKey: 'lookon_memory_auto_orca_jsonl_at',
     icon: 'orca',
-    connectGuide: {
-      mode: 'files',
-      allowFiles: true,
-      allowFolder: true,
-      stepsKey: 'connectGuideStepsOrca',
-      selectHintKey: 'connectGuideSelectOrca',
-    },
+    connectGuide: appDataSqliteConnectGuide(
+      'connectGuideStepsOrca',
+      'connectGuideSelectOrca',
+    ),
   },
   custom: {
     id: 'custom',

@@ -204,10 +204,53 @@ export const FAMILY_LOCAL_SOURCE_TYPES = {
 export const LOCAL_ONLY_FAMILIES = new Set(['cursor', 'codebuddy', 'marvis', 'opencode', 'orca']);
 
 /**
+ * Video / transcript sites — not chat agents.
+ * Never appear in「我的 Agent」or「添加 AI」(sessions may still filter by platform).
+ */
+export const VIDEO_FAMILIES = new Set(['youtube', 'bilibili', 'ted', 'khan']);
+
+/**
+ * The ~17 chat/agent products users may add: web auto-sync backups + local-import agents.
+ * Must stay aligned with PAGE_MEMORY_PLATFORMS + local-only families (not video).
+ */
+export const ADDABLE_CHAT_FAMILIES = new Set([
+  'chatgpt',
+  'workbuddy',
+  'marvis',
+  'minimax',
+  'claude',
+  'qwen',
+  'cursor',
+  'codebuddy',
+  'opencode',
+  'orca',
+  'perplexity',
+  'kimi',
+  'deepseek',
+  'dsh',
+  'gemini',
+  'doubao',
+  'yuanbao',
+]);
+
+/**
  * Local-only families removed from product (no connect / catalog / branding).
  * Kept only so already-imported rows stay filtered out of「添加 AI」.
  */
 export const LOCAL_CONNECT_RETIRED = new Set(['trae']);
+
+/** True when family is a video site (not a chat agent for 添加 AI). */
+export function isVideoFamily(family) {
+  return VIDEO_FAMILIES.has(String(family || ''));
+}
+
+/** True when family belongs in「添加 AI」(chat DB batch, not video). */
+export function isAddableChatFamily(family) {
+  const id = String(family || '');
+  if (!id || VIDEO_FAMILIES.has(id) || LOCAL_CONNECT_RETIRED.has(id)) return false;
+  if (id === 'custom') return true;
+  return ADDABLE_CHAT_FAMILIES.has(id);
+}
 
 /**
  * Normalize a web-runtime status row.
@@ -352,6 +395,50 @@ export function summarizeAgentState(row, { autoWebMemory = true } = {}) {
   let tone = 'ok';
   let code = 'ok';
 
+  const canOfferConnect =
+    !LOCAL_CONNECT_RETIRED.has(row.family) && localTypesForFamily(row.family).length > 0;
+  const localOnly =
+    !hasWeb &&
+    (LOCAL_ONLY_FAMILIES.has(row.family) || canOfferConnect);
+
+  // Catalog (not yet in 我的): one verb「添加」— no 更新 / 连接电脑版 / 打开网站 mix.
+  // Video sites are never catalog-addable (visit-driven only).
+  if (!row.inMine) {
+    if (
+      VIDEO_FAMILIES.has(row.family) ||
+      (LOCAL_CONNECT_RETIRED.has(row.family) && !hasWeb && !linked.length)
+    ) {
+      return {
+        code: VIDEO_FAMILIES.has(row.family) ? 'video_visit' : 'retired_local',
+        lines: [],
+        primaryAction: 'none',
+        tone: 'muted',
+        lastSyncAt: 0,
+        params: {},
+      };
+    }
+    primaryAction = 'add';
+    tone = 'muted';
+    if (localOnly) {
+      code = 'catalog_add_local';
+      lines.push('catalog_add_local');
+    } else {
+      code = 'catalog_add_web';
+      lines.push('catalog_add_web');
+    }
+    return {
+      code,
+      lines,
+      primaryAction,
+      tone,
+      lastSyncAt: Math.max(
+        Number(webRuntime?.lastSyncAt) || 0,
+        ...linked.map((s) => Number(s.source.lastSyncAt) || 0),
+      ),
+      params: {},
+    };
+  }
+
   if (reauth) {
     if (hasWeb && webRuntime?.status === 'ok') {
       code = 'web_ok_local_reauth';
@@ -380,6 +467,7 @@ export function summarizeAgentState(row, { autoWebMemory = true } = {}) {
   } else if (hasWeb && webRuntime?.noTabs && !linked.length && !row.sessionCount) {
     code = 'no_tabs';
     lines.push('no_tabs');
+    // Already in 我的: open the site so auto-save can start — not a catalog CTA.
     primaryAction = 'open_site';
     tone = 'muted';
   } else if (hasWeb) {
@@ -396,35 +484,11 @@ export function summarizeAgentState(row, { autoWebMemory = true } = {}) {
     }
   }
 
-  // Catalog rows with local capability but not connected: primary = connect (optional).
-  // Retired desktop-connect families (Cursor / CodeBuddy) never advertise connect.
-  const canOfferConnect =
-    !LOCAL_CONNECT_RETIRED.has(row.family) && localTypesForFamily(row.family).length > 0;
-  if (!row.inMine && !linked.length && canOfferConnect) {
-    primaryAction = 'connect';
-    tone = 'muted';
-    if (!lines.length) {
-      code = 'catalog_connect';
-      lines.push('catalog_connect');
-    }
-  }
-
-  // Web-only agents never show "未连接" — connect is optional supplemental.
-  if (hasWeb && !linked.length && primaryAction === 'connect') {
-    primaryAction = webRuntime?.needLogin ? 'login' : 'update';
-  }
-
   if (!lines.length) {
-    if (LOCAL_ONLY_FAMILIES.has(row.family) && !linked.length && canOfferConnect) {
-      code = 'catalog_connect';
-      lines.push('catalog_connect');
-      primaryAction = 'connect';
-      tone = 'muted';
-    } else if (hasWeb) {
+    if (hasWeb) {
       lines.push('web_auto');
       code = 'web_auto';
     } else if (LOCAL_CONNECT_RETIRED.has(row.family) && !linked.length) {
-      // Hidden from catalog; if painted, show no primary CTA.
       primaryAction = 'none';
       tone = 'muted';
       code = 'retired_local';
@@ -570,6 +634,12 @@ export function buildFamilySourcesView(input = {}) {
 
   // Decide mine vs catalog.
   for (const row of byFamily.values()) {
+    // YouTube / Bilibili / … are transcript sites, not chat agents — never「我的 Agent」.
+    if (VIDEO_FAMILIES.has(row.family)) {
+      row.inMine = false;
+      row.summary = summarizeAgentState(row, { autoWebMemory });
+      continue;
+    }
     const linked = row.locals.some((s) => s.connected);
     const hasSessions = row.sessionCount > 0;
     const isVisited = visited.has(row.family);
@@ -590,12 +660,14 @@ export function buildFamilySourcesView(input = {}) {
   };
 
   const all = [...byFamily.values()].sort(sortRows);
-  // Catalog = not in mine, but still showable (don't dump empty custom with no sources).
-  const mine = all.filter((r) => r.inMine);
+  // Mine / catalog = chat agents only. Video sites never appear as Agent tabs.
+  const mine = all.filter((r) => r.inMine && !VIDEO_FAMILIES.has(r.family));
   const catalog = all.filter((r) => {
     if (r.inMine) return false;
+    if (VIDEO_FAMILIES.has(r.family)) return false;
+    if (!isAddableChatFamily(r.family)) return false;
     if (r.family === 'custom' && !r.locals.length) return false;
-    // Retired local-only families: no「连接电脑版」entry in 添加 AI.
+    // Retired local-only families: no entry in 添加 AI.
     if (LOCAL_CONNECT_RETIRED.has(r.family) && !r.web) return false;
     return !!(r.web || localTypesForFamily(r.family).length);
   });
@@ -622,40 +694,39 @@ export function formatLastResultSummary(lastResult, tr, opts = {}) {
           }
           return s;
         };
+  // tr() returns the key when missing — never treat that as a template.
+  const tOr = (key, fallback) => {
+    const v = typeof tr === 'function' ? tr(key) : '';
+    return v && v !== key ? v : fallback;
+  };
   const parts = [];
   const added = Number(r.addedSessions) || 0;
   const updated = Number(r.updatedSessions) || 0;
   const failed = Number(r.failedFiles) || 0;
   const skipped = Number(r.skippedUnchanged) || 0;
   if (added > 0) {
-    parts.push(
-      fill(tr('agentSyncAdded') || '新增 {n}', { n: String(added) }),
-    );
+    parts.push(fill(tOr('agentSyncAdded', '新增 {n}'), { n: String(added) }));
   }
   if (updated > 0) {
-    parts.push(
-      fill(tr('agentSyncUpdated') || '更新 {n}', { n: String(updated) }),
-    );
+    parts.push(fill(tOr('agentSyncUpdated', '更新 {n}'), { n: String(updated) }));
   }
   if (failed > 0) {
-    parts.push(
-      fill(tr('agentSyncFailed') || '{n} 个失败', { n: String(failed) }),
-    );
+    parts.push(fill(tOr('agentSyncFailCount', '{n} 个失败'), { n: String(failed) }));
   }
   if (skipped > 0 && !added && !updated) {
-    parts.push(tr('agentSyncUnchanged') || '无变化');
+    parts.push(tOr('agentSyncUnchanged', '无变化'));
   }
   const consistency = String(r.consistency || '');
   if (consistency === 'wal-fallback' || r.fellBackMainOnly) {
-    parts.push(tr('agentSyncWalFallback') || 'WAL 回退（可能不完整）');
+    parts.push(tOr('agentSyncWalFallback', 'WAL 回退（可能不完整）'));
   } else if (consistency === 'main-only' && r.hasWal === false) {
-    parts.push(tr('agentSyncMainOnly') || '仅主库');
+    parts.push(tOr('agentSyncMainOnly', '仅主库'));
   }
   const completeness = String(r.completeness || '');
   if (completeness === 'partial') {
-    parts.push(tr('agentSyncPartial') || '部分完整');
+    parts.push(tOr('agentSyncPartial', '部分完整'));
   } else if (completeness === 'visible_only') {
-    parts.push(tr('agentSyncVisibleOnly') || '可见快照');
+    parts.push(tOr('agentSyncVisibleOnly', '可见快照'));
   }
   if (r.error) {
     parts.push(String(r.error).slice(0, 80));
@@ -680,10 +751,12 @@ export function formatAgentSummaryText(summary, tr, opts = {}) {
     web_ok_local_reauth: () =>
       tr('agentSummaryWebOkLocalFail') || '网页已更新，电脑版需要重新授权',
     partial: () => tr('agentSummaryPartial') || '已保存部分会话，部分历史未更新',
-    local_connected: () => tr('agentSummaryLocalConnected') || '已连接电脑版',
+    local_connected: () => tr('agentSummaryLocalConnected') || '已导入本机会话',
     local_codex: () => tr('agentSummaryLocalCodex') || '已连接 Codex',
-    catalog_connect: () => tr('agentSummaryCatalogConnect') || '可连接电脑版补充历史',
-    local_updating: () => tr('agentSummaryLocalUpdating') || '正在从电脑版更新会话',
+    catalog_connect: () => tr('agentSummaryCatalogAddLocal') || tr('agentSummaryCatalogConnect') || '导入本机里的会话',
+    catalog_add_local: () => tr('agentSummaryCatalogAddLocal') || '导入本机里的会话',
+    catalog_add_web: () => tr('agentSummaryCatalogAddWeb') || '打开网页后自动保存',
+    local_updating: () => tr('agentSummaryLocalUpdating') || '正在导入本机会话',
   };
   for (const code of summary?.lines || []) {
     const fn = map[code];
@@ -703,10 +776,12 @@ export function formatAgentSummaryText(summary, tr, opts = {}) {
 }
 
 export function primaryActionLabel(action, tr) {
+  if (action === 'add') return tr('agentActionAdd') || '添加';
   if (action === 'login') return tr('agentActionLogin') || '去登录';
-  if (action === 'connect') return tr('agentActionConnect') || '连接电脑版';
+  // Mine-detail local import — avoid「连接电脑版」jargon on the catalog.
+  if (action === 'connect') return tr('agentActionConnect') || '导入本机';
   if (action === 'reauth') return tr('agentActionReauth') || '重新授权';
-  if (action === 'open_site') return tr('agentActionOpenSite') || '打开网站';
+  if (action === 'open_site') return tr('agentActionOpenSite') || '打开网页';
   if (action === 'none') return '';
   return tr('agentActionUpdate') || '更新';
 }
@@ -718,7 +793,11 @@ const api = {
   WEB_AGENT_REGISTRY,
   FAMILY_LOCAL_SOURCE_TYPES,
   LOCAL_ONLY_FAMILIES,
+  VIDEO_FAMILIES,
+  ADDABLE_CHAT_FAMILIES,
   LOCAL_CONNECT_RETIRED,
+  isVideoFamily,
+  isAddableChatFamily,
   normalizeWebRuntime,
   normalizeWebRuntimeMap,
   loadWebAgentRuntime,

@@ -2479,6 +2479,104 @@ html[data-theme="dark"] #sheetSaved .saved-date-input {
   gap: 6px;
   justify-content: flex-end;
 }
+/* Situation-based agent detail: one fact block, not dual channels. */
+#sheetPrefs .saved-agent-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+#sheetPrefs .saved-agent-fact + .saved-agent-fact {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px dashed color-mix(in srgb, var(--line) 85%, transparent);
+}
+#sheetPrefs .saved-agent-fact.is-optional {
+  opacity: 0.94;
+}
+#sheetPrefs .saved-agent-fact-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--ink);
+}
+#sheetPrefs .saved-agent-fact.is-optional .saved-agent-fact-title {
+  color: var(--muted);
+  font-weight: 600;
+}
+#sheetPrefs .saved-agent-fact-hint,
+#sheetPrefs .saved-agent-fact-progress,
+#sheetPrefs .saved-agent-fact-method,
+#sheetPrefs .saved-agent-fact-note {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+#sheetPrefs .saved-agent-fact-progress {
+  color: var(--ink);
+  font-weight: 550;
+}
+#sheetPrefs .saved-agent-fact-note {
+  color: #b45309;
+}
+#sheetPrefs .saved-agent-fact-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+#sheetPrefs .saved-agent-local-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+#sheetPrefs .saved-agent-local-link:hover {
+  color: var(--ink);
+}
+#sheetPrefs .saved-agent-manual-link {
+  display: block;
+  width: 100%;
+  margin: 4px 0 0;
+  padding: 8px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+#sheetPrefs .saved-agent-manual-link:hover {
+  color: var(--ink);
+}
+#sheetPrefs .saved-agent-more {
+  flex: none;
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+  background: color-mix(in srgb, var(--muted) 8%, var(--card));
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+#sheetPrefs .saved-agent-more:hover {
+  background: color-mix(in srgb, var(--primary) 12%, var(--card));
+  border-color: color-mix(in srgb, var(--primary) 40%, var(--line));
+}
 #sheetPrefs .saved-source-kind-badge {
   display: inline-block;
   margin-left: 6px;
@@ -2511,6 +2609,11 @@ html[data-theme="dark"] #sheetSaved .saved-date-input {
   text-align: left;
   font: inherit;
   cursor: pointer;
+}
+/* display:flex above beats UA [hidden] — without this both pick actions show. */
+#sheetPrefs .saved-manage-row[hidden],
+#savedSourceMenu .saved-manage-row[hidden] {
+  display: none !important;
 }
 #sheetPrefs .saved-manage-group > .saved-manage-row:last-child,
 #sheetPrefs .saved-manage-group > label.saved-manage-row:last-child {
@@ -2665,25 +2768,21 @@ html[data-theme="dark"] #sheetSaved .saved-date-input {
 #sheetPrefs .saved-connect-guide-body {
   overflow: auto;
 }
-#sheetPrefs .saved-connect-steps {
-  margin: 8px 2px 14px;
-  padding-left: 1.35em;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--ink);
-}
-#sheetPrefs .saved-connect-steps li::marker {
+#sheetPrefs .saved-connect-guide-body > .saved-manage-foot {
+  margin: 0 2px 10px;
+  font-size: 12px;
+  line-height: 1.4;
   color: var(--muted);
-  font-weight: 600;
+}
+#sheetPrefs .saved-connect-steps,
+#sheetPrefs #savedConnectGuideSelectHint {
+  display: none !important;
 }
 #sheetPrefs .saved-connect-path {
   display: flex;
   align-items: stretch;
   gap: 8px;
-  margin: 0 0 12px;
+  margin: 0 0 14px;
 }
 #sheetPrefs .saved-connect-path-code {
   flex: 1;
@@ -2734,6 +2833,15 @@ html[data-theme="dark"] #sheetSaved .saved-date-input {
   border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
   background: var(--card);
   overflow: hidden;
+}
+#savedSourceMenu[data-anchor="1"] {
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 0;
+  background: transparent;
+}
+#savedSourceMenu[data-anchor="1"] .saved-source-menu-sheet {
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.22);
 }
 #savedSourceMenu .saved-manage-row {
   border-radius: 0;

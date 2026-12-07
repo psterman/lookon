@@ -11,6 +11,7 @@ import {
   buildOpenvidPackageMarkdown,
 } from './openvid-core.js';
 import { fetchYtCaptionsViaTempTab, hasYtHostAccess } from './yt-fetch.js';
+import { mergeZhByTime } from './video-transcript-core.js';
 
 const TRANSCRIPT_CACHE_TTL_MS = 24 * 3600 * 1000;
 const TRANSCRIPT_PREFIX = 'lookon_openvid_tx:';
@@ -50,8 +51,42 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+function tedPackLangCode(pack) {
+  return String(
+    pack?.language?.internalLanguageCode ||
+      pack?.languageCode ||
+      pack?.language?.code ||
+      pack?.language ||
+      '',
+  ).toLowerCase();
+}
+
+function tedIsZhLang(code) {
+  return /zh|chinese|cmn|\bcn\b/.test(String(code || ''));
+}
+
+function tedIsEnLang(code) {
+  const c = String(code || '').toLowerCase();
+  return c === 'en' || c.startsWith('en-') || c === 'english';
+}
+
+function tedLooksMostlyCjk(segs) {
+  const sample = (Array.isArray(segs) ? segs : [])
+    .slice(0, 16)
+    .map((s) => String(s?.content || ''))
+    .join('');
+  if (!sample) return false;
+  const cjk = (sample.match(/[\u4e00-\u9fff]/g) || []).length;
+  return cjk > sample.length * 0.18;
+}
+
+/** @deprecated use mergeZhByTime — kept for TED tests / callers */
+export function mergeTedZhByTime(enList, zhList, windowSec = 1.75) {
+  return mergeZhByTime(enList, zhList, windowSec);
+}
+
 /** Parse TED __NEXT_DATA__ / pageProps into cues. Rejects slug mismatches. */
-function parseTedPageProps(page, expectedSlug) {
+export function parseTedPageProps(page, expectedSlug) {
   const clean = (raw) =>
     String(raw || '')
       .replace(/[\u200B-\u200D\uFEFF\u2060]/g, '')
@@ -76,6 +111,28 @@ function parseTedPageProps(page, expectedSlug) {
     if (max >= 20000) return list.map((s) => ({ ...s, from: s.from / 1000 }));
     return list;
   };
+  const parasToSegs = (paragraphs) => {
+    const list = [];
+    if (!Array.isArray(paragraphs)) return list;
+    for (const p of paragraphs) {
+      const cues = Array.isArray(p?.cues) ? p.cues : [];
+      for (const c of cues) pushSeg(list, c?.time ?? c?.startTime, c?.text || c?.content);
+    }
+    return list;
+  };
+  const dedupeSegs = (list) => {
+    const seen = new Set();
+    return normalizeMs(list)
+      .filter((s) => s && s.content)
+      .sort((a, b) => a.from - b.from)
+      .filter((s) => {
+        const k = `${Math.round(s.from * 10)}:${s.content}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      })
+      .slice(0, 2500);
+  };
 
   const vd = page?.videoData || {};
   const slug = String(vd.slug || page?.slug || '').trim();
@@ -84,8 +141,6 @@ function parseTedPageProps(page, expectedSlug) {
     return { ok: false, mismatch: true, slug, title: '', youtubeId: '', segments: [] };
   }
 
-  /** @type {{ from: number, content: string }[]} */
-  let segments = [];
   let youtubeId = '';
   let playerData = vd.videoPlayerData || vd.playerData || page?.videoPlayerData || null;
   if (typeof playerData === 'string') {
@@ -104,24 +159,49 @@ function parseTedPageProps(page, expectedSlug) {
     youtubeId = String(external.code);
   }
 
-  const ingestParas = (paragraphs) => {
-    if (!Array.isArray(paragraphs)) return;
-    for (const p of paragraphs) {
-      const cues = Array.isArray(p?.cues) ? p.cues : [];
-      for (const c of cues) pushSeg(segments, c?.time ?? c?.startTime, c?.text || c?.content);
+  /** @type {{ en: Array<{from:number,content:string}>, zh: Array<{from:number,content:string}>, other: Array<{from:number,content:string}> }} */
+  const bucket = { en: [], zh: [], other: [] };
+  const take = (segs, code) => {
+    if (!segs.length) return;
+    if (tedIsZhLang(code)) {
+      if (segs.length >= bucket.zh.length) bucket.zh = segs;
+    } else if (tedIsEnLang(code)) {
+      if (segs.length >= bucket.en.length) bucket.en = segs;
+    } else if (!bucket.other.length) {
+      bucket.other = segs;
     }
   };
-  ingestParas(page?.transcriptData?.translation?.paragraphs || page?.transcriptData?.paragraphs);
-  if (!segments.length) {
-    const packs = page?.transcriptData?.translations || page?.transcripts;
-    if (Array.isArray(packs)) {
-      const prefer =
-        packs.find((x) =>
-          /zh|chinese/i.test(String(x?.language?.internalLanguageCode || x?.languageCode || '')),
-        ) || packs[0];
-      ingestParas(prefer?.paragraphs || prefer?.translation?.paragraphs);
+
+  const pageTrans = page?.transcriptData?.translation || null;
+  const pageParas = pageTrans?.paragraphs || page?.transcriptData?.paragraphs;
+  const pageSegs = dedupeSegs(parasToSegs(pageParas));
+  const pageCode = tedPackLangCode(pageTrans || {});
+  if (pageSegs.length) {
+    if (pageCode) take(pageSegs, pageCode);
+    else if (tedLooksMostlyCjk(pageSegs)) take(pageSegs, 'zh');
+    else take(pageSegs, 'en');
+  }
+
+  const packs = page?.transcriptData?.translations || page?.transcripts;
+  if (Array.isArray(packs)) {
+    for (const pack of packs) {
+      const segs = dedupeSegs(parasToSegs(pack?.paragraphs || pack?.translation?.paragraphs));
+      take(segs, tedPackLangCode(pack));
     }
   }
+
+  /** Prefer English as original; attach Chinese as contentZh for bilingual. */
+  let segments;
+  if (bucket.en.length && bucket.zh.length) {
+    segments = mergeTedZhByTime(bucket.en, bucket.zh);
+  } else if (bucket.en.length) {
+    segments = bucket.en;
+  } else if (bucket.zh.length) {
+    segments = bucket.zh;
+  } else {
+    segments = bucket.other;
+  }
+
   if (!youtubeId) {
     const blob = JSON.stringify(page || {});
     const m =
@@ -129,18 +209,6 @@ function parseTedPageProps(page, expectedSlug) {
       blob.match(/"code"\s*:\s*"([\w-]{11})"\s*,\s*"service"\s*:\s*"YouTube"/i);
     if (m) youtubeId = m[1];
   }
-
-  const seen = new Set();
-  segments = normalizeMs(segments)
-    .filter((s) => s && s.content)
-    .sort((a, b) => a.from - b.from)
-    .filter((s) => {
-      const k = `${Math.round(s.from * 10)}:${s.content}`;
-      if (seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    })
-    .slice(0, 2500);
 
   const title = clean(vd.title || vd.primaryImageObj?.alt || slug).slice(0, 200);
   return {
@@ -253,6 +321,79 @@ async function scrapeTranscriptInTab(tabId) {
           return pickYtFromBlob(document.documentElement?.innerHTML || '');
         };
 
+        const packLangCode = (pack) =>
+          String(
+            pack?.language?.internalLanguageCode ||
+              pack?.languageCode ||
+              pack?.language?.code ||
+              pack?.language ||
+              '',
+          ).toLowerCase();
+        const isZhLang = (code) => /zh|chinese|cmn|\bcn\b/.test(String(code || ''));
+        const isEnLang = (code) => {
+          const c = String(code || '').toLowerCase();
+          return c === 'en' || c.startsWith('en-') || c === 'english';
+        };
+        const looksMostlyCjk = (segs) => {
+          const sample = (segs || [])
+            .slice(0, 16)
+            .map((s) => String(s?.content || ''))
+            .join('');
+          if (!sample) return false;
+          const cjk = (sample.match(/[\u4e00-\u9fff]/g) || []).length;
+          return cjk > sample.length * 0.18;
+        };
+        const parasToSegs = (paragraphs) => {
+          const list = [];
+          if (!Array.isArray(paragraphs)) return list;
+          for (const p of paragraphs) {
+            const cues = Array.isArray(p?.cues) ? p.cues : [];
+            for (const c of cues) pushSeg(list, c?.time ?? c?.startTime, c?.text || c?.content);
+          }
+          return list;
+        };
+        const dedupeSegs = (list) => {
+          const seen = new Set();
+          return normalizeMs(list)
+            .filter((s) => s && s.content)
+            .sort((a, b) => a.from - b.from)
+            .filter((s) => {
+              const k = `${Math.round(s.from * 10)}:${s.content}`;
+              if (seen.has(k)) return false;
+              seen.add(k);
+              return true;
+            })
+            .slice(0, 2500);
+        };
+        const mergeZhByTime = (enList, zhList, windowSec = 1.75) => {
+          const en = Array.isArray(enList) ? enList : [];
+          const zh = Array.isArray(zhList) ? zhList : [];
+          if (!en.length) return zh.map((s) => ({ ...s }));
+          if (!zh.length) return en.map((s) => ({ ...s }));
+          let j = 0;
+          return en.map((s) => {
+            const t = Number(s.from) || 0;
+            while (
+              j + 1 < zh.length &&
+              Math.abs((Number(zh[j + 1].from) || 0) - t) <=
+                Math.abs((Number(zh[j].from) || 0) - t)
+            ) {
+              j += 1;
+            }
+            let best = j;
+            let bestDist = Math.abs((Number(zh[j]?.from) || 0) - t);
+            for (let k = Math.max(0, j - 4); k < Math.min(zh.length, j + 5); k += 1) {
+              const d = Math.abs((Number(zh[k].from) || 0) - t);
+              if (d < bestDist) {
+                bestDist = d;
+                best = k;
+              }
+            }
+            const text = bestDist <= windowSec ? String(zh[best]?.content || '').trim() : '';
+            return text && text !== s.content ? { ...s, contentZh: text } : { ...s };
+          });
+        };
+
         const parseTedProps = (page, expectedSlug) => {
           const vd = page?.videoData || {};
           const slug = String(vd.slug || page?.slug || '').trim();
@@ -260,8 +401,6 @@ async function scrapeTranscriptInTab(tabId) {
           if (want && slug && slug !== want) {
             return { mismatch: true, slug, youtubeId: '', segments: [] };
           }
-          /** @type {{ from: number, content: string }[]} */
-          const segments = [];
           let youtubeId = '';
           let playerData = vd.videoPlayerData || vd.playerData || page?.videoPlayerData || null;
           if (typeof playerData === 'string') {
@@ -279,30 +418,51 @@ async function scrapeTranscriptInTab(tabId) {
           ) {
             youtubeId = String(external.code);
           }
-          const ingestParas = (paragraphs) => {
-            if (!Array.isArray(paragraphs)) return;
-            for (const p of paragraphs) {
-              const cues = Array.isArray(p?.cues) ? p.cues : [];
-              for (const c of cues) {
-                pushSeg(segments, c?.time ?? c?.startTime, c?.text || c?.content);
-              }
+
+          const bucket = { en: [], zh: [], other: [] };
+          const take = (segs, code) => {
+            if (!segs.length) return;
+            if (isZhLang(code)) {
+              if (segs.length >= bucket.zh.length) bucket.zh = segs;
+            } else if (isEnLang(code)) {
+              if (segs.length >= bucket.en.length) bucket.en = segs;
+            } else if (!bucket.other.length) {
+              bucket.other = segs;
             }
           };
-          ingestParas(
-            page?.transcriptData?.translation?.paragraphs || page?.transcriptData?.paragraphs,
+
+          const pageTrans = page?.transcriptData?.translation || null;
+          const pageSegs = dedupeSegs(
+            parasToSegs(pageTrans?.paragraphs || page?.transcriptData?.paragraphs),
           );
-          if (!segments.length) {
-            const packs = page?.transcriptData?.translations || page?.transcripts;
-            if (Array.isArray(packs)) {
-              const prefer =
-                packs.find((x) =>
-                  /zh|chinese/i.test(
-                    String(x?.language?.internalLanguageCode || x?.languageCode || ''),
-                  ),
-                ) || packs[0];
-              ingestParas(prefer?.paragraphs || prefer?.translation?.paragraphs);
+          const pageCode = packLangCode(pageTrans || {});
+          if (pageSegs.length) {
+            if (pageCode) take(pageSegs, pageCode);
+            else if (looksMostlyCjk(pageSegs)) take(pageSegs, 'zh');
+            else take(pageSegs, 'en');
+          }
+
+          const packs = page?.transcriptData?.translations || page?.transcripts;
+          if (Array.isArray(packs)) {
+            for (const pack of packs) {
+              const segs = dedupeSegs(
+                parasToSegs(pack?.paragraphs || pack?.translation?.paragraphs),
+              );
+              take(segs, packLangCode(pack));
             }
           }
+
+          let segments;
+          if (bucket.en.length && bucket.zh.length) {
+            segments = mergeZhByTime(bucket.en, bucket.zh);
+          } else if (bucket.en.length) {
+            segments = bucket.en;
+          } else if (bucket.zh.length) {
+            segments = bucket.zh;
+          } else {
+            segments = bucket.other;
+          }
+
           if (!youtubeId) youtubeId = pickYtFromBlob(JSON.stringify(page || {}));
           return { mismatch: false, slug: slug || want, youtubeId, segments };
         };

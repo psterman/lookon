@@ -343,6 +343,74 @@
     return false;
   }
 
+  /**
+   * MiniMax Code: messages.jsonl under v2/sessions/YYYY/MM/DD/<dir>/.
+   * Shallow 1–2 level probes reject a valid %USERPROFILE%\.minimax\v2\sessions pick.
+   * @param {FileSystemDirectoryHandle|null|undefined} dirHandle
+   * @param {{ maxEntries?: number, maxDepth?: number }} [opts]
+   */
+  async function dirHasMinimaxSessionsQuick(
+    dirHandle,
+    { maxEntries = 320, maxDepth = 8 } = {},
+  ) {
+    if (!dirHandle) return false;
+    const budget = { n: Math.max(40, maxEntries) };
+    const SKIP = /^(sqlite|snapshots|plugin-cache|bin|cache|assets)$/i;
+
+    async function walk(handle, depth) {
+      if (!handle || depth > maxDepth || budget.n <= 0) return false;
+      const subdirs = [];
+      try {
+        for await (const [name, child] of handle.entries()) {
+          if (budget.n <= 0) break;
+          budget.n -= 1;
+          if (child.kind === 'file') {
+            if (/^messages\.jsonl$/i.test(name) || /\.jsonl(\.zst|\.zstd)?$/i.test(name)) {
+              return true;
+            }
+            continue;
+          }
+          if (child.kind === 'directory' && !SKIP.test(name)) {
+            subdirs.push([name, child]);
+          }
+        }
+        subdirs.sort((a, b) => {
+          const score = (n) => {
+            const s = String(n || '');
+            if (/^v2$/i.test(s) || /^sessions$/i.test(s)) return 0;
+            if (/^\d{4}$/.test(s)) return 1;
+            if (/^\d{2}$/.test(s)) return 2;
+            return 3;
+          };
+          return score(a[0]) - score(b[0]);
+        });
+        const cap = depth === 0 ? 24 : 16;
+        for (const [, child] of subdirs.slice(0, cap)) {
+          if (await walk(child, depth + 1)) return true;
+        }
+      } catch {
+        return false;
+      }
+      return false;
+    }
+
+    try {
+      const v2 = await dirHandle.getDirectoryHandle('v2');
+      const sessions = await v2.getDirectoryHandle('sessions');
+      if (await walk(sessions, 0)) return true;
+    } catch {
+      /* no v2/sessions */
+    }
+    try {
+      const sessions = await dirHandle.getDirectoryHandle('sessions');
+      if (await walk(sessions, 0)) return true;
+    } catch {
+      /* continue */
+    }
+
+    return walk(dirHandle, 0);
+  }
+
   const api = {
     parseMinimaxJsonl,
     buildMinimaxImportPayloads,
@@ -351,6 +419,7 @@
     pickSessionTitle,
     isNoiseUserContent,
     looksLikeMinimaxJsonl,
+    dirHasMinimaxSessionsQuick,
     sessionIdFromName,
     sessionIdFromFolderPath,
     simpleHash,

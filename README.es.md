@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| Versión | `0.11.40` · [Releases](https://github.com/psterman/lookon/releases) |
+| Versión | `0.11.41` · [Releases](https://github.com/psterman/lookon/releases) |
 | Instalar | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | Privacidad | https://www.onetone.app/lookon-privacy.html |
 | Licencia | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="Importación local · 11 fuentes" width="880" />
 </p>
 
-### Novedades recientes (0.11.39 → 0.11.40)
+### Novedades recientes (0.11.40 → 0.11.41)
 
+- **0.11.41**: catálogo con respuesta IA a la izquierda / preguntas a la derecha; añadir IA en un toque; subtítulos con Lingva y rieles EN↔ZH; Markdown/DOM más robustos  
 - **0.11.40**: onboarding fija Kilo; bienvenida une canal + HTTPS; tras la demo, tip a memoria y enlace central Doubao/Gemini  
-- **0.11.39**: fuentes locales Marvis / Cursor / OpenCode / Orca; búsqueda por relevancia; exportación unificada; confirmación de privacidad  
 
 ### Tres pasos
 

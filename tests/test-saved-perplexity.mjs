@@ -1,6 +1,6 @@
 /** Perplexity adapter: URL gates + 2026 DOM fixtures (Playwright when available). */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
@@ -19,8 +19,11 @@ assert.match(page, /perplexityAnswerFromEntry/);
 assert.match(page, /softHydrateRailAnswer/);
 assert.match(page, /saved:perplexityOutline/);
 assert.match(page, /lookon-pplx-hint/);
-assert.match(page, /20261130-source-times2/);
+assert.match(page, /LOOKON_SAVED_BUILD/);
 assert.match(page, /perplexityHarvestVisibleAnswer/);
+assert.doesNotMatch(src, /（续）\$\{/);
+assert.match(page, /（续）|\\\(续\\\)/);
+assert.match(page, /translateX\(0\)/);
 assert.match(bg, /resolveSlugFromSessionList|list_ask_threads/);
 assert.match(bg, /needsAnswers/);
 assert.match(bg, /fromExport|parseExportMarkdown|\/rest\/thread\/export/);
@@ -121,6 +124,26 @@ const megaWrapHtml = `<!doctype html><html><body>
   </div>
 </body></html>`;
 
+/** Extra prose clone after paired turns must not invent a「（续）」ghost catalog row. */
+const orphanExtraHtml = `<!doctype html><html><body>
+  <main>
+    <div data-workflow-entry="0">
+      <div class="group/user-bubble"><div class="prose" data-renderer="lm">生命不凡，运动xx，押韵</div></div>
+      <div data-workflow-final-text>
+        <div class="prose dark:prose-invert" data-renderer="lm">这是创意写作任务,我直接给出几个对仗工整的下半句方案：</div>
+      </div>
+    </div>
+    <div data-workflow-entry="1">
+      <div class="group/user-bubble"><div class="prose" data-renderer="lm">社区活动标语</div></div>
+      <div data-workflow-final-text>
+        <div class="prose dark:prose-invert" data-renderer="lm">第一轮回答正文足够长以便通过 length 门槛</div>
+      </div>
+    </div>
+    <!-- stray answer prose (sources / related) not owned by a new user bubble -->
+    <div class="prose dark:prose-invert inline" data-renderer="lm">这是创意写作任务,我直接给出几个对仗工整的下半句方案：重复挂载的回答正文幽灵</div>
+  </main>
+</body></html>`;
+
 let playwright;
 try {
   if (process.env.LOOKON_PLAYWRIGHT_MODULE) {
@@ -196,10 +219,47 @@ if (playwright?.chromium) {
       assert.match(mega.texts[0], /mega answer A/);
       assert.match(mega.texts[1], /mega answer B/);
       assert.ok(!mega.texts.some((t) => /^mega q/.test(t)));
+
+      await tab.setContent(orphanExtraHtml, { waitUntil: 'domcontentloaded' });
+      await tab.addScriptTag({ content: src });
+      const orphan = await tab.evaluate(() => {
+        const list = LookonSavedAdapters.perplexity.candidates();
+        return {
+          n: list.length,
+          questions: list.map((c) => c.question),
+        };
+      });
+      assert.equal(orphan.n, 2, JSON.stringify(orphan));
+      assert.ok(!orphan.questions.some((q) => /（续）|\(续\)/.test(String(q || ''))));
     } finally {
       await browser.close();
     }
   }
+}
+
+const linkedomPath = join(dir, '.tools/node_modules/linkedom/worker.js');
+if (existsSync(linkedomPath)) {
+  const { parseHTML } = await import(pathToFileURL(linkedomPath).href);
+  const { window, document } = parseHTML(orphanExtraHtml);
+  if (window.Node) {
+    window.Node.DOCUMENT_POSITION_PRECEDING ??= 2;
+    window.Node.DOCUMENT_POSITION_FOLLOWING ??= 4;
+  }
+  const box = {
+    window,
+    document,
+    Node: window.Node,
+    HTMLElement: window.HTMLElement,
+    URL,
+    location: { href: 'https://www.perplexity.ai/search/x', pathname: '/search/x' },
+    globalThis: {},
+  };
+  box.globalThis = box;
+  vm.createContext(box);
+  vm.runInContext(src, box, { filename: 'saved-web-extra.js' });
+  const list = box.LookonSavedAdapters.perplexity.candidates(document);
+  assert.equal(list.length, 2, JSON.stringify(list.map((c) => c.question)));
+  assert.ok(!list.some((c) => /（续）|\(续\)/.test(String(c.question || ''))));
 }
 
 console.log('saved perplexity: ok');
