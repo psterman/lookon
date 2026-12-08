@@ -10,7 +10,7 @@
 
 - short_name：`过目`
 - 英文曾用名：Lookon
-- 版本：`0.11.42`（须与 `manifest.json` 一致）
+- 版本：`0.11.43`（须与 `manifest.json` 一致）
 
 ## 简介（≤132 字）
 
@@ -22,43 +22,43 @@ AI阅读助手：读懂网页，记住并找回你和AI一起读过、问过的�
 
 ## 功能更新清单（商店「更新内容」粘贴 · 简要）
 
-> 本次上传 **0.11.42** 时，更新说明可只贴最新两版；下列供对照 / 审核备注。
+> 本次上传 **0.11.43** 时，更新说明可只贴最新两版；下列供对照 / 审核备注。
 
 ```
+0.11.43
+• 悬浮球：拖动时关边缘吸附 + window 捕获 pointer，贴边/压球仍可拖
+• 侧栏目录 tip：补 AI 正文预览；去掉原生 title，避免叠系统白条
+• 输入框：已关闭 sheet / 记忆面板不再抢 #q 焦点
+• 流式光标：CSS \258C，不再双 ??；发布脚本 scripts/release.mjs
+
 0.11.42
 • 会话记忆筛选：「选 AI」多选（与 Hero 轨同步）；紧凑日期范围面板（预设 + 日历）
 • 本机数据连接引导重排（步骤／路径／主按钮）；Marvis 按体积对比找真实 database
 • 设置「对话」页可提示新版本（拉取 onetone 公告 JSON；商店热更／ZIP）
 • 固定主机新增 www.onetone.app（公告纯数据，无远程代码）
-
-0.11.41
-• 对话页 AI 目录：左栏 AI 回复预览、右栏问题目录；目录可钉住阅读；多站 DOM 采集与思考折叠更稳
-• 管理 AI：「添加 AI」一键添加；快捷重开区分记忆会话／会话库管理；CodeBuddy 独立图标
-• 视频字幕：免费翻译增加 Lingva 兜底；中文为主轨可译英；YouTube／TED 优先双语 EN+ZH
-• Markdown 渲染与元宝／Gemini 等边界修复
 ```
 
 英文（可选 · 仅最新版）：
 
 ```
+0.11.43
+• FAB: disable edge-attract while dragging; window pointer capture near ball/edge
+• Outline tip: AI body preview; drop native title (no OS white-bar duplicate)
+• Input focus: closed sheets/panels no longer steal #q
+• Streaming caret \258C (no ??); scripts/release.mjs for pack + notes + gh
+
 0.11.42
 • Memory filters: multi-select AI (synced with hero rail); compact date-range calendar
 • Local connect guide redesigned; Marvis: compare profile sizes → real database
 • Settings chat page can surface updates (onetone announce JSON; Store / ZIP)
 • Host permission: www.onetone.app (announce data only; no remote code)
-
-0.11.41
-• Chat catalog: AI reply left / questions right, pin to read; stronger multi-site DOM harvest
-• Manage AI: one-tap add; reopen shortcuts for memory vs library; CodeBuddy brand icon
-• Subtitles: Lingva free-translate fallback; EN↔ZH bilingual rails; less stuck progress
-• Markdown polish and Yuanbao/Gemini edge fixes
 ```
 
-## 0.11.42 相对现网 · 权限说明
+## 0.11.43 相对现网 · 权限说明
 
 > **相对 0.11.41：新增固定主机** `https://www.onetone.app/*`（版本公告 JSON 与文档页；不含远程可执行代码）。其余权限相对 0.11.41 无增减。若后台仍停在更早版本，上传时仍须按下表补齐。
 
-上传 0.11.42 后，Chrome 开发者后台「隐私权 / 权限理由」至少补齐下列项（相对现网 0.10.97 清单）：
+上传 0.11.43 后，Chrome 开发者后台「隐私权 / 权限理由」至少补齐下列项（相对现网 0.10.97 清单）：
 | 项 | 相对 0.10.97 | 后台动作 |
 |---|---|---|
 | `alarms` | **新增** | 新增权限理由：用户主动历史导入时，侧栏关闭后分批继续拉取 |
@@ -74,7 +74,7 @@ AI阅读助手：读懂网页，记住并找回你和AI一起读过、问过的�
 | 主机权限合并大框 | 须整段替换 | 用本文「固定主机权限域名」+ `CHROME_PRIVACY_DASHBOARD.md` 主机权限段 |
 | 单一用途说明 | 文案需改 | 写入「本机会话记忆／单条收藏」，避免像第二用途 |
 | 数据用途／接收方 | 文案需改 | 披露 Claude／Gemini 主动历史同步；会话记忆本机 IndexedDB |
-| 公开隐私政策 | 文案需改 | https://www.onetone.app/lookon-privacy.html 须改为 **0.11.42**，并写明可选本机 Gemini（Chrome）、Lingva 字幕翻译兜底、版本公告 JSON 及只读本机 Agent／库导入 |
+| 公开隐私政策 | 文案需改 | https://www.onetone.app/lookon-privacy.html 须改为 **0.11.43**，并写明可选本机 Gemini（Chrome）、Lingva 字幕翻译兜底、版本公告 JSON 及只读本机 Agent／库导入 |
 | 固定主机 `https://www.onetone.app/*` | **相对 0.11.41 新增** | 拉取更新公告 JSON（`/lookon-announce.json`，纯数据）与打开隐私/文档页；**不含远程可执行代码** |
 | 本机 Gemini 口径 | **相对 0.11.26 文案** | 商店详情／隐私：已下发「Gemini 本机」；仅 Google Chrome 显示；本机推理，无新增主机权限 |
 | `localhost` / `127.0.0.1` | **不得出现在商店 ZIP** | 打包脚本已剥离；后台也不要按源码清单勾选 |
@@ -211,7 +211,7 @@ https://api.mymemory.translated.net/*
 
 | 冲突点 | 现象 | 正确口径 / 处理 |
 |---|---|---|
-| 版本号分裂 | 旧文档写 `0.10.98` / `0.11.26` / `0.11.27` / `0.11.37` / `0.11.40` / `0.11.41` | **一律以 `manifest.json` = `0.11.42` 为准**；商店后台、隐私页、截图说明同步 |
+| 版本号分裂 | 旧文档写 `0.10.98` / `0.11.26` / `0.11.27` / `0.11.37` / `0.11.40` / `0.11.41` | **一律以 `manifest.json` = `0.11.43` 为准**；商店后台、隐私页、截图说明同步 |
 | 本机 Gemini | 旧稿「未下发」vs 现已在通道列表 | **产品口径：Google Chrome 可选用本机 Gemini**；Edge 不展示；勿夸大设备兼容性 |
 | localhost 主机权限 | 源码含 `127.0.0.1:3080` / `localhost:3080`；旧 STORE 要求商店包勿含 | **商店 ZIP 必须剥离**（打包脚本已做）。勿把含 localhost 的解压目录直接 zip 上传 |
 | 权限表不全 | 旧隐私稿未列 `alarms`、`unlimitedStorage` 及 ChatGPT/Claude/… 等对话站 | 以后台 **最终 ZIP 的 manifest** 为准逐项填写；本文与 `CHROME_PRIVACY_DASHBOARD.md` 已对齐 |
@@ -228,9 +228,9 @@ https://api.mymemory.translated.net/*
 
 ## 商店还需准备
 
-1. 截图 ≥1 张（1280×800 或 640×400），须与 **0.11.42** 实际界面一致（建议：全屏「通道与模型」、侧栏解读、会话记忆筛选／管理 AI 连接引导、对话页 AI 目录、字幕学习轨；跟随解读／悬浮球／划词／过目站联动／公共备用默认关闭）
+1. 截图 ≥1 张（1280×800 或 640×400），须与 **0.11.43** 实际界面一致（建议：全屏「通道与模型」、侧栏解读、会话记忆筛选／管理 AI 连接引导、对话页 AI 目录、字幕学习轨；跟随解读／悬浮球／划词／过目站联动／公共备用默认关闭）
 2. Chrome 开发者账号，且已启用两步验证
 3. 隐私政策 URL 可匿名 HTTPS 打开，版本表述与本包一致（**线上页需先改为 0.11.42**）
-4. 打包：`node scripts/package-lookon-store.mjs` → 上传 `artifacts/lookon-chrome-store/lookon-0.11.42.zip`（勿含 `.git` / `node_modules` / localhost / `.tmp*`；应含 `LICENSE` / `NOTICE`）
+4. 打包：`node scripts/package-lookon-store.mjs` → 上传 `artifacts/lookon-chrome-store/lookon-0.11.43.zip`（勿含 `.git` / `node_modules` / localhost / `.tmp*`；应含 `LICENSE` / `NOTICE`）
 5. 详情页显著说明：云端通道会收到用户选择发送的正文／提示；本机 Gemini 在设备上推理；启用公共备用后还可能发往 Pollinations
 6. 提交审核备注可写：默认侧栏解读；增强功能默认关；会话记忆默认本机保存、不同步到过目服务器；本机 Agent／库导入只读；本机 Gemini 无新增主机权限；商店包无 localhost 权限

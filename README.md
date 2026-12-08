@@ -50,7 +50,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | | |
 |---|---|
-| 版本 | `0.11.42`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
+| 版本 | `0.11.43`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
 | 仓库 | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | 关注 | [X @stolenothers](https://x.com/stolenothers) |
 | 安装 | [Chrome 应用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · [源码 ZIP](https://github.com/psterman/lookon/archive/refs/heads/main.zip) · Edge 可加载已解压扩展 |
@@ -76,12 +76,12 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/local-import-banner.png" alt="本机客户端导入 · 11 个源" width="880" />
 </p>
 
-### 近期更新（0.11.41 → 0.11.42）
+### 近期更新（0.11.42 → 0.11.43）
 
 | 版本 | 要点 |
 |---|---|
+| **0.11.43** | 悬浮球贴边可拖；侧栏目录 tip 正文预览且无系统白条；输入框可点中；流式光标不再 ??；`scripts/release.mjs` |
 | **0.11.42** | 会话记忆「选 AI」多选 + 紧凑日期范围；本机连接引导重排（Marvis 按体积找真实 database）；设置页可提示新版本 |
-| **0.11.41** | 对话目录左回复／右问题可钉住；管理 AI 一键添加与会话库快捷重开；字幕 Lingva 兜底与中↔英双语轨；Markdown／多站 DOM 采集加固 |
 
 完整条目见 [CHANGELOG.md](./CHANGELOG.md)。
 
@@ -134,6 +134,7 @@ node tests/test-chat-prefs.mjs
 node scripts/run-tests.mjs                     # 全部单测
 node scripts/package-lookon-store.mjs          # Chrome zip
 node scripts/package-lookon-store.mjs --edge   # Edge zip
+node scripts/release.mjs patch --notes-file notes.md   # bump + 文案 + 双端 zip（可加 gh）
 ```
 
 Fork 可以，但请换名称和图标，不要冒充官方「过目 / Lookon」。

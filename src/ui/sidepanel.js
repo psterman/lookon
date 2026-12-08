@@ -1702,6 +1702,11 @@ function openSheet(el) {
 
 function closeSheet(el) {
   if (!el) return;
+  // Already closed: do not restore a stale dialogFocusReturn (steals #q focus on click).
+  if (el.hidden) {
+    if (activeDialogEl === el) activeDialogEl = null;
+    return;
+  }
   el.hidden = true;
   if (activeDialogEl === el) activeDialogEl = null;
   if (!document.querySelector('.sheet:not([hidden])')) {
@@ -2045,17 +2050,45 @@ function hideLogNavTip() {
   if (logNavTipEl) logNavTipEl.hidden = true;
 }
 
-function showLogNavTip(btn, title, isUser) {
+/** Body lead for outline tip — skip thinking/generating placeholders. */
+function logNavBodyPreview(raw, max = 140) {
+  const text = String(raw || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!text) return '';
+  if (/^(思考中|生成中|正在生成|（正在生成|Thinking|Generating|\(Generating)/i.test(text)) {
+    return '';
+  }
+  return text.slice(0, max) || '';
+}
+
+/**
+ * Outline hover tip: Q title (+ following A body), or A body for assistant dots.
+ * @param {HTMLElement} btn
+ * @param {string} title
+ * @param {boolean} isUser
+ * @param {string} [answerPreview]
+ */
+function showLogNavTip(btn, title, isUser, answerPreview) {
   if (!logNavTipEl || !btn || !logNavEl) return;
   const kicker = isUser ? 'Q' : 'A';
+  const head = String(title || '').trim() || '…';
+  const body = String(answerPreview || '').trim();
   logNavTipEl.replaceChildren();
   const k = document.createElement('span');
   k.className = 'log-nav-tip-kicker';
   k.textContent = kicker;
   const q = document.createElement('span');
   q.className = 'log-nav-tip-q';
-  q.textContent = title;
+  q.textContent = head;
   logNavTipEl.append(k, q);
+  // AI reply body under the question (or fuller assistant body when distinct from title).
+  if (body && body !== head) {
+    const a = document.createElement('span');
+    a.className = 'log-nav-tip-a';
+    a.textContent = body;
+    logNavTipEl.append(a);
+  }
   logNavTipEl.hidden = false;
   const r = btn.getBoundingClientRect();
   const shell = logNavEl.parentElement;
@@ -2122,15 +2155,33 @@ function paintLogNav() {
       ? String(bubble.getAttribute('data-raw') || bubble.textContent || '').trim()
       : '';
     const title = logNavPreviewTitle(raw);
+    let answerPreview = '';
+    if (isUser) {
+      // Pair with the next assistant reply body for Q→A tip preview.
+      for (let j = i + 1; j < wraps.length; j += 1) {
+        if (wraps[j].classList.contains('is-user')) break;
+        const ab = wraps[j].querySelector('.msg');
+        const rawA = ab
+          ? String(ab.getAttribute('data-raw') || ab.textContent || '').trim()
+          : '';
+        answerPreview = logNavBodyPreview(rawA, 140);
+        if (answerPreview) break;
+      }
+    } else {
+      answerPreview = logNavBodyPreview(raw, 160);
+    }
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'log-nav-dot' + (isUser ? ' is-user' : '');
     btn.dataset.idx = String(i);
-    btn.setAttribute('aria-label', `${isUser ? 'Q' : 'A'}${i + 1}: ${title}`);
-    btn.title = title;
-    btn.addEventListener('pointerenter', () => showLogNavTip(btn, title, isUser));
+    const ariaBody = answerPreview && answerPreview !== title ? ` — ${answerPreview}` : '';
+    btn.setAttribute('aria-label', `${isUser ? 'Q' : 'A'}${i + 1}: ${title}${ariaBody}`);
+    // No native title — OS tooltips duplicate the custom log-nav tip (long white bar).
+    btn.removeAttribute('title');
+    const openTip = () => showLogNavTip(btn, title, isUser, answerPreview);
+    btn.addEventListener('pointerenter', openTip);
     btn.addEventListener('pointerleave', hideLogNavTip);
-    btn.addEventListener('focus', () => showLogNavTip(btn, title, isUser));
+    btn.addEventListener('focus', openTip);
     btn.addEventListener('blur', hideLogNavTip);
     btn.addEventListener('click', () => {
       hideLogNavTip();
@@ -2352,15 +2403,22 @@ function paintReopenPagePrefs() {
   setReopenPageDdOpen(false);
 }
 
-/** Open a side-panel destination (chat / saved / prefs pages / history). */
-function applyReopenPanelPage(rawId) {
+  /** Open a side-panel destination (chat / saved / prefs pages / history). */
+  function applyReopenPanelPage(rawId) {
   const id = normalizeReopenPage(rawId).id;
   if (!id) return;
   if (id === 'chat') {
-    closeSheet(sheetPrefs);
-    closeSheet(sheetHistory);
-    if (typeof globalThis.LookonSavedPanel?.close === 'function') globalThis.LookonSavedPanel.close();
-    else if (sheetSaved) closeSheet(sheetSaved);
+    // closeSheet / LookonSavedPanel.close no-op when already closed (preserve #q focus).
+    if (sheetPrefs && !sheetPrefs.hidden) closeSheet(sheetPrefs);
+    if (sheetHistory && !sheetHistory.hidden) closeSheet(sheetHistory);
+    const savedOpen =
+      (typeof globalThis.LookonSavedPanel?.isOpen === 'function' &&
+        globalThis.LookonSavedPanel.isOpen()) ||
+      (sheetSaved && !sheetSaved.hidden);
+    if (savedOpen) {
+      if (typeof globalThis.LookonSavedPanel?.close === 'function') globalThis.LookonSavedPanel.close();
+      else if (sheetSaved) closeSheet(sheetSaved);
+    }
     return;
   }
   if (id === 'saved') {

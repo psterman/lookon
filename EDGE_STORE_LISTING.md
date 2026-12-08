@@ -2,8 +2,8 @@
 
 与 Chrome 同源包（`node scripts/package-lookon-store.mjs --edge`）。Partner Center **只认**包内 `_locales` + `default_locale` + manifest 的 `__MSG_*__`；硬编码中文不会被识别成中文软件。
 
-- 版本：`0.11.42`（与 `manifest.json` / Chrome 文案一致）
-- 打包：`node scripts/package-lookon-store.mjs --edge` → `artifacts/lookon-edge-store/lookon-edge-0.11.42.zip`
+- 版本：`0.11.43`（与 `manifest.json` / Chrome 文案一致）
+- 打包：`node scripts/package-lookon-store.mjs --edge` → `artifacts/lookon-edge-store/lookon-edge-0.11.43.zip`
 - 上传：https://partner.microsoft.com/dashboard/microsoftedge
 - 隐私政策：`https://www.onetone.app/lookon-privacy.html`
 - Chrome 文案对照：[`STORE_LISTING.md`](STORE_LISTING.md)
@@ -26,16 +26,17 @@
 ## 功能更新清单（简要 · 与 Chrome 同口径）
 
 ```
+0.11.43
+• 悬浮球：拖动时关边缘吸附 + window 捕获 pointer，贴边/压球仍可拖
+• 侧栏目录 tip：补 AI 正文预览；去掉原生 title，避免叠系统白条
+• 输入框：已关闭 sheet / 记忆面板不再抢 #q 焦点
+• 流式光标：CSS \258C，不再双 ??；发布脚本 scripts/release.mjs
+
 0.11.42
 • 会话记忆：「选 AI」多选筛选；紧凑日期范围；本机连接引导重排（含 Marvis 按体积找库）
 • 设置「对话」页可提示新版本（onetone 公告 JSON）
 • 说明：本机 Gemini（Chrome Built-in AI）仅 Google Chrome 展示；Edge 通道列表不下发
 • 权限：新增 www.onetone.app（公告纯数据，无远程代码）
-
-0.11.41
-• 对话页 AI 目录：左回复／右问题可钉住；管理 AI 一键添加；字幕 Lingva 兜底与中↔英双语
-• Markdown／多站 DOM 采集加固；CodeBuddy 独立图标
-• 说明：本机 Gemini 仅 Google Chrome 展示；Edge 不下发
 ```
 
 ## 详细描述（中文 · 粘贴到 Store Listings → Chinese Simplified）
@@ -173,7 +174,7 @@ Built-in on-device Gemini is not listed in the channel picker in this release.
 
 ## 素材
 
-1. 截图 ≥1 张（建议 1280×800），**中文 UI**，与 **0.11.42** 界面一致
+1. 截图 ≥1 张（建议 1280×800），**中文 UI**，与 **0.11.43** 界面一致
 2. Extension logo：`icons/icon128.png`（绿底眼形）
 3. 详情页显著说明：正文会发送给用户选择的第三方 AI；启用公共备用后还可能发往 Pollinations
 
@@ -184,7 +185,7 @@ Built-in on-device Gemini is not listed in the channel picker in this release.
 ## 与 Chrome 文案的冲突说明
 
 - 产品名、简介、单一用途、权限理由应与 Chrome 保持同口径；仅把「Chrome」改为「Edge / Microsoft Edge」。
-- 两边版本号必须同为 `0.11.42`；勿一边仍写 `0.11.40` / `0.11.37` / `0.11.27`。
+- 两边版本号必须同为 `0.11.43`；勿一边仍写 `0.11.40` / `0.11.37` / `0.11.27`。
 - Edge 包同样经打包脚本剥离 localhost 与点文件；zip 应含 `LICENSE` / `NOTICE`。
 
 ## 提交检查清单

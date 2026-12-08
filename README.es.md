@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| Versión | `0.11.42` · [Releases](https://github.com/psterman/lookon/releases) |
+| Versión | `0.11.43` · [Releases](https://github.com/psterman/lookon/releases) |
 | Instalar | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | Privacidad | https://www.onetone.app/lookon-privacy.html |
 | Licencia | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="Importación local · 11 fuentes" width="880" />
 </p>
 
-### Novedades recientes (0.11.41 → 0.11.42)
+### Novedades recientes (0.11.42 → 0.11.43)
 
+- **0.11.43**: FAB arrastrable en el borde; tip de esquema con cuerpo y sin barra blanca del SO; #q clicable; caret de streaming; `scripts/release.mjs`  
 - **0.11.42**: filtros de memoria (IA múltiple + rango de fechas); guía de conexión local rediseñada (Marvis: comparar tamaño → DB real); avisos de actualización en ajustes  
-- **0.11.41**: catálogo con respuesta IA a la izquierda / preguntas a la derecha; añadir IA en un toque; subtítulos con Lingva y rieles EN↔ZH; Markdown/DOM más robustos  
 
 ### Tres pasos
 

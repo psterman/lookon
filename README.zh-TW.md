@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 版本 | `0.11.42` · [Releases](https://github.com/psterman/lookon/releases) |
+| 版本 | `0.11.43` · [Releases](https://github.com/psterman/lookon/releases) |
 | 安裝 | [Chrome 應用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 隱私 | https://www.onetone.app/lookon-privacy.html |
 | 授權 | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="本機用戶端匯入 · 11 個來源" width="880" />
 </p>
 
-### 近期更新（0.11.41 → 0.11.42）
+### 近期更新（0.11.42 → 0.11.43）
 
+- **0.11.43**：懸浮球可貼邊拖動；側欄目錄 tip 有正文且無系統白條；輸入框可點中；串流游標不再 ??；`scripts/release.mjs`  
 - **0.11.42**：會話記憶「選 AI」多選 + 緊湊日期範圍；本機連接引導重排（Marvis 按體積找真實 database）；設定頁可提示新版本  
-- **0.11.41**：對話目錄左回覆／右問題可釘住；管理 AI 一鍵添加與會話庫快捷重開；字幕 Lingva 兜底與中↔英雙語軌；Markdown／多站 DOM 採集加固  
 
 ### 三步上手
 

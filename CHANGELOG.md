@@ -2,6 +2,21 @@
 
 格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本号与 `manifest.json` 对齐。
 
+## [0.11.43] — 2026-12-08
+
+### 修复 / 增强
+
+- 悬浮球：拖动时关闭边缘吸附，并用 window 捕获 pointer，光标压在球上/贴边仍可拖
+- 侧栏目录：悬停 tip 补上 AI 回复正文预览；去掉原生 title，避免叠一条系统白条
+- 输入框：关闭已隐藏 sheet / 记忆面板时不再抢 #q 焦点，点击即可输入
+- 流式光标：CSS 改用 \258C，不再显示双 ??
+- 发布：新增 scripts/release.mjs（bump + 同步文案 + 双端 zip + gh release）
+
+### 维护
+
+- 版本 `0.11.43`（Chrome / Edge 商店包）
+- 发布脚本：`node scripts/release.mjs`
+
 ## [0.11.42] — 2026-12-08
 
 ### 新增 / 增强

@@ -438,12 +438,19 @@
     guide.classList.toggle('is-left', nearLeft);
     guide.classList.toggle('is-right', !nearLeft && nearRight);
     guide.classList.add('is-on');
-    if (fabEl) {
+    // During drag, keep the ball under the cursor — attract transform makes
+    // the visual stick to the pointer / edge and feels undraggable.
+    if (fabEl && !fabEl.classList.contains('is-drag')) {
       var pull = 5 * strength;
       fabEl.classList.add('is-attract');
       fabEl.style.setProperty('--attract-x', (nearLeft ? -pull : pull) + 'px');
       fabEl.style.setProperty('--attract-s', String(1 + 0.04 * strength));
       fabEl.style.setProperty('--attract-g', String(strength));
+    } else if (fabEl) {
+      fabEl.classList.remove('is-attract');
+      fabEl.style.removeProperty('--attract-x');
+      fabEl.style.removeProperty('--attract-s');
+      fabEl.style.removeProperty('--attract-g');
     }
   }
 
@@ -1749,30 +1756,7 @@
     var suppressClickUntil = 0;
     var openedAt = 0;
 
-    fab.addEventListener('pointerdown', function (e) {
-      if (e.button != null && e.button !== 0) return;
-      e.preventDefault();
-      e.stopPropagation();
-      try {
-        fab.setPointerCapture(e.pointerId);
-      } catch (_) {
-        /* ignore */
-      }
-      var r = root.getBoundingClientRect();
-      drag = {
-        pointerId: e.pointerId,
-        // Keep grab point relative to the ball — avoids jump/drift.
-        offX: e.clientX - r.left,
-        offY: e.clientY - r.top,
-        startX: e.clientX,
-        startY: e.clientY,
-        moved: false,
-      };
-      fab.classList.add('is-drag');
-      menu.classList.remove('is-on');
-    });
-
-    fab.addEventListener('pointermove', function (e) {
+    function onDragMove(e) {
       if (!drag || drag.pointerId !== e.pointerId) return;
       var dx = e.clientX - drag.startX;
       var dy = e.clientY - drag.startY;
@@ -1788,7 +1772,7 @@
       if (nearLeft) wrap.classList.add('is-left');
       else if (nearRight) wrap.classList.remove('is-left');
       paintEdgeGuide(left, top);
-    });
+    }
 
     function openPanel() {
       var now = Date.now();
@@ -1800,6 +1784,9 @@
 
     function endDrag(e) {
       if (!drag || (e && drag.pointerId !== e.pointerId)) return;
+      window.removeEventListener('pointermove', onDragMove, true);
+      window.removeEventListener('pointerup', endDrag, true);
+      window.removeEventListener('pointercancel', endDrag, true);
       if (drag.pointerId != null) {
         try {
           fab.releasePointerCapture(drag.pointerId);
@@ -1826,8 +1813,32 @@
       openPanel();
     }
 
-    fab.addEventListener('pointerup', endDrag);
-    fab.addEventListener('pointercancel', endDrag);
+    fab.addEventListener('pointerdown', function (e) {
+      if (e.button != null && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        fab.setPointerCapture(e.pointerId);
+      } catch (_) {
+        /* ignore */
+      }
+      var r = root.getBoundingClientRect();
+      drag = {
+        pointerId: e.pointerId,
+        // Keep grab point relative to the ball — avoids jump/drift.
+        offX: e.clientX - r.left,
+        offY: e.clientY - r.top,
+        startX: e.clientX,
+        startY: e.clientY,
+        moved: false,
+      };
+      fab.classList.add('is-drag');
+      menu.classList.remove('is-on');
+      // Window capture survives attract/transform + lost element capture.
+      window.addEventListener('pointermove', onDragMove, true);
+      window.addEventListener('pointerup', endDrag, true);
+      window.addEventListener('pointercancel', endDrag, true);
+    });
     fab.addEventListener('click', function (e) {
       e.preventDefault();
       e.stopPropagation();

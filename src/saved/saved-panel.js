@@ -690,13 +690,20 @@ function shortWhen(ts) {
   }
 }
 
+function isOpen() {
+  return !!(panel && !panel.hidden);
+}
+
 function close() {
   if (!panel) return;
+  const wasOpen = !panel.hidden;
   closeDatePop();
   closeExportPop();
   closeManage();
   panel.hidden = true;
-  entry?.focus();
+  // Only reclaim focus when we actually closed the sheet — ensureChatViewForAsk
+  // calls close() on every #q click/focus and must not yank focus to the entry btn.
+  if (wasOpen) entry?.focus();
 }
 
 function platformLabel(id) {
@@ -13307,6 +13314,7 @@ panel?.addEventListener('keydown', (e) => {
 globalThis.LookonSavedPanel = {
   open,
   close,
+  isOpen,
   refresh,
   openManage,
   closeManage,

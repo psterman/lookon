@@ -2628,6 +2628,7 @@
           'aria-label',
           (c?.question || labels().unknownQuestion || `Turn ${i + 1}`).slice(0, 80),
         );
+        btn.removeAttribute('title');
       });
       if (tipWasOpen && railRows.length && catalogCtl) {
         catalogCtl.rowCount = railRows.length;
@@ -2673,6 +2674,8 @@
           'aria-label',
           (c.question || labels().unknownQuestion || `Turn ${i + 1}`).slice(0, 80),
         );
+        // Custom catalog tip only — never native title (OS tooltip = extra white bar).
+        btn.removeAttribute('title');
         btn.innerHTML = '<i aria-hidden="true"></i>';
         let readyTimer = 0;
         btn.addEventListener('pointerenter', (e) => {
@@ -6750,7 +6753,7 @@
     return x * x * (3 - 2 * x);
   }
 
-  /** Drag-only: soft edge bloom + subtle magnetic attract on the ball. */
+  /** Drag-only: soft edge bloom; attract only when not actively dragging. */
   function paintFabEdgeGuide(left, top) {
     const guide = ui?.edgeGuide;
     const fab = ui?.fab;
@@ -6776,13 +6779,18 @@
     guide.classList.toggle('is-left', nearLeft);
     guide.classList.toggle('is-right', !nearLeft && nearRight);
     guide.classList.add('is-on');
-    if (fab) {
-      // Magnetic nudge toward the edge (Apple Dock–like), capped so it never jumps.
+    // Keep ball under the cursor while dragging — attract transform felt "stuck".
+    if (fab && !fab.classList.contains('is-drag')) {
       const pull = 5 * strength;
       fab.classList.add('is-attract');
       fab.style.setProperty('--attract-x', `${nearLeft ? -pull : pull}px`);
       fab.style.setProperty('--attract-s', String(1 + 0.04 * strength));
       fab.style.setProperty('--attract-g', String(strength));
+    } else if (fab) {
+      fab.classList.remove('is-attract');
+      fab.style.removeProperty('--attract-x');
+      fab.style.removeProperty('--attract-s');
+      fab.style.removeProperty('--attract-g');
     }
   }
 
@@ -6871,6 +6879,9 @@
 
     const endDrag = (e) => {
       if (!fabDragState || (e && fabDragState.pointerId !== e.pointerId)) return;
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', endDrag, true);
+      window.removeEventListener('pointercancel', endDrag, true);
       if (fabDragState.pointerId != null) {
         try {
           fab.releasePointerCapture(fabDragState.pointerId);
@@ -6922,6 +6933,10 @@
       fab.style.cursor = 'grabbing';
       fab.classList.add('is-drag');
       ui?.fabMenu?.classList.remove('is-on');
+      // Window capture keeps drag alive when attract/transform would lose element events.
+      window.addEventListener('pointermove', onMove, true);
+      window.addEventListener('pointerup', endDrag, true);
+      window.addEventListener('pointercancel', endDrag, true);
     };
 
     // Swallow post-drag click; tap open stays on pointerup (preventDefault on down can kill click).
@@ -6935,18 +6950,15 @@
     const onResize = () => applySavedFabPos();
 
     fab.addEventListener('pointerdown', onDown);
-    fab.addEventListener('pointermove', onMove);
-    fab.addEventListener('pointerup', endDrag);
-    fab.addEventListener('pointercancel', endDrag);
     fab.addEventListener('click', onClick);
     window.addEventListener('resize', onResize, { passive: true });
 
     fabDragUnwire = () => {
       fab.removeEventListener('pointerdown', onDown);
-      fab.removeEventListener('pointermove', onMove);
-      fab.removeEventListener('pointerup', endDrag);
-      fab.removeEventListener('pointercancel', endDrag);
       fab.removeEventListener('click', onClick);
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', endDrag, true);
+      window.removeEventListener('pointercancel', endDrag, true);
       window.removeEventListener('resize', onResize);
       fabDragUnwire = null;
       fabDragWired = false;

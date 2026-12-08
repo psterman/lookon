@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 버전 | `0.11.42` · [Releases](https://github.com/psterman/lookon/releases) |
+| 버전 | `0.11.43` · [Releases](https://github.com/psterman/lookon/releases) |
 | 설치 | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 개인정보 | https://www.onetone.app/lookon-privacy.html |
 | 라이선스 | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="로컬 클라이언트 가져오기 · 11개 소스" width="880" />
 </p>
 
-### 최근 업데이트（0.11.41 → 0.11.42）
+### 최근 업데이트（0.11.42 → 0.11.43）
 
+- **0.11.43**: FAB 가장자리 드래그; 개요 tip 본문·시스템 흰 바 제거; 입력창 클릭 가능; 스트림 커서 수정; `scripts/release.mjs`  
 - **0.11.42**: 세션 기억 AI 다중 선택 필터 + 날짜 범위; 로컬 연결 가이드 재구성(Marvis는 용량 비교로 실제 DB); 설정에서 업데이트 안내  
-- **0.11.41**: 대화 목록 왼쪽 AI 답변/오른쪽 질문 고정; AI 관리 원탭 추가; 자막 Lingva 폴백·중영 이중 트랙; Markdown/DOM 수집 강화  
 
 ### 세 단계
 
