@@ -7155,7 +7155,16 @@
         ],
         (data) => {
           fabShortcutIds = normalizeAgentFabIds(data && data[FAB_SHORTCUTS_KEY]);
-          const filterRaw = String(data?.[MEMORY_AGENT_FILTER_KEY] || 'all');
+          const filterStored = data?.[MEMORY_AGENT_FILTER_KEY];
+          const filterList = Array.isArray(filterStored)
+            ? filterStored.map(String)
+            : [String(filterStored || 'all')];
+          const filterRaw =
+            filterList.length === 1
+              ? filterList[0]
+              : filterList.length > 1
+                ? 'all'
+                : 'all';
           memoryAgentFilter = [
             'all',
             'chatgpt',
@@ -7208,7 +7217,9 @@
         else stopMemoryWatch();
       }
       if (changes[MEMORY_AGENT_FILTER_KEY]) {
-        let filterRaw = String(changes[MEMORY_AGENT_FILTER_KEY].newValue || 'all');
+        const stored = changes[MEMORY_AGENT_FILTER_KEY].newValue;
+        const list = Array.isArray(stored) ? stored.map(String) : [String(stored || 'all')];
+        let filterRaw = list.length === 1 ? list[0] : 'all';
         if (filterRaw === 'web' || filterRaw === 'local' || filterRaw === 'codex') filterRaw = 'chatgpt';
         memoryAgentFilter = [
           'all',

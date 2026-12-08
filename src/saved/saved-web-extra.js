@@ -25,7 +25,10 @@
   }
 
   function outermost(nodes) {
-    return nodes.filter(
+    // Dedupe first — queryAll + ancestor remap often repeats the same root,
+    // and identical refs would otherwise all survive the contains() filter.
+    const unique = [...new Set((nodes || []).filter(Boolean))];
+    return unique.filter(
       (node, _i, all) => !all.some((other) => other !== node && other.contains(node)),
     );
   }
@@ -980,9 +983,24 @@
     return best;
   }
 
-  /** Pair by on-screen position — session sidebars break document-order FOLLOWING. */
+  /**
+   * Prefer document-order FOLLOWING (normal thread). Only fall back to Y-nearest
+   * when the next unused answer is not below this query (sidebar / virtualized).
+   */
   function perplexityNearestAnswer(questionNode, answers, used) {
     if (!questionNode || !answers?.length) return null;
+    const unused = answers.filter((a) => !used?.has(a));
+    const byDoc = perplexityFollowingAnswer(questionNode, unused);
+    if (byDoc) {
+      try {
+        const qTop = questionNode.getBoundingClientRect().top;
+        const aTop = byDoc.getBoundingClientRect().top;
+        // Following in DOM and not clearly above → keep thread order.
+        if (aTop - qTop >= -48) return byDoc;
+      } catch {
+        return byDoc;
+      }
+    }
     let qTop = 0;
     let qLeft = 0;
     try {
@@ -990,15 +1008,11 @@
       qTop = r.top;
       qLeft = r.left;
     } catch {
-      return perplexityFollowingAnswer(
-        questionNode,
-        answers.filter((a) => !used?.has(a)),
-      );
+      return byDoc;
     }
     let best = null;
     let bestScore = Infinity;
-    for (const a of answers) {
-      if (used?.has(a)) continue;
+    for (const a of unused) {
       if (a === questionNode || questionNode.contains(a) || a.contains(questionNode)) continue;
       let aTop = 0;
       let aLeft = 0;
@@ -1018,13 +1032,7 @@
         best = a;
       }
     }
-    return (
-      best ||
-      perplexityFollowingAnswer(
-        questionNode,
-        answers.filter((a) => !used?.has(a)),
-      )
-    );
+    return best || byDoc;
   }
 
   function perplexityCandidates(doc = document) {
@@ -1082,10 +1090,10 @@
         })
         .filter(Boolean);
 
-      // Re-pair by Y position: each answer → closest query above it. Fixes sidebar
-      // chips that steal (or miss) the only mounted reply via document order.
+      // Only hydrate still-pending queries by Y. Never cross-rewire turns that
+      // already have a document-order answer (that scrambled flat fixtures).
       if (fromQueries.length && answers.length) {
-        const claimed = new Set();
+        const claimed = new Set(fromQueries.filter((c) => c && !c.pending && c.text));
         const sortedAnswers = answers.slice().sort((a, b) => {
           try {
             return a.getBoundingClientRect().top - b.getBoundingClientRect().top;
@@ -1094,6 +1102,7 @@
           }
         });
         for (const a of sortedAnswers) {
+          if (usedAnswers.has(a)) continue;
           let aTop = 0;
           try {
             aTop = a.getBoundingClientRect().top;
@@ -1104,6 +1113,7 @@
           let bestDy = Infinity;
           for (const c of fromQueries) {
             if (claimed.has(c)) continue;
+            if (c.text && !c.pending) continue;
             const qn = c.questionNode;
             if (!qn) continue;
             let qTop = 0;
@@ -1128,6 +1138,8 @@
           best.node = a;
           best.text = text;
           best.pending = undefined;
+          const idAttr = String(a?.id || best.questionNode?.id || '').trim();
+          best.messageId = idAttr || messageIdOf(a || best.questionNode);
           best.dims = {
             ...(best.dims || {}),
             chars: text.length,
@@ -1738,19 +1750,79 @@
   /** Drop glued badge: pythonDASHSCOPE_… / bashpython … — never strip `c` off `curl`. */
   function qwenUnglueLangPrefix(body, lang) {
     let t = String(body || '');
-    if (lang && String(lang).toLowerCase() !== 'c') {
+    const stripOnce = (token) => {
+      const tok = String(token || '').trim();
+      if (!tok || tok.toLowerCase() === 'c') return;
       const re = new RegExp(
-        '^' + String(lang).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=[A-Za-z_(])',
+        '^' + tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=[A-Za-z_(])',
         'i',
       );
-      t = t.replace(re, '');
+      const m = t.match(re);
+      if (!m) return;
+      const rest = t.slice(m[0].length);
+      // Reject short aliases that are only a prefix of a longer lang still present
+      // (`py` + `thon app.py` ← body was `python app.py`).
+      const longer = [
+        'python',
+        'javascript',
+        'typescript',
+        'powershell',
+        'plaintext',
+        'csharp',
+        'shell',
+      ];
+      const lowerTok = tok.toLowerCase();
+      if (
+        longer.some(
+          (L) =>
+            L.length > lowerTok.length &&
+            L.startsWith(lowerTok) &&
+            (lowerTok + rest).toLowerCase().startsWith(L),
+        )
+      ) {
+        return;
+      }
+      t = rest;
+    };
+    stripOnce(lang);
+    // Full names first; omit short aliases that are prefixes of longer ones
+    // (those only strip when they are the explicit badge via `lang`).
+    for (const a of [
+      'javascript',
+      'typescript',
+      'plaintext',
+      'powershell',
+      'python',
+      'csharp',
+      'bash',
+      'shell',
+      'ruby',
+      'rust',
+      'java',
+      'json',
+      'html',
+      'css',
+      'sql',
+      'yaml',
+      'yml',
+      'xml',
+      'swift',
+      'kotlin',
+      'dart',
+      'scala',
+      'lua',
+      'cpp',
+      'c++',
+      'tsx',
+      'jsx',
+      'php',
+      'go',
+      'http',
+      'text',
+    ]) {
+      stripOnce(a);
     }
-    t = t
-      .replace(
-        /^(python|py|bash|shell|sh|javascript|typescript|json|html|css|sql|go|rust|java|ruby|php|yaml|yml|xml|swift|kotlin|dart|scala|lua|cpp|c\+\+|csharp|cs|ts|js|tsx|jsx|text|plaintext|http)(?=[A-Za-z_(])/i,
-        '',
-      )
-      .replace(/^c(?=[A-Z_])/, '');
+    t = t.replace(/^c(?=[A-Z_])/, '');
     return t;
   }
 

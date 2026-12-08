@@ -101,6 +101,17 @@ import {
   pendingFromDetails,
 } from './src/shared/update-core.js';
 import {
+  ANNOUNCE_URL,
+  ANNOUNCE_CACHE_KEY,
+  ANNOUNCE_FETCHED_AT_KEY,
+  ANNOUNCE_TTL_MS,
+  UPDATE_CHECK_AT_KEY,
+  UPDATE_CHECK_TTL_MS,
+  JUST_UPDATED_KEY,
+  normalizeAnnounce,
+  normalizeJustUpdated,
+} from './src/shared/announce-core.js';
+import {
   PENDING_ASK_KEY,
   SELECTION_BAR_PREF_KEY,
   SEL_BAR_DENY_KEY,
@@ -942,6 +953,165 @@ async function clearUpdatePending() {
     await chrome.action.setBadgeText({ text: '' });
   } catch {
     /* ignore */
+  }
+}
+
+function localExtensionVersion() {
+  try {
+    return String(chrome.runtime.getManifest().version || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+async function readAnnounceCache() {
+  try {
+    const data = await chrome.storage.local.get([
+      ANNOUNCE_CACHE_KEY,
+      ANNOUNCE_FETCHED_AT_KEY,
+      JUST_UPDATED_KEY,
+    ]);
+    return {
+      announce: normalizeAnnounce(data[ANNOUNCE_CACHE_KEY]),
+      fetchedAt: Number(data[ANNOUNCE_FETCHED_AT_KEY]) || 0,
+      justUpdated: normalizeJustUpdated(data[JUST_UPDATED_KEY]),
+    };
+  } catch {
+    return { announce: null, fetchedAt: 0, justUpdated: null };
+  }
+}
+
+/**
+ * Fetch remote announce JSON (data only). Throttled unless force.
+ * @param {{ force?: boolean }} [opts]
+ */
+async function refreshAnnounce(opts = {}) {
+  const force = !!(opts && opts.force);
+  const cached = await readAnnounceCache();
+  const now = Date.now();
+  if (!force && cached.announce && now - cached.fetchedAt < ANNOUNCE_TTL_MS) {
+    return {
+      ok: true,
+      cached: true,
+      announce: cached.announce,
+      fetchedAt: cached.fetchedAt,
+      justUpdated: cached.justUpdated,
+      version: localExtensionVersion(),
+      pending: await readUpdatePending(),
+    };
+  }
+  try {
+    const res = await fetch(ANNOUNCE_URL, {
+      method: 'GET',
+      cache: 'no-cache',
+      credentials: 'omit',
+    });
+    if (!res.ok) throw new Error(`announce_http_${res.status}`);
+    const json = await res.json();
+    const announce = normalizeAnnounce(json);
+    if (!announce) throw new Error('announce_invalid');
+    await chrome.storage.local.set({
+      [ANNOUNCE_CACHE_KEY]: announce,
+      [ANNOUNCE_FETCHED_AT_KEY]: now,
+    });
+    return {
+      ok: true,
+      cached: false,
+      announce,
+      fetchedAt: now,
+      justUpdated: cached.justUpdated,
+      version: localExtensionVersion(),
+      pending: await readUpdatePending(),
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      error: String((e && e.message) || e || 'announce_fetch_failed'),
+      announce: cached.announce,
+      fetchedAt: cached.fetchedAt,
+      justUpdated: cached.justUpdated,
+      version: localExtensionVersion(),
+      pending: await readUpdatePending(),
+    };
+  }
+}
+
+/**
+ * Ask Chrome whether a store update is available (throttled).
+ * @param {{ force?: boolean }} [opts]
+ */
+async function probeStoreUpdate(opts = {}) {
+  const force = !!(opts && opts.force);
+  const now = Date.now();
+  try {
+    const prev = Number((await chrome.storage.local.get(UPDATE_CHECK_AT_KEY))[UPDATE_CHECK_AT_KEY]) || 0;
+    if (!force && now - prev < UPDATE_CHECK_TTL_MS) {
+      return {
+        ok: true,
+        skipped: true,
+        pending: await readUpdatePending(),
+        version: localExtensionVersion(),
+      };
+    }
+    await chrome.storage.local.set({ [UPDATE_CHECK_AT_KEY]: now });
+  } catch {
+    /* ignore throttle write */
+  }
+
+  if (typeof chrome.runtime.requestUpdateCheck !== 'function') {
+    return {
+      ok: false,
+      error: 'requestUpdateCheck_unavailable',
+      pending: await readUpdatePending(),
+      version: localExtensionVersion(),
+    };
+  }
+
+  try {
+    const result = await new Promise((resolve) => {
+      try {
+        chrome.runtime.requestUpdateCheck((status, details) => {
+          resolve({
+            status: String(status || ''),
+            details: details && typeof details === 'object' ? details : null,
+            lastError: chrome.runtime.lastError
+              ? String(chrome.runtime.lastError.message || chrome.runtime.lastError)
+              : '',
+          });
+        });
+      } catch (e) {
+        resolve({
+          status: 'error',
+          details: null,
+          lastError: String((e && e.message) || e),
+        });
+      }
+    });
+    if (result.lastError) {
+      return {
+        ok: false,
+        error: result.lastError,
+        status: result.status,
+        pending: await readUpdatePending(),
+        version: localExtensionVersion(),
+      };
+    }
+    if (result.status === 'update_available' && result.details) {
+      await setUpdatePending(result.details);
+    }
+    return {
+      ok: true,
+      status: result.status,
+      pending: await readUpdatePending(),
+      version: localExtensionVersion(),
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      error: String((e && e.message) || e || 'update_check_failed'),
+      pending: await readUpdatePending(),
+      version: localExtensionVersion(),
+    };
   }
 }
 
@@ -5669,6 +5839,13 @@ async function bootPortalIntegration(details) {
 chrome.runtime.onInstalled.addListener((details) => {
   if (details && details.reason === 'update') {
     clearUpdatePending().catch(() => {});
+    const to = localExtensionVersion();
+    const from = String((details && details.previousVersion) || '').trim();
+    chrome.storage.local
+      .set({
+        [JUST_UPDATED_KEY]: { from, to, at: Date.now() },
+      })
+      .catch(() => {});
   }
   bootPortalIntegration(details).catch(() => {});
 });
@@ -6794,6 +6971,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       if (type === 'ext_update_status') {
         return { id, ok: true, pending: await readUpdatePending() };
+      }
+      if (type === 'ext_update_probe') {
+        const out = await probeStoreUpdate(msg.payload || {});
+        return { id, ...out };
+      }
+      if (type === 'ext_announce_status') {
+        const cached = await readAnnounceCache();
+        return {
+          id,
+          ok: true,
+          announce: cached.announce,
+          fetchedAt: cached.fetchedAt,
+          justUpdated: cached.justUpdated,
+          version: localExtensionVersion(),
+          pending: await readUpdatePending(),
+        };
+      }
+      if (type === 'ext_announce_refresh') {
+        const out = await refreshAnnounce(msg.payload || {});
+        return { id, ...out };
       }
       if (type === 'ext_update_apply') {
         const pending = await readUpdatePending();

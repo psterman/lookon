@@ -133,6 +133,9 @@ let since = '';
 let until = '';
 /** Active quick preset: '' | '1d' | '7d' | '30d'. */
 let datePreset = '';
+/** Month shown in the compact date-range calendar (1st of month). */
+let dateCalCursor = new Date();
+dateCalCursor = new Date(dateCalCursor.getFullYear(), dateCalCursor.getMonth(), 1);
 /** Newest → oldest when true. */
 let sortNewestFirst = true;
 /** '' | 'user' | 'assistant' — filter bookmarks / transcript by role. */
@@ -221,7 +224,10 @@ let listFingerprint = '';
 let openConvMsgFp = '';
 let panelSyncBusy = false;
 let panelSyncQueued = false;
-let memoryAgentFilter = 'all';
+/** Selected agent families; empty = all. Multi-select from the filter pop. */
+let memoryAgentFilters = [];
+/** Draft agent multi-select inside the date pop (committed on Apply). */
+let draftAgentFilters = [];
 /** @type {Set<string>} */
 let visitedAgents = new Set();
 let autoLocalJsonl = true;
@@ -581,6 +587,7 @@ function closeManage() {
 
 /** Open the sync/pause/… menu for a linked local source (agent header). */
 function openAgentSourceMenu() {
+  const memoryAgentFilter = primaryMemoryAgent();
   if (viewMode !== 'memory' || memoryAgentFilter === 'all') return;
   const sourceType = sourceTypeForFamily(memoryAgentFilter);
   if (!sourceType) return;
@@ -744,41 +751,44 @@ function paintLabels() {
     cal.hidden = drillOpen;
     cal.classList.toggle(
       'is-on',
-      !!(since || until) || !sortNewestFirst || !!roleFilter || !!sourceKindFilter,
+      !!(since || until) ||
+        !sortNewestFirst ||
+        !!roleFilter ||
+        !!sourceKindFilter ||
+        memoryAgentFilters.length > 0,
     );
   }
-  setText('savedDatePopTitle', tr('dateRange'));
-  setText('lblSavedDateFrom', tr('dateFrom'));
-  setText('lblSavedDateTo', tr('dateTo'));
+  setText('savedDatePopTitle', tr('dateFilter') || tr('dateRange'));
+  setText('lblSavedDateRangeTitle', tr('dateRange'));
   setText('lblSavedSortDesc', tr('dateSortDesc'));
+  setText('lblSavedAgentFilter', tr('agentFilter') || '选AI');
+  setText('btnSavedAgentFilterClear', tr('agentFilterClear') || '清除多选');
   setText('lblSavedRoleFilter', tr('roleFilter'));
   setText('lblSavedSourceKindFilter', tr('source'));
   setText('btnSavedDateApply', tr('dateApply'));
   setText('btnSavedDateClear', tr('dateClear'));
+  setText('btnSavedCalClear', tr('dateClear') || '清除');
+  {
+    const uiBase = String(getUiLang() || 'zh').split(/[-_]/)[0];
+    setText('btnSavedCalDone', uiBase === 'zh' ? '确定' : tr('confirm') || 'Done');
+    const calPrev = document.getElementById('btnSavedCalPrev');
+    const calNext = document.getElementById('btnSavedCalNext');
+    if (calPrev) calPrev.setAttribute('aria-label', uiBase === 'zh' ? '上个月' : 'Previous month');
+    if (calNext) calNext.setAttribute('aria-label', uiBase === 'zh' ? '下个月' : 'Next month');
+  }
+  const agentBlock = document.getElementById('savedAgentFilterBlock');
+  if (agentBlock) agentBlock.hidden = false;
+  const agentGrid = document.getElementById('savedAgentFilterGrid');
+  if (agentGrid) agentGrid.setAttribute('aria-label', tr('agentFilter') || '选AI');
   const sourceBlock = document.getElementById('savedSourceKindBlock');
   if (sourceBlock) sourceBlock.hidden = viewMode !== 'memory';
   const sourceGroup = document.getElementById('savedSourceKindFilter');
   if (sourceGroup) sourceGroup.setAttribute('aria-label', tr('source') || 'Source');
-  const presets = document.getElementById('savedDatePresets');
-  if (presets) {
-    for (const btn of presets.querySelectorAll('[data-preset]')) {
-      const key =
-        btn.dataset.preset === '1d'
-          ? 'datePreset1d'
-          : btn.dataset.preset === '7d'
-            ? 'datePreset7d'
-            : 'datePreset30d';
-      btn.textContent = tr(key);
-      btn.classList.toggle('is-on', datePreset === btn.dataset.preset);
-    }
-  }
+  paintAgentFilterPop();
+  paintDateRangePanel();
   paintRoleFilterChips();
   paintSourceKindFilterChips();
-  const fromEl = document.getElementById('savedDateFrom');
-  const toEl = document.getElementById('savedDateTo');
   const sortEl = document.getElementById('chkSavedSortDesc');
-  if (fromEl && document.activeElement !== fromEl) fromEl.value = since;
-  if (toEl && document.activeElement !== toEl) toEl.value = until;
   if (sortEl) sortEl.checked = sortNewestFirst;
   const tabs = document.getElementById('savedTabs');
   if (tabs) {
@@ -1269,6 +1279,47 @@ function normalizeMemoryFilter(raw) {
   return 'all';
 }
 
+/** Normalize storage / API value → family id list (empty = all). */
+function normalizeMemoryFilterList(raw) {
+  if (raw == null || raw === '' || raw === 'all') return [];
+  const list = Array.isArray(raw) ? raw : [raw];
+  const out = [];
+  const seen = new Set();
+  for (const item of list) {
+    const v = normalizeMemoryFilter(item);
+    if (!v || v === 'all' || seen.has(v)) continue;
+    const fam = MEMORY_AGENT_FAMILIES[v]
+      ? v
+      : familyOfAgentId(v) || (PLATFORM_META[v] ? v : '');
+    if (!fam || seen.has(fam)) continue;
+    seen.add(fam);
+    out.push(fam);
+  }
+  return out;
+}
+
+/** Single-family actions (sync / manage / banners): one id or 'all'. */
+function primaryMemoryAgent(filters = memoryAgentFilters) {
+  return filters.length === 1 ? filters[0] : 'all';
+}
+
+function serializeMemoryAgentFilters(filters = memoryAgentFilters) {
+  if (!filters.length) return 'all';
+  if (filters.length === 1) return filters[0];
+  return filters.slice();
+}
+
+function copyAgentFilters(filters = memoryAgentFilters) {
+  return filters.slice();
+}
+
+/** True when the rail shows all agents, or the given family is in the multi-select. */
+function railIncludesFamily(family, filters = memoryAgentFilters) {
+  const fam = familyOfAgentId(family) || String(family || '');
+  if (!fam) return !filters.length;
+  return !filters.length || filters.includes(fam);
+}
+
 /** Map platform / adapter id → product family used in the agent rail. */
 function familyOfAgentId(raw) {
   const v = normalizeMemoryFilter(raw);
@@ -1289,10 +1340,10 @@ async function preferActiveTabAgentFilter() {
     const fam = familyFromTabUrl(tabs[0]?.url);
     if (!fam || !MEMORY_AGENT_FAMILIES[fam]) return;
     await markAgentVisited(fam);
-    if (memoryAgentFilter === fam) return;
-    memoryAgentFilter = fam;
+    if (memoryAgentFilters.length === 1 && memoryAgentFilters[0] === fam) return;
+    memoryAgentFilters = [fam];
     try {
-      await chrome.storage.local.set({ [MEMORY_AGENT_FILTER_KEY]: fam });
+      await chrome.storage.local.set({ [MEMORY_AGENT_FILTER_KEY]: serializeMemoryAgentFilters() });
     } catch {
       /* ignore */
     }
@@ -1726,29 +1777,44 @@ async function markAgentVisited(raw) {
 async function loadMemoryAgentFilter() {
   try {
     const data = await chrome.storage.local.get(MEMORY_AGENT_FILTER_KEY);
-    memoryAgentFilter = normalizeMemoryFilter(data?.[MEMORY_AGENT_FILTER_KEY]);
+    memoryAgentFilters = normalizeMemoryFilterList(data?.[MEMORY_AGENT_FILTER_KEY]);
   } catch {
-    memoryAgentFilter = 'all';
+    memoryAgentFilters = [];
   }
+  draftAgentFilters = copyAgentFilters();
   await loadVisitedAgents();
 }
 
-async function setMemoryAgentFilter(next, { refreshList = true } = {}) {
-  const v = normalizeMemoryFilter(next);
-  memoryAgentFilter = v;
+async function setMemoryAgentFilters(next, { refreshList = true } = {}) {
+  memoryAgentFilters = normalizeMemoryFilterList(next);
+  draftAgentFilters = copyAgentFilters();
   // Drop sticky Codex path/import hints when switching library tabs.
   status('');
   clearStaleFsReauthStatus();
   restoreLocalReauthStatusForCurrentRail();
-  if (v !== 'all') await markAgentVisited(v);
+  for (const id of memoryAgentFilters) await markAgentVisited(id);
   try {
-    await chrome.storage.local.set({ [MEMORY_AGENT_FILTER_KEY]: v });
+    await chrome.storage.local.set({
+      [MEMORY_AGENT_FILTER_KEY]: serializeMemoryAgentFilters(),
+    });
   } catch {
     /* ignore */
   }
   paintAgentTabs();
+  if (viewMode === 'bookmarks') paintTabs();
   paintHeroSourceActions();
+  paintAgentFilterPop();
+  if (refreshList === 'soft') {
+    paintResults();
+    return;
+  }
   if (refreshList) await refresh();
+}
+
+/** Rail single-select shortcut — replaces any multi-select. */
+async function setMemoryAgentFilter(next, { refreshList = true } = {}) {
+  const v = normalizeMemoryFilter(next);
+  return setMemoryAgentFilters(v === 'all' ? [] : [v], { refreshList });
 }
 
 function presentMemoryFamilies() {
@@ -1767,8 +1833,8 @@ function presentMemoryFamilies() {
     const fam = s.type === 'codex' ? 'chatgpt' : familyForSourceType(s.type) || familyOfAgentId(s.type);
     if (fam) seen.add(fam);
   }
-  if (memoryAgentFilter !== 'all' && MEMORY_AGENT_FAMILIES[memoryAgentFilter]) {
-    seen.add(memoryAgentFilter);
+  for (const id of memoryAgentFilters) {
+    if (MEMORY_AGENT_FAMILIES[id]) seen.add(id);
   }
   const order = [
     'chatgpt',
@@ -1812,10 +1878,12 @@ function paintAgentTabs() {
   tabs.replaceChildren();
   const mk = (id, label, iconHtml) => {
     const b = document.createElement('button');
+    const on =
+      id === 'all' ? memoryAgentFilters.length === 0 : memoryAgentFilters.includes(id);
     b.type = 'button';
-    b.className = 'saved-agent-tab' + (memoryAgentFilter === id ? ' is-on' : '');
+    b.className = 'saved-agent-tab' + (on ? ' is-on' : '');
     b.setAttribute('role', 'tab');
-    b.setAttribute('aria-selected', String(memoryAgentFilter === id));
+    b.setAttribute('aria-selected', String(on));
     b.title = label;
     b.setAttribute('aria-label', label);
     b.dataset.agent = id;
@@ -1981,6 +2049,7 @@ async function refreshHeroSyncHint() {
     heroSyncHintOn = false;
     return false;
   }
+  const memoryAgentFilter = primaryMemoryAgent();
   const family = memoryAgentFilter === 'all' ? '' : familyOfAgentId(memoryAgentFilter);
   if (familyHasPartialRuntime(family)) {
     heroSyncHintOn = true;
@@ -2041,6 +2110,7 @@ function paintHeroSourceActions() {
 
   const updateLabel = tr('agentActionUpdate') || tr('sourcesSyncNow') || '更新';
   const manageLabel = tr('agentManageTitle') || tr('agentHeroManage') || '管理 AI';
+  const memoryAgentFilter = primaryMemoryAgent();
 
   if (memoryAgentFilter === 'all') {
     syncBtn.hidden = false;
@@ -2640,6 +2710,7 @@ async function syncAgentFamily(family, { quiet = false, deferPaint = false } = {
 }
 
 async function onHeroSyncClick() {
+  const memoryAgentFilter = primaryMemoryAgent();
   const family = memoryAgentFilter === 'all' ? '' : familyOfAgentId(memoryAgentFilter);
 
   // Quiet startup sync holds importBusy; without waiting, Sync Now no-ops and the
@@ -2676,6 +2747,7 @@ async function onHeroSyncClick() {
 }
 
 function onHeroManageClick() {
+  const memoryAgentFilter = primaryMemoryAgent();
   openManage({ focusFamily: memoryAgentFilter !== 'all' ? memoryAgentFilter : '' });
 }
 
@@ -2761,6 +2833,7 @@ async function handleAgentPrimaryAction(family, action) {
 function paintTranscriptManage() {
   const btn = document.getElementById('btnTranscriptManage');
   if (!btn) return;
+  const memoryAgentFilter = primaryMemoryAgent();
   if (viewMode !== 'memory' || memoryAgentFilter === 'all' || !openConversationId) {
     btn.hidden = true;
     return;
@@ -2895,6 +2968,29 @@ function presentPlatforms() {
   return order.filter((id) => seen.has(id));
 }
 
+function bookmarkFamilyOfPlatform(plat) {
+  const p = String(plat || '');
+  return familyOfAgentId(p) || (MEMORY_AGENT_FAMILIES[p] ? p : p);
+}
+
+function presentBookmarkFamilies() {
+  const seen = new Set();
+  const out = [];
+  for (const plat of presentPlatforms()) {
+    const fam = bookmarkFamilyOfPlatform(plat);
+    if (!fam || seen.has(fam)) continue;
+    seen.add(fam);
+    out.push(fam);
+  }
+  for (const id of memoryAgentFilters) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
 function paintTabs() {
   const host = document.getElementById('savedTabs');
   if (!host) return;
@@ -2906,23 +3002,37 @@ function paintTabs() {
   }
   host.hidden = false;
   const ids = presentPlatforms();
-  if (platform && !ids.includes(platform)) platform = '';
+  // Keep legacy single `platform` in sync with multi-select (empty = all).
+  if (memoryAgentFilters.length === 1) {
+    const only = memoryAgentFilters[0];
+    platform = ids.includes(only)
+      ? only
+      : ids.find((p) => bookmarkFamilyOfPlatform(p) === only) || '';
+  } else {
+    platform = '';
+  }
   host.replaceChildren();
   const addTab = (id, label, html) => {
+    const fam = id ? bookmarkFamilyOfPlatform(id) : '';
+    const on = id
+      ? memoryAgentFilters.includes(fam) || memoryAgentFilters.includes(id)
+      : memoryAgentFilters.length === 0;
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'saved-tab' + (platform === id ? ' is-on' : '');
+    btn.className = 'saved-tab' + (on ? ' is-on' : '');
     btn.setAttribute('role', 'tab');
-    btn.setAttribute('aria-selected', String(platform === id));
+    btn.setAttribute('aria-selected', String(on));
     btn.title = label;
     btn.setAttribute('aria-label', label);
     btn.dataset.platform = id;
     btn.innerHTML = html;
     btn.onclick = () => {
-      platform = id;
       focusId = null;
-      paintTabs();
-      paintResults();
+      const next = id ? bookmarkFamilyOfPlatform(id) || id : 'all';
+      setMemoryAgentFilter(next, { refreshList: 'soft' }).catch(() => {
+        paintTabs();
+        paintResults();
+      });
     };
     host.append(btn);
   };
@@ -2967,23 +3077,247 @@ function paintSourceKindFilterChips() {
   }
 }
 
-function syncDatePopFields() {
-  const fromEl = document.getElementById('savedDateFrom');
-  const toEl = document.getElementById('savedDateTo');
-  const sortEl = document.getElementById('chkSavedSortDesc');
-  if (fromEl) fromEl.value = since;
-  if (toEl) toEl.value = until;
-  if (sortEl) sortEl.checked = sortNewestFirst;
+function paintAgentFilterPop() {
+  const block = document.getElementById('savedAgentFilterBlock');
+  const grid = document.getElementById('savedAgentFilterGrid');
+  const hint = document.getElementById('savedAgentFilterHint');
+  const clearBtn = document.getElementById('btnSavedAgentFilterClear');
+  if (!block || !grid) return;
+  block.hidden = false;
+
+  const selected = new Set(draftAgentFilters);
+  grid.replaceChildren();
+  const mk = (id, label, iconHtml) => {
+    const b = document.createElement('button');
+    const on = id === 'all' ? selected.size === 0 : selected.has(id);
+    b.type = 'button';
+    b.className = 'saved-date-agent-ico' + (on ? ' is-on' : '');
+    b.dataset.agent = id;
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.setAttribute('aria-pressed', String(on));
+    b.innerHTML = iconHtml;
+    grid.append(b);
+  };
+  mk('all', tr('filterLibraryAll') || tr('all') || '全部', SVG.all);
+  const familyIds =
+    viewMode === 'bookmarks' ? presentBookmarkFamilies() : presentMemoryFamilies();
+  for (const id of familyIds) {
+    const fam = MEMORY_AGENT_FAMILIES[id];
+    if (fam) {
+      mk(id, fam.label(), fam.icon());
+      continue;
+    }
+    mk(id, platformLabel(id), providerIconHtml(id));
+  }
+  if (clearBtn) clearBtn.hidden = selected.size === 0;
+  if (hint) {
+    hint.textContent =
+      selected.size === 0
+        ? tr('agentFilterHint') || '默认「全部」。点图标可多选叠加。'
+        : fillTpl(tr('agentFilterSelected') || '已选 {n} 个', { n: selected.size });
+  }
+}
+
+function toggleDraftAgentFilter(id) {
+  const raw = String(id || 'all');
+  let next = copyAgentFilters(draftAgentFilters);
+  if (raw === 'all') {
+    next = [];
+  } else {
+    const fam =
+      familyOfAgentId(raw) ||
+      (MEMORY_AGENT_FAMILIES[raw] ? raw : '') ||
+      (PLATFORM_META[raw] ? raw : '') ||
+      normalizeMemoryFilter(raw);
+    if (!fam || fam === 'all') return;
+    const set = new Set(next);
+    if (set.has(fam)) set.delete(fam);
+    else set.add(fam);
+    next = [...set];
+  }
+  draftAgentFilters = next;
+  // Live-sync outer hero rail + list filter while the pop is open.
+  setMemoryAgentFilters(next, { refreshList: 'soft' }).catch(() => {});
+}
+
+function dateRangeSummaryText() {
+  if (!since && !until) return tr('dateAny') || '不限';
+  if (datePreset === '1d') return tr('datePreset1d') || '最近一天';
+  if (datePreset === '7d') return tr('datePreset7d') || '最近一周';
+  if (datePreset === '30d') return tr('datePreset30d') || '最近一个月';
+  if (since && until && since === until) return since;
+  if (since && until) return `${since} ~ ${until}`;
+  return since || until;
+}
+
+function paintDateRangeSummary() {
+  const el = document.getElementById('savedDateRangeSummary');
+  if (el) el.textContent = dateRangeSummaryText();
+}
+
+function isDateRangePanelOpen() {
+  const panel = document.getElementById('savedDateRangePanel');
+  return !!(panel && !panel.hidden);
+}
+
+function setDateRangePanelOpen(open) {
+  const panel = document.getElementById('savedDateRangePanel');
+  const btn = document.getElementById('btnSavedDateRange');
+  if (!panel || !btn) return;
+  panel.hidden = !open;
+  btn.setAttribute('aria-expanded', String(!!open));
+  if (open) {
+    if (since) {
+      const [y, m] = since.split('-').map(Number);
+      if (y && m) dateCalCursor = new Date(y, m - 1, 1);
+    } else {
+      const now = new Date();
+      dateCalCursor = new Date(now.getFullYear(), now.getMonth(), 1);
+    }
+    paintDateRangePanel();
+    requestAnimationFrame(placeDatePop);
+  }
+}
+
+function paintDateCalWeekHeader() {
+  const week = document.getElementById('savedDateCalWeek');
+  if (!week) return;
+  const lang = String(getUiLang() || 'zh').split(/[-_]/)[0];
+  // Built in JS so HTML file encoding cannot corrupt weekday glyphs.
+  const labels =
+    lang === 'zh' || lang === 'ja' || lang === 'ko'
+      ? ['\u4e00', '\u4e8c', '\u4e09', '\u56db', '\u4e94', '\u516d', '\u65e5']
+      : ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  week.replaceChildren();
+  for (const text of labels) {
+    const span = document.createElement('span');
+    span.textContent = text;
+    week.append(span);
+  }
+}
+
+function paintDateCalPickers() {
+  const yearEl = document.getElementById('savedDateCalYear');
+  const monthEl = document.getElementById('savedDateCalMonthSel');
+  if (!yearEl || !monthEl) return;
+  const lang = String(getUiLang() || 'zh').split(/[-_]/)[0];
+  const yNow = dateCalCursor.getFullYear();
+  const mNow = dateCalCursor.getMonth();
+  const thisYear = new Date().getFullYear();
+  const years = [];
+  for (let y = thisYear + 1; y >= thisYear - 12; y--) years.push(y);
+  if (!years.includes(yNow)) years.push(yNow);
+  years.sort((a, b) => b - a);
+  yearEl.replaceChildren();
+  for (const y of years) {
+    const opt = document.createElement('option');
+    opt.value = String(y);
+    opt.textContent = lang === 'zh' || lang === 'ja' || lang === 'ko' ? `${y}\u5e74` : String(y);
+    if (y === yNow) opt.selected = true;
+    yearEl.append(opt);
+  }
+  monthEl.replaceChildren();
+  for (let m = 0; m < 12; m++) {
+    const opt = document.createElement('option');
+    opt.value = String(m);
+    opt.textContent =
+      lang === 'zh' || lang === 'ja' || lang === 'ko'
+        ? `${m + 1}\u6708`
+        : String(m + 1).padStart(2, '0');
+    if (m === mNow) opt.selected = true;
+    monthEl.append(opt);
+  }
+}
+
+function paintDateCalGrid() {
+  const grid = document.getElementById('savedDateCalGrid');
+  if (!grid) return;
+  grid.replaceChildren();
+  const y = dateCalCursor.getFullYear();
+  const m = dateCalCursor.getMonth();
+  const first = new Date(y, m, 1);
+  // Monday-first grid (matches weekday header).
+  const startPad = (first.getDay() + 6) % 7;
+  const start = addCalendarDays(first, -startPad);
+  const today = toYmd(new Date());
+  const rangeStart = since || '';
+  const rangeEnd = until || since || '';
+  const inRangeAt = (ymd) =>
+    !!(rangeStart && rangeEnd && ymd >= rangeStart && ymd <= rangeEnd);
+  for (let i = 0; i < 42; i++) {
+    const day = addCalendarDays(start, i);
+    const ymd = toYmd(day);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'saved-date-cal-day';
+    btn.dataset.ymd = ymd;
+    btn.textContent = String(day.getDate());
+    if (day.getMonth() !== m) btn.classList.add('is-muted');
+    if (ymd === today) btn.classList.add('is-today');
+    const on = inRangeAt(ymd) || (!!rangeStart && !until && ymd === rangeStart);
+    if (on) {
+      btn.classList.add('is-in-range');
+      const col = i % 7;
+      const prevOn = col > 0 && inRangeAt(toYmd(addCalendarDays(start, i - 1)));
+      const nextOn = col < 6 && inRangeAt(toYmd(addCalendarDays(start, i + 1)));
+      if (!prevOn) btn.classList.add('is-seg-start');
+      if (!nextOn) btn.classList.add('is-seg-end');
+      if (ymd === rangeStart || ymd === rangeEnd || (!until && ymd === rangeStart)) {
+        btn.classList.add('is-selected');
+      }
+    }
+    grid.append(btn);
+  }
+}
+
+function paintDateRangePanel() {
   const presets = document.getElementById('savedDatePresets');
   if (presets) {
     for (const btn of presets.querySelectorAll('[data-preset]')) {
+      const key =
+        btn.dataset.preset === '1d'
+          ? 'datePreset1d'
+          : btn.dataset.preset === '7d'
+            ? 'datePreset7d'
+            : 'datePreset30d';
+      btn.textContent = tr(key);
       btn.classList.toggle('is-on', datePreset === btn.dataset.preset);
     }
   }
+  paintDateCalWeekHeader();
+  paintDateCalPickers();
+  paintDateCalGrid();
+  paintDateRangeSummary();
+}
+
+function pickDateOnCalendar(ymd) {
+  if (!ymd) return;
+  if (!since || (since && until)) {
+    since = ymd;
+    until = '';
+  } else if (ymd < since) {
+    until = since;
+    since = ymd;
+  } else {
+    until = ymd;
+  }
+  datePreset = matchDatePreset(since, until || since);
+  paintDateRangePanel();
+}
+
+function syncDatePopFields() {
+  const sortEl = document.getElementById('chkSavedSortDesc');
+  if (sortEl) sortEl.checked = sortNewestFirst;
+  draftAgentFilters = copyAgentFilters();
   paintRoleFilterChips();
   paintSourceKindFilterChips();
+  paintAgentFilterPop();
+  paintDateRangePanel();
   const sourceBlock = document.getElementById('savedSourceKindBlock');
   if (sourceBlock) sourceBlock.hidden = viewMode !== 'memory';
+  const agentBlock = document.getElementById('savedAgentFilterBlock');
+  if (agentBlock) agentBlock.hidden = false;
 }
 
 /** Resolve bookmark role for filtering (legacy rows use answer/question heuristic). */
@@ -3011,13 +3345,70 @@ function matchDatePreset(from, to) {
   return '';
 }
 
+function placeDatePop() {
+  const pop = document.getElementById('savedDatePop');
+  const btn = document.getElementById('btnSavedSince');
+  const card =
+    document.querySelector('#sheetSaved .sheet-card') || document.getElementById('sheetSaved');
+  if (!pop || !btn || pop.hidden) return;
+  const br = btn.getBoundingClientRect();
+  const cr = card?.getBoundingClientRect?.() || {
+    left: 0,
+    top: 0,
+    right: window.innerWidth,
+    bottom: window.innerHeight,
+    width: window.innerWidth,
+    height: window.innerHeight,
+  };
+  const pad = 10;
+  // Prefer nearly full panel width so 选AI + filters fit without scrolling.
+  const width = Math.max(300, Math.min(360, cr.width - pad * 2));
+  let left = br.right - width;
+  left = Math.max(cr.left + pad, Math.min(left, cr.right - pad - width));
+  let top = br.bottom + 8;
+  const roomBelow = Math.max(0, Math.min(window.innerHeight, cr.bottom) - top - pad);
+  const roomAbove = Math.max(0, br.top - cr.top - pad);
+  let maxHeight = Math.max(280, Math.min(window.innerHeight * 0.92, roomBelow || roomAbove));
+  if (roomBelow < 360 && roomAbove > roomBelow + 40) {
+    maxHeight = Math.max(280, Math.min(window.innerHeight * 0.92, roomAbove));
+    top = Math.max(cr.top + pad, br.top - 8 - maxHeight);
+  }
+  pop.style.position = 'fixed';
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.top = `${Math.round(top)}px`;
+  pop.style.right = 'auto';
+  pop.style.width = `${Math.round(width)}px`;
+  pop.style.maxHeight = `${Math.round(maxHeight)}px`;
+  pop.style.overflow = 'auto';
+  // If content already fits, drop the scrollbar for a one-glance panel.
+  const needed = pop.scrollHeight;
+  if (needed > 0 && needed <= maxHeight - 2) {
+    pop.style.maxHeight = 'none';
+    pop.style.overflow = 'visible';
+  } else if (needed > maxHeight) {
+    // Grow toward viewport limit before accepting a scrollbar.
+    const grow = Math.min(
+      needed + 4,
+      Math.max(maxHeight, window.innerHeight - Math.round(top) - pad),
+    );
+    pop.style.maxHeight = `${Math.round(grow)}px`;
+    if (pop.scrollHeight <= grow - 2) pop.style.overflow = 'visible';
+  }
+}
+
 function openDatePop() {
   const pop = document.getElementById('savedDatePop');
   const btn = document.getElementById('btnSavedSince');
   if (!pop) return;
+  setDateRangePanelOpen(false);
   syncDatePopFields();
   pop.hidden = false;
   btn?.setAttribute('aria-expanded', 'true');
+  placeDatePop();
+  requestAnimationFrame(() => {
+    placeDatePop();
+    requestAnimationFrame(placeDatePop);
+  });
 }
 
 function closeDatePop() {
@@ -3026,6 +3417,13 @@ function closeDatePop() {
   if (!pop || pop.hidden) return;
   pop.hidden = true;
   btn?.setAttribute('aria-expanded', 'false');
+  pop.style.left = '';
+  pop.style.top = '';
+  pop.style.right = '';
+  pop.style.width = '';
+  pop.style.maxHeight = '';
+  pop.style.overflow = '';
+  setDateRangePanelOpen(false);
 }
 
 function toggleDatePop() {
@@ -3093,13 +3491,21 @@ function sortByTime(rows, getTs) {
 function filteredRecords() {
   let rows = LookonSavedCore.search(records, {
     query,
-    platform,
+    // Agent multi-select lives in memoryAgentFilters; keep legacy platform empty here.
+    platform: memoryAgentFilters.length ? '' : platform,
     since: dayStartMs(since),
     until: dayEndMs(until),
     newestFirst: sortNewestFirst,
   });
   if (openFolderId) rows = rows.filter((r) => r.folderId === openFolderId);
   else rows = rows.filter((r) => !r.folderId);
+  if (memoryAgentFilters.length) {
+    rows = rows.filter((r) =>
+      conversationMatchesFilter({
+        platform: LookonSavedCore.resolvePlatform(r) || r?.platform,
+      }),
+    );
+  }
   if (roleFilter) rows = rows.filter((r) => matchesRoleFilter(bookmarkRole(r)));
   return rows;
 }
@@ -3786,12 +4192,20 @@ function paintBookmarkRail(main, scroll, matches) {
   bindFolderRailSpy(scroll, rail);
 }
 
-function conversationMatchesFilter(conv, filter = memoryAgentFilter) {
-  const f = normalizeMemoryFilter(filter);
-  if (f === 'all') return true;
-  const fam = MEMORY_AGENT_FAMILIES[f];
-  if (fam) return fam.platforms.includes(conv?.platform);
-  return conv?.platform === f;
+function conversationMatchesFilter(conv, filter = memoryAgentFilters) {
+  const ids = normalizeMemoryFilterList(
+    Array.isArray(filter) || filter == null || filter === ''
+      ? filter
+      : filter === 'all'
+        ? []
+        : [filter],
+  );
+  if (!ids.length) return true;
+  return ids.some((f) => {
+    const fam = MEMORY_AGENT_FAMILIES[f];
+    if (fam) return fam.platforms.includes(conv?.platform);
+    return conv?.platform === f;
+  });
 }
 
 /** Conversation ids matched by message-body search (null = no active content search). */
@@ -4057,7 +4471,7 @@ function sessionPlatformIconHtml(conv) {
 }
 
 function emptyMemoryHint() {
-  const f = normalizeMemoryFilter(memoryAgentFilter);
+  const f = primaryMemoryAgent();
   if (f === 'chatgpt') return tr('emptyMemoryChatgpt');
   if (f === 'workbuddy') return tr('emptyMemoryWorkbuddy');
   if (f === 'minimax') return tr('emptyMemoryMinimax');
@@ -4659,16 +5073,21 @@ function localReauthStatus(productLabel = '') {
  * Persist need_auth on the source separately; this only controls the status bar.
  */
 function statusLocalReauth(productLabel, family = '') {
-  const fam = normalizeMemoryFilter(memoryAgentFilter);
   const target = familyOfAgentId(family) || '';
-  if (fam !== 'all' && target && fam !== target) return;
+  if (target && !railIncludesFamily(target)) return;
   // Clickable status — user taps to re-grant FS Access (or re-pick the folder).
-  status(localReauthStatus(productLabel), { force: true, family: target || fam || '' });
+  status(localReauthStatus(productLabel), {
+    force: true,
+    family: target || primaryMemoryAgent() || '',
+  });
 }
 
 /** Status / Codex banner: revive folder permission (user gesture required). */
 async function runLocalReauthForFamily(family = '') {
-  const fam = familyOfAgentId(family) || familyOfAgentId(statusOwnerFamily) || familyOfAgentId(memoryAgentFilter);
+  const fam =
+    familyOfAgentId(family) ||
+    familyOfAgentId(statusOwnerFamily) ||
+    familyOfAgentId(primaryMemoryAgent());
   if (fam) {
     const type = sourceTypeForFamily(fam);
     const source = type ? findSourceByType(memorySources, type) : null;
@@ -4710,7 +5129,7 @@ function localReauthProductForType(type) {
  * Only paints when the active rail owns that local source.
  */
 function restoreLocalReauthStatusForCurrentRail() {
-  const fam = normalizeMemoryFilter(memoryAgentFilter);
+  const fam = primaryMemoryAgent();
   if (!fam || fam === 'all') return;
   const types = localTypesForFamily(fam);
   for (const type of types) {
@@ -4762,7 +5181,7 @@ function syncErrorStatus(err, { product = '' } = {}) {
 
 /** Drop stale FS「需要重新授权」owned by another rail; keep own-rail / 全部. */
 function clearStaleFsReauthStatus() {
-  const fam = normalizeMemoryFilter(memoryAgentFilter);
+  const fam = primaryMemoryAgent();
   if (fam === 'all') return;
   // Owner matches current rail — keep (Codex on chatgpt, Claude Code on claude, …).
   if (statusOwnerFamily && statusOwnerFamily === fam) return;
@@ -5193,7 +5612,31 @@ function paintSessionList() {
         cta.type = 'button';
         cta.className = 'saved-sources-btn is-agent is-primary saved-memory-empty-cta';
         cta.textContent = tr('agentManageTitle') || tr('sourcesAdd');
-        cta.addEventListener('click', () => openManage({ openPicker: true }));
+        cta.addEventListener('click', () => {
+          const fam = primaryMemoryAgent();
+          const type = sourceTypeForFamily(fam);
+          // Local DB agents (e.g. Marvis): copy-path tip + native picker on this click.
+          if (type && getSourceAdapter(type)?.connectGuide) {
+            void openConnectGuide(type, { autoPick: true });
+            void (async () => {
+              try {
+                await ensureBuiltinSourceRecord(type, {
+                  status: 'disconnected',
+                  displayName: '',
+                });
+              } catch {
+                /* ignore */
+              }
+              await pinAgent(fam).catch(() => {});
+              pinnedAgents = await loadPinnedAgents().catch(() => pinnedAgents);
+            })();
+            return;
+          }
+          openManage({
+            focusFamily: fam !== 'all' ? fam : '',
+            openPicker: true,
+          });
+        });
         list.append(cta);
       }
     }
@@ -5574,9 +6017,8 @@ function paintCodexSourceStatus() {
 function paintCodexReauthBanner() {
   const banner = document.getElementById('savedCodexReauth');
   if (!banner) return;
-  const fam = normalizeMemoryFilter(memoryAgentFilter);
   // Codex folder reauth only on 全部 / ChatGPT rails.
-  if (fam !== 'all' && fam !== 'chatgpt') {
+  if (!railIncludesFamily('chatgpt')) {
     banner.hidden = true;
     paintClaudeSyncBanner();
     return;
@@ -5598,8 +6040,7 @@ function paintClaudeSyncBanner({ forceShow = false } = {}) {
   const banner = document.getElementById('savedClaudeSyncBanner');
   const btn = document.getElementById('btnClaudeSyncBanner');
   if (!banner) return;
-  const onClaude =
-    viewMode === 'memory' && normalizeMemoryFilter(memoryAgentFilter) === 'claude';
+  const onClaude = viewMode === 'memory' && primaryMemoryAgent() === 'claude';
   const hasClaudeSessions = (conversations || []).some(
     (c) => familyOfAgentId(c?.platform) === 'claude',
   );
@@ -5622,8 +6063,7 @@ function paintGeminiImportBanner({ forceShow = false } = {}) {
   const banner = document.getElementById('savedGeminiImportBanner');
   const btn = document.getElementById('btnGeminiImportBanner');
   if (!banner) return;
-  const onGemini =
-    viewMode === 'memory' && normalizeMemoryFilter(memoryAgentFilter) === 'gemini';
+  const onGemini = viewMode === 'memory' && primaryMemoryAgent() === 'gemini';
   const hasGeminiSessions = (conversations || []).some(
     (c) => familyOfAgentId(c?.platform) === 'gemini',
   );
@@ -6137,9 +6577,49 @@ function finishConnectGuideSuccess(type) {
   return true;
 }
 
-function setConnectGuideStatus(text) {
+function flashConnectGuideCopied() {
+  const badge = document.getElementById('savedConnectGuideCopied');
+  const block = document.getElementById('savedConnectGuidePathRow');
+  if (badge) {
+    badge.hidden = false;
+    badge.textContent = guideT('connectGuideCopiedBadge', '已复制');
+  }
+  if (block) {
+    block.classList.remove('is-flash');
+    void block.offsetWidth;
+    block.classList.add('is-flash');
+  }
+  window.clearTimeout(flashConnectGuideCopied._t);
+  flashConnectGuideCopied._t = window.setTimeout(() => {
+    if (badge) badge.hidden = true;
+    block?.classList.remove('is-flash');
+  }, 1600);
+}
+
+function setConnectGuideStepActive(step) {
+  const stepsEl = document.getElementById('savedConnectGuideSteps');
+  if (!stepsEl) return;
+  const n = Math.max(1, Number(step) || 1);
+  stepsEl.dataset.active = String(n);
+  stepsEl.querySelectorAll('li').forEach((li, idx) => {
+    li.classList.toggle('is-done', idx + 1 < n);
+  });
+}
+
+function setConnectGuideStatus(text, { tone = '', step } = {}) {
   const el = document.getElementById('savedConnectGuideStatus');
-  if (el) el.textContent = String(text || '');
+  if (el) {
+    const next = String(text || '');
+    el.textContent = next;
+    el.classList.toggle('is-warn', tone === 'warn');
+    el.classList.toggle('is-ok', tone === 'ok');
+    if (next) {
+      el.classList.remove('is-anim');
+      void el.offsetWidth;
+      el.classList.add('is-anim');
+    }
+  }
+  if (step != null) setConnectGuideStepActive(step);
 }
 
 /** Keep guide status in sync when a pick/import fails while the guide is open. */
@@ -6147,7 +6627,7 @@ function tipConnectGuideIfOpen(message) {
   if (!connectGuideType) return;
   const text = String(message || '').trim();
   if (!text) return;
-  setConnectGuideStatus(text);
+  setConnectGuideStatus(text, { tone: 'warn', step: 3 });
 }
 
 function connectGuideFolderLabel(path) {
@@ -6172,7 +6652,6 @@ function connectGuideCopiedStatus(path, { pickerOpen = false } = {}) {
       { folder },
     );
   }
-  // Keep idle status short — lead + button already explain the paste step.
   return guideT('connectGuidePathCopied', '路径已复制');
 }
 
@@ -6185,6 +6664,27 @@ function connectGuideNoMatchStatus(path) {
     ),
     { folder },
   );
+}
+
+function paintConnectGuideSteps(stepsKey) {
+  const stepsEl = document.getElementById('savedConnectGuideSteps');
+  if (!stepsEl) return;
+  const raw =
+    (stepsKey && tr(stepsKey)) ||
+    guideT('connectGuideStepsDir', '点下方按钮\n地址栏粘贴路径并回车\n选中目标目录');
+  const lines = String(raw)
+    .split(/\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  stepsEl.replaceChildren(
+    ...lines.map((line) => {
+      const li = document.createElement('li');
+      li.textContent = line;
+      return li;
+    }),
+  );
+  stepsEl.hidden = lines.length === 0;
+  setConnectGuideStepActive(1);
 }
 
 function pathHintFromGuide() {
@@ -6230,9 +6730,10 @@ function paintConnectGuide() {
   const guide = adapter?.connectGuide;
   const title = document.getElementById('savedConnectGuideTitle');
   const lead = document.getElementById('savedConnectGuideLead');
-  const stepsEl = document.getElementById('savedConnectGuideSteps');
   const pathEl = document.getElementById('savedConnectGuidePath');
   const hintEl = document.getElementById('savedConnectGuideSelectHint');
+  const captionEl = document.getElementById('savedConnectGuidePathCaption');
+  const copiedEl = document.getElementById('savedConnectGuideCopied');
   const btnFiles = document.getElementById('btnConnectGuidePickFiles');
   const btnFolder = document.getElementById('btnConnectGuidePickFolder');
   const name = adapter?.label || connectGuideType || '';
@@ -6249,41 +6750,39 @@ function paintConnectGuide() {
   const allowFolder = !!guide?.allowFolder || !!guide?.webkitDirectory;
   const mode = guide?.mode || (allowFolder ? 'directory' : 'files');
   const filesPrimary = mode === 'files' && !guide?.webkitDirectory;
-  // One short line — numbered steps / select-hint removed (too much process text).
   if (lead) {
-    if (filesPrimary && guide?.selectHintKey) {
-      lead.textContent =
-        tr(guide.selectHintKey) ||
-        tr('connectGuideLead') ||
-        '路径已复制。粘贴后只多选数据库与 WAL（不要选整个文件夹）。';
-    } else {
-      lead.textContent =
-        tr('connectGuideLead') || '路径已复制。打开选择器后 Ctrl+V 粘贴并回车。';
-    }
+    lead.textContent = filesPrimary
+      ? guideT('connectGuideLeadFiles', '先复制路径，再在选择器里多选数据库文件（不要选整个文件夹）。')
+      : guideT('connectGuideLead', '先复制路径，打开选择器后 Ctrl+V 粘贴并回车。');
   }
-  if (stepsEl) {
-    stepsEl.innerHTML = '';
-    stepsEl.hidden = true;
-  }
+  paintConnectGuideSteps(guide?.stepsKey);
   if (hintEl) {
-    hintEl.textContent = '';
-    hintEl.hidden = true;
+    const tip =
+      (guide?.selectHintKey && tr(guide.selectHintKey)) ||
+      (filesPrimary
+        ? guideT('connectGuideSelectFilesTip', '只多选数据库与 WAL（约 2 个文件）')
+        : '');
+    hintEl.textContent = tip || '';
+    hintEl.hidden = !tip;
   }
+  if (copiedEl) copiedEl.hidden = true;
+  document.getElementById('savedConnectGuidePathRow')?.classList.remove('is-flash');
+  setConnectGuideStatus('');
   void resolveConnectGuidePath(connectGuideType).then((path) => {
     if (pathEl) pathEl.textContent = path || '—';
     const row = document.getElementById('savedConnectGuidePathRow');
     if (row) row.dataset.path = path || '';
   });
-  if (btnFiles) {
-    btnFiles.hidden = !filesPrimary;
-    btnFiles.classList.toggle('is-primary-act', filesPrimary);
+  if (captionEl) {
+    const cap = String(adapter?.pathHintDisplay || '').trim();
+    captionEl.textContent = cap;
+    captionEl.hidden = !cap;
   }
-  if (btnFolder) {
-    btnFolder.hidden = filesPrimary;
-    btnFolder.classList.toggle('is-primary-act', !filesPrimary);
-  }
+  if (btnFiles) btnFiles.hidden = !filesPrimary;
+  if (btnFolder) btnFolder.hidden = filesPrimary;
   setText('btnConnectGuideBack', tr('folderBack'));
-  setText('btnConnectGuideCopy', tr('connectGuideCopyPath') || tr('copyCodexPath') || '复制路径');
+  setText('lblConnectGuidePathLabel', tr('connectGuidePathLabel') || '粘贴到选择器地址栏');
+  setText('btnConnectGuideCopy', tr('connectGuideCopyPath') || tr('copyCodexPath') || '复制');
   setText('lblConnectGuidePickFiles', tr('connectGuidePickFiles') || '选择文件');
   setText(
     'lblConnectGuidePickFilesSub',
@@ -6300,7 +6799,7 @@ function paintConnectGuide() {
  * Guided connect / change-dir: copy path first, then user picks files or folder.
  * Avoids burning the click gesture on clipboard before the native picker opens.
  */
-async function openConnectGuide(type, { intent = 'connect' } = {}) {
+async function openConnectGuide(type, { intent = 'connect', autoPick = false } = {}) {
   const adapter = getSourceAdapter(type);
   if (!adapter?.connectGuide) return false;
   connectGuideType = type;
@@ -6313,12 +6812,23 @@ async function openConnectGuide(type, { intent = 'connect' } = {}) {
   paintConnectGuide();
   const host = document.getElementById('savedConnectGuide');
   if (host) host.hidden = false;
+  // Optional: open the native picker on the same click (empty-state「管理 AI」).
+  // Do this before awaiting clipboard so the user-activation gesture still works.
+  if (autoPick) {
+    if (isAppDataFilePickSource(type)) connectGuidePickFiles();
+    else void connectGuidePickFolder();
+  }
   const path = await resolveConnectGuidePath(type).catch(() => '');
   const copied = await copyConnectGuidePath().catch(() => false);
+  if (copied) flashConnectGuideCopied();
   setConnectGuideStatus(
     copied
-      ? connectGuideCopiedStatus(path, { pickerOpen: false })
-      : tr('connectGuideCopyFailed') || '无法自动复制，请先点「复制路径」，再打开选择器粘贴',
+      ? connectGuideCopiedStatus(path, { pickerOpen: !!autoPick })
+      : tr('connectGuideCopyFailed') || '无法自动复制，请先点「复制」，再打开选择器粘贴',
+    {
+      tone: copied ? (autoPick ? 'ok' : 'ok') : 'warn',
+      step: autoPick ? 2 : 1,
+    },
   );
   return true;
 }
@@ -6332,10 +6842,14 @@ function connectGuidePickFiles() {
     document.getElementById('savedConnectGuidePathRow')?.dataset?.path ||
     document.getElementById('savedConnectGuidePath')?.textContent ||
     '';
-  setConnectGuideStatus(connectGuideCopiedStatus(pathHint, { pickerOpen: true }));
+  setConnectGuideStatus(connectGuideCopiedStatus(pathHint, { pickerOpen: true }), {
+    tone: 'ok',
+    step: 2,
+  });
   if (!tryOpenManualImportPicker(type, { directory: false })) {
     setConnectGuideStatus(
       tr('connectGuideCancelled') || '无法打开文件选择器 — 请再点一次「选择文件」',
+      { tone: 'warn', step: 1 },
     );
     return;
   }
@@ -6343,10 +6857,12 @@ function connectGuidePickFiles() {
     .then((copied) => {
       const path =
         document.getElementById('savedConnectGuidePathRow')?.dataset?.path || pathHint;
+      if (copied) flashConnectGuideCopied();
       setConnectGuideStatus(
         copied
           ? connectGuideCopiedStatus(path, { pickerOpen: true })
           : tr('connectGuideCopyFailed') || '请手动复制下方路径，粘贴到选择器地址栏',
+        { tone: copied ? 'ok' : 'warn', step: 2 },
       );
     })
     .catch(() => {});
@@ -6361,7 +6877,10 @@ async function connectGuidePickFolder() {
     document.getElementById('savedConnectGuidePath')?.textContent ||
     '';
   // Tell user to paste BEFORE / as the picker opens (path already on clipboard from guide open).
-  setConnectGuideStatus(connectGuideCopiedStatus(pathHint, { pickerOpen: true }));
+  setConnectGuideStatus(connectGuideCopiedStatus(pathHint, { pickerOpen: true }), {
+    tone: 'ok',
+    step: 2,
+  });
   try {
     // AppData sqlite sources are files-primary (db+wal). Never open webkitdirectory
     // from the folder button — Chrome's「上传数千文件」warning is the wrong UX.
@@ -6386,22 +6905,26 @@ async function connectGuidePickFolder() {
       connectGuidePickFiles();
       return;
     } else {
-      setConnectGuideStatus(tr('failed'));
+      setConnectGuideStatus(tr('failed'), { tone: 'warn', step: 1 });
       return;
     }
     // Still open ⇒ cancel or no data matched — never say bare「已取消」when they picked wrong.
     if (connectGuideType === type) {
       const path = (await resolveConnectGuidePath(type).catch(() => '')) || pathHint;
-      setConnectGuideStatus(connectGuideNoMatchStatus(path));
+      setConnectGuideStatus(connectGuideNoMatchStatus(path), { tone: 'warn', step: 3 });
     }
   } catch (err) {
     if (err?.name === 'AbortError') {
       setConnectGuideStatus(
         tr('connectGuideCancelled') || '已取消选择 — 可再点下方按钮，粘贴路径后重试',
+        { tone: 'warn', step: 1 },
       );
       return;
     }
-    setConnectGuideStatus(syncErrorStatus(err, { product: getSourceAdapter(type)?.label || type }));
+    setConnectGuideStatus(syncErrorStatus(err, { product: getSourceAdapter(type)?.label || type }), {
+      tone: 'warn',
+      step: 3,
+    });
   }
 }
 
@@ -11554,7 +12077,8 @@ async function importMarvisDirPickFlow({ fileFallbackOnCancel = true } = {}) {
     }
     // Wrong/empty pick — status already set by pickNamedDirectory; do not force file dialog.
     status(
-      (tr('marvisDirEmpty') || '该目录下未找到 Marvis data.db') +
+      (tr('marvisDirEmpty') ||
+        '未找到 data.db。请对比 User 下各文件夹体积，进入最大的那个里的 database，再多选 data.db 与 data.db-wal') +
         ' · AppData 请取消文件夹选择后改用多选 data.db + WAL',
       { force: true },
     );
@@ -12222,10 +12746,12 @@ function bind() {
   });
   document.getElementById('btnConnectGuideCopy')?.addEventListener('click', async () => {
     const copied = await copyConnectGuidePath().catch(() => false);
+    if (copied) flashConnectGuideCopied();
     setConnectGuideStatus(
       copied
         ? tr('connectGuidePathCopied') || '路径已复制 — 在选择器地址栏 Ctrl+V 后回车'
         : tr('connectGuideCopyFailed') || '无法自动复制，请手动复制下方路径',
+      { tone: copied ? 'ok' : 'warn', step: copied ? 2 : 1 },
     );
   });
   document.getElementById('btnConnectGuidePickFiles')?.addEventListener('click', () => {
@@ -12473,12 +12999,62 @@ function bind() {
     e.stopPropagation();
     toggleDatePop();
   });
+  document.getElementById('btnSavedDateRange')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setDateRangePanelOpen(!isDateRangePanelOpen());
+    requestAnimationFrame(placeDatePop);
+  });
   document.getElementById('savedDatePresets')?.addEventListener('click', (e) => {
     const chip = e.target.closest('[data-preset]');
     if (!chip) return;
     applyDatePreset(chip.dataset.preset);
-    syncDatePopFields();
+    paintDateRangePanel();
     paintLabels();
+  });
+  document.getElementById('savedDateCalGrid')?.addEventListener('click', (e) => {
+    const day = e.target.closest('[data-ymd]');
+    if (!day) return;
+    pickDateOnCalendar(day.dataset.ymd);
+    paintLabels();
+  });
+  document.getElementById('btnSavedCalPrev')?.addEventListener('click', () => {
+    dateCalCursor = new Date(dateCalCursor.getFullYear(), dateCalCursor.getMonth() - 1, 1);
+    paintDateRangePanel();
+  });
+  document.getElementById('btnSavedCalNext')?.addEventListener('click', () => {
+    dateCalCursor = new Date(dateCalCursor.getFullYear(), dateCalCursor.getMonth() + 1, 1);
+    paintDateRangePanel();
+  });
+  document.getElementById('savedDateCalYear')?.addEventListener('change', (e) => {
+    const y = Number(e.target.value);
+    if (!Number.isFinite(y)) return;
+    dateCalCursor = new Date(y, dateCalCursor.getMonth(), 1);
+    paintDateRangePanel();
+  });
+  document.getElementById('savedDateCalMonthSel')?.addEventListener('change', (e) => {
+    const m = Number(e.target.value);
+    if (!Number.isFinite(m)) return;
+    dateCalCursor = new Date(dateCalCursor.getFullYear(), m, 1);
+    paintDateRangePanel();
+  });
+  document.getElementById('btnSavedCalClear')?.addEventListener('click', () => {
+    since = '';
+    until = '';
+    datePreset = '';
+    paintDateRangePanel();
+    paintLabels();
+  });
+  document.getElementById('btnSavedCalDone')?.addEventListener('click', () => {
+    if (since && !until) until = since;
+    if (since && until && since > until) {
+      const tmp = since;
+      since = until;
+      until = tmp;
+    }
+    datePreset = matchDatePreset(since, until);
+    setDateRangePanelOpen(false);
+    paintLabels();
+    requestAnimationFrame(placeDatePop);
   });
   document.getElementById('savedRoleFilter')?.addEventListener('click', (e) => {
     const chip = e.target.closest('[data-role]');
@@ -12492,32 +13068,28 @@ function bind() {
     sourceKindFilter = chip.getAttribute('data-source-kind') || '';
     paintSourceKindFilterChips();
   });
-  document.getElementById('savedDateFrom')?.addEventListener('change', (e) => {
-    since = e.target.value || '';
-    datePreset = '';
-    syncDatePopFields();
-  });
-  document.getElementById('savedDateTo')?.addEventListener('change', (e) => {
-    until = e.target.value || '';
-    datePreset = '';
-    syncDatePopFields();
-  });
   document.getElementById('chkSavedSortDesc')?.addEventListener('change', (e) => {
     sortNewestFirst = !!e.target.checked;
   });
+  document.getElementById('savedAgentFilterGrid')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-agent]');
+    if (!btn) return;
+    toggleDraftAgentFilter(btn.dataset.agent);
+  });
+  document.getElementById('btnSavedAgentFilterClear')?.addEventListener('click', () => {
+    setMemoryAgentFilters([], { refreshList: 'soft' }).catch(() => {});
+  });
   document.getElementById('btnSavedDateApply')?.addEventListener('click', () => {
-    const fromEl = document.getElementById('savedDateFrom');
-    const toEl = document.getElementById('savedDateTo');
     const sortEl = document.getElementById('chkSavedSortDesc');
-    since = fromEl?.value || '';
-    until = toEl?.value || '';
     sortNewestFirst = sortEl ? !!sortEl.checked : true;
+    if (since && !until) until = since;
     if (since && until && since > until) {
       const tmp = since;
       since = until;
       until = tmp;
     }
     datePreset = matchDatePreset(since, until);
+    setDateRangePanelOpen(false);
     closeDatePop();
     paintLabels();
     paintResults();
@@ -12529,10 +13101,13 @@ function bind() {
     sortNewestFirst = true;
     roleFilter = '';
     sourceKindFilter = '';
-    syncDatePopFields();
+    setDateRangePanelOpen(false);
     closeDatePop();
-    paintLabels();
-    paintResults();
+    setMemoryAgentFilters([], { refreshList: false }).then(() => {
+      syncDatePopFields();
+      paintLabels();
+      paintResults();
+    });
   });
   document.addEventListener(
     'pointerdown',
@@ -12540,10 +13115,17 @@ function bind() {
       const pop = document.getElementById('savedDatePop');
       const wrap = document.querySelector('#sheetSaved .saved-date-wrap');
       if (!pop || pop.hidden) return;
-      if (wrap?.contains(e.target)) return;
+      if (wrap?.contains(e.target) || pop.contains(e.target)) return;
       closeDatePop();
     },
     true,
+  );
+  window.addEventListener(
+    'resize',
+    () => {
+      if (isDatePopOpen()) placeDatePop();
+    },
+    { passive: true },
   );
   document.getElementById('savedSearch')?.addEventListener('input', (e) => {
     query = e.target.value;
@@ -12559,7 +13141,7 @@ function bind() {
   });
   document.getElementById('btnSavedHeroSync')?.addEventListener('click', () => {
     onHeroSyncClick().catch((err) => {
-      if (normalizeMemoryFilter(memoryAgentFilter) === 'claude') {
+      if (primaryMemoryAgent() === 'claude') {
         status(syncErrorStatus(err, { product: 'Claude' }), { force: true });
         paintClaudeSyncBanner();
         return;
@@ -12742,10 +13324,12 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
     applySavedRailMark();
   }
   if (changes[MEMORY_AGENT_FILTER_KEY]) {
-    memoryAgentFilter = normalizeMemoryFilter(changes[MEMORY_AGENT_FILTER_KEY].newValue);
-    if (memoryAgentFilter !== 'all') await markAgentVisited(memoryAgentFilter);
+    memoryAgentFilters = normalizeMemoryFilterList(changes[MEMORY_AGENT_FILTER_KEY].newValue);
+    draftAgentFilters = copyAgentFilters();
+    for (const id of memoryAgentFilters) await markAgentVisited(id);
     paintAgentTabs();
     paintHeroSourceActions();
+    paintAgentFilterPop();
     if (panel && !panel.hidden && viewMode === 'memory') paintResults();
   }
   if (changes[MEMORY_VISITED_AGENTS_KEY]) {

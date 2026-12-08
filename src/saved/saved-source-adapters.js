@@ -171,7 +171,7 @@ export const SOURCE_ADAPTERS = {
     // Paste into the *file* picker address bar → largest user\database\
     // → multi-select data.db + data.db-wal. Directory picker cannot open AppData.
     pathHint: '%APPDATA%\\Tencent\\Marvis\\User',
-    pathHintDisplay: 'AppData/…/Marvis/User（多选 data.db + WAL）',
+    pathHintDisplay: '对比体积 → 最大用户文件夹 → database（多选 data.db + WAL）',
     detectBlurbKey: 'sourceDetectMarvis',
     platform: 'marvis',
     handleKey: 'marvis-export-v1',

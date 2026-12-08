@@ -2,6 +2,19 @@
 
 格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本号与 `manifest.json` 对齐。
 
+## [0.11.42] — 2026-12-08
+
+### 新增 / 增强
+
+- 会话记忆筛选：筛选弹层支持「选 AI」多选（OR），与 Hero Agent 轨实时同步；日期改为紧凑「日期范围」面板（预设 + 日历选段）
+- 本机数据连接引导重排：编号步骤、路径块、主 CTA 与状态动效；Marvis 文案明确「对比 User 下文件夹体积，进最大的那个 → database」再多选 `data.db` + WAL
+- 设置「对话」页：可提示新版本（拉取 `www.onetone.app/lookon-announce.json` 纯数据公告；商店热更／Release ZIP 入口）
+
+### 维护
+
+- 固定主机新增 `https://www.onetone.app/*`（版本公告 JSON 与文档页；不含远程可执行代码）
+- 版本 `0.11.42`（Chrome 商店包）
+
 ## [0.11.41] — 2026-12-07
 
 ### 新增 / 增强

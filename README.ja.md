@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| バージョン | `0.11.41` · [Releases](https://github.com/psterman/lookon/releases) |
+| バージョン | `0.11.42` · [Releases](https://github.com/psterman/lookon/releases) |
 | インストール | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | プライバシー | https://www.onetone.app/lookon-privacy.html |
 | ライセンス | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="ローカル取り込み · 11 ソース" width="880" />
 </p>
 
-### 最近の更新（0.11.40 → 0.11.41）
+### 最近の更新（0.11.41 → 0.11.42）
 
+- **0.11.42**：セッション記憶の AI 複数選択フィルタ＋日付範囲；ローカル接続ガイド刷新（Marvis は容量比較で本番 DB）；設定で更新案内  
 - **0.11.41**：カタログで左に AI 返信・右に質問を固定表示；「AI を管理」でワンタップ追加；字幕に Lingva フォールバックと中英バイリンガル；Markdown／DOM 採取を強化  
-- **0.11.40**：初回導線で Kilo に固定；ウェルカムでチャンネル＋HTTPS を統合；デモ後に記憶ヒントと Doubao／Gemini への中央リンク  
 
 ### 三つの手順
 

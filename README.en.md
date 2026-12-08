@@ -43,7 +43,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | | |
 |---|---|
-| Version | `0.11.41` (`manifest.json`) · [Releases](https://github.com/psterman/lookon/releases) |
+| Version | `0.11.42` (`manifest.json`) · [Releases](https://github.com/psterman/lookon/releases) |
 | Repo | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | Install | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · load unpacked on Edge |
 | Changelog | [CHANGELOG.md](./CHANGELOG.md) |
@@ -66,12 +66,12 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/local-import-banner.png" alt="Local client import · 11 sources" width="880" />
 </p>
 
-### Recent updates (0.11.40 → 0.11.41)
+### Recent updates (0.11.41 → 0.11.42)
 
 | Version | Highlights |
 |---|---|
+| **0.11.42** | Memory: multi-select AI filter + compact date range; redesigned local connect guide (Marvis: compare profile sizes → real DB); settings can surface update tips |
 | **0.11.41** | Chat catalog: AI reply left / questions right, pin to read; Manage AI one-tap add + reopen shortcuts; Lingva subtitle fallback & EN↔ZH rails; Markdown / multi-site DOM harvest hardening |
-| **0.11.40** | Onboarding locks to Kilo; welcome merges channel + HTTPS; after fab demo, tip card opens memory and center tip links Doubao/Gemini to try the page fab; agent rail no longer lists every agent by default |
 
 Full notes: [CHANGELOG.md](./CHANGELOG.md).
 

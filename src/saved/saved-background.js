@@ -2062,10 +2062,14 @@ chrome.runtime.onStartup.addListener(() => {
 // Also re-arm after SW cold start (import may outlive the panel).
 resumeGeminiImportIfNeeded().catch(() => {});
 
-chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm?.name !== GEMINI_IMPORT_ALARM) return;
-  wakeGeminiImportBackground().catch(() => {});
-});
+// alarms is required in production manifests; guard so stripped test harnesses
+// still register onMessage instead of dying mid-module.
+if (chrome.alarms?.onAlarm) {
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm?.name !== GEMINI_IMPORT_ALARM) return;
+    wakeGeminiImportBackground().catch(() => {});
+  });
+}
 
 async function inject(tabId, { hostOk = false } = {}) {
   try {
@@ -2295,17 +2299,27 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
     if (msg.type === 'saved:memoryAgentFilterGet') {
       const data = await chrome.storage.local.get(MEMORY_AGENT_FILTER_KEY).catch(() => ({}));
-      const filter = data?.[MEMORY_AGENT_FILTER_KEY] || 'all';
+      const filter = data?.[MEMORY_AGENT_FILTER_KEY] ?? 'all';
       return { filter };
     }
     if (msg.type === 'saved:memoryAgentFilterSet') {
-      const filter = String(msg.filter || 'all');
+      const raw = msg.filter;
+      const list = Array.isArray(raw)
+        ? [...new Set(raw.map(String).filter((v) => v && v !== 'all'))]
+        : String(raw || 'all') === 'all'
+          ? []
+          : [String(raw)];
+      const filter = !list.length ? 'all' : list.length === 1 ? list[0] : list;
       const patch = { [MEMORY_AGENT_FILTER_KEY]: filter };
-      if (filter && filter !== 'all') {
+      if (list.length) {
         const KEY = 'lookon_memory_visited_agents_v2';
         const data = await chrome.storage.local.get(KEY).catch(() => ({}));
         const prev = Array.isArray(data?.[KEY]) ? data[KEY] : [];
-        if (!prev.includes(filter)) patch[KEY] = [...prev, filter];
+        const next = [...prev];
+        for (const id of list) {
+          if (!next.includes(id)) next.push(id);
+        }
+        if (next.length !== prev.length) patch[KEY] = next;
       }
       await chrome.storage.local.set(patch);
       return { filter };

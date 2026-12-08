@@ -1,0 +1,82 @@
+/** Announce / version helpers + settings chat promo wiring. */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  compareVersions,
+  normalizeAnnounce,
+  normalizeJustUpdated,
+  isBehindRemote,
+  ANNOUNCE_URL,
+  JUST_UPDATED_TTL_MS,
+} from '../src/shared/announce-core.js';
+
+const dir = join(dirname(fileURLToPath(import.meta.url)), '..');
+const bg = readFileSync(join(dir, 'background.js'), 'utf8');
+const sp = readFileSync(join(dir, 'src/ui/sidepanel.js'), 'utf8');
+const html = readFileSync(join(dir, 'sidepanel.html'), 'utf8');
+const i18n = readFileSync(join(dir, 'src/i18n/i18n.js'), 'utf8');
+const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
+const sample = JSON.parse(readFileSync(join(dir, 'docs/lookon-announce.json'), 'utf8'));
+
+assert.equal(compareVersions('0.11.40', '0.11.41'), -1);
+assert.equal(compareVersions('0.11.41', '0.11.41'), 0);
+assert.equal(compareVersions('0.12.0', '0.11.41'), 1);
+assert.equal(compareVersions('0.11.41', '0.11.41-beta'), 0);
+
+assert.equal(normalizeAnnounce(null), null);
+assert.equal(normalizeAnnounce({}), null);
+assert.deepEqual(
+  normalizeAnnounce({
+    latest: '0.11.42',
+    title: 'x',
+    body: 'y',
+    url: 'https://a',
+    releaseUrl: 'https://b',
+  }),
+  {
+    latest: '0.11.42',
+    title: 'x',
+    body: 'y',
+    ctaUrl: 'https://a',
+    releaseUrl: 'https://b',
+    highlight: '',
+    badge: '',
+  },
+);
+
+assert.ok(isBehindRemote('0.11.40', { latest: '0.11.41' }));
+assert.equal(isBehindRemote('0.11.41', { latest: '0.11.41' }), false);
+
+const fresh = normalizeJustUpdated({ to: '0.11.41', from: '0.11.40', at: Date.now() });
+assert.equal(fresh.to, '0.11.41');
+assert.equal(
+  normalizeJustUpdated({ to: '0.11.41', at: Date.now() - JUST_UPDATED_TTL_MS - 1000 }),
+  null,
+);
+
+assert.equal(normalizeAnnounce(sample).latest, sample.latest);
+assert.match(ANNOUNCE_URL, /onetone\.app\/lookon-announce\.json/);
+
+assert.ok(manifest.host_permissions.includes('https://www.onetone.app/*'));
+
+assert.match(bg, /ext_update_probe/);
+assert.match(bg, /ext_announce_refresh/);
+assert.match(bg, /requestUpdateCheck/);
+assert.match(bg, /JUST_UPDATED_KEY/);
+assert.match(bg, /ANNOUNCE_URL/);
+
+assert.match(sp, /paintChatPromo/);
+assert.match(sp, /refreshChatPromoRemote/);
+assert.match(sp, /ext_announce_refresh/);
+assert.match(sp, /chatPromo/);
+
+assert.match(html, /id="chatPromo"/);
+assert.match(html, /chat-promo-rate/);
+assert.match(html, /chatPromoUpdate/);
+
+assert.match(i18n, /chatPromoRate:/);
+assert.match(i18n, /chatPromoUpdateTitle:/);
+
+console.log('test-announce-core: ok');

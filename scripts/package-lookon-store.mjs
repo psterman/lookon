@@ -41,9 +41,10 @@ const SKIP_DIR = new Set([
   'scripts',
   'tests',
   'terminals',
+  'video',
 ]);
 const SKIP_FILE_RE =
-  /^(test-.*\.mjs|\.gitignore|\.DS_Store|Thumbs\.db|.*\.md|package-lock\.json|.*\.db(-wal|-shm)?)$/i;
+  /^(test-.*\.mjs|\.gitignore|\.DS_Store|Thumbs\.db|.*\.md|package-lock\.json|.*\.db(-wal|-shm)?|ai-plugin-banner\.png)$/i;
 const LOCALHOST_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i;
 /** Store review: keep optional hosts to HTTPS + portal only. */
 const STORE_DROP_OPTIONAL = new Set(['http://*/*', '<all_urls>']);

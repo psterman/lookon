@@ -1,0 +1,9 @@
+{
+  "latest": "0.11.42",
+  "title": "过目 0.11.42",
+  "body": "会话记忆支持「选 AI」多选与紧凑日期范围；本机连接引导重排（Marvis 按体积找真实 database）。商店可热更；解压安装请下最新 ZIP。",
+  "highlight": "本版：记忆筛选 + 本机连接引导 + 设置页更新提示。",
+  "ctaUrl": "https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh",
+  "releaseUrl": "https://github.com/psterman/lookon/releases/latest",
+  "badge": ""
+}

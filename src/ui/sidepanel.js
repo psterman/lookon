@@ -262,6 +262,15 @@ import {
   paintCommandList,
 } from './shortcuts-core.js';
 import { UPDATE_PENDING_KEY, normalizePending } from '../shared/update-core.js';
+import {
+  LOOKON_STORE_URL,
+  LOOKON_GITHUB_URL,
+  LOOKON_DOCS_URL,
+  LOOKON_RELEASES_URL,
+  normalizeAnnounce,
+  normalizeJustUpdated,
+  isBehindRemote,
+} from '../shared/announce-core.js';
 
 const pageCtxEl = document.getElementById('pageCtx');
 const pageHostEl = document.getElementById('pageHost');
@@ -2414,6 +2423,11 @@ function paintChatPrefs() {
   paintAppearancePrefs();
   paintMsgFontPrefs();
   paintTtsRatePrefs();
+  try {
+    if (typeof paintChatPromo === 'function') paintChatPromo();
+  } catch (e) {
+    console.error('[lookon] paintChatPrefs chat promo', e);
+  }
 }
 
 function paintMaxOutPrefs() {
@@ -8158,20 +8172,32 @@ function playNewPageDemoOnce() {
 
 function openPrefsSheet() {
   const row = document.getElementById('sendKeyPrefs');
-  row.querySelectorAll('label').forEach((lab) => {
-    const v = lab.getAttribute('data-key');
-    const on = v === sendShortcut;
-    lab.classList.toggle('is-on', on);
-    const input = lab.querySelector('input');
-    if (input) input.checked = on;
-  });
-  paintLangPrefs();
-  paintSilentReadPref();
-  paintFollowPrefs();
-  paintChatPrefs();
-  paintTplList();
+  if (row) {
+    row.querySelectorAll('label').forEach((lab) => {
+      const v = lab.getAttribute('data-key');
+      const on = v === sendShortcut;
+      lab.classList.toggle('is-on', on);
+      const input = lab.querySelector('input');
+      if (input) input.checked = on;
+    });
+  }
+  try {
+    paintLangPrefs();
+    paintSilentReadPref();
+    paintFollowPrefs();
+    paintChatPrefs();
+    paintTplList();
+  } catch (e) {
+    console.error('[lookon] openPrefsSheet prefs paint', e);
+  }
+  try {
+    paintChatPromo();
+  } catch (e) {
+    console.error('[lookon] openPrefsSheet chat promo', e);
+  }
   setPrefsPage(prefsPage || 'chat');
   openSheet(sheetPrefs);
+  refreshChatPromoRemote().catch(() => {});
 }
 
 /** Used by saved-panel to jump into Settings → 会话库管理. */
@@ -11174,6 +11200,238 @@ async function refreshSavedEntryIcon() {
   }
 }
 
+
+/** @type {{ version: string, at: number } | null} */
+let updatePending = null;
+/** @type {ReturnType<typeof normalizeAnnounce>} */
+let announceCache = null;
+/** @type {ReturnType<typeof normalizeJustUpdated>} */
+let justUpdatedCache = null;
+
+function localManifestVersion() {
+  try {
+    return String(chrome.runtime.getManifest().version || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function chatPromoTargetVersion() {
+  const pendingVer = updatePending && updatePending.version ? updatePending.version : '';
+  const remoteLatest = announceCache && announceCache.latest ? announceCache.latest : '';
+  return pendingVer || remoteLatest || '';
+}
+
+function chatPromoNeedsUpdate() {
+  const localVer = localManifestVersion();
+  const pendingVer = updatePending && updatePending.version ? updatePending.version : '';
+  return !!(pendingVer || isBehindRemote(localVer, announceCache));
+}
+
+function paintUpdateDot() {
+  if (!btnSettings) return;
+  const on = chatPromoNeedsUpdate();
+  btnSettings.classList.toggle('has-update', on);
+  const target = chatPromoTargetVersion();
+  const label = on
+    ? t('updateAvailable').replace('{v}', target || '')
+    : t('settings');
+  btnSettings.title = label;
+  btnSettings.setAttribute('aria-label', label);
+}
+
+function openExternalUrl(url) {
+  const href = String(url || '').trim();
+  if (!href) return;
+  chrome.tabs.create({ url: href, active: true }).catch(() => {
+    try {
+      window.open(href, '_blank', 'noopener');
+    } catch {
+      /* ignore */
+    }
+  });
+}
+
+function chatPromoStoreUrl() {
+  return (
+    String((announceCache && announceCache.ctaUrl) || '').trim() || LOOKON_STORE_URL
+  );
+}
+
+function chatPromoReleaseUrl() {
+  return (
+    String((announceCache && announceCache.releaseUrl) || '').trim() || LOOKON_RELEASES_URL
+  );
+}
+
+function paintChatPromo() {
+  const root = document.getElementById('chatPromo');
+  if (!root) return;
+  const verEl = document.getElementById('chatPromoVer');
+  const nextEl = document.getElementById('chatPromoVerNext');
+  const badgeEl = document.getElementById('chatPromoBadge');
+  const docsEl = document.getElementById('chatPromoDocs');
+  const updateEl = document.getElementById('chatPromoUpdate');
+  const updateTitle = document.getElementById('chatPromoUpdateTitle');
+  const updateBody = document.getElementById('chatPromoUpdateBody');
+  const updateApply = document.getElementById('chatPromoUpdateApply');
+  const updateStore = document.getElementById('chatPromoUpdateStore');
+  const updateZip = document.getElementById('chatPromoUpdateZip');
+  const rateCopy = document.getElementById('chatPromoRateCopy');
+  const ghEl = document.getElementById('chatPromoGithub');
+
+  const localVer = localManifestVersion();
+  if (verEl) verEl.textContent = localVer || '—';
+
+  if (docsEl) docsEl.href = LOOKON_DOCS_URL;
+  if (ghEl) ghEl.href = LOOKON_GITHUB_URL;
+
+  const badgeText = String((announceCache && announceCache.badge) || '').trim();
+  if (badgeEl) {
+    if (badgeText) {
+      badgeEl.hidden = false;
+      badgeEl.textContent = badgeText;
+    } else {
+      badgeEl.hidden = true;
+      badgeEl.textContent = '';
+    }
+  }
+
+  const pendingVer = updatePending && updatePending.version ? updatePending.version : '';
+  const remoteBehind = isBehindRemote(localVer, announceCache);
+  const remoteLatest = announceCache && announceCache.latest ? announceCache.latest : '';
+  const showUpdate = !!(pendingVer || remoteBehind);
+  const target = pendingVer || remoteLatest;
+
+  if (verEl) verEl.classList.toggle('is-stale', showUpdate);
+  if (nextEl) {
+    if (showUpdate) {
+      nextEl.hidden = false;
+      nextEl.textContent = target;
+    } else {
+      nextEl.hidden = true;
+      nextEl.textContent = '';
+    }
+  }
+
+  if (updateEl) {
+    updateEl.hidden = !showUpdate;
+    if (showUpdate) {
+      if (updateTitle) {
+        updateTitle.textContent = t('chatPromoUpdateTitle').replace('{v}', target);
+      }
+      if (updateBody) {
+        const remoteBody = String((announceCache && announceCache.body) || '').trim();
+        if (pendingVer) {
+          updateBody.textContent = remoteBody || t('chatPromoUpdateStore');
+        } else {
+          updateBody.textContent = remoteBody || t('chatPromoUpdateBody');
+        }
+      }
+      if (updateApply) {
+        updateApply.hidden = !pendingVer;
+        updateApply.textContent = t('chatPromoUpdateBtn');
+      }
+      if (updateStore) updateStore.textContent = t('chatPromoOpenStore');
+      if (updateZip) updateZip.textContent = t('chatPromoOpenZip');
+      updateEl.dataset.mode = pendingVer ? 'pending' : 'remote';
+    }
+  }
+
+  if (rateCopy) {
+    const highlight = String((announceCache && announceCache.highlight) || '').trim();
+    if (justUpdatedCache && highlight) {
+      rateCopy.textContent = highlight;
+      rateCopy.removeAttribute('data-i18n');
+    } else {
+      rateCopy.setAttribute('data-i18n', 'chatPromoRate');
+      rateCopy.textContent = t('chatPromoRate');
+    }
+  }
+
+  if (typeof paintUpdateDot === 'function') paintUpdateDot();
+}
+
+function applyUpdatePending(raw) {
+  updatePending = normalizePending(raw);
+  if (typeof paintUpdateDot === 'function') paintUpdateDot();
+  if (typeof paintChatPromo === 'function') paintChatPromo();
+}
+
+function applyAnnouncePayload(payload) {
+  if (!payload || typeof payload !== 'object') return;
+  if ('announce' in payload) announceCache = normalizeAnnounce(payload.announce);
+  if ('justUpdated' in payload) justUpdatedCache = normalizeJustUpdated(payload.justUpdated);
+  if (payload.pending) applyUpdatePending(payload.pending);
+  else if (typeof paintChatPromo === 'function') paintChatPromo();
+}
+
+async function syncUpdatePending() {
+  try {
+    const r = await send('ext_update_status');
+    applyUpdatePending(r && r.pending);
+  } catch {
+    applyUpdatePending(null);
+  }
+}
+
+async function refreshChatPromoRemote() {
+  try {
+    const cached = await send('ext_announce_status');
+    applyAnnouncePayload(cached);
+  } catch {
+    /* ignore */
+  }
+  paintChatPromo();
+  try {
+    const [probe, fresh] = await Promise.all([
+      send('ext_update_probe', {}),
+      // Force refresh when opening Settings so ZIP + store both see latest announce.
+      send('ext_announce_refresh', { force: true }),
+    ]);
+    if (probe && probe.pending) applyUpdatePending(probe.pending);
+    applyAnnouncePayload(fresh);
+  } catch {
+    /* ignore */
+  }
+  paintChatPromo();
+}
+
+function applyExtUpdateNow() {
+  const ver = updatePending && updatePending.version;
+  toast(t('updateApplying').replace('{v}', ver || ''));
+  send('ext_update_apply')
+    .then((r) => {
+      if (r && r.ok) return;
+      try {
+        chrome.runtime.reload();
+      } catch {
+        /* ignore */
+      }
+    })
+    .catch(() => {
+      try {
+        chrome.runtime.reload();
+      } catch {
+        /* ignore */
+      }
+    });
+}
+
+function bindChatPromo() {
+  const rateBtn = document.getElementById('chatPromoRateBtn');
+  if (rateBtn) {
+    rateBtn.onclick = () => openExternalUrl(chatPromoStoreUrl());
+  }
+  const updateApply = document.getElementById('chatPromoUpdateApply');
+  if (updateApply) updateApply.onclick = () => applyExtUpdateNow();
+  const updateStore = document.getElementById('chatPromoUpdateStore');
+  if (updateStore) updateStore.onclick = () => openExternalUrl(chatPromoStoreUrl());
+  const updateZip = document.getElementById('chatPromoUpdateZip');
+  if (updateZip) updateZip.onclick = () => openExternalUrl(chatPromoReleaseUrl());
+  paintChatPromo();
+}
+
 try {
 if (btnModelPick) btnModelPick.onclick = (e) => {
   e.stopPropagation();
@@ -11298,63 +11556,10 @@ if (homeTrySiteBtn) {
     }
   };
 }
-/** @type {{ version: string, at: number } | null} */
-let updatePending = null;
-
-function paintUpdateDot() {
-  if (!btnSettings) return;
-  const on = !!(updatePending && updatePending.version);
-  btnSettings.classList.toggle('has-update', on);
-  const label = on
-    ? t('updateAvailable').replace('{v}', updatePending.version)
-    : t('settings');
-  btnSettings.title = label;
-  btnSettings.setAttribute('aria-label', label);
-}
-
-function applyUpdatePending(raw) {
-  updatePending = normalizePending(raw);
-  if (typeof paintUpdateDot === 'function') paintUpdateDot();
-}
-
-async function syncUpdatePending() {
-  try {
-    const r = await send('ext_update_status');
-    applyUpdatePending(r && r.pending);
-  } catch {
-    applyUpdatePending(null);
-  }
-}
-
-function applyExtUpdateNow() {
-  const ver = updatePending && updatePending.version;
-  toast(t('updateApplying').replace('{v}', ver || ''));
-  send('ext_update_apply')
-    .then((r) => {
-      if (r && r.ok) return;
-      try {
-        chrome.runtime.reload();
-      } catch {
-        /* ignore */
-      }
-    })
-    .catch(() => {
-      try {
-        chrome.runtime.reload();
-      } catch {
-        /* ignore */
-      }
-    });
-}
 
 if (btnSettings) {
-  btnSettings.onclick = () => {
-    if (updatePending && updatePending.version) {
-      applyExtUpdateNow();
-      return;
-    }
-    openPrefsSheet();
-  };
+  // Always open Settings. Store updates are applied from 对话顶栏「更新」, not by hijacking this button.
+  btnSettings.onclick = () => openPrefsSheet();
 }
 try {
   chrome.storage.onChanged.addListener((changes, area) => {
@@ -11366,6 +11571,7 @@ try {
 } catch {
   /* ignore */
 }
+bindChatPromo();
 bindReadActions();
 bindTplSwitch();
 bindLogScrollbar();

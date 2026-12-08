@@ -1,8 +1,8 @@
 # 过目 Lookon（Chrome 扩展）隐私政策
 
 **适用产品**：过目 Lookon —— Chrome 应用商店上的 Chrome 扩展（Manifest V3）  
-**最近更新**：2026-12-07  
-**扩展版本**：0.11.41
+**最近更新**：2026-12-08  
+**扩展版本**：0.11.42
 
 > 本政策适用于过目 Lookon 这个 Chrome 扩展。它与「过目站」（my.onetone.app）和「一声 OneTone」桌面端
 > 是不同产品：桌面端的隐私政策见 https://www.onetone.app/privacy 。过目站与本扩展由同一开发者维护；
@@ -105,6 +105,7 @@ ChatGPT／DeepSeek／豆包／元宝／MiniMax／Qwen／Perplexity 等：打开�
 
 - AI 解读用的页面正文与模型回复**不会**发送给开发者用于广告、再销售或无关分析；扩展本身无统计、无埋点、无遥测、无崩溃上报、无自建后端。
 - 本**政策网页**（www.onetone.app）由 Cloudflare Pages 托管，可能由 Cloudflare 边缘处理访问日志或分析；这与扩展运行时行为无关，不构成扩展遥测。
+- **版本公告（可选网络）**：打开设置「对话」页时，扩展可能向 `https://www.onetone.app/lookon-announce.json` 拉取一份**纯数据** JSON（最新版本号与文案），用于提示更新；不上传个人内容，也不执行远程代码。失败则静默使用本机缓存／仅商店热更提示。
 - 不会把 A 页内容发到无关的 B 页。
 
 ### 技术细节
@@ -153,7 +154,7 @@ ChatGPT／DeepSeek／豆包／元宝／MiniMax／Qwen／Perplexity 等：打开�
 | `sidePanel` | 右侧栏主界面 |
 | `contextMenus` | 右键解读；联动开启后另有剪藏入口 |
 | `declarativeNetRequestWithHostAccess` | 仅 WorkBuddy 对 `copilot.tencent.com` 的会话 UA 规则 |
-| 固定主机权限 | 调用所选模型通道与可选 Jina（不含过目站）；含已适配对话站主机以便 AI 目录／快照／历史同步脚本匹配 |
+| 固定主机权限 | 调用所选模型通道与可选 Jina（不含过目站）；含已适配对话站主机以便 AI 目录／快照／历史同步脚本匹配；含 `www.onetone.app` 仅用于版本公告 JSON 与文档页 |
 | 可选：过目站 | 默认不授予；开启联动后申请，用于桥接与剪藏交接 |
 | 可选：`https://*/*` | 默认不授予；按当前文章源或（高级、二次确认）全部 HTTPS 站，用于静默抽文与页面快捷入口（划词／悬浮球）在换站时的注入 |
 

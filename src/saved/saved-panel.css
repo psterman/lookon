@@ -128,6 +128,9 @@ html[data-theme='dark'] #savedSourcePicker .saved-provider-ico.is-mono-ink {
   margin: 0 0 10px;
   align-items: center;
   flex: 0 0 auto;
+  position: relative;
+  z-index: 9;
+  overflow: visible;
 }
 #sheetSaved .saved-search-row .hist-search {
   margin: 0;
@@ -189,11 +192,13 @@ html[data-theme='dark'] #savedSourcePicker .saved-provider-ico.is-mono-ink {
   flex: none;
 }
 #sheetSaved .saved-date-pop {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 8;
-  width: min(288px, calc(100vw - 28px));
+  position: fixed;
+  z-index: 40;
+  width: min(360px, calc(100vw - 20px));
+  max-height: min(92vh, calc(100% - 16px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   filter: drop-shadow(0 18px 40px rgba(0, 0, 0, 0.18));
 }
 #sheetSaved .saved-date-pop[hidden] {
@@ -206,16 +211,150 @@ html[data-theme='dark'] #savedSourcePicker .saved-provider-ico.is-mono-ink {
   background: var(--card);
   color: var(--ink);
 }
+#sheetSaved .saved-date-agent-block {
+  margin: 0 0 12px;
+}
+#sheetSaved .saved-date-agent-block[hidden] {
+  display: none !important;
+}
+#sheetSaved .saved-date-agent-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 6px;
+}
+#sheetSaved .saved-date-agent-meta .saved-date-section {
+  margin: 0;
+}
+#sheetSaved .saved-date-agent-clear {
+  border: 0;
+  background: none;
+  color: #007aff;
+  font: 600 11px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  cursor: pointer;
+  padding: 0;
+}
+#sheetSaved .saved-date-agent-clear[hidden] {
+  display: none !important;
+}
+#sheetSaved .saved-date-agent-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 4px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+#sheetSaved .saved-date-agent-ico {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  background: var(--card);
+  color: var(--muted);
+  position: relative;
+  flex: none;
+  overflow: visible;
+}
+#sheetSaved .saved-date-agent-ico svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+#sheetSaved .saved-date-agent-ico .saved-provider-ico {
+  width: 18px;
+  height: 18px;
+  display: block;
+  object-fit: contain;
+  border-radius: 4px;
+}
+#sheetSaved .saved-date-agent-ico:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+#sheetSaved .saved-date-agent-ico.is-on {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--line));
+  background: color-mix(in srgb, var(--primary) 12%, var(--card));
+  box-shadow: none;
+}
+#sheetSaved .saved-date-agent-hint {
+  margin: 6px 0 0;
+  font: 500 11px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  color: var(--muted);
+}
 #sheetSaved .saved-date-title {
   margin: 0 0 10px;
   font: 600 13px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   letter-spacing: -0.01em;
 }
+#sheetSaved .saved-date-title[hidden] {
+  display: none !important;
+}
+#sheetSaved .saved-date-range-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+  margin: 0 0 10px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--card) 88%, var(--ink) 4%);
+  color: var(--ink);
+  cursor: pointer;
+  font: 600 13px/1.2 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  text-align: left;
+}
+#sheetSaved .saved-date-range-trigger:hover,
+#sheetSaved .saved-date-range-trigger[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--line));
+  background: color-mix(in srgb, var(--primary) 6%, var(--card));
+}
+#sheetSaved .saved-date-range-trigger-label {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 12px;
+}
+#sheetSaved .saved-date-range-trigger-value {
+  margin-left: auto;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 12px;
+  max-width: 62%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#sheetSaved .saved-date-range-trigger-value::after {
+  content: " ›";
+  color: var(--muted);
+  font-weight: 500;
+}
+#sheetSaved .saved-date-range-panel {
+  margin: -2px 0 12px;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  background: color-mix(in srgb, var(--card) 94%, var(--ink) 3%);
+}
+#sheetSaved .saved-date-range-panel[hidden] {
+  display: none !important;
+}
 #sheetSaved .saved-date-presets {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
-  margin: 0 0 12px;
+  margin: 0 0 10px;
   padding: 3px;
   border-radius: 12px;
   background: color-mix(in srgb, var(--ink) 6%, transparent);
@@ -235,40 +374,134 @@ html[data-theme='dark'] #savedSourcePicker .saved-provider-ico.is-mono-ink {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 0.5px color-mix(in srgb, var(--ink) 8%, transparent);
   color: var(--ink);
 }
-#sheetSaved .saved-date-field {
+#sheetSaved .saved-date-cal-hd {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
-  margin: 0 0 10px;
-  font: 500 11px/1.2 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+#sheetSaved .saved-date-cal-pickers {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+}
+#sheetSaved .saved-date-cal-select {
+  min-width: 0;
+  max-width: 48%;
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  background: var(--card);
+  color: var(--ink);
+  font: 600 12px/1.2 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+#sheetSaved .saved-date-cal-nav {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--ink);
+  font: 600 16px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  cursor: pointer;
+  flex: none;
+}
+#sheetSaved .saved-date-cal-nav:hover {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+#sheetSaved .saved-date-cal-week,
+#sheetSaved .saved-date-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  column-gap: 0;
+  row-gap: 2px;
+}
+#sheetSaved .saved-date-cal-week {
+  margin: 0 0 4px;
+}
+#sheetSaved .saved-date-cal-week span {
+  display: grid;
+  place-items: center;
+  min-height: 22px;
+  font: 500 11px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   color: var(--muted);
 }
-#sheetSaved .saved-date-input {
-  width: 100%;
-  min-height: 36px;
-  padding: 0 12px;
-  border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
-  background: color-mix(in srgb, var(--card) 88%, var(--ink) 4%);
+#sheetSaved .saved-date-cal-day {
+  min-height: 34px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--ink);
-  font: 500 13px/1.2 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
-  color-scheme: light;
+  font: 500 13px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  cursor: pointer;
+  position: relative;
+  z-index: 0;
 }
-html[data-theme="dark"] #sheetSaved .saved-date-input {
-  color-scheme: dark;
+#sheetSaved .saved-date-cal-day.is-muted {
+  color: color-mix(in srgb, var(--muted) 65%, transparent);
 }
-#sheetSaved .saved-date-input:focus {
-  outline: none;
-  border-color: color-mix(in srgb, var(--primary) 55%, var(--line));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent);
+#sheetSaved .saved-date-cal-day.is-in-range {
+  background: color-mix(in srgb, #007aff 14%, transparent);
+  color: var(--ink);
+}
+#sheetSaved .saved-date-cal-day.is-seg-start {
+  border-radius: 8px 0 0 8px;
+}
+#sheetSaved .saved-date-cal-day.is-seg-end {
+  border-radius: 0 8px 8px 0;
+}
+#sheetSaved .saved-date-cal-day.is-seg-start.is-seg-end {
+  border-radius: 8px;
+}
+#sheetSaved .saved-date-cal-day.is-selected {
+  background: #007aff;
+  color: #fff;
+  font-weight: 600;
+  z-index: 1;
+}
+#sheetSaved .saved-date-cal-day.is-today:not(.is-selected) {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, #007aff 55%, transparent);
+  border-radius: 8px;
+}
+#sheetSaved .saved-date-cal-day.is-today.is-in-range:not(.is-selected) {
+  border-radius: 0;
+}
+#sheetSaved .saved-date-cal-day.is-today.is-seg-start:not(.is-selected) {
+  border-radius: 8px 0 0 8px;
+}
+#sheetSaved .saved-date-cal-day.is-today.is-seg-end:not(.is-selected) {
+  border-radius: 0 8px 8px 0;
+}
+#sheetSaved .saved-date-cal-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+}
+#sheetSaved .saved-date-cal-link {
+  border: 0;
+  background: none;
+  color: #007aff;
+  font: 600 13px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  cursor: pointer;
+  padding: 4px 0;
+}
+#sheetSaved .saved-date-cal-link.is-strong {
+  font-weight: 700;
 }
 #sheetSaved .saved-date-toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 2px 0 10px;
-  min-height: 36px;
+  margin: 0 0 8px;
+  min-height: 34px;
   padding: 0 2px;
   font: 500 13px/1.2 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   color: var(--ink);
@@ -280,10 +513,10 @@ html[data-theme="dark"] #sheetSaved .saved-date-input {
   color: var(--muted);
 }
 #sheetSaved #savedRoleFilter {
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 #sheetSaved #savedSourceKindFilter {
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 #sheetSaved .saved-date-source-block[hidden] {
   display: none !important;
@@ -2765,24 +2998,152 @@ html[data-theme="dark"] #sheetSaved .saved-date-input {
   border: 1px solid var(--line);
   overflow: hidden;
 }
+#sheetPrefs #savedConnectGuide .saved-manage-nav h3 {
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
 #sheetPrefs .saved-connect-guide-body {
   overflow: auto;
+  padding-top: 4px;
 }
-#sheetPrefs .saved-connect-guide-body > .saved-manage-foot {
-  margin: 0 2px 10px;
+#sheetPrefs .saved-connect-lead {
+  margin: 0 2px 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+#sheetPrefs .saved-connect-steps {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  counter-reset: connect-step;
+}
+#sheetPrefs .saved-connect-steps > li {
+  counter-increment: connect-step;
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 10px;
+  align-items: start;
+  margin: 0;
+  padding: 0 2px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+  opacity: 0;
+  transform: translateY(6px);
+  animation: saved-connect-step-in 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+#sheetPrefs .saved-connect-steps > li:nth-child(1) { animation-delay: 40ms; }
+#sheetPrefs .saved-connect-steps > li:nth-child(2) { animation-delay: 110ms; }
+#sheetPrefs .saved-connect-steps > li:nth-child(3) { animation-delay: 180ms; }
+#sheetPrefs .saved-connect-steps > li:nth-child(4) { animation-delay: 250ms; }
+#sheetPrefs .saved-connect-steps > li::before {
+  content: counter(connect-step);
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 12%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  transition: background 180ms ease, color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+#sheetPrefs .saved-connect-steps[data-active="1"] > li:nth-child(1),
+#sheetPrefs .saved-connect-steps[data-active="2"] > li:nth-child(2),
+#sheetPrefs .saved-connect-steps[data-active="3"] > li:nth-child(3),
+#sheetPrefs .saved-connect-steps[data-active="4"] > li:nth-child(4) {
+  color: var(--ink);
+  font-weight: 600;
+}
+#sheetPrefs .saved-connect-steps[data-active="1"] > li:nth-child(1)::before,
+#sheetPrefs .saved-connect-steps[data-active="2"] > li:nth-child(2)::before,
+#sheetPrefs .saved-connect-steps[data-active="3"] > li:nth-child(3)::before,
+#sheetPrefs .saved-connect-steps[data-active="4"] > li:nth-child(4)::before {
+  color: var(--on-primary);
+  background: var(--primary);
+  border-color: transparent;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+#sheetPrefs .saved-connect-steps > li.is-done {
+  color: color-mix(in srgb, var(--ink) 72%, var(--muted));
+  font-weight: 500;
+}
+#sheetPrefs .saved-connect-steps > li.is-done::before {
+  content: "";
+  background:
+    var(--primary)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.5 8.2 6.4 11l6-6.5' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / 12px 12px no-repeat;
+  border-color: transparent;
+  box-shadow: none;
+}
+#sheetPrefs .saved-connect-tip {
+  margin: -4px 0 14px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--primary) 22%, var(--line));
+  background: color-mix(in srgb, var(--primary) 8%, var(--card));
   font-size: 12px;
-  line-height: 1.4;
+  line-height: 1.45;
+  color: var(--ink);
+  animation: saved-connect-tip-in 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+#sheetPrefs .saved-connect-tip[hidden] {
+  display: none !important;
+}
+#sheetPrefs .saved-connect-path-block {
+  margin: 0 0 14px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  background: color-mix(in srgb, var(--muted) 5%, var(--card));
+  transition: border-color 200ms ease, background 200ms ease, box-shadow 200ms ease;
+}
+#sheetPrefs .saved-connect-path-block.is-flash {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--line));
+  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent);
+}
+#sheetPrefs .saved-connect-path-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 2px 8px;
+}
+#sheetPrefs .saved-connect-path-label {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
   color: var(--muted);
 }
-#sheetPrefs .saved-connect-steps,
-#sheetPrefs #savedConnectGuideSelectHint {
+#sheetPrefs .saved-connect-copied {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--primary);
+  animation: saved-connect-copied-pop 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+#sheetPrefs .saved-connect-copied[hidden] {
   display: none !important;
 }
 #sheetPrefs .saved-connect-path {
   display: flex;
   align-items: stretch;
   gap: 8px;
-  margin: 0 0 14px;
+  margin: 0;
 }
 #sheetPrefs .saved-connect-path-code {
   flex: 1;
@@ -2790,29 +3151,148 @@ html[data-theme="dark"] #sheetSaved .saved-date-input {
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
-  background: color-mix(in srgb, var(--muted) 8%, var(--card));
+  background: var(--code-bg, color-mix(in srgb, var(--muted) 8%, var(--card)));
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
-  line-height: 1.4;
+  line-height: 1.45;
   word-break: break-all;
   color: var(--ink);
   user-select: all;
 }
-#sheetPrefs .saved-connect-path .saved-sources-btn {
+#sheetPrefs .saved-connect-copy {
   flex: 0 0 auto;
-  align-self: center;
-  white-space: nowrap;
-}
-#sheetPrefs #savedConnectGuideActions .saved-manage-row.is-primary-act .saved-manage-text strong {
+  align-self: stretch;
+  min-width: 64px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, var(--line));
+  background: color-mix(in srgb, var(--primary) 12%, var(--card));
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
   font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 160ms ease, border-color 160ms ease, transform 120ms ease;
 }
-#sheetPrefs #savedConnectGuideStatus:empty {
-  display: none;
+#sheetPrefs .saved-connect-copy:hover {
+  background: color-mix(in srgb, var(--primary) 18%, var(--card));
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--line));
 }
-#sheetPrefs #savedConnectGuideStatus {
-  margin: 12px 2px 0;
+#sheetPrefs .saved-connect-copy:active {
+  transform: translateY(1px);
+}
+#sheetPrefs .saved-connect-path-caption {
+  margin: 8px 2px 0;
   font-size: 11.5px;
   line-height: 1.4;
   color: var(--muted);
+}
+#sheetPrefs .saved-connect-path-caption[hidden] {
+  display: none !important;
+}
+#sheetPrefs .saved-connect-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#sheetPrefs .saved-connect-cta {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  margin: 0;
+  padding: 13px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 40%, var(--line));
+  background: color-mix(in srgb, var(--primary) 14%, var(--card));
+  color: var(--ink);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  animation: saved-connect-cta-in 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: 220ms;
+  transition: background 160ms ease, border-color 160ms ease, transform 120ms ease;
+}
+#sheetPrefs .saved-connect-cta[hidden] {
+  display: none !important;
+}
+#sheetPrefs .saved-connect-cta:hover {
+  background: color-mix(in srgb, var(--primary) 20%, var(--card));
+  border-color: color-mix(in srgb, var(--primary) 58%, var(--line));
+}
+#sheetPrefs .saved-connect-cta:active {
+  transform: translateY(1px);
+}
+#sheetPrefs .saved-connect-cta-main {
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+#sheetPrefs .saved-connect-cta-sub {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--muted);
+  font-weight: 500;
+}
+#sheetPrefs .saved-connect-status:empty {
+  display: none;
+}
+#sheetPrefs .saved-connect-status {
+  margin: 12px 2px 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  background: color-mix(in srgb, var(--muted) 6%, var(--card));
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+#sheetPrefs .saved-connect-status.is-anim {
+  animation: saved-connect-status-in 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+#sheetPrefs .saved-connect-status.is-warn {
+  border-color: color-mix(in srgb, var(--warn, #b45309) 35%, var(--line));
+  background: var(--warn-bg, #fffbeb);
+  color: var(--warn, #b45309);
+}
+#sheetPrefs .saved-connect-status.is-ok {
+  border-color: color-mix(in srgb, var(--primary) 30%, var(--line));
+  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+}
+@keyframes saved-connect-step-in {
+  from { opacity: 0; transform: translateY(6px); filter: blur(2px); }
+  to { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+@keyframes saved-connect-tip-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes saved-connect-cta-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes saved-connect-status-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes saved-connect-copied-pop {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #sheetPrefs .saved-connect-steps > li,
+  #sheetPrefs .saved-connect-tip,
+  #sheetPrefs .saved-connect-cta,
+  #sheetPrefs .saved-connect-status,
+  #sheetPrefs .saved-connect-copied {
+    animation: none !important;
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
 }
 #savedSourceMenu {
   position: fixed;

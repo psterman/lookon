@@ -97,13 +97,14 @@ try {
   assert.equal(gptOut.supportsWww, true);
   assert.equal(gptOut.badHome, false);
   assert.equal(gptOut.conversationId, 'offline-test');
-  // Legacy + modern + app-shell assistants must all surface (no silent miss).
+  // Legacy + modern + app-shell turns must all surface (no silent miss).
+  // messageId prefers the user-turn key so outline merge matches API user nodes.
   assert.ok(gptOut.n >= 6, JSON.stringify(gptOut));
   for (const id of [
-    'chatgpt-answer-1',
-    'chatgpt-answer-2',
-    'modern-answer-1',
-    'modern-answer-2',
+    'turn-0',
+    'turn-2',
+    'turn-10:user',
+    'turn-11:user',
     'shell-answer-1',
     'shell-answer-2',
   ]) {
@@ -122,7 +123,9 @@ try {
     const list = a.candidates();
     return {
       supports: a.supports(location.href),
-      badHome: a.supports('https://gemini.google.com/app'),
+      // /app home shell is intentionally supported (SPA watcher); only id is empty.
+      homeShell: a.supports('https://gemini.google.com/app'),
+      homeId: a.conversationId('https://gemini.google.com/app'),
       conversationId: a.conversationId(location.href),
       n: list.length,
       messageId: list[0]?.messageId || null,
@@ -132,7 +135,8 @@ try {
     };
   });
   assert.equal(gemOut.supports, true);
-  assert.equal(gemOut.badHome, false);
+  assert.equal(gemOut.homeShell, true);
+  assert.equal(gemOut.homeId, null);
   assert.equal(gemOut.conversationId, 'offline-test');
   assert.equal(gemOut.n, 2);
   assert.equal(gemOut.messageId, 'gemini-turn-1');
