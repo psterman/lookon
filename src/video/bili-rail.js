@@ -10,7 +10,7 @@
   const PREF_KEY = 'lookon_bili_sub_catalog';
   const MAX_DOTS = 320;
   const MAX_LIST = 400;
-  const PEEK_MS = 280;
+  const PEEK_MS = 150;
   const TIP_W = 720;
   const TIP_H = 560;
 
@@ -56,6 +56,30 @@
   let translateGen = 0;
   /** @type {{ done: number, total: number }} */
   let trProg = { done: 0, total: 0 };
+  const CATALOG_STYLE_KEY = 'lookon_catalog_style';
+  /** @type {'dot'|'bar'} */
+  let railMark = 'dot';
+
+  function applyRailMark() {
+    if (!railEl) return;
+    const mark = railMark === 'bar' ? 'bar' : 'dot';
+    railEl.classList.toggle('is-mark-bar', mark === 'bar');
+    railEl.classList.toggle('is-mark-dot', mark !== 'bar');
+  }
+
+  async function loadRailMark() {
+    try {
+      const data = await chrome.storage.local.get(CATALOG_STYLE_KEY);
+      const raw = data[CATALOG_STYLE_KEY];
+      const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+      railMark = o.railMark === 'bar' ? 'bar' : 'dot';
+    } catch {
+      railMark = 'dot';
+    }
+    applyRailMark();
+  }
+
+
 
   function L(key, vars) {
     const api = globalThis.LookonVideoRailI18n;
@@ -190,7 +214,20 @@
     if (!tipEl) return;
     tipEl.querySelectorAll('[data-act^="lang-"]').forEach((btn) => {
       const mode = String(btn.getAttribute('data-act') || '').replace(/^lang-/, '');
-      btn.classList.toggle('is-on', mode === langMode);
+      const on = mode === langMode;
+      btn.classList.toggle('is-on', on);
+      btn.classList.toggle('is-checked', on);
+    });
+  }
+
+  function syncProvButtons() {
+    if (!tipEl) return;
+    const trApi = globalThis.LookonVideoRailTranslate;
+    const cur =
+      trApi && typeof trApi.getProvider === 'function' ? trApi.getProvider() : 'auto';
+    tipEl.querySelectorAll('[data-act^="tr-prov-"]').forEach((btn) => {
+      const id = String(btn.getAttribute('data-act') || '').replace(/^tr-prov-/, '');
+      btn.classList.toggle('is-checked', id === cur);
     });
   }
 
@@ -1359,73 +1396,154 @@
         }
         .scrim[hidden] { display: none !important; }
         .rail {
-          position: fixed; top: 50%; right: 6px; transform: translateY(-50%);
-          display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
+          position: fixed; top: 50%; right: 4px; transform: translateY(-50%);
+          display: flex; flex-direction: column; align-items: flex-end; gap: 0;
           max-height: min(78vh, 640px); overflow-y: auto; overflow-x: visible;
-          padding: 10px 4px 10px 12px; scrollbar-width: none; z-index: 3;
+          padding: 12px 2px 12px 18px; scrollbar-width: none; z-index: 3;
         }
         .rail::-webkit-scrollbar { display: none; }
         .rail[hidden] { display: none !important; }
         .rail-dot {
-          appearance: none; border: 0; background: transparent; padding: 2px;
-          cursor: pointer; display: grid; place-items: center; min-height: 10px;
+          appearance: none; border: 0; background: transparent;
+          padding: 7px 11px; min-height: 24px; min-width: 30px;
+          cursor: pointer; display: grid; place-items: center;
+          position: relative; touch-action: manipulation;
+        }
+        /* Invisible grab pad — hit target bigger than the mark. */
+        .rail-dot::after {
+          content: '';
+          position: absolute; inset: -1px -8px -1px -14px;
         }
         .rail-dot i {
-          display: block; width: 10px; height: 2.5px; border-radius: 999px;
-          background: rgba(255,255,255,.38); transform-origin: right center;
-          box-shadow: 0 0 0 1px rgba(0,0,0,.25);
-          transition: width .18s ease, height .18s ease, background-color .18s ease,
-            box-shadow .2s ease, transform .22s cubic-bezier(.22,1,.36,1);
+          display: block; width: 6px; height: 6px; border-radius: 999px;
+          background: rgba(255,255,255,.36);
+          transform-origin: center right;
+          box-shadow: none;
+          transition:
+            width .28s cubic-bezier(.32,.72,0,1),
+            height .28s cubic-bezier(.32,.72,0,1),
+            background .2s ease,
+            opacity .2s ease;
+        }
+        .rail:hover .rail-dot i {
+          background: rgba(255,255,255,.52);
+        }
+        /* ±2 short cylinder — same height as dot, only longer */
+        .rail-dot.is-near2 i {
+          width: 11px; height: 6px;
+          background: rgba(74,222,128,.45);
+          animation: lookon-rail-breathe 1.2s ease-in-out infinite;
+          animation-delay: .14s;
+        }
+        /* ±1 short thick cylinder */
+        .rail-dot.is-near i {
+          width: 15px; height: 6px;
+          background: rgba(74,222,128,.7);
+          animation: lookon-rail-breathe 1.2s ease-in-out infinite;
         }
         .rail-dot:hover i, .rail-dot.is-peek i {
-          width: 15px; height: 3.5px; background: rgba(255,255,255,.72);
-          transform: scaleX(1.05);
+          width: 18px; height: 6px;
+          background: #4ade80;
+          animation: none;
+          opacity: 1;
         }
+        /* Selected: long thick cylinder, flat highlight green */
         .rail-dot.is-on i {
-          width: 22px; height: 5px; background: #e8f6ec;
-          box-shadow: 0 0 0 4px rgba(35,95,56,.45);
+          width: 24px; height: 6px;
+          background: #22c55e;
+          animation: none;
+          opacity: 1;
         }
-        .rail-dot.is-sel i {
-          background: #9ad0ad;
-          box-shadow: 0 0 0 3px rgba(154,208,173,.32);
+        .rail-dot.is-on:hover i,
+        .rail-dot.is-on.is-peek i {
+          width: 26px; height: 6px;
+          background: #4ade80;
         }
-        /* Light page canvas — match agent AI-目录 rail. */
+        .rail-dot.is-sel:not(.is-on) i {
+          background: #86efac;
+        }
         :host(:not(.is-dark)) .rail-dot i {
-          background: rgba(28,50,36,.32);
-          box-shadow: none;
+          background: rgba(102,112,103,.38);
+        }
+        :host(:not(.is-dark)) .rail:hover .rail-dot i {
+          background: rgba(102,112,103,.52);
+        }
+        :host(:not(.is-dark)) .rail-dot.is-near2 i {
+          background: rgba(34,197,94,.4);
+        }
+        :host(:not(.is-dark)) .rail-dot.is-near i {
+          background: rgba(34,197,94,.62);
         }
         :host(:not(.is-dark)) .rail-dot:hover i,
         :host(:not(.is-dark)) .rail-dot.is-peek i {
-          background: rgba(28,50,36,.55);
-          transform: none;
+          background: #22c55e;
         }
         :host(:not(.is-dark)) .rail-dot.is-on i {
-          background: #1c3224;
-          box-shadow: 0 0 0 4px rgba(35,95,56,.16);
+          background: #16a34a;
         }
-        :host(:not(.is-dark)) .rail-dot.is-sel i {
-          background: #3d9b68;
-          box-shadow: 0 0 0 2px rgba(61,155,104,.28);
+        :host(:not(.is-dark)) .rail-dot.is-on:hover i,
+        :host(:not(.is-dark)) .rail-dot.is-on.is-peek i {
+          background: #22c55e;
+        }
+        :host(:not(.is-dark)) .rail-dot.is-sel:not(.is-on) i {
+          background: #4ade80;
+        }
+        /* Pref bar mode: vertical cylinders, constant width */
+        .rail.is-mark-bar .rail-dot i {
+          width: 4px; height: 12px; border-radius: 999px;
+          animation: none;
+        }
+        .rail.is-mark-bar .rail-dot.is-near2 i {
+          width: 4px; height: 15px;
+          animation: lookon-rail-breathe-bar 1.2s ease-in-out infinite;
+          animation-delay: .14s;
+        }
+        .rail.is-mark-bar .rail-dot.is-near i {
+          width: 4px; height: 18px;
+          animation: lookon-rail-breathe-bar 1.2s ease-in-out infinite;
+        }
+        .rail.is-mark-bar .rail-dot:hover i,
+        .rail.is-mark-bar .rail-dot.is-peek i {
+          width: 4px; height: 20px; animation: none;
+        }
+        .rail.is-mark-bar .rail-dot.is-on i {
+          width: 4px; height: 26px; animation: none;
+          background: #22c55e;
+        }
+        :host(:not(.is-dark)) .rail.is-mark-bar .rail-dot.is-on i {
+          background: #16a34a;
         }
         .rail-dot.is-jumping i {
-          animation: lookon-bili-pulse .5s cubic-bezier(.22,1,.36,1);
+          animation: lookon-rail-pulse .5s cubic-bezier(.32,.72,0,1);
         }
         .rail-dot.is-loading i {
-          width: 18px; height: 4px;
-          background: #9ad0ad;
+          width: 16px; height: 6px;
+          background: #4ade80;
           animation: lookon-rail-load 0.9s ease-in-out infinite;
         }
         :host(:not(.is-dark)) .rail-dot.is-loading i {
-          background: #3d9b68;
+          background: #22c55e;
         }
-        @keyframes lookon-bili-pulse {
-          0% { transform: scaleX(.7); }
-          45% { transform: scaleX(1.35); }
-          100% { transform: scaleX(1); }
+        .rail.is-mark-bar .rail-dot.is-loading i {
+          width: 4px; height: 18px;
+        }
+        /* Breathe = length only, keep thickness — no scale ball */
+        @keyframes lookon-rail-breathe {
+          0%, 100% { opacity: .7; }
+          50% { opacity: 1; }
+        }
+        @keyframes lookon-rail-breathe-bar {
+          0%, 100% { opacity: .7; }
+          50% { opacity: 1; }
+        }
+        @keyframes lookon-rail-pulse {
+          0% { width: 12px; }
+          45% { width: 28px; }
+          100% { width: 24px; }
         }
         @keyframes lookon-rail-load {
-          0%, 100% { opacity: .35; transform: scaleX(.7); }
-          50% { opacity: 1; transform: scaleX(1.25); }
+          0%, 100% { opacity: .4; }
+          50% { opacity: 1; }
         }
         .tip {
           position: fixed; left: 0; top: 0;
@@ -1684,13 +1802,60 @@
           background: #3d9b68; border-radius: 0 2px 2px 0;
           display: block;
         }
-        .tip-lang button[data-act="tr-prov"] {
-          border-style: dashed;
-          color: #2f6b45;
+        .tip-menubar {
+          display: flex; align-items: center; gap: 2px; flex-wrap: wrap; min-width: 0;
         }
-        .tip-lang button.is-on {
-          background: #e8f3eb; border-color: #2f6b45; color: #1c3224;
+        .tip-menu {
+          position: relative; flex: none;
         }
+        .tip-menu > summary {
+          list-style: none; cursor: default; user-select: none;
+          min-height: 26px; padding: 3px 9px; border-radius: 6px;
+          border: 0; background: transparent; color: #1c3224;
+          font: 650 12px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+          display: inline-flex; align-items: center; gap: 4px;
+        }
+        .tip-menu > summary::-webkit-details-marker { display: none; }
+        .tip-menu > summary:hover,
+        .tip-menu[open] > summary {
+          background: #e8f3eb; color: #1c3224;
+        }
+        .tip-menu-panel {
+          position: absolute; left: 0; top: calc(100% + 2px); z-index: 12;
+          min-width: 168px; padding: 5px;
+          border-radius: 10px; background: #fff;
+          border: 1px solid #d7e4da;
+          box-shadow: 0 12px 28px rgba(28,50,36,.16);
+          display: flex; flex-direction: column; gap: 1px;
+        }
+        .tip-menu-panel button {
+          width: 100%; justify-content: flex-start !important;
+          min-height: 28px; padding: 5px 10px 5px 26px; border-radius: 7px;
+          border: 0 !important; background: transparent; color: #1c3224;
+          font: 600 12px/1.25 system-ui, sans-serif; text-align: left;
+          position: relative; box-shadow: none !important;
+        }
+        .tip-menu-panel button:hover {
+          background: #eef6f1 !important;
+        }
+        .tip-menu-panel button.is-checked::before {
+          content: "✓";
+          position: absolute; left: 8px; top: 50%; transform: translateY(-50%);
+          font-size: 11px; font-weight: 800; color: #2f6b45;
+        }
+        .tip-menu-sep {
+          height: 1px; margin: 4px 6px; background: #e5ece7;
+        }
+        .tip-menu-label {
+          margin: 2px 6px 1px; padding: 2px 4px;
+          font: 700 10px/1.2 system-ui, sans-serif; color: #6f8576;
+          letter-spacing: .04em; text-transform: uppercase;
+        }
+        .tip-bar-row {
+          display: flex; align-items: center; justify-content: space-between;
+          gap: 10px; width: 100%; flex-wrap: wrap;
+        }
+        .tip-select-row, .tip-primary-row { width: auto; flex: none; }
         .tip-export-row {
           display: flex; justify-content: flex-start; gap: 6px; padding-top: 2px;
         }
@@ -1748,6 +1913,7 @@
     tipEl = shadow.querySelector('.tip');
     scrimEl = shadow.querySelector('.scrim');
     syncRailTheme();
+    applyRailMark();
     scrimEl.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       tipPinned = false;
@@ -1841,11 +2007,19 @@
 
   function setRailClasses() {
     if (!railEl) return;
+    const centers = [];
+    if (active >= 0) centers.push(active);
+    if (focusIdx >= 0 && focusIdx !== active) centers.push(focusIdx);
     railEl.querySelectorAll('.rail-dot').forEach((btn) => {
       const i = Number(btn.dataset.i);
+      const isCenter = i === active || i === focusIdx;
       btn.classList.toggle('is-on', i === active);
       btn.classList.toggle('is-peek', i === focusIdx && i !== active);
       btn.classList.toggle('is-sel', selected.has(i));
+      let dist = 99;
+      for (const c of centers) dist = Math.min(dist, Math.abs(i - c));
+      btn.classList.toggle('is-near', !isCenter && dist === 1);
+      btn.classList.toggle('is-near2', !isCenter && dist === 2);
     });
   }
 
@@ -2183,9 +2357,6 @@
     const kicker = document.createElement('p');
     kicker.className = 'tip-kicker';
     kicker.textContent = L('segCount', { n: segments.length });
-    const tools = document.createElement('div');
-    tools.className = 'tip-tools';
-
     const mkTool = (label, cls, act, fn) => {
       const b = document.createElement('button');
       b.type = 'button';
@@ -2201,8 +2372,56 @@
       return b;
     };
 
-    const langWrap = document.createElement('span');
-    langWrap.className = 'tip-lang tip-tools';
+    const closeMenus = () => {
+      menubar.querySelectorAll('details.tip-menu').forEach((d) => {
+        d.open = false;
+      });
+    };
+
+    const mkMenuItem = (label, cls, act, fn) => {
+      const b = mkTool(label, cls || '', act || '', (btn) => {
+        fn(btn);
+        closeMenus();
+      });
+      return b;
+    };
+
+    const mkMenu = (title) => {
+      const wrap = document.createElement('details');
+      wrap.className = 'tip-menu';
+      const sum = document.createElement('summary');
+      sum.textContent = title;
+      const panel = document.createElement('div');
+      panel.className = 'tip-menu-panel';
+      wrap.append(sum, panel);
+      wrap.addEventListener('toggle', () => {
+        if (!wrap.open) return;
+        tipPinned = true;
+        menubar.querySelectorAll('details.tip-menu').forEach((d) => {
+          if (d !== wrap) d.open = false;
+        });
+      });
+      return { wrap, panel };
+    };
+
+    const menubar = document.createElement('div');
+    menubar.className = 'tip-menubar';
+    menubar.addEventListener('click', (e) => e.stopPropagation());
+    menubar.addEventListener('pointerover', (e) => {
+      const sum = e.target && /** @type {Element} */ (e.target).closest?.('summary');
+      if (!sum || !menubar.contains(sum)) return;
+      const d = sum.parentElement;
+      if (!(d instanceof HTMLDetailsElement) || !d.classList.contains('tip-menu')) return;
+      const anyOpen = [...menubar.querySelectorAll('details.tip-menu')].some((x) => x.open);
+      if (anyOpen && !d.open) {
+        tipPinned = true;
+        menubar.querySelectorAll('details.tip-menu').forEach((x) => {
+          x.open = x === d;
+        });
+      }
+    });
+
+    const viewMenu = mkMenu(L('menuView') || '查看');
     ['orig', 'zh', 'bi'].forEach((mode) => {
       const tr = globalThis.LookonVideoRailTranslate;
       const lab =
@@ -2213,103 +2432,138 @@
             : mode === 'zh'
               ? L('langZh')
               : L('langBi');
-      langWrap.append(
-        mkTool(lab, langMode === mode ? 'is-on' : '', `lang-${mode}`, () => {
-          setLangMode(mode).catch(() => {});
+      const item = mkMenuItem(lab, langMode === mode ? 'is-checked' : '', `lang-${mode}`, () => {
+        setLangMode(mode).catch(() => {});
+      });
+      viewMenu.panel.append(item);
+    });
+    const viewSep = document.createElement('div');
+    viewSep.className = 'tip-menu-sep';
+    viewMenu.panel.append(viewSep);
+    const provLab = document.createElement('div');
+    provLab.className = 'tip-menu-label';
+    provLab.textContent = L('trProvTitle') || '翻译接口';
+    viewMenu.panel.append(provLab);
+    const trApi = globalThis.LookonVideoRailTranslate;
+    const provIds =
+      trApi && Array.isArray(trApi.PROVIDERS) ? trApi.PROVIDERS : ['auto', 'google', 'mymemory', 'llm'];
+    const curProv =
+      trApi && typeof trApi.getProvider === 'function' ? trApi.getProvider() : 'auto';
+    const switchProvider = (id) => {
+      if (!trApi || typeof trApi.setProvider !== 'function') return;
+      const next = trApi.setProvider(id);
+      syncProvButtons();
+      flashToast(L('trProvSwitched', { name: trApi.providerLabel(next) }));
+      if (langMode === 'orig') return;
+      segments = segments.map((s) => {
+        if (!s || !s.contentZh) return s;
+        const { contentZh, ...rest } = s;
+        return rest;
+      });
+      translating = false;
+      paintCatalogTexts();
+      ensureRailTranslations().catch(() => {});
+    };
+    for (const id of provIds) {
+      const lab =
+        trApi && typeof trApi.providerLabel === 'function' ? trApi.providerLabel(id) : id;
+      viewMenu.panel.append(
+        mkMenuItem(lab, id === curProv ? 'is-checked' : '', `tr-prov-${id}`, () => {
+          switchProvider(id);
         }),
       );
-    });
-    {
-      const tr = globalThis.LookonVideoRailTranslate;
-      const name =
-        tr && typeof tr.providerLabel === 'function'
-          ? tr.providerLabel(tr.getProvider())
-          : L('trProvAuto');
-      const provBtn = mkTool(name, '', 'tr-prov', (b) => {
-        if (!tr || typeof tr.cycleProvider !== 'function') return;
-        const next = tr.cycleProvider();
-        b.textContent = tr.providerLabel(next);
-        flashToast(L('trProvSwitched', { name: tr.providerLabel(next) }));
-        if (langMode === 'orig') return;
-        segments = segments.map((s) => {
-          if (!s || !s.contentZh) return s;
-          const { contentZh, ...rest } = s;
-          return rest;
-        });
-        translating = false;
-        paintCatalogTexts();
-        ensureRailTranslations().catch(() => {});
-      });
-      provBtn.title = L('trProvTitle');
-      langWrap.append(provBtn);
     }
-
-    tools.append(
-      mkTool(followPaused ? L('resume') : L('pause'), followPaused ? 'is-on' : '', 'follow', () => {
-        followPaused = !followPaused;
-        syncFollowBtn();
-        if (!followPaused) {
-          focusIdx = active >= 0 ? active : focusIdx;
-          paintCatalogFocus({ skipScroll: false });
-          const on = railEl?.querySelector(`[data-i="${active}"]`);
-          try {
-            on?.scrollIntoView({ block: 'nearest' });
-          } catch {
-            /* ignore */
+    const viewSep2 = document.createElement('div');
+    viewSep2.className = 'tip-menu-sep';
+    viewMenu.panel.append(viewSep2);
+    viewMenu.panel.append(
+      mkMenuItem(
+        followPaused ? L('resume') : L('pause'),
+        followPaused ? 'is-on' : '',
+        'follow',
+        () => {
+          followPaused = !followPaused;
+          syncFollowBtn();
+          if (!followPaused) {
+            focusIdx = active >= 0 ? active : focusIdx;
+            paintCatalogFocus({ skipScroll: false });
+            const on = railEl?.querySelector(`[data-i="${active}"]`);
+            try {
+              on?.scrollIntoView({ block: 'nearest' });
+            } catch {
+              /* ignore */
+            }
+            flashToast(L('followOn'));
+          } else {
+            flashToast(L('followOff'));
           }
-          flashToast(L('followOn'));
-        } else {
-          flashToast(L('followOff'));
-        }
-      }),
-      mkTool(L('selectAll'), '', '', () => {
+        },
+      ),
+    );
+
+    const selectMenu = mkMenu(L('menuSelect') || '选择');
+    selectMenu.panel.append(
+      mkMenuItem(L('selectAll'), '', '', () => {
         selectAllInCatalog();
       }),
-      mkTool(L('selectVisible'), '', '', () => {
+      mkMenuItem(L('selectVisible'), '', '', () => {
         const n = selectVisibleInCatalog();
         flashToast(n ? L('visiblePicked', { n }) : L('visibleNone'));
       }),
-      mkTool(L('clearSel'), '', '', () => {
+      mkMenuItem(L('clearSel'), '', '', () => {
         selected = new Set();
         paintCatalogFocus({ skipScroll: true });
       }),
-      mkTool(L('seekPlay'), '', '', () => {
+    );
+
+    const toolsMenu = mkMenu(L('menuTools') || '工具');
+    toolsMenu.panel.append(
+      mkMenuItem(L('seekPlay'), '', '', () => {
         const s = segments[focusIdx];
         if (!s) return;
         active = focusIdx;
         seekLocal(s.from, { index: focusIdx });
         setRailClasses();
       }),
-      mkTool(L('timestamp'), '', '', async () => {
+      mkMenuItem(L('timestamp'), '', '', async () => {
         const text = window.prompt(L('notePrompt'));
         if (text == null) return;
         const ok = await saveTimestampNote(text);
         if (!ok) flashToast(L('noteSaveFail'));
       }),
-      mkTool(L('askSelected'), 'primary', '', async () => {
-        if (!selected.size && focusIdx >= 0) selected.add(focusIdx);
-        if (!selected.size) {
-          flashToast(L('pickFirst'));
-          return;
-        }
-        const out = await askWithSelection('', true, true);
-        flashToast(out.panelOpened === false ? L('openPanel') : L('quotedPanel'));
-      }),
     );
-    const exportRow = document.createElement('div');
-    exportRow.className = 'tip-export-row';
-    exportRow.append(
-      mkTool(L('exportSubs'), '', 'export', () => {
+    const toolsSep = document.createElement('div');
+    toolsSep.className = 'tip-menu-sep';
+    toolsMenu.panel.append(toolsSep);
+    toolsMenu.panel.append(
+      mkMenuItem(L('exportSubs'), '', 'export', () => {
         openExportPop();
       }),
-      mkTool(L('clipPortal') || '推送到过目', '', '', () => {
+      mkMenuItem(L('clipPortal') || '推送到过目', '', '', () => {
         pushNotesToPortal().catch(() => flashToast(L('clipPortalFail') || '推送失败'));
       }),
     );
+
+    menubar.append(viewMenu.wrap, selectMenu.wrap, toolsMenu.wrap);
+
+    const askBtn = mkTool(L('askSelected'), 'primary', '', async () => {
+      if (!selected.size && focusIdx >= 0) selected.add(focusIdx);
+      if (!selected.size) {
+        flashToast(L('pickFirst'));
+        return;
+      }
+      const out = await askWithSelection('', true, true);
+      flashToast(out.panelOpened === false ? L('openPanel') : L('quotedPanel'));
+    });
+
+    const barRow = document.createElement('div');
+    barRow.className = 'tip-bar-row tip-tools';
+    barRow.append(menubar, askBtn);
+
     const headTop = document.createElement('div');
     headTop.className = 'tip-head-top';
-    headTop.append(kicker, langWrap);
-    head.append(headTop, tools, exportRow);
+    headTop.append(kicker);
+    head.append(headTop, barRow);
 
     const searchRow = document.createElement('div');
     searchRow.className = 'tip-search-row';
@@ -2583,6 +2837,7 @@
     }
     if (!ensure() || !railEl) return;
     syncRailTheme();
+    applyRailMark();
     railEl.replaceChildren();
     railEl.hidden = false;
     tipBuiltFor = '';
@@ -2733,6 +2988,7 @@
       prefOn = true;
     }
     await loadLangMode();
+    await loadRailMark();
   }
 
   async function mergeCachedZh(list) {
@@ -2879,7 +3135,16 @@
       if (!prefOn) tearDown();
       else refresh(true);
     }
-    if (changes[LANG_MODE_KEY]) {
+    if (changes[CATALOG_STYLE_KEY]) {
+        const raw = changes[CATALOG_STYLE_KEY].newValue;
+        const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+        const next = o.railMark === 'bar' ? 'bar' : 'dot';
+        if (next !== railMark) {
+          railMark = next;
+          applyRailMark();
+        }
+      }
+      if (changes[LANG_MODE_KEY]) {
       const next = normalizeLangMode(changes[LANG_MODE_KEY].newValue);
       if (next === langMode) {
         syncLangButtons();

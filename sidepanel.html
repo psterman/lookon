@@ -275,15 +275,19 @@
         border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
       }
       .bili-subs-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 650; }
-      /* Catalog switch sits at the title-bar left (after chevron). */
+      /* Catalog switch sits at the title-bar left (after chevron) — labeled so it is not a bare twin. */
       .bili-subs-catalog {
-        display: inline-flex; align-items: center; flex: none;
+        display: inline-flex; align-items: center; gap: 5px; flex: none;
         margin: 0; padding: 0; cursor: pointer; user-select: none;
-        color: var(--muted); line-height: 0;
+        color: var(--muted); line-height: 1;
       }
       .bili-subs-catalog[hidden] { display: none !important; }
+      .bili-catalog-lab {
+        font-size: 11px; font-weight: 650; color: var(--muted); white-space: nowrap;
+      }
+      .bili-subs-catalog:has(input:checked) .bili-catalog-lab { color: var(--primary); }
       .bili-subs.is-catalog-off > summary::before { opacity: 0.45; }
-      /* One top toolbar: lang + digest / auto-switch / save. */
+      /* One top toolbar: lang + digest / auto chip / save. */
       .bili-subs-toolbar {
         display: inline-flex; align-items: center; gap: 6px; flex: none;
         max-width: min(78%, 100%);
@@ -311,13 +315,29 @@
       .bili-subs-btns > button.bili-ico svg {
         width: 15px; height: 15px; display: block;
       }
+      /* Auto-digest: labeled chip (not a second bare switch). */
       .bili-auto-switch {
+        position: relative;
         display: inline-flex; align-items: center; justify-content: center;
-        height: 28px; padding: 0 5px; flex: none;
-        border-radius: 7px; cursor: pointer; user-select: none;
+        height: 28px; padding: 0 8px; flex: none;
+        border-radius: 999px; cursor: pointer; user-select: none;
+        border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+        background: var(--card);
+        color: var(--muted);
       }
-      .bili-auto-switch:hover { background: var(--card); }
-      .bili-auto-lab { display: none; }
+      .bili-auto-switch:hover { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 35%, var(--line)); }
+      .bili-auto-switch.is-on {
+        color: var(--primary);
+        border-color: color-mix(in srgb, var(--primary) 45%, var(--line));
+        background: color-mix(in srgb, var(--primary) 10%, var(--card));
+      }
+      .bili-auto-switch .bili-switch { display: none; }
+      .bili-auto-switch input {
+        position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1;
+      }
+      .bili-auto-lab {
+        display: inline; font-size: 11px; font-weight: 650; white-space: nowrap; pointer-events: none;
+      }
       .bili-switch {
         position: relative; width: 32px; height: 18px; flex: none;
       }
@@ -721,62 +741,95 @@
       /* Overlay nav never steal #log width (avoids content jitter). */
       .log-nav {
         position: absolute; right: 0; top: 0; bottom: 0; z-index: 5;
-        width: 26px;
+        width: 34px;
         display: flex; flex-direction: column; align-items: center; justify-content: center;
-        gap: 4px; padding: 12px 0;
+        gap: 0; padding: 12px 0;
         background: transparent; pointer-events: none;
         overflow: visible;
       }
       .log-nav .log-nav-dot { pointer-events: auto; }
       .log-nav[hidden] { display: none !important; }
       .log-nav-dot {
-        appearance: none; border: 0; padding: 5px 4px;
-        width: auto; height: auto; min-height: 18px;
+        appearance: none; border: 0; padding: 7px 10px;
+        width: auto; height: auto; min-height: 24px; min-width: 28px;
         border-radius: 999px; background: transparent;
         cursor: pointer; position: relative;
         display: grid; place-items: center;
-        transition: transform .15s ease;
+        touch-action: manipulation;
+      }
+      .log-nav-dot::after {
+        content: '';
+        position: absolute; inset: -1px -6px -1px -10px;
       }
       .log-nav-dot::before {
         content: '';
-        width: 7px; height: 7px; border-radius: 50%;
-        background: color-mix(in srgb, var(--muted) 38%, transparent);
-        transition: width .15s ease, height .15s ease, border-radius .15s ease,
-          transform .15s ease, background .15s ease, box-shadow .15s ease;
+        width: 6px; height: 6px; border-radius: 999px;
+        background: color-mix(in srgb, var(--muted) 36%, transparent);
+        transform-origin: center center;
+        box-shadow: none;
+        transition: width .28s cubic-bezier(.32,.72,0,1), height .28s cubic-bezier(.32,.72,0,1),
+          background .2s ease, opacity .2s ease;
+      }
+      .log-nav:hover .log-nav-dot::before {
+        background: color-mix(in srgb, var(--muted) 52%, transparent);
+      }
+      .log-nav-dot.is-near2::before {
+        width: 11px; height: 6px;
+        background: color-mix(in srgb, var(--accent) 45%, transparent);
+        animation: lookon-lognav-breathe 1.2s ease-in-out infinite;
+        animation-delay: .14s;
+      }
+      .log-nav-dot.is-near::before {
+        width: 15px; height: 6px;
+        background: color-mix(in srgb, var(--accent) 70%, transparent);
+        animation: lookon-lognav-breathe 1.2s ease-in-out infinite;
       }
       .log-nav-dot:hover::before,
       .log-nav-dot:focus-visible::before {
+        width: 18px; height: 6px;
         background: var(--accent);
-        transform: scale(1.2);
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+        animation: none; opacity: 1;
       }
       .log-nav-dot.is-on::before {
+        width: 24px; height: 6px;
         background: var(--accent);
-        transform: scale(1.35);
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
+        animation: none; opacity: 1;
       }
-      .log-nav-dot.is-user::before {
+      .log-nav-dot.is-on:hover::before,
+      .log-nav-dot.is-on:focus-visible::before {
+        width: 26px; height: 6px;
+      }
+      .log-nav-dot.is-user:not(.is-on)::before {
         background: color-mix(in srgb, var(--accent) 45%, var(--muted));
       }
       .log-nav-dot.is-user.is-on::before { background: var(--accent); }
       .log-nav-dot:focus-visible { outline: none; }
-      /* Long-tick rail mark (settings: AIĿ¼ �� ����). */
       .log-nav.is-mark-bar .log-nav-dot::before {
-        width: 3px; height: 12px; border-radius: 999px; transform: none;
-        box-shadow: none;
+        width: 4px; height: 12px; animation: none;
+      }
+      .log-nav.is-mark-bar .log-nav-dot.is-near2::before {
+        width: 4px; height: 15px;
+        animation: lookon-lognav-breathe 1.2s ease-in-out infinite;
+        animation-delay: .14s;
+      }
+      .log-nav.is-mark-bar .log-nav-dot.is-near::before {
+        width: 4px; height: 18px;
+        animation: lookon-lognav-breathe 1.2s ease-in-out infinite;
       }
       .log-nav.is-mark-bar .log-nav-dot:hover::before,
       .log-nav.is-mark-bar .log-nav-dot:focus-visible::before {
-        width: 3px; height: 14px; transform: none;
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent);
+        width: 4px; height: 20px; animation: none;
       }
       .log-nav.is-mark-bar .log-nav-dot.is-on::before {
-        width: 4px; height: 18px; transform: none;
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 26%, transparent);
+        width: 4px; height: 26px; animation: none;
+      }
+      @keyframes lookon-lognav-breathe {
+        0%, 100% { opacity: .7; }
+        50% { opacity: 1; }
       }
       /* Reuse catalog tip-row hierarchy: kicker + title on soft card. */
       .log-nav-tip {
-        position: absolute; right: 28px; top: 50%; transform: translateY(-50%);
+        position: absolute; right: 36px; top: 50%; transform: translateY(-50%);
         z-index: 12; max-width: min(240px, 72vw);
         padding: 8px 11px; border-radius: 10px;
         background: var(--card); color: var(--ink);
@@ -4629,6 +4682,7 @@
                 <input type="checkbox" id="chkBiliCatalog" checked />
                 <span class="bili-switch-ui" aria-hidden="true"></span>
               </span>
+              <span class="bili-catalog-lab" data-i18n="vidCatalogLab">目录</span>
             </label>
             <span class="bili-subs-label" id="biliSubsSummary" data-i18n="biliSubsEmpty">��Ļ���㿪�鿴��</span>
             <span class="bili-subs-toolbar">
@@ -4642,11 +4696,8 @@
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>
                 </button>
                 <label class="bili-auto-switch" id="biliAutoWrap" data-i18n-title="biliAutoDigestBtn" title="�Զ��ܽ�" aria-label="�Զ��ܽ�">
-                  <span class="bili-switch">
-                    <input type="checkbox" id="chkBiliAutoDigest" checked />
-                    <span class="bili-switch-ui" aria-hidden="true"></span>
-                  </span>
-                  <span class="bili-auto-lab" data-i18n="biliAutoDigestBtn">�Զ�</span>
+                  <input type="checkbox" id="chkBiliAutoDigest" checked />
+                  <span class="bili-auto-lab" data-i18n="biliAutoDigestBtn">进页整理</span>
                 </label>
                 <button type="button" class="bili-ico" id="btnBiliSave" data-i18n-title="biliSaveBtn" data-i18n-aria="biliSaveBtn" title="�ղص��ļ���" aria-label="�ղص��ļ���">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
@@ -4687,6 +4738,7 @@
                 <input type="checkbox" id="chkYtCatalog" checked />
                 <span class="bili-switch-ui" aria-hidden="true"></span>
               </span>
+              <span class="bili-catalog-lab" data-i18n="vidCatalogLab">目录</span>
             </label>
             <span class="bili-subs-label" id="ytSubsSummary" data-i18n="ytSubsEmpty">��Ļ���㿪�鿴��</span>
             <span class="bili-subs-toolbar">
@@ -4700,11 +4752,8 @@
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>
                 </button>
                 <label class="bili-auto-switch" id="ytAutoWrap" data-i18n-title="ytAutoDigestBtn" title="�Զ��ܽ�" aria-label="�Զ��ܽ�">
-                  <span class="bili-switch">
-                    <input type="checkbox" id="chkYtAutoDigest" checked />
-                    <span class="bili-switch-ui" aria-hidden="true"></span>
-                  </span>
-                  <span class="bili-auto-lab" data-i18n="ytAutoDigestBtn">�Զ�</span>
+                  <input type="checkbox" id="chkYtAutoDigest" checked />
+                  <span class="bili-auto-lab" data-i18n="ytAutoDigestBtn">进页整理</span>
                 </label>
                 <button type="button" class="bili-ico" id="btnYtSave" data-i18n-title="ytSaveBtn" data-i18n-aria="ytSaveBtn" title="�ղص��ļ���" aria-label="�ղص��ļ���">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
@@ -4745,6 +4794,7 @@
                 <input type="checkbox" id="chkOpenvidCatalog" checked />
                 <span class="bili-switch-ui" aria-hidden="true"></span>
               </span>
+              <span class="bili-catalog-lab" data-i18n="vidCatalogLab">目录</span>
             </label>
             <span class="bili-subs-label" id="openvidSubsSummary" data-i18n="openvidSubsEmpty">��Ļ���㿪�鿴��</span>
             <span class="bili-subs-toolbar">
@@ -4753,11 +4803,8 @@
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>
                 </button>
                 <label class="bili-auto-switch" id="openvidAutoWrap" data-i18n-title="openvidAutoDigestBtn" title="�Զ��ܽ�" aria-label="�Զ��ܽ�">
-                  <span class="bili-switch">
-                    <input type="checkbox" id="chkOpenvidAutoDigest" checked />
-                    <span class="bili-switch-ui" aria-hidden="true"></span>
-                  </span>
-                  <span class="bili-auto-lab" data-i18n="openvidAutoDigestBtn">�Զ�</span>
+                  <input type="checkbox" id="chkOpenvidAutoDigest" checked />
+                  <span class="bili-auto-lab" data-i18n="openvidAutoDigestBtn">进页整理</span>
                 </label>
                 <button type="button" class="bili-ico" id="btnOpenvidSave" data-i18n-title="openvidSaveBtn" data-i18n-aria="openvidSaveBtn" title="�ղص��ļ���" aria-label="�ղص��ļ���">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>

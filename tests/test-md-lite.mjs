@@ -58,6 +58,37 @@ const generic = renderMarkdownLite('{"foo":1,"bar":[2]}');
 assert.match(generic, /<pre><code>/);
 assert.match(generic, /&quot;foo&quot;/);
 
+// Apple TV–shaped digest with Gemini preamble + fenced JSON must not stay a code dump.
+const appleTv = {
+  summary: 'Apple TV 4K 第四代重点升级。',
+  chapters: [
+    { title: '开箱与价格', time: '00:00' },
+    { title: '硬件升级', time: '00:07' },
+  ],
+  key_points: ['A19 芯片', '8GB 内存', 'Wi-Fi 7'],
+  key_quotes: [{ text: 'This is the biggest upgrade yet', time: '01:12' }],
+};
+const geminiPreamble = renderMarkdownLite(
+  '以下是整理结果：\n\n```json\n' + JSON.stringify(appleTv, null, 2) + '\n```\n\n希望对你有帮助。',
+);
+assert.match(geminiPreamble, /<h2>概要<\/h2>/);
+assert.match(geminiPreamble, /Apple TV 4K/);
+assert.match(geminiPreamble, /<h2>章节<\/h2>/);
+assert.match(geminiPreamble, /开箱与价格/);
+assert.match(geminiPreamble, /<h2>要点<\/h2>/);
+assert.match(geminiPreamble, /A19/);
+assert.match(geminiPreamble, /<h2>金句<\/h2>/);
+assert.doesNotMatch(geminiPreamble, /<pre><code>/);
+
+// One-level wrapper + trailing comma / smart quotes
+const wrapped = normalizeMarkdownSource(
+  '整理如下：{"data":{"summary":"概要甲","chapters":[{"title":"一","time":"00:01",}],"key_points":["点"],"key_quotes":[]}}',
+);
+assert.match(wrapped, /## 概要/);
+assert.match(wrapped, /概要甲/);
+assert.match(wrapped, /## 章节/);
+assert.doesNotMatch(wrapped, /^```json/);
+
 // CN agent patterns: bold headers, tight lists, blockquotes, CJK line breaks.
 const cn = renderMarkdownLite(
   [

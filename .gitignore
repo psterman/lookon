@@ -5,9 +5,20 @@ node_modules/
 .vscode/
 *.local
 
+# Local one-off patch scripts (not part of the extension)
+.tools/
+
+# Promo video studio (Remotion / HyperFrames) — keep out of the plugin repo
+# Extension video rails live under src/video/ and stay tracked.
+/video/
+
 # Build / store packaging output
 artifacts/
 *.zip
+*.7z
+
+# Root promo dumps (extension icons stay under icons/)
+/ai-plugin-banner.png
 
 # Temp probes & scratch (never commit; pack script also skips all dotfiles)
 .tmp-*/
@@ -27,6 +38,13 @@ Desktop.ini
 docs/superpowers/
 docs/community-post-draft.md
 docs/gemini-rpc-probe.md
+docs/ai-first-extension-guide.md
+docs/appinn-assets/
+docs/appinn-post-*.md
+docs/*-preview.html
+
+# Local UI mockups (tracked fixtures stay; previews do not)
+fixtures/*-preview.html
 
 # Optional local env
 .env

@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| Версия | `0.11.43` · [Releases](https://github.com/psterman/lookon/releases) |
+| Версия | `0.11.45` · [Releases](https://github.com/psterman/lookon/releases) |
 | Установка | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | Конфиденциальность | https://www.onetone.app/lookon-privacy.html |
 | Лицензия | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="Локальный импорт · 11 источников" width="880" />
 </p>
 
-### Недавние обновления (0.11.42 → 0.11.43)
+### Недавние обновления (0.11.43 → 0.11.45)
 
+- **0.11.45**: Tip субтитров: меню Вид / Выбор / Инструменты; метки rail как в сайдбаре (railMark); FAB вниз при обрезке вверх; Google digest JSON как разделы  
 - **0.11.43**: FAB тянется у края; tip каталога с текстом без системной белой полосы; клик по #q; курсор стрима; `scripts/release.mjs`  
-- **0.11.42**: фильтры памяти (мультивыбор ИИ + диапазон дат); обновлён гид локального подключения (Marvis: сравнить размер → реальная БД); подсказки обновлений в настройках  
 
 ### Три шага
 

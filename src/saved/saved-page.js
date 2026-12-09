@@ -450,10 +450,10 @@
       .fab-float-send:active { transform: scale(.98); }
       /* Workbuddy-style side pills — high contrast on ChatGPT dark canvas. */
       .rail {
-        position: fixed; top: 50%; right: 8px; transform: translateY(-50%);
-        display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
+        position: fixed; top: 50%; right: 4px; transform: translateY(-50%);
+        display: flex; flex-direction: column; align-items: flex-end; gap: 0;
         max-height: min(72vh, 560px); overflow-y: auto; overflow-x: visible;
-        padding: 14px 6px 14px 14px; scrollbar-width: none;
+        padding: 12px 2px 12px 18px; scrollbar-width: none;
         z-index: 3;
       }
       :host([data-rail-pos="top"]) .rail {
@@ -467,61 +467,150 @@
       .rail::-webkit-scrollbar { display: none; }
       .rail[hidden] { display: none !important; }
       .rail-dot {
-        appearance: none; border: 0; background: transparent; padding: 5px 3px;
-        cursor: pointer; display: grid; place-items: center; min-height: 20px;
+        appearance: none; border: 0; background: transparent;
+        padding: 7px 11px; min-height: 24px; min-width: 30px;
+        cursor: pointer; display: grid; place-items: center;
+        position: relative; touch-action: manipulation;
+      }
+      /* Invisible grab pad — hit target bigger than the mark. */
+      .rail-dot::after {
+        content: '';
+        position: absolute; inset: -1px -8px -1px -14px;
       }
       .rail-dot i {
-        display: block; width: 12px; height: 3px; border-radius: 999px;
-        background: rgba(255,255,255,.38);
-        box-shadow: 0 0 0 1px rgba(0,0,0,.25);
-        transform-origin: right center;
+        display: block; width: 6px; height: 6px; border-radius: 999px;
+        background: rgba(255,255,255,.36);
+        transform-origin: center right;
+        box-shadow: none;
         transition:
-          height .22s ease,
-          background-color .22s ease,
-          opacity .2s ease,
-          transform .28s cubic-bezier(.22,1,.36,1),
-          box-shadow .28s ease;
+          width .28s cubic-bezier(.32,.72,0,1),
+          height .28s cubic-bezier(.32,.72,0,1),
+          background .2s ease,
+          opacity .2s ease;
+      }
+      .rail:hover .rail-dot i {
+        background: rgba(255,255,255,.52);
+      }
+      /* ±2 short cylinder — same height as dot, only longer */
+      .rail-dot.is-near2 i {
+        width: 11px; height: 6px;
+        background: rgba(74,222,128,.45);
+        animation: lookon-rail-breathe 1.2s ease-in-out infinite;
+        animation-delay: .14s;
+      }
+      /* ±1 short thick cylinder */
+      .rail-dot.is-near i {
+        width: 15px; height: 6px;
+        background: rgba(74,222,128,.7);
+        animation: lookon-rail-breathe 1.2s ease-in-out infinite;
       }
       .rail-dot:hover i, .rail-dot.is-peek i {
-        width: 17px; height: 3.5px; background: rgba(255,255,255,.72);
-        transform: scaleX(1.05);
+        width: 18px; height: 6px;
+        background: #4ade80;
+        animation: none;
+        opacity: 1;
       }
-      .rail-dot.is-ready i {
-        width: 20px; height: 4px; background: #9ad0ad;
-        box-shadow: 0 0 0 3px rgba(154,208,173,.28);
-      }
+      /* Selected: long thick cylinder, flat highlight green */
       .rail-dot.is-on i {
-        width: 24px; height: 5px; background: #e8f6ec;
-        box-shadow: 0 0 0 4px rgba(35,95,56,.45);
+        width: 24px; height: 6px;
+        background: #22c55e;
+        animation: none;
+        opacity: 1;
       }
-      /* Light canvas (host class toggled from page theme). */
+      .rail-dot.is-on:hover i,
+      .rail-dot.is-on.is-peek i {
+        width: 26px; height: 6px;
+        background: #4ade80;
+      }
+      .rail-dot.is-sel:not(.is-on) i {
+        background: #86efac;
+      }
       :host(:not(.is-dark)) .rail-dot i {
-        background: rgba(28,50,36,.32);
-        box-shadow: none;
+        background: rgba(102,112,103,.38);
+      }
+      :host(:not(.is-dark)) .rail:hover .rail-dot i {
+        background: rgba(102,112,103,.52);
+      }
+      :host(:not(.is-dark)) .rail-dot.is-near2 i {
+        background: rgba(34,197,94,.4);
+      }
+      :host(:not(.is-dark)) .rail-dot.is-near i {
+        background: rgba(34,197,94,.62);
       }
       :host(:not(.is-dark)) .rail-dot:hover i,
       :host(:not(.is-dark)) .rail-dot.is-peek i {
-        background: rgba(28,50,36,.55);
-      }
-      :host(:not(.is-dark)) .rail-dot.is-ready i {
-        background: #3d6a4c;
-        box-shadow: 0 0 0 3px rgba(35,95,56,.12);
+        background: #22c55e;
       }
       :host(:not(.is-dark)) .rail-dot.is-on i {
-        background: #1c3224;
-        box-shadow: 0 0 0 4px rgba(35,95,56,.16);
+        background: #16a34a;
+      }
+      :host(:not(.is-dark)) .rail-dot.is-on:hover i,
+      :host(:not(.is-dark)) .rail-dot.is-on.is-peek i {
+        background: #22c55e;
+      }
+      :host(:not(.is-dark)) .rail-dot.is-sel:not(.is-on) i {
+        background: #4ade80;
+      }
+      /* Pref bar mode: vertical cylinders, constant width */
+      .rail.is-mark-bar .rail-dot i {
+        width: 4px; height: 12px; border-radius: 999px;
+        animation: none;
+      }
+      .rail.is-mark-bar .rail-dot.is-near2 i {
+        width: 4px; height: 15px;
+        animation: lookon-rail-breathe-bar 1.2s ease-in-out infinite;
+        animation-delay: .14s;
+      }
+      .rail.is-mark-bar .rail-dot.is-near i {
+        width: 4px; height: 18px;
+        animation: lookon-rail-breathe-bar 1.2s ease-in-out infinite;
+      }
+      .rail.is-mark-bar .rail-dot:hover i,
+      .rail.is-mark-bar .rail-dot.is-peek i {
+        width: 4px; height: 20px; animation: none;
+      }
+      .rail.is-mark-bar .rail-dot.is-on i {
+        width: 4px; height: 26px; animation: none;
+        background: #22c55e;
+      }
+      :host(:not(.is-dark)) .rail.is-mark-bar .rail-dot.is-on i {
+        background: #16a34a;
+      }
+      .rail-dot.is-jumping i {
+        animation: lookon-rail-pulse .5s cubic-bezier(.32,.72,0,1);
+      }
+      .rail-dot.is-loading i {
+        width: 16px; height: 6px;
+        background: #4ade80;
+        animation: lookon-rail-load 0.9s ease-in-out infinite;
+      }
+      :host(:not(.is-dark)) .rail-dot.is-loading i {
+        background: #22c55e;
+      }
+      .rail.is-mark-bar .rail-dot.is-loading i {
+        width: 4px; height: 18px;
+      }
+      /* Breathe = length only, keep thickness — no scale ball */
+      @keyframes lookon-rail-breathe {
+        0%, 100% { opacity: .7; }
+        50% { opacity: 1; }
+      }
+      @keyframes lookon-rail-breathe-bar {
+        0%, 100% { opacity: .7; }
+        50% { opacity: 1; }
+      }
+      @keyframes lookon-rail-pulse {
+        0% { width: 12px; }
+        45% { width: 28px; }
+        100% { width: 24px; }
+      }
+      @keyframes lookon-rail-load {
+        0%, 100% { opacity: .4; }
+        50% { opacity: 1; }
       }
       .rail-dot:focus-visible { outline: none; }
       .rail-dot:focus-visible i {
-        box-shadow: 0 0 0 3px #9ad0ad;
-      }
-      .rail-dot.is-jumping i {
-        animation: lookon-rail-pulse .55s cubic-bezier(.22,1,.36,1);
-      }
-      @keyframes lookon-rail-pulse {
-        0% { transform: scaleX(.7); }
-        45% { transform: scaleX(1.35); }
-        100% { transform: scaleX(1); }
+        box-shadow: 0 0 0 3px rgba(74,222,128,.4);
       }
       /* Browse / pre-switch floating label (right-aligned like Voyager preview). */
       .tip {
@@ -2262,11 +2351,19 @@
   function setRailClasses(activeIndex, peekIndex = -1, readyIndex = -1) {
     const rail = ui?.rail;
     if (!rail) return;
+    const centers = [];
+    if (activeIndex >= 0) centers.push(activeIndex);
+    if (peekIndex >= 0 && peekIndex !== activeIndex) centers.push(peekIndex);
     rail.querySelectorAll('.rail-dot').forEach((btn) => {
       const i = Number(btn.dataset.railI);
+      const isCenter = i === activeIndex || i === peekIndex;
       btn.classList.toggle('is-on', i === activeIndex);
       btn.classList.toggle('is-peek', i === peekIndex && i !== activeIndex);
       btn.classList.toggle('is-ready', i === readyIndex && i !== activeIndex);
+      let dist = 99;
+      for (const c of centers) dist = Math.min(dist, Math.abs(i - c));
+      btn.classList.toggle('is-near', !isCenter && dist === 1);
+      btn.classList.toggle('is-near2', !isCenter && dist === 2);
       btn.setAttribute('aria-current', i === activeIndex ? 'true' : 'false');
     });
   }
@@ -6413,6 +6510,13 @@
     host.dataset.railPos = catalogStyle.railPos === 'top' || catalogStyle.railPos === 'bottom'
       ? catalogStyle.railPos
       : 'mid';
+    const mark = catalogStyle.railMark === 'bar' ? 'bar' : 'dot';
+    host.dataset.railMark = mark;
+    const rail = ui && ui.rail;
+    if (rail) {
+      rail.classList.toggle('is-mark-bar', mark === 'bar');
+      rail.classList.toggle('is-mark-dot', mark !== 'bar');
+    }
   }
 
   function catalogActsForCurrentAgent() {

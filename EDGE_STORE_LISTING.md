@@ -2,8 +2,8 @@
 
 与 Chrome 同源包（`node scripts/package-lookon-store.mjs --edge`）。Partner Center **只认**包内 `_locales` + `default_locale` + manifest 的 `__MSG_*__`；硬编码中文不会被识别成中文软件。
 
-- 版本：`0.11.43`（与 `manifest.json` / Chrome 文案一致）
-- 打包：`node scripts/package-lookon-store.mjs --edge` → `artifacts/lookon-edge-store/lookon-edge-0.11.43.zip`
+- 版本：`0.11.45`（与 `manifest.json` / Chrome 文案一致）
+- 打包：`node scripts/package-lookon-store.mjs --edge` → `artifacts/lookon-edge-store/lookon-edge-0.11.45.zip`
 - 上传：https://partner.microsoft.com/dashboard/microsoftedge
 - 隐私政策：`https://www.onetone.app/lookon-privacy.html`
 - Chrome 文案对照：[`STORE_LISTING.md`](STORE_LISTING.md)
@@ -26,6 +26,13 @@
 ## 功能更新清单（简要 · 与 Chrome 同口径）
 
 ```
+0.11.45
+• 字幕 tip：改为查看 / 选择 / 工具分类菜单（类 Mac 顶栏），外围只留提问已选
+• 视频页右侧目录绿点 / 长条与侧栏 AI 目录一致，跟随设置 railMark
+• 侧栏字幕摘要：目录开关有标签；自动整理改为清晰按钮
+• 悬浮球菜单上翻时自动翻到下方并夹紧视口
+• Google / Gemini 整理 JSON 在聊天中渲染为章节，不再落成代码块
+
 0.11.43
 • 悬浮球：拖动时关边缘吸附 + window 捕获 pointer，贴边/压球仍可拖
 • 侧栏目录 tip：补 AI 正文预览；去掉原生 title，避免叠系统白条
@@ -174,7 +181,7 @@ Built-in on-device Gemini is not listed in the channel picker in this release.
 
 ## 素材
 
-1. 截图 ≥1 张（建议 1280×800），**中文 UI**，与 **0.11.43** 界面一致
+1. 截图 ≥1 张（建议 1280×800），**中文 UI**，与 **0.11.45** 界面一致
 2. Extension logo：`icons/icon128.png`（绿底眼形）
 3. 详情页显著说明：正文会发送给用户选择的第三方 AI；启用公共备用后还可能发往 Pollinations
 
@@ -185,7 +192,7 @@ Built-in on-device Gemini is not listed in the channel picker in this release.
 ## 与 Chrome 文案的冲突说明
 
 - 产品名、简介、单一用途、权限理由应与 Chrome 保持同口径；仅把「Chrome」改为「Edge / Microsoft Edge」。
-- 两边版本号必须同为 `0.11.43`；勿一边仍写 `0.11.40` / `0.11.37` / `0.11.27`。
+- 两边版本号必须同为 `0.11.45`；勿一边仍写 `0.11.40` / `0.11.37` / `0.11.27`。
 - Edge 包同样经打包脚本剥离 localhost 与点文件；zip 应含 `LICENSE` / `NOTICE`。
 
 ## 提交检查清单

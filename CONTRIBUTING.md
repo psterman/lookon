@@ -59,7 +59,7 @@ node scripts/package-lookon-store.mjs --edge   # Edge zip
 
 - 一次 PR 尽量只做一件事（修 bug / 加能力 / 文档）
 - 说明「为什么」比罗列文件名更重要
-- 不要提交：`node_modules/`、`artifacts/`、`.codegraph/`、`.tmp*` 探针输出、社区／RPC 草稿、个人密钥或会话数据
+- 不要提交：`node_modules/`、`artifacts/`、`video/`（宣传片工作室otion/HyperFrames）、`.tools/`（本地补丁脚本）、`.codegraph/`、`.tmp*` 探针输出、社区／RPC 草稿、个人密钥或会话数据
 - 新增用户可见文案时，同步改 `i18n.js`（及已有其它语言条目）
 - 涉及权限、`host_permissions`、隐私文案时，请同步核对 `STORE_LISTING.md` / `CHROME_PRIVACY_DASHBOARD.md`
 
@@ -75,7 +75,7 @@ node scripts/package-lookon-store.mjs --edge   # Edge zip
 
 早期**不要求**签署 CLA。若将来需要集中版权、处理企业贡献或保留重新授权能力，再单独引入 CLA，并提前公告。
 
-请勿提交：用户会话数据、密钥、商店/发布凭据、`artifacts/` 构建产物、`.tmp*`／探针结果、内部草稿，以及不应公开的隐私内容。第三方资产与商标边界见 [NOTICE](./NOTICE)。
+请勿提交：用户会话数据、密钥、商店/发布凭据、`artifacts/` 构建产物、根目录 `video/` 宣传片工程、`.tools/` 本地脚本、`.tmp*`／探针结果、内部草稿，以及不应公开的隐私内容。第三方资产与商标边界见 [NOTICE](./NOTICE)。
 
 ## 提问与 PR
 

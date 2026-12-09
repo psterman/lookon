@@ -98,11 +98,79 @@
     return text;
   }
 
+  function repairLooseJson(text) {
+    let s = String(text || '').trim();
+    if (!s) return s;
+    // Gemini / CN models sometimes emit smart quotes or trailing commas.
+    s = s
+      .replace(/[\u201C\u201D\u201E\u201F\u2033\u2036]/g, '"')
+      .replace(/[\u2018\u2019\u201A\u201B\u2032\u2035]/g, "'")
+      .replace(/,\s*([}\]])/g, '$1');
+    return s;
+  }
+
+  function tryParseJson(text) {
+    const s = repairLooseJson(text);
+    if (!s) return null;
+    try {
+      return JSON.parse(s);
+    } catch {
+      return null;
+    }
+  }
+
+  function unwrapOverviewObject(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+    if (
+      data.summary != null ||
+      data.chapters != null ||
+      data.key_points != null ||
+      data.keyPoints != null ||
+      data.key_quotes != null ||
+      data.keyQuotes != null ||
+      data.mindmap != null ||
+      data.mind_map != null ||
+      data.mindMap != null ||
+      data.flashcards != null ||
+      data.flash_cards != null ||
+      data.cards != null
+    ) {
+      return data;
+    }
+    const wrapKeys = ['data', 'result', 'overview', 'output', 'response', 'content', 'json'];
+    for (const k of wrapKeys) {
+      const inner = data[k];
+      if (inner && typeof inner === 'object') {
+        const unwrapped = unwrapOverviewObject(inner);
+        if (
+          unwrapped &&
+          typeof unwrapped === 'object' &&
+          !Array.isArray(unwrapped) &&
+          (unwrapped.summary != null ||
+            Array.isArray(unwrapped.chapters) ||
+            Array.isArray(unwrapped.key_points) ||
+            Array.isArray(unwrapped.keyPoints) ||
+            Array.isArray(unwrapped.key_quotes) ||
+            Array.isArray(unwrapped.keyQuotes))
+        ) {
+          return unwrapped;
+        }
+      }
+    }
+    return data;
+  }
+
   function parseJsonBody(raw) {
     let text = String(raw || '').trim();
     if (!text) return null;
-    const fence = /^```(?:json)?\s*([\s\S]*?)```$/i.exec(text);
-    if (fence) text = fence[1].trim();
+    // Prefer fenced json even when prose surrounds it (Gemini: "以下是整理：```json … ```").
+    const fenceLoose = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
+    if (fenceLoose) {
+      const fromFence = tryParseJson(fenceLoose[1].trim());
+      if (fromFence != null) return fromFence;
+    }
+    const fenceExact = /^```(?:json)?\s*([\s\S]*?)```$/i.exec(text);
+    if (fenceExact) text = fenceExact[1].trim();
     if (text[0] !== '{' && text[0] !== '[') {
       const startObj = text.indexOf('{');
       const startArr = text.indexOf('[');
@@ -115,16 +183,14 @@
       if (end <= start) return null;
       text = text.slice(start, end + 1);
     }
-    try {
-      return JSON.parse(text);
-    } catch {
-      return null;
-    }
+    return tryParseJson(text);
   }
 
   /** Video digest / key_quotes JSON → readable markdown (not a code dump). */
   function tryOverviewToMarkdown(raw) {
-    const data = parseJsonBody(raw);
+    let data = parseJsonBody(raw);
+    if (!data || typeof data !== 'object') return null;
+    data = unwrapOverviewObject(data);
     if (!data || typeof data !== 'object') return null;
 
     // Bare [{text,time}] (or key_quotes-only dump)
@@ -248,13 +314,9 @@
     if (s.length < 2) return null;
     if (s[0] !== '{' && s[0] !== '[') return null;
     if (s[0] === '{' && !/"[^"]+"\s*:/.test(s.slice(0, 400))) return null;
-    try {
-      const parsed = JSON.parse(s);
-      if (parsed === null || typeof parsed !== 'object') return null;
-      return '```json\n' + JSON.stringify(parsed, null, 2) + '\n```';
-    } catch {
-      return null;
-    }
+    const parsed = tryParseJson(s);
+    if (parsed === null || typeof parsed !== 'object') return null;
+    return '```json\n' + JSON.stringify(parsed, null, 2) + '\n```';
   }
 
   /** Drop glued fence lang: pythonDASHSCOPE_… / bashpython … — never strip `c` off `curl`. */

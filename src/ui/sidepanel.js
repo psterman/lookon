@@ -2097,7 +2097,7 @@ function showLogNavTip(btn, title, isUser, answerPreview) {
   const maxTop = Math.max(8, sr.height - tipH - 8);
   const top = Math.min(maxTop, Math.max(8, r.top - sr.top + r.height / 2 - tipH / 2));
   logNavTipEl.style.top = `${top}px`;
-  logNavTipEl.style.right = '28px';
+  logNavTipEl.style.right = '36px';
   logNavTipEl.style.transform = 'none';
 }
 
@@ -2178,16 +2178,28 @@ function paintLogNav() {
     btn.setAttribute('aria-label', `${isUser ? 'Q' : 'A'}${i + 1}: ${title}${ariaBody}`);
     // No native title — OS tooltips duplicate the custom log-nav tip (long white bar).
     btn.removeAttribute('title');
-    const openTip = () => showLogNavTip(btn, title, isUser, answerPreview);
+    const openTip = () => {
+      showLogNavTip(btn, title, isUser, answerPreview);
+      const dots = [...logNavEl.querySelectorAll('.log-nav-dot')];
+      const on = dots.findIndex((d) => d.classList.contains('is-on'));
+      applyLogNavNear(dots, on, i);
+    };
+    const closeTip = () => {
+      hideLogNavTip();
+      const dots = [...logNavEl.querySelectorAll('.log-nav-dot')];
+      const on = dots.findIndex((d) => d.classList.contains('is-on'));
+      applyLogNavNear(dots, on);
+    };
     btn.addEventListener('pointerenter', openTip);
-    btn.addEventListener('pointerleave', hideLogNavTip);
+    btn.addEventListener('pointerleave', closeTip);
     btn.addEventListener('focus', openTip);
-    btn.addEventListener('blur', hideLogNavTip);
+    btn.addEventListener('blur', closeTip);
     btn.addEventListener('click', () => {
       hideLogNavTip();
       jumpLogNavTo(wrap);
       const dots = [...logNavEl.querySelectorAll('.log-nav-dot')];
       dots.forEach((dot, n) => dot.classList.toggle('is-on', n === i));
+      applyLogNavNear(dots, i);
     });
     logNavEl.appendChild(btn);
   });
@@ -2195,24 +2207,37 @@ function paintLogNav() {
   syncLogNavActive();
 }
 
+function applyLogNavNear(dots, onIndex, peekIndex = -1) {
+  const centers = [];
+  if (onIndex >= 0) centers.push(onIndex);
+  if (peekIndex >= 0 && peekIndex !== onIndex) centers.push(peekIndex);
+  dots.forEach((dot, i) => {
+    const isCenter = i === onIndex || i === peekIndex;
+    let dist = 99;
+    for (const c of centers) dist = Math.min(dist, Math.abs(i - c));
+    dot.classList.toggle('is-near', !isCenter && dist === 1);
+    dot.classList.toggle('is-near2', !isCenter && dist === 2);
+  });
+}
+
 function syncLogNavActive() {
   if (!logNavEl || !logEl || logNavEl.hidden) return;
   const wraps = logNavWraps();
   const dots = [...logNavEl.querySelectorAll('.log-nav-dot')];
   if (!wraps.length || wraps.length !== dots.length) return;
-  if (isNearBottom(logEl, 48)) {
-    dots.forEach((dot, i) => dot.classList.toggle('is-on', i === wraps.length - 1));
-    return;
-  }
-  const logRect = logEl.getBoundingClientRect();
-  const focusY = logRect.top + Math.min(100, logEl.clientHeight * 0.22);
-  let best = 0;
-  for (let i = 0; i < wraps.length; i++) {
-    const top = wraps[i].getBoundingClientRect().top;
-    if (top <= focusY + 6) best = i;
-    else break;
+  let best = wraps.length - 1;
+  if (!isNearBottom(logEl, 48)) {
+    const logRect = logEl.getBoundingClientRect();
+    const focusY = logRect.top + Math.min(100, logEl.clientHeight * 0.22);
+    best = 0;
+    for (let i = 0; i < wraps.length; i++) {
+      const top = wraps[i].getBoundingClientRect().top;
+      if (top <= focusY + 6) best = i;
+      else break;
+    }
   }
   dots.forEach((dot, i) => dot.classList.toggle('is-on', i === best));
+  applyLogNavNear(dots, best);
 }
 
 let prefsPage = 'chat';

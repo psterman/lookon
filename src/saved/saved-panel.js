@@ -3746,8 +3746,13 @@ function paintMoveMenu(host, record) {
 
 function setFolderRailActive(rail, index) {
   if (!rail) return;
-  rail.querySelectorAll('.saved-folder-rail-dot').forEach((dot, i) => {
-    dot.classList.toggle('is-on', i === index);
+  const dots = [...rail.querySelectorAll('.saved-folder-rail-dot')];
+  dots.forEach((dot, i) => {
+    const isCenter = i === index;
+    const dist = Math.abs(i - index);
+    dot.classList.toggle('is-on', isCenter);
+    dot.classList.toggle('is-near', !isCenter && dist === 1);
+    dot.classList.toggle('is-near2', !isCenter && dist === 2);
   });
 }
 
@@ -3808,7 +3813,7 @@ function showFolderRailTip(tipEl, btn, preview) {
   const maxTop = Math.max(8, mr.height - tipH - 8);
   const top = Math.min(maxTop, Math.max(8, br.top - mr.top + br.height / 2 - tipH / 2));
   tipEl.style.top = `${top}px`;
-  tipEl.style.right = '28px';
+  tipEl.style.right = '36px';
   tipEl.style.transform = 'none';
 }
 
