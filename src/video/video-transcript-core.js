@@ -6,6 +6,8 @@
 import { secondsToTimestamp } from './bili-subtitle.js';
 
 export const VIDEO_LANG_MODE_KEY = 'lookon_video_lang_mode';
+/** Opt-in: auto-translate when switching to 中文/双语 or loading a new video. Default off (saves quota). */
+export const VIDEO_AUTO_TRANSLATE_KEY = 'lookon_video_auto_translate';
 export const VIDEO_NOTES_KEY = 'lookon_video_notes';
 export const VIDEO_TRANSLATION_CACHE_KEY = 'lookon_video_translation_cache';
 export const VIDEO_TRANSLATION_TTL_MS = 30 * 24 * 60 * 60 * 1000;

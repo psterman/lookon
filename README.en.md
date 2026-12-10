@@ -43,7 +43,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | | |
 |---|---|
-| Version | `0.11.45` (`manifest.json`) · [Releases](https://github.com/psterman/lookon/releases) |
+| Version | `0.11.50` (`manifest.json`) · [Releases](https://github.com/psterman/lookon/releases) |
 | Repo | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | Install | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · load unpacked on Edge |
 | Changelog | [CHANGELOG.md](./CHANGELOG.md) |
@@ -66,12 +66,12 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/local-import-banner.png" alt="Local client import · 11 sources" width="880" />
 </p>
 
-### Recent updates (0.11.43 → 0.11.45)
+### Recent updates (0.11.49 → 0.11.50)
 
 | Version | Highlights |
 |---|---|
-| **0.11.45** | Subtitle tip: View / Select / Tools menus; video rail marks match sidebar railMark; FAB flips when clipped; Google digest JSON renders as sections |
-| **0.11.43** | FAB drags at edge; outline tip shows AI body without OS white-bar; #q clickable; streaming caret fixed; `scripts/release.mjs` |
+| **0.11.50** | 字幕 tip：左侧改为处理台，勾选/收藏材料不被播放跟读覆盖；复制／提问／收藏／删除／模板改右键菜单；去掉「提问已选」 |
+| **0.11.49** | (see CHANGELOG) |
 
 Full notes: [CHANGELOG.md](./CHANGELOG.md).
 

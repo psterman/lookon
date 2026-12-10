@@ -16,6 +16,8 @@
 
   /** @type {{ from: number, to?: number, content: string }[]} */
   let segments = [];
+  /** @type {Array<{ title: string, time: number }>} */
+  let chapters = [];
   /** @type {Set<number>} */
   let selected = new Set();
   let active = -1;
@@ -24,6 +26,13 @@
   let tipPinned = false;
   /** When true, catalog/rail do not auto-follow playback. */
   let followPaused = false;
+  /** User clicked outer pause — survives catalog hover resume. */
+  let followPausedByUser = false;
+  /** Temporary pause while pointer is over the catalog list. */
+  let followPausedByHover = false;
+  /** Left desk clips: temporary processing bench (does not chase playback). */
+  /** @type {Array<{ id: string, index: number, from: number, text: string, note: string }>} */
+  let deskItems = [];
   /** Ignore catalog scroll events caused by programmatic scrollIntoView. */
   let ignoreCatalogScroll = false;
   /** @type {number} generation token for seek/buffer loading UI */
@@ -45,9 +54,12 @@
   let lastPtr = { x: 0, y: 0 };
   let tplMenuOpen = false;
   const LANG_MODE_KEY = 'lookon_video_lang_mode';
+  const AUTO_TRANSLATE_KEY = 'lookon_video_auto_translate';
   const NOTES_KEY = 'lookon_video_notes';
   /** @type {'orig'|'zh'|'bi'} */
   let langMode = 'orig';
+  /** Opt-in network translate; default off to save free quota. */
+  let autoTranslateOn = false;
   /** @type {Array<{ index: number, from: number, content: string }>} */
   let searchMatches = [];
   let searchCursor = -1;
@@ -159,11 +171,27 @@
     return 'orig';
   }
 
+  function textIsChinese(text) {
+    const Ux = tipUx();
+    if (Ux && typeof Ux.isChineseDominant === 'function') return Ux.isChineseDominant(text);
+    const s = String(text || '').trim();
+    if (!s) return false;
+    const cjk = (s.match(/[\u4e00-\u9fff]/g) || []).length;
+    if (cjk < 2) return false;
+    const letters = (s.match(/[A-Za-z]/g) || []).length;
+    return cjk >= letters;
+  }
+
   function segmentLineText(s) {
     const orig = String(s?.content || '');
-    const zh = String(s?.contentZh || '');
-    if (langMode === 'zh') return zh || orig;
-    if (langMode === 'bi' && zh && zh !== orig) return `${orig}\n${zh}`;
+    const alt = String(s?.contentZh || '');
+    if (langMode === 'zh') {
+      // 中文模式：优先真正的中文（原文是中文 / 译文是中文），避免 ZH 源把英文译文顶上来。
+      if (textIsChinese(alt)) return alt;
+      if (textIsChinese(orig)) return orig;
+      return alt || orig;
+    }
+    if (langMode === 'bi' && alt && alt !== orig) return `${orig}\n${alt}`;
     return orig;
   }
 
@@ -203,10 +231,12 @@
 
   async function loadLangMode() {
     try {
-      const data = await chrome.storage.local.get(LANG_MODE_KEY);
+      const data = await chrome.storage.local.get([LANG_MODE_KEY, AUTO_TRANSLATE_KEY]);
       langMode = normalizeLangMode(data[LANG_MODE_KEY]);
+      autoTranslateOn = data[AUTO_TRANSLATE_KEY] === true;
     } catch {
       langMode = 'orig';
+      autoTranslateOn = false;
     }
   }
 
@@ -218,6 +248,58 @@
       btn.classList.toggle('is-on', on);
       btn.classList.toggle('is-checked', on);
     });
+    syncAutoTranslateControls();
+  }
+
+  function syncAutoTranslateControls() {
+    if (!tipEl) return;
+    tipEl.querySelectorAll('[data-act="auto-translate"]').forEach((btn) => {
+      btn.classList.toggle('is-checked', autoTranslateOn);
+      btn.classList.toggle('is-on', autoTranslateOn);
+    });
+    tipEl.querySelectorAll('[data-act="start-translate"]').forEach((btn) => {
+      const show = langMode === 'zh' || langMode === 'bi';
+      btn.hidden = !show;
+      btn.disabled = !show;
+    });
+  }
+
+  function shouldNetworkTranslateRail({
+    force = false,
+    fromResume = false,
+    prevMode = 'orig',
+    nextMode = 'orig',
+  } = {}) {
+    const m = normalizeLangMode(nextMode);
+    if (m === 'orig') return false;
+    if (force) return true;
+    if (autoTranslateOn) return true;
+    if (!fromResume && normalizeLangMode(prevMode) === m) return true;
+    return false;
+  }
+
+  async function setAutoTranslate(on) {
+    autoTranslateOn = !!on;
+    syncAutoTranslateControls();
+    try {
+      void chrome.storage.local.set({ [AUTO_TRANSLATE_KEY]: autoTranslateOn });
+    } catch {
+      /* ignore */
+    }
+    flashToast(
+      autoTranslateOn
+        ? L('translateAutoOn') || '已开启自动翻译'
+        : L('translateAutoOff') || '已关闭自动翻译（省额度）',
+    );
+    if (autoTranslateOn && langMode !== 'orig' && countNeedZh()) {
+      ensureRailTranslations().catch(() => {});
+    }
+  }
+
+  async function hydrateCachedZh() {
+    if (langMode === 'orig' || !segments.length) return;
+    segments = await mergeCachedZh(segments);
+    if (tipIsOpen()) paintCatalogTexts();
   }
 
   function syncProvButtons() {
@@ -231,21 +313,20 @@
     });
   }
 
-  /** Chinese CC → en bilingual; other langs → UI language. */
+  /** Chinese-dominant CC → EN for bilingual; otherwise translate into UI language. */
   function activeTranslateTarget() {
     let zhHit = 0;
     let other = 0;
     for (let i = 0; i < Math.min(segments.length, 24); i += 1) {
       const content = String(segments[i]?.content || '').trim();
       if (!content) continue;
-      const cjk = (content.match(/[\u4e00-\u9fff]/g) || []).length;
-      const letters = (content.match(/[A-Za-z]/g) || []).length;
-      if (cjk >= 2 && cjk >= letters) zhHit += 1;
+      if (textIsChinese(content)) zhHit += 1;
       else other += 1;
     }
-    // Coding tutorials often mix English tokens — treat Chinese-dominant as ZH→EN.
-    if (zhHit > 0 && zhHit >= other) return 'en';
-    if (zhHit > 0 && zhHit >= Math.ceil((zhHit + other) * 0.4)) return 'en';
+    const total = zhHit + other;
+    // Only reverse ZH→EN when the source is clearly Chinese-dominant.
+    // Mixed EN tutorials with a few CN cues must still translate into UI 中文.
+    if (total > 0 && zhHit > other && zhHit >= Math.ceil(total * 0.55)) return 'en';
     return translateTargetCode();
   }
 
@@ -288,7 +369,7 @@
     return n;
   }
 
-  async function setLangMode(mode) {
+  async function setLangMode(mode, { force = false } = {}) {
     const next = normalizeLangMode(mode);
     const prev = langMode;
     langMode = next;
@@ -310,10 +391,32 @@
     // zh ↔ bi is display-only when nothing left to translate, or a run is already going.
     if (!countNeedZh()) {
       paintTranslateProgress(0, 0);
+      // Pure Chinese original: 中文场景 — no second language to invent.
+      if (
+        prev === 'orig' &&
+        segments.length &&
+        !segments.some((s) => String(s?.contentZh || '').trim()) &&
+        segments.slice(0, 24).filter((s) => textIsChinese(s?.content)).length >=
+          Math.ceil(Math.min(segments.length, 24) * 0.55)
+      ) {
+        flashToast(L('alreadyZh') || '字幕已是中文，无需再译');
+      }
       return;
     }
     // Display-only zh↔bi while in flight; re-click same mode may retry after quota fail.
     if (translating && (prev === 'zh' || prev === 'bi') && prev !== next) return;
+    const doNetwork = shouldNetworkTranslateRail({
+      force,
+      prevMode: prev,
+      nextMode: next,
+    });
+    if (!doNetwork) {
+      await hydrateCachedZh();
+      flashToast(
+        L('translateNeedStart') || '已切换显示；点「开始翻译」或开启自动翻译',
+      );
+      return;
+    }
     ensureRailTranslations().catch(() => {});
   }
 
@@ -642,12 +745,28 @@
     }
   }
 
-  async function saveTimestampNote(text) {
+  async function saveTimestampNote(text, opts = {}) {
     const key = notesVideoKey();
-    const body = String(text || '').trim().slice(0, 2000);
+    const idx =
+      opts.index != null && Number.isFinite(Number(opts.index))
+        ? Number(opts.index)
+        : focusIdx >= 0
+          ? focusIdx
+          : active;
+    const seg = segments[idx];
+    const cueText = String(opts.text || (seg ? segmentLineText(seg) : '') || '').trim();
+    const note = String(text || '').trim().slice(0, 2000);
+    const body = note || cueText;
     if (!key || !body) return false;
-    const v = videoEl();
-    const t = Math.max(0, Number(v?.currentTime) || (segments[focusIdx]?.from ?? 0) || 0);
+    const t = Math.max(
+      0,
+      Number(opts.from) ||
+        Number(seg?.from) ||
+        Number(videoEl()?.currentTime) ||
+        0,
+    );
+    pushDeskItem({ index: idx >= 0 ? idx : 0, from: t, text: cueText || body, note });
+    if (idx >= 0) selected.add(idx);
     let bag = {};
     try {
       const data = await chrome.storage.local.get(NOTES_KEY);
@@ -660,6 +779,7 @@
       id: `n_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
       t,
       text: body,
+      cue: cueText,
       createdAt: Date.now(),
     });
     bag[key] = list.slice(0, 100);
@@ -668,8 +788,102 @@
     } catch {
       return false;
     }
-    flashToast(`已加时间戳 ${ts(t)} · 打开侧栏字幕区可查看`);
+    // Favorites: deep-link with t= so Saved can reopen at this moment.
+    try {
+      const Ux = tipUx();
+      const href =
+        Ux && typeof Ux.urlWithTime === 'function'
+          ? Ux.urlWithTime(location.href, t)
+          : location.href;
+      const title = document.title.replace(/\s*[-–—|].*$/, '') || key;
+      await chrome.runtime.sendMessage({
+        type: 'saved:save',
+        record: {
+          platform:
+            location.hostname.includes('bilibili')
+              ? 'bilibili'
+              : location.hostname.includes('youtube') || location.hostname.includes('youtu.be')
+                ? 'youtube'
+                : location.hostname.includes('ted.com')
+                  ? 'ted'
+                  : location.hostname.includes('khanacademy')
+                    ? 'khan'
+                    : 'web',
+          kind: 'text',
+          url: href,
+          title,
+          question: `[${ts(t)}] ${title}`.slice(0, 200),
+          answer: body,
+        },
+      });
+    } catch {
+      /* favorites optional */
+    }
+    if (!opts.quiet) flashToast(L('stampSaved'));
+    paintCatalogFocus({ skipScroll: true });
+    if (idx >= 0) {
+      const row = tipEl?.querySelector(`.tip-row[data-i="${idx}"]`);
+      row?.classList.add('is-desk-hit');
+      setTimeout(() => row?.classList.remove('is-desk-hit'), 1200);
+      try {
+        row?.scrollIntoView({ block: 'nearest' });
+      } catch {
+        /* ignore */
+      }
+    }
     return true;
+  }
+
+  function openStampDialog() {
+    if (!tipEl) return;
+    tipPinned = true;
+    tipEl.querySelector('.tip-note-pop')?.remove();
+    const idx = focusIdx >= 0 ? focusIdx : active;
+    const seg = segments[idx];
+    const from = Number(seg?.from) || Number(videoEl()?.currentTime) || 0;
+    const cueText = seg ? segmentLineText(seg) : '';
+    if (idx >= 0) {
+      selected.add(idx);
+      focusIdx = idx;
+      paintCatalogFocus({ skipScroll: true });
+      const row = tipEl.querySelector(`.tip-row[data-i="${idx}"]`);
+      row?.classList.add('is-desk-hit');
+    }
+    const pop = document.createElement('div');
+    pop.className = 'tip-note-pop';
+    pop.innerHTML = `
+      <div class="tip-note-card" role="dialog" aria-modal="true">
+        <h3>${L('stampTitle')}</h3>
+        <div class="tip-note-cue">
+          <span class="tip-note-cue-t">${ts(from)} · ${L('stampCue')}</span>
+          <p class="tip-note-cue-q"></p>
+        </div>
+        <label>${L('notePrompt')}
+          <textarea maxlength="2000" placeholder="${L('stampNotePh')}"></textarea>
+        </label>
+        <div class="tip-note-acts">
+          <button type="button" data-act="cancel">${L('cancel')}</button>
+          <button type="button" class="primary" data-act="save">${L('stampSave')}</button>
+        </div>
+      </div>`;
+    pop.querySelector('.tip-note-cue-q').textContent = cueText || L('peekHint');
+    const close = () => pop.remove();
+    pop.addEventListener('click', (e) => {
+      if (e.target === pop) close();
+    });
+    pop.querySelector('[data-act="cancel"]')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      close();
+    });
+    pop.querySelector('[data-act="save"]')?.addEventListener('click', async (e) => {
+      e.preventDefault();
+      const note = String(pop.querySelector('textarea')?.value || '').trim();
+      const ok = await saveTimestampNote(note, { index: idx, from, text: cueText });
+      if (!ok) flashToast(L('noteSaveFail'));
+      close();
+    });
+    tipEl.append(pop);
+    setTimeout(() => pop.querySelector('textarea')?.focus(), 30);
   }
 
   async function pushNotesToPortal() {
@@ -997,6 +1211,8 @@
     }
     if (kicker) {
       const bits = [L('segCount', { n: segments.length })];
+      const chN = resolveChapters().length;
+      if (chN >= 2) bits.push(L('chapterCount', { n: chN }));
       if (searchQuery) {
         bits.push(
           searchMatches.length
@@ -1360,6 +1576,9 @@
     tipPinned = false;
     tplMenuOpen = false;
     selected = new Set();
+    deskItems = [];
+    followPausedByUser = false;
+    followPausedByHover = false;
     tipBuiltFor = '';
     if (root) {
       try {
@@ -1414,9 +1633,10 @@
           content: '';
           position: absolute; inset: -1px -8px -1px -14px;
         }
+        /* Pale → deep: rest lightest; near hover/play darkest. */
         .rail-dot i {
-          display: block; width: 6px; height: 6px; border-radius: 999px;
-          background: rgba(255,255,255,.36);
+          display: block; width: 14px; height: 5px; border-radius: 999px;
+          background: rgba(74,222,128,.28);
           transform-origin: center right;
           box-shadow: none;
           transition:
@@ -1426,92 +1646,117 @@
             opacity .2s ease;
         }
         .rail:hover .rail-dot i {
-          background: rgba(255,255,255,.52);
+          background: rgba(74,222,128,.38);
         }
-        /* ±2 short cylinder — same height as dot, only longer */
+        /* ±2 */
         .rail-dot.is-near2 i {
-          width: 11px; height: 6px;
-          background: rgba(74,222,128,.45);
+          width: 16px; height: 5px;
+          background: rgba(74,222,128,.52);
           animation: lookon-rail-breathe 1.2s ease-in-out infinite;
           animation-delay: .14s;
         }
-        /* ±1 short thick cylinder */
+        /* ±1 */
         .rail-dot.is-near i {
-          width: 15px; height: 6px;
-          background: rgba(74,222,128,.7);
+          width: 18px; height: 5px;
+          background: rgba(74,222,128,.72);
           animation: lookon-rail-breathe 1.2s ease-in-out infinite;
         }
         .rail-dot:hover i, .rail-dot.is-peek i {
-          width: 18px; height: 6px;
+          width: 20px; height: 5px;
           background: #4ade80;
           animation: none;
           opacity: 1;
         }
-        /* Selected: long thick cylinder, flat highlight green */
+        /* Playing / focus center — deepest */
         .rail-dot.is-on i {
           width: 24px; height: 6px;
-          background: #22c55e;
+          background: #16a34a;
           animation: none;
           opacity: 1;
         }
         .rail-dot.is-on:hover i,
         .rail-dot.is-on.is-peek i {
           width: 26px; height: 6px;
-          background: #4ade80;
+          background: #15803d;
         }
         .rail-dot.is-sel:not(.is-on) i {
-          background: #86efac;
+          background: rgba(134,239,172,.7);
         }
         :host(:not(.is-dark)) .rail-dot i {
-          background: rgba(102,112,103,.38);
+          background: rgba(22,163,74,.22);
         }
         :host(:not(.is-dark)) .rail:hover .rail-dot i {
-          background: rgba(102,112,103,.52);
+          background: rgba(22,163,74,.34);
         }
         :host(:not(.is-dark)) .rail-dot.is-near2 i {
-          background: rgba(34,197,94,.4);
+          background: rgba(22,163,74,.48);
         }
         :host(:not(.is-dark)) .rail-dot.is-near i {
-          background: rgba(34,197,94,.62);
+          background: rgba(22,163,74,.68);
         }
         :host(:not(.is-dark)) .rail-dot:hover i,
         :host(:not(.is-dark)) .rail-dot.is-peek i {
-          background: #22c55e;
+          background: #16a34a;
         }
         :host(:not(.is-dark)) .rail-dot.is-on i {
-          background: #16a34a;
+          background: #14532d;
         }
         :host(:not(.is-dark)) .rail-dot.is-on:hover i,
         :host(:not(.is-dark)) .rail-dot.is-on.is-peek i {
-          background: #22c55e;
+          background: #14532d;
         }
         :host(:not(.is-dark)) .rail-dot.is-sel:not(.is-on) i {
-          background: #4ade80;
+          background: rgba(74,222,128,.55);
         }
-        /* Pref bar mode: vertical cylinders, constant width */
+        /* Pref bar mode: same pale→deep ramp, length marks proximity */
         .rail.is-mark-bar .rail-dot i {
           width: 4px; height: 12px; border-radius: 999px;
           animation: none;
+          background: rgba(74,222,128,.28);
+        }
+        :host(:not(.is-dark)) .rail.is-mark-bar .rail-dot i {
+          background: rgba(22,163,74,.22);
         }
         .rail.is-mark-bar .rail-dot.is-near2 i {
           width: 4px; height: 15px;
+          background: rgba(74,222,128,.52);
           animation: lookon-rail-breathe-bar 1.2s ease-in-out infinite;
           animation-delay: .14s;
         }
+        :host(:not(.is-dark)) .rail.is-mark-bar .rail-dot.is-near2 i {
+          background: rgba(22,163,74,.48);
+        }
         .rail.is-mark-bar .rail-dot.is-near i {
           width: 4px; height: 18px;
+          background: rgba(74,222,128,.72);
           animation: lookon-rail-breathe-bar 1.2s ease-in-out infinite;
+        }
+        :host(:not(.is-dark)) .rail.is-mark-bar .rail-dot.is-near i {
+          background: rgba(22,163,74,.68);
         }
         .rail.is-mark-bar .rail-dot:hover i,
         .rail.is-mark-bar .rail-dot.is-peek i {
           width: 4px; height: 20px; animation: none;
+          background: #4ade80;
+        }
+        :host(:not(.is-dark)) .rail.is-mark-bar .rail-dot:hover i,
+        :host(:not(.is-dark)) .rail.is-mark-bar .rail-dot.is-peek i {
+          background: #16a34a;
         }
         .rail.is-mark-bar .rail-dot.is-on i {
           width: 4px; height: 26px; animation: none;
-          background: #22c55e;
+          background: #16a34a;
         }
         :host(:not(.is-dark)) .rail.is-mark-bar .rail-dot.is-on i {
-          background: #16a34a;
+          background: #14532d;
+        }
+        .rail.is-mark-bar .rail-dot.is-on:hover i,
+        .rail.is-mark-bar .rail-dot.is-on.is-peek i {
+          background: #15803d;
+        }
+        :host(:not(.is-dark)) .rail.is-mark-bar .rail-dot.is-on:hover i,
+        :host(:not(.is-dark)) .rail.is-mark-bar .rail-dot.is-on.is-peek i {
+          background: #14532d;
         }
         .rail-dot.is-jumping i {
           animation: lookon-rail-pulse .5s cubic-bezier(.32,.72,0,1);
@@ -1610,10 +1855,10 @@
           background: #e8f3eb; border-color: #2f6b45; color: #1c3224;
         }
         .tip-tpl {
-          position: absolute; left: 12px; bottom: 58px; z-index: 6;
-          width: min(260px, 40vw); max-height: 220px; overflow: auto;
+          position: absolute; left: 12px; top: 48px; z-index: 32;
+          width: min(260px, 42%); max-height: min(260px, 46%); overflow: auto;
           background: #fff; border: 1px solid #d7e4da; border-radius: 10px;
-          box-shadow: 0 10px 24px rgba(28,50,36,.16); padding: 6px;
+          box-shadow: 0 12px 28px rgba(28,50,36,.18); padding: 6px;
         }
         .tip-tpl[hidden] { display: none !important; }
         .tip-tpl button {
@@ -1855,6 +2100,9 @@
           display: flex; align-items: center; justify-content: space-between;
           gap: 10px; width: 100%; flex-wrap: wrap;
         }
+        ${(globalThis.LookonVideoRailTipUx && typeof globalThis.LookonVideoRailTipUx.extraCss === 'function'
+          ? globalThis.LookonVideoRailTipUx.extraCss()
+          : '')}
         .tip-select-row, .tip-primary-row { width: auto; flex: none; }
         .tip-export-row {
           display: flex; justify-content: flex-start; gap: 6px; padding-top: 2px;
@@ -1992,9 +2240,15 @@
       hideTipTimer = 0;
       tipPinned = false;
       tplMenuOpen = false;
+      if (followPausedByHover) {
+        followPausedByHover = false;
+        followPaused = followPausedByUser;
+      }
       if (tipEl) {
         tipEl.classList.remove('is-on');
         tipEl.hidden = true;
+        tipEl.querySelector('.tip-ctx')?.remove();
+        tipEl.querySelector('.tip-note-pop')?.remove();
         const menu = tipEl.querySelector('.tip-tpl');
         if (menu) menu.hidden = true;
       }
@@ -2005,75 +2259,298 @@
     else go();
   }
 
+  /** Nearest painted rail node for a cue index (sparse chapter-planned rail). */
+  function nearestRailSegIndex(segIdx) {
+    if (!railEl) return -1;
+    const dots = railEl.querySelectorAll('.rail-dot');
+    if (!dots.length) return -1;
+    const want = Number(segIdx);
+    if (!Number.isFinite(want)) return Number(dots[0].dataset.i) || 0;
+    let best = -1;
+    let bestDist = Infinity;
+    dots.forEach((btn) => {
+      const i = Number(btn.dataset.i);
+      if (!Number.isFinite(i)) return;
+      const d = Math.abs(i - want);
+      if (d < bestDist) {
+        bestDist = d;
+        best = i;
+      }
+    });
+    return best;
+  }
+
   function setRailClasses() {
     if (!railEl) return;
+    const dots = Array.from(railEl.querySelectorAll('.rail-dot'));
+    if (!dots.length) return;
+    const hasExactActive = active >= 0 && dots.some((b) => Number(b.dataset.i) === active);
+    const onIdx =
+      active >= 0 ? (hasExactActive ? active : nearestRailSegIndex(active)) : -1;
     const centers = [];
-    if (active >= 0) centers.push(active);
-    if (focusIdx >= 0 && focusIdx !== active) centers.push(focusIdx);
-    railEl.querySelectorAll('.rail-dot').forEach((btn) => {
+    dots.forEach((btn, ri) => {
       const i = Number(btn.dataset.i);
-      const isCenter = i === active || i === focusIdx;
-      btn.classList.toggle('is-on', i === active);
-      btn.classList.toggle('is-peek', i === focusIdx && i !== active);
+      if (i === onIdx || i === focusIdx) centers.push(ri);
+    });
+    dots.forEach((btn, ri) => {
+      const i = Number(btn.dataset.i);
+      const isCenter = i === onIdx || i === focusIdx;
+      btn.classList.toggle('is-on', i === onIdx);
+      btn.classList.toggle('is-peek', i === focusIdx && i !== onIdx);
       btn.classList.toggle('is-sel', selected.has(i));
       let dist = 99;
-      for (const c of centers) dist = Math.min(dist, Math.abs(i - c));
+      for (const c of centers) dist = Math.min(dist, Math.abs(ri - c));
       btn.classList.toggle('is-near', !isCenter && dist === 1);
       btn.classList.toggle('is-near2', !isCenter && dist === 2);
     });
   }
 
-  function syncFollowBtn() {
-    const btn = tipEl?.querySelector('[data-act="follow"]');
-    if (!btn) return;
-    btn.textContent = followPaused ? L('resume') : L('pause');
-    btn.classList.toggle('is-on', followPaused);
-    btn.title = followPaused ? L('resumeTitle') : L('pauseTitle');
+  function setFollowPaused(paused, reason) {
+    const next = !!paused;
+    if (reason === 'user') {
+      followPausedByUser = next;
+      if (!next) followPausedByHover = false;
+    } else if (reason === 'hover') {
+      followPausedByHover = next;
+    }
+    followPaused = followPausedByUser || followPausedByHover;
+    syncFollowBtn();
   }
 
-  function ensureDetailActs(detail) {
-    if (detail.querySelector('.tip-detail-acts')) return;
-    const acts = document.createElement('div');
-    acts.className = 'tip-detail-acts';
-    const mk = (label, cls, fn) => {
+  function syncFollowBtn() {
+    const pauseBtn = tipEl?.querySelector('[data-act="follow-pause"]');
+    const playBtn = tipEl?.querySelector('[data-act="follow-play"]');
+    if (pauseBtn) {
+      pauseBtn.classList.toggle('is-on', followPaused);
+      pauseBtn.title = L('pauseTitle');
+      pauseBtn.disabled = followPaused && followPausedByUser;
+    }
+    if (playBtn) {
+      playBtn.classList.toggle('is-on', !followPaused);
+      playBtn.title = L('resumeTitle');
+      playBtn.disabled = !followPaused;
+    }
+    // Legacy single toggle (if any)
+    const btn = tipEl?.querySelector('[data-act="follow"]');
+    if (btn) {
+      const Ux = globalThis.LookonVideoRailTipUx;
+      const ico = Ux && typeof Ux.icon === 'function' ? Ux.icon(followPaused ? 'play' : 'pause') : '';
+      btn.innerHTML = `${ico}<span>${followPaused ? L('resume') : L('pause')}</span>`;
+      btn.classList.toggle('is-on', followPaused);
+      btn.title = followPaused ? L('resumeTitle') : L('pauseTitle');
+    }
+  }
+
+  function resumeFollowFromHoverOrButton() {
+    setFollowPaused(false, followPausedByUser ? 'user' : 'hover');
+    if (!followPaused) {
+      focusIdx = active >= 0 ? active : focusIdx;
+      paintCatalogFocus({ skipScroll: false });
+      const on = railEl?.querySelector(`[data-i="${active}"]`);
+      try {
+        on?.scrollIntoView({ block: 'nearest' });
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  function tipUx() {
+    return globalThis.LookonVideoRailTipUx || null;
+  }
+
+  /** Keep tip clear of the Chrome side panel / viewport edges after ask opens. */
+  function nudgeTipForPanel() {
+    const Ux = tipUx();
+    const run = () => {
+      if (!tipEl || !tipIsOpen()) return;
+      if (Ux && typeof Ux.ensureFloatingInViewport === 'function') {
+        Ux.ensureFloatingInViewport(tipEl, 10);
+      }
+    };
+    run();
+    requestAnimationFrame(() => {
+      run();
+      setTimeout(run, 120);
+      setTimeout(run, 360);
+    });
+  }
+
+  function hideCtxMenu() {
+    tipEl?.querySelector('.tip-ctx')?.remove();
+  }
+
+  function dismissTransientMenus(exceptDetails = null) {
+    tipEl?.querySelectorAll('details.tip-menu').forEach((d) => {
+      if (d !== exceptDetails) d.open = false;
+    });
+    hideCtxMenu();
+    const tpl = tipEl?.querySelector('.tip-tpl');
+    if (tpl && !tpl.hidden) {
+      tpl.hidden = true;
+      tplMenuOpen = false;
+    }
+  }
+
+  function tipHasOpenMenu() {
+    if (!tipEl) return false;
+    if (tipEl.querySelector('details.tip-menu[open]')) return true;
+    if (tipEl.querySelector('.tip-ctx')) return true;
+    const tpl = tipEl.querySelector('.tip-tpl');
+    return !!(tpl && !tpl.hidden);
+  }
+
+  function showCtxMenu(clientX, clientY, opts = {}) {
+    if (!tipEl) return;
+    dismissTransientMenus();
+    tipPinned = true;
+    if (!selected.size && focusIdx >= 0) selected.add(focusIdx);
+    const menu = document.createElement('div');
+    menu.className = 'tip-ctx';
+    const Ux = tipUx();
+    const ac = new AbortController();
+    const mk = (key, iconName, fn) => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.textContent = label;
-      if (cls) b.className = cls;
+      b.innerHTML =
+        (Ux && typeof Ux.labelWithIcon === 'function'
+          ? Ux.labelWithIcon(iconName, L(key))
+          : L(key));
       b.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        hideCtxMenu();
+        ac.abort();
         tipPinned = true;
         fn();
       });
       return b;
     };
-    acts.append(
-      mk(L('copy'), '', () => copyPlain()),
-      mk(L('ask'), 'primary', async () => {
-        if (!selected.size && focusIdx >= 0) selected.add(focusIdx);
+    const sep = () => {
+      const d = document.createElement('div');
+      d.className = 'tip-ctx-sep';
+      return d;
+    };
+    menu.append(
+      mk('copy', 'copy', () => copyPlain()),
+      mk('ask', 'ask', async () => {
         const out = await askWithSelection('', true, true);
         flashToast(out.panelOpened === false ? L('openPanel') : L('quotedPanel'));
+        if (out.panelOpened !== false) nudgeTipForPanel();
       }),
-      mk(L('bookmark'), '', async () => {
-        if (!selected.size && focusIdx >= 0) selected.add(focusIdx);
-        const out = await askWithSelection('', true, false);
-        flashToast(out.panelOpened === false ? L('openPanelSave') : L('sentToPanel'));
+      mk('bookmark', 'bookmark', async () => {
+        await collectFocusOrSelectedToDesk({ saveFavorite: true });
       }),
-      mk(L('delete'), '', () => deleteSelectedOrFocus()),
-      mk(L('template'), '', () => openTplMenu()),
+      mk('delete', 'delete', () => deleteSelectedOrFocus()),
+      sep(),
+      mk('template', 'template', () =>
+        openTplMenu({ x: clientX, y: clientY }),
+      ),
     );
-    detail.append(acts);
+    tipEl.append(menu);
+    const rect = tipEl.getBoundingClientRect();
+    let left = clientX - rect.left;
+    let top = clientY - rect.top;
+    menu.style.left = '0px';
+    menu.style.top = '0px';
+    const mr = menu.getBoundingClientRect();
+    left = Math.max(8, Math.min(left, rect.width - mr.width - 8));
+    top = Math.max(8, Math.min(top, rect.height - mr.height - 8));
+    menu.style.left = `${Math.round(left)}px`;
+    menu.style.top = `${Math.round(top)}px`;
+    const closer = (e) => {
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      if (path.includes(menu) || menu.contains(/** @type {Node} */ (e.target))) return;
+      hideCtxMenu();
+      ac.abort();
+    };
+    setTimeout(() => {
+      document.addEventListener('pointerdown', closer, { capture: true, signal: ac.signal });
+    }, 0);
+    void opts;
+  }
+
+  function deskIdFor(index, from) {
+    return `d_${index}_${Math.round(Number(from) || 0)}`;
+  }
+
+  function pushDeskItem({ index, from, text, note }) {
+    const id = deskIdFor(index, from);
+    deskItems = deskItems.filter((x) => x.id !== id);
+    deskItems.unshift({
+      id,
+      index: Number(index) || 0,
+      from: Number(from) || 0,
+      text: String(text || '').trim(),
+      note: String(note || '').trim(),
+    });
+    deskItems = deskItems.slice(0, 40);
+  }
+
+  async function collectFocusOrSelectedToDesk({ saveFavorite = false, note = '' } = {}) {
+    const idxs = selected.size
+      ? sortedSelectedIdx()
+      : focusIdx >= 0
+        ? [focusIdx]
+        : active >= 0
+          ? [active]
+          : [];
+    if (!idxs.length) {
+      flashToast(L('pickOrFocus'));
+      return false;
+    }
+    let saved = 0;
+    for (const i of idxs) {
+      const seg = segments[i];
+      if (!seg) continue;
+      const text = segmentLineText(seg);
+      pushDeskItem({ index: i, from: seg.from, text, note });
+      selected.add(i);
+      if (saveFavorite) {
+        const ok = await saveTimestampNote(note || text, {
+          index: i,
+          from: seg.from,
+          text,
+          quiet: true,
+        });
+        if (ok) saved += 1;
+      }
+    }
+    paintCatalogFocus({ skipScroll: true });
+    if (saveFavorite) {
+      flashToast(saved ? L('stampSaved') : L('noteSaveFail'));
+    }
+    return true;
   }
 
   function paintDetail() {
     if (!tipEl) return;
     const detail = tipEl.querySelector('.tip-detail');
     if (!detail) return;
-    // Auto-follow: preview tracks playback (active). Paused: track hover/focus.
-    const showIdx = !followPaused && active >= 0 ? active : focusIdx >= 0 ? focusIdx : active;
-    const s = segments[showIdx] || null;
-    const batch = selected.size ? selectedTimedText().split('\n') : [];
+    detail.querySelector('.tip-detail-acts')?.remove();
+
+    // Live sticky follows playback (active); focusIdx is only for hover/peek.
+    const playIdx = active >= 0 ? active : focusIdx;
+    const showIdx = playIdx;
+    const live = segments[showIdx] || null;
+    const selectedLines = selected.size
+      ? sortedSelectedIdx()
+          .map((i) => {
+            const s = segments[i];
+            if (!s) return null;
+            return {
+              id: deskIdFor(i, s.from),
+              index: i,
+              from: s.from,
+              text: segmentLineText(s),
+              note: '',
+            };
+          })
+          .filter(Boolean)
+      : [];
+    // Keep the desk roster stable so users can re-select / multi-select inside it.
+    // Prefer collected deskItems; fall back to current selection as a staging list.
+    const materials = deskItems.length ? deskItems.slice() : selectedLines;
 
     let lab = detail.querySelector('.tip-detail-lab');
     if (!lab) {
@@ -2081,84 +2558,153 @@
       lab.className = 'tip-detail-lab';
       detail.prepend(lab);
     }
-    lab.textContent = selected.size
-      ? L('selectedCount', { n: selected.size })
-      : followPaused
-        ? L('currentCue')
-        : L('nowPlaying');
+    lab.textContent = materials.length
+      ? L('deskTitle') + (selected.size ? ` · ${L('selectedCount', { n: selected.size })}` : '')
+      : L('deskTitle');
 
-    let t = detail.querySelector('.tip-detail-t');
-    let q = detail.querySelector('.tip-detail-q');
-    if (!t) {
-      t = document.createElement('p');
-      t.className = 'tip-detail-t';
-      lab.after(t);
+    // Clear legacy single-cue nodes
+    detail.querySelector('.tip-detail-t')?.remove();
+    detail.querySelector('.tip-detail-q')?.remove();
+    detail.querySelector('.tip-detail-zh')?.remove();
+    detail.querySelector('.tip-detail-batch')?.remove();
+
+    let list = detail.querySelector('.tip-desk-list');
+    if (!list) {
+      list = document.createElement('ul');
+      list.className = 'tip-desk-list';
+      lab.after(list);
     }
-    if (!q) {
-      q = document.createElement('p');
-      q.className = 'tip-detail-q';
-      t.after(q);
-    }
-    detail.classList.toggle('is-bi', langMode === 'bi' && !!s);
-    let zhEl = detail.querySelector('.tip-detail-zh');
-    if (s) {
-      t.hidden = false;
-      t.textContent = ts(s.from);
-      q.style.color = '';
-      if (langMode === 'bi') {
-        q.textContent = String(s.content || '');
-        const zh = String(s.contentZh || '').trim();
-        if (zh && zh !== String(s.content || '').trim()) {
-          if (!zhEl) {
-            zhEl = document.createElement('p');
-            zhEl.className = 'tip-detail-zh';
-            q.after(zhEl);
-          }
-          zhEl.hidden = false;
-          zhEl.textContent = zh;
-        } else if (zhEl) {
-          zhEl.remove();
-          zhEl = null;
+    list.replaceChildren();
+
+    const removeFromDesk = (index, id) => {
+      tipPinned = true;
+      selected.delete(index);
+      if (id) deskItems = deskItems.filter((x) => x.id !== id);
+      else deskItems = deskItems.filter((x) => x.index !== index);
+      paintCatalogFocus({ skipScroll: true });
+    };
+
+    const bindDeskItem = (item, index, meta = {}) => {
+      item.addEventListener('click', (e) => {
+        if (e.target && /** @type {Element} */ (e.target).closest?.('.tip-desk-item-del')) return;
+        e.preventDefault();
+        tipPinned = true;
+        focusIdx = index;
+        if (e.shiftKey && lastAnchorIdx >= 0) {
+          selectRange(lastAnchorIdx, index);
+        } else {
+          // Plain click toggles — single or multi without requiring Ctrl/⌘.
+          toggleSelect(index);
+          lastAnchorIdx = index;
         }
-      } else {
-        if (zhEl) zhEl.remove();
-        q.textContent = segmentLineText(s);
+        const row = tipEl?.querySelector(`.tip-row[data-i="${index}"]`);
+        row?.classList.add('is-desk-hit');
+        setTimeout(() => row?.classList.remove('is-desk-hit'), 900);
+        try {
+          row?.scrollIntoView({ block: 'nearest' });
+        } catch {
+          /* ignore */
+        }
+      });
+      item.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        tipPinned = true;
+        focusIdx = index;
+        if (!selected.has(index)) selected.add(index);
+        lastAnchorIdx = index;
+        showCtxMenu(e.clientX, e.clientY, { fromDesk: true });
+        paintCatalogFocus({ skipScroll: true });
+      });
+      if (!meta.live) {
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'tip-desk-item-del';
+        del.title = L('deskRemove') || L('deselectCue') || L('clearSel');
+        del.setAttribute('aria-label', L('deskRemove') || L('deselectCue') || L('clearSel'));
+        del.textContent = '×';
+        ['pointerdown', 'mousedown', 'dblclick'].forEach((ev) => {
+          del.addEventListener(ev, (e) => e.stopPropagation());
+        });
+        del.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          removeFromDesk(index, meta.id || '');
+        });
+        item.append(del);
+      }
+    };
+
+    // Always show the live playback cue so the desk scrolls with the video.
+    if (live) {
+      const liveItem = document.createElement('li');
+      liveItem.className =
+        'tip-desk-item is-live' + (selected.has(showIdx) ? ' is-sel' : '');
+      liveItem.dataset.index = String(showIdx);
+      liveItem.innerHTML = `<span class="tip-desk-item-t">${ts(live.from)} · ${L('deskLive')}</span><p class="tip-desk-item-q"></p>`;
+      liveItem.querySelector('.tip-desk-item-q').textContent = segmentLineText(live);
+      bindDeskItem(liveItem, showIdx, { live: true });
+      list.append(liveItem);
+    }
+
+    if (!materials.length) {
+      if (!live) {
+        const empty = document.createElement('p');
+        empty.className = 'tip-desk-empty';
+        empty.textContent = L('deskEmpty');
+        list.append(empty);
       }
     } else {
-      t.hidden = true;
-      q.style.color = '#6f8576';
-      q.textContent = L('peekHint');
-      if (zhEl) zhEl.remove();
-    }
-
-    let b = detail.querySelector('.tip-detail-batch');
-    const afterEl = detail.querySelector('.tip-detail-zh') || q;
-    if (batch.length) {
-      if (!b) {
-        b = document.createElement('pre');
-        b.className = 'tip-detail-batch';
-        afterEl.after(b);
+      for (const m of materials.slice(0, 40)) {
+        // Live sticky already represents the current cue — skip duplicate card.
+        if (live && m.index === showIdx) continue;
+        const item = document.createElement('li');
+        item.className = 'tip-desk-item' + (selected.has(m.index) ? ' is-sel' : '');
+        item.dataset.index = String(m.index);
+        const tEl = document.createElement('span');
+        tEl.className = 'tip-desk-item-t';
+        tEl.textContent = ts(m.from);
+        const qEl = document.createElement('p');
+        qEl.className = 'tip-desk-item-q';
+        qEl.textContent = m.text;
+        item.append(tEl, qEl);
+        if (m.note) {
+          const nEl = document.createElement('p');
+          nEl.className = 'tip-desk-item-note';
+          nEl.textContent = m.note;
+          item.append(nEl);
+        }
+        bindDeskItem(item, m.index, { id: m.id || deskIdFor(m.index, m.from) });
+        list.append(item);
       }
-      b.hidden = false;
-      b.textContent = batch.slice(0, 40).join('\n') + (batch.length > 40 ? '\n…' : '');
-    } else if (b) {
-      b.hidden = true;
-      b.textContent = '';
     }
 
-    ensureDetailActs(detail);
+    detail.classList.toggle('is-bi', false);
+    detail.title = L('ctxHint');
+    if (!detail.dataset.ctxBound) {
+      detail.dataset.ctxBound = '1';
+      detail.addEventListener('contextmenu', (e) => {
+        if (e.target && /** @type {Element} */ (e.target).closest?.('.tip-desk-item')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        showCtxMenu(e.clientX, e.clientY);
+      });
+    }
   }
 
-  async function openTplMenu() {
+  async function openTplMenu(anchor = null) {
     if (!tipEl) return;
     tipPinned = true;
+    tipEl.querySelectorAll('details.tip-menu').forEach((d) => {
+      d.open = false;
+    });
     let menu = tipEl.querySelector('.tip-tpl');
     if (!menu) {
       menu = document.createElement('div');
       menu.className = 'tip-tpl';
       tipEl.appendChild(menu);
     }
-    if (tplMenuOpen) {
+    if (tplMenuOpen && menu.isConnected && !menu.hidden) {
       menu.hidden = true;
       tplMenuOpen = false;
       return;
@@ -2166,56 +2712,115 @@
     menu.hidden = false;
     menu.textContent = L('loadTpls');
     tplMenuOpen = true;
+    const placeMenu = () => {
+      const rect = tipEl.getBoundingClientRect();
+      const mr = menu.getBoundingClientRect();
+      let left = 12;
+      let top = Math.max(8, rect.height - mr.height - 58);
+      if (anchor && Number.isFinite(anchor.x) && Number.isFinite(anchor.y)) {
+        left = anchor.x - rect.left;
+        top = anchor.y - rect.top;
+      }
+      left = Math.max(8, Math.min(left, rect.width - mr.width - 8));
+      top = Math.max(8, Math.min(top, rect.height - mr.height - 8));
+      menu.style.left = `${Math.round(left)}px`;
+      menu.style.top = `${Math.round(top)}px`;
+      menu.style.bottom = 'auto';
+      menu.style.right = 'auto';
+    };
+    placeMenu();
     const res = await runtimeSend({
       type: 'page_fab_action',
       payload: { action: 'list_prompts' },
     });
+    if (!tplMenuOpen || !menu.isConnected) return;
     menu.replaceChildren();
     const prompts = Array.isArray(res?.prompts) ? res.prompts : [];
+    const appendManage = () => {
+      const sep = document.createElement('div');
+      sep.className = 'tip-tpl-sep';
+      menu.append(sep);
+      const manage = document.createElement('button');
+      manage.type = 'button';
+      manage.className = 'is-manage';
+      manage.textContent = L('tplManage');
+      manage.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        menu.hidden = true;
+        tplMenuOpen = false;
+        const out = await runtimeSend({
+          type: 'page_fab_action',
+          payload: { action: 'tpl_manage' },
+        });
+        flashToast(
+          out?.ok === false || out?.panel?.ok === false
+            ? L('openPanel')
+            : L('tplManageOpened'),
+        );
+      });
+      menu.append(manage);
+    };
     if (!prompts.length) {
       const empty = document.createElement('button');
       empty.type = 'button';
       empty.textContent = L('noTpls');
       empty.disabled = true;
       menu.append(empty);
-      return;
-    }
-    prompts.slice(0, 24).forEach((p) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = String(p.label || p.id || L('tplFallback'));
-      b.addEventListener('click', async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!selected.size && focusIdx >= 0) selected.add(focusIdx);
-        const selection = quoteSelectionText(true);
-        if (!selection) {
-          flashToast(L('selectFirst'));
-          return;
-        }
-        const out = await runtimeSend({
-          type: 'selection_ask',
-          payload: {
-            selection,
-            prompt: String(p.prompt || '').trim(),
-            label: String(p.label || L('tplAsk')),
-            draft: false,
-          },
+      appendManage();
+      placeMenu();
+    } else {
+      prompts.slice(0, 24).forEach((p) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = String(p.label || p.id || L('tplFallback'));
+        b.addEventListener('click', async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!selected.size && focusIdx >= 0) selected.add(focusIdx);
+          const selection = quoteSelectionText(true);
+          if (!selection) {
+            flashToast(L('selectFirst'));
+            return;
+          }
+          const out = await runtimeSend({
+            type: 'selection_ask',
+            payload: {
+              selection,
+              prompt: String(p.prompt || '').trim(),
+              label: String(p.label || L('tplAsk')),
+              draft: false,
+            },
+          });
+          menu.hidden = true;
+          tplMenuOpen = false;
+          flashToast(out.panelOpened === false ? L('openPanel') : L('tplApplied'));
+          if (out.panelOpened !== false) nudgeTipForPanel();
         });
-        menu.hidden = true;
-        tplMenuOpen = false;
-        flashToast(out.panelOpened === false ? L('openPanel') : L('tplApplied'));
+        menu.append(b);
       });
-      menu.append(b);
-    });
+      appendManage();
+      placeMenu();
+    }
+    const ac = new AbortController();
+    const closer = (e) => {
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      if (path.includes(menu) || menu.contains(/** @type {Node} */ (e.target))) return;
+      menu.hidden = true;
+      tplMenuOpen = false;
+      ac.abort();
+    };
+    setTimeout(() => {
+      tipEl.addEventListener('pointerdown', closer, { capture: true, signal: ac.signal });
+      document.addEventListener('pointerdown', closer, { capture: true, signal: ac.signal });
+    }, 0);
   }
 
   function pauseFollowFromUserScroll() {
-    if (followPaused) return;
-    followPaused = true;
-    syncFollowBtn();
+    if (followPausedByUser) return;
+    setFollowPaused(true, 'user');
     paintCatalogFocus({ skipScroll: true });
-    flashToast('已暂停跟随（可继续滚动浏览）');
+    flashToast(L('followOff'));
   }
 
   function bindCatalogScrollGuard(catalog) {
@@ -2293,21 +2898,37 @@
   }
 
   function selectVisibleInCatalog() {
+    const Ux = tipUx();
     const catalog = tipEl?.querySelector('.tip-catalog');
-    if (!catalog) return 0;
-    const box = catalog.getBoundingClientRect();
-    let n = 0;
-    catalog.querySelectorAll('.tip-row').forEach((row) => {
-      const r = row.getBoundingClientRect();
-      const visible = r.bottom > box.top + 4 && r.top < box.bottom - 4;
-      if (!visible) return;
-      const i = Number(row.dataset.i);
-      if (!Number.isFinite(i)) return;
-      selected.add(i);
-      n += 1;
-    });
+    let idxs =
+      Ux && typeof Ux.selectVisibleInScroll === 'function'
+        ? Ux.selectVisibleInScroll(catalog, '.tip-row[data-i]')
+        : [];
+    // Fallback: first on-screen-ish window from the current focus (not ±radius).
+    if (!idxs.length) {
+      const start = (() => {
+        if (!catalog) return focusIdx >= 0 ? focusIdx : active >= 0 ? active : 0;
+        const crect = catalog.getBoundingClientRect();
+        const rows = catalog.querySelectorAll('.tip-row[data-i]');
+        for (const row of rows) {
+          const r = row.getBoundingClientRect();
+          if (r.bottom <= crect.top + 1) continue;
+          const i = Number(row.dataset.i);
+          if (Number.isFinite(i) && i >= 0) return i;
+        }
+        return focusIdx >= 0 ? focusIdx : active >= 0 ? active : 0;
+      })();
+      const fill = Math.max(6, Math.min(28, idxs.length || 14));
+      idxs = [];
+      for (let i = start; i < segments.length && idxs.length < fill; i += 1) idxs.push(i);
+    }
+    for (const i of idxs) selected.add(i);
+    if (idxs.length) {
+      focusIdx = idxs[0];
+      lastAnchorIdx = idxs[0];
+    }
     paintCatalogFocus({ skipScroll: true });
-    return n;
+    return idxs.length;
   }
 
   function positionTipNearPointer() {
@@ -2338,7 +2959,7 @@
 
   function buildTipShell(force) {
     if (!tipEl) return;
-    const key = `${segments.length}:${lastUrl}:${langMode}:${L('exportSubs')}`;
+    const key = `${segments.length}:${lastUrl}:${langMode}:${L('exportSubs')}:${resolveChapters().length}`;
     if (!force && tipBuiltFor === key && tipEl.querySelector('.tip-catalog')) {
       paintCatalogFocus({ skipScroll: true });
       return;
@@ -2378,19 +2999,27 @@
       });
     };
 
-    const mkMenuItem = (label, cls, act, fn) => {
+    const mkMenuItem = (label, cls, act, fn, iconName) => {
       const b = mkTool(label, cls || '', act || '', (btn) => {
         fn(btn);
         closeMenus();
       });
+      const UxItem = tipUx();
+      if (UxItem && typeof UxItem.labelWithIcon === 'function' && iconName) {
+        b.innerHTML = UxItem.labelWithIcon(iconName, label);
+      }
       return b;
     };
 
-    const mkMenu = (title) => {
+    const mkMenu = (title, iconName) => {
       const wrap = document.createElement('details');
       wrap.className = 'tip-menu';
       const sum = document.createElement('summary');
-      sum.textContent = title;
+      const UxMenu = tipUx();
+      sum.innerHTML =
+        UxMenu && typeof UxMenu.labelWithIcon === 'function'
+          ? UxMenu.labelWithIcon(iconName || '', title)
+          : title;
       const panel = document.createElement('div');
       panel.className = 'tip-menu-panel';
       wrap.append(sum, panel);
@@ -2407,6 +3036,26 @@
     const menubar = document.createElement('div');
     menubar.className = 'tip-menubar';
     menubar.addEventListener('click', (e) => e.stopPropagation());
+    if (!tipEl.dataset.menuDismissBound) {
+      tipEl.dataset.menuDismissBound = '1';
+      tipEl.addEventListener(
+        'pointerdown',
+        (e) => {
+          const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+          const inMenu = path.some(
+            (n) =>
+              n instanceof Element &&
+              (n.matches?.('details.tip-menu') ||
+                n.classList?.contains('tip-ctx') ||
+                n.classList?.contains('tip-tpl') ||
+                n.classList?.contains('tip-note-pop')),
+          );
+          if (inMenu) return;
+          dismissTransientMenus();
+        },
+        true,
+      );
+    }
     menubar.addEventListener('pointerover', (e) => {
       const sum = e.target && /** @type {Element} */ (e.target).closest?.('summary');
       if (!sum || !menubar.contains(sum)) return;
@@ -2421,7 +3070,7 @@
       }
     });
 
-    const viewMenu = mkMenu(L('menuView') || '查看');
+    const viewMenu = mkMenu(L('menuView') || '查看', 'view');
     ['orig', 'zh', 'bi'].forEach((mode) => {
       const tr = globalThis.LookonVideoRailTranslate;
       const lab =
@@ -2437,6 +3086,22 @@
       });
       viewMenu.panel.append(item);
     });
+    viewMenu.panel.append(
+      mkMenuItem(L('translateStart') || '开始翻译', '', 'start-translate', () => {
+        setLangMode(langMode, { force: true }).catch(() => {});
+      }),
+    );
+    viewMenu.panel.append(
+      mkMenuItem(
+        L('translateAuto') || '自动翻译',
+        autoTranslateOn ? 'is-checked' : '',
+        'auto-translate',
+        () => {
+          setAutoTranslate(!autoTranslateOn).catch(() => {});
+        },
+      ),
+    );
+    syncAutoTranslateControls();
     const viewSep = document.createElement('div');
     viewSep.className = 'tip-menu-sep';
     viewMenu.panel.append(viewSep);
@@ -2473,50 +3138,22 @@
         }),
       );
     }
-    const viewSep2 = document.createElement('div');
-    viewSep2.className = 'tip-menu-sep';
-    viewMenu.panel.append(viewSep2);
-    viewMenu.panel.append(
-      mkMenuItem(
-        followPaused ? L('resume') : L('pause'),
-        followPaused ? 'is-on' : '',
-        'follow',
-        () => {
-          followPaused = !followPaused;
-          syncFollowBtn();
-          if (!followPaused) {
-            focusIdx = active >= 0 ? active : focusIdx;
-            paintCatalogFocus({ skipScroll: false });
-            const on = railEl?.querySelector(`[data-i="${active}"]`);
-            try {
-              on?.scrollIntoView({ block: 'nearest' });
-            } catch {
-              /* ignore */
-            }
-            flashToast(L('followOn'));
-          } else {
-            flashToast(L('followOff'));
-          }
-        },
-      ),
-    );
-
-    const selectMenu = mkMenu(L('menuSelect') || '选择');
+    const selectMenu = mkMenu(L('menuSelect') || '选择', 'select');
     selectMenu.panel.append(
       mkMenuItem(L('selectAll'), '', '', () => {
         selectAllInCatalog();
-      }),
-      mkMenuItem(L('selectVisible'), '', '', () => {
+      }, 'all'),
+      mkMenuItem(L('selectNearby') || L('selectVisible'), '', '', () => {
         const n = selectVisibleInCatalog();
         flashToast(n ? L('visiblePicked', { n }) : L('visibleNone'));
-      }),
+      }, 'nearby'),
       mkMenuItem(L('clearSel'), '', '', () => {
         selected = new Set();
         paintCatalogFocus({ skipScroll: true });
-      }),
+      }, 'clear'),
     );
 
-    const toolsMenu = mkMenu(L('menuTools') || '工具');
+    const toolsMenu = mkMenu(L('menuTools') || '工具', 'tools');
     toolsMenu.panel.append(
       mkMenuItem(L('seekPlay'), '', '', () => {
         const s = segments[focusIdx];
@@ -2524,13 +3161,10 @@
         active = focusIdx;
         seekLocal(s.from, { index: focusIdx });
         setRailClasses();
-      }),
-      mkMenuItem(L('timestamp'), '', '', async () => {
-        const text = window.prompt(L('notePrompt'));
-        if (text == null) return;
-        const ok = await saveTimestampNote(text);
-        if (!ok) flashToast(L('noteSaveFail'));
-      }),
+      }, 'seek'),
+      mkMenuItem(L('timestamp'), '', '', () => {
+        openStampDialog();
+      }, 'stamp'),
     );
     const toolsSep = document.createElement('div');
     toolsSep.className = 'tip-menu-sep';
@@ -2538,27 +3172,39 @@
     toolsMenu.panel.append(
       mkMenuItem(L('exportSubs'), '', 'export', () => {
         openExportPop();
-      }),
+      }, 'export'),
       mkMenuItem(L('clipPortal') || '推送到过目', '', '', () => {
         pushNotesToPortal().catch(() => flashToast(L('clipPortalFail') || '推送失败'));
-      }),
+      }, 'bookmark'),
     );
 
     menubar.append(viewMenu.wrap, selectMenu.wrap, toolsMenu.wrap);
 
-    const askBtn = mkTool(L('askSelected'), 'primary', '', async () => {
-      if (!selected.size && focusIdx >= 0) selected.add(focusIdx);
-      if (!selected.size) {
-        flashToast(L('pickFirst'));
-        return;
-      }
-      const out = await askWithSelection('', true, true);
-      flashToast(out.panelOpened === false ? L('openPanel') : L('quotedPanel'));
+    const followBtns = document.createElement('div');
+    followBtns.className = 'tip-follow-btns';
+    const UxFollow = tipUx();
+    const pauseFollowBtn = mkTool(L('pause'), '', 'follow-pause', () => {
+      setFollowPaused(true, 'user');
+      paintCatalogFocus({ skipScroll: true });
+      flashToast(L('followOff'));
     });
+    const playFollowBtn = mkTool(L('resume'), '', 'follow-play', () => {
+      followPausedByUser = false;
+      followPausedByHover = false;
+      followPaused = false;
+      syncFollowBtn();
+      resumeFollowFromHoverOrButton();
+      flashToast(L('followOn'));
+    });
+    if (UxFollow && typeof UxFollow.labelWithIcon === 'function') {
+      pauseFollowBtn.innerHTML = UxFollow.labelWithIcon('pause', L('pause'));
+      playFollowBtn.innerHTML = UxFollow.labelWithIcon('play', L('resume'));
+    }
+    followBtns.append(pauseFollowBtn, playFollowBtn);
 
     const barRow = document.createElement('div');
     barRow.className = 'tip-bar-row tip-tools';
-    barRow.append(menubar, askBtn);
+    barRow.append(menubar, followBtns);
 
     const headTop = document.createElement('div');
     headTop.className = 'tip-head-top';
@@ -2568,42 +3214,65 @@
     const searchRow = document.createElement('div');
     searchRow.className = 'tip-search-row';
     const searchInput = document.createElement('input');
-    searchInput.type = 'search';
+    searchInput.type = 'text';
     searchInput.placeholder = L('searchPh');
     searchInput.autocomplete = 'off';
+    searchInput.spellcheck = false;
     if (searchQuery) searchInput.value = searchQuery;
+    const searchClear = document.createElement('button');
+    searchClear.type = 'button';
+    searchClear.className = 'tip-search-clear';
+    searchClear.title = L('searchClear');
+    searchClear.setAttribute('aria-label', L('searchClear'));
+    searchClear.textContent = '×';
+    const syncSearchClear = () => {
+      searchClear.hidden = !String(searchInput.value || '').trim();
+    };
+    syncSearchClear();
+    const searchGo = document.createElement('button');
+    searchGo.type = 'button';
+    searchGo.className = 'tip-search-go';
+    searchGo.textContent = L('searchGo');
+    searchGo.title = L('searchGo');
     const searchCount = document.createElement('span');
     searchCount.className = 'tip-search-count';
-    const prevBtn = document.createElement('button');
-    prevBtn.type = 'button';
-    prevBtn.textContent = '↑';
-    const nextBtn = document.createElement('button');
-    nextBtn.type = 'button';
-    nextBtn.textContent = '↓';
     searchInput.addEventListener('input', () => {
       tipPinned = true;
-      applySearchHits(searchInput.value);
+      syncSearchClear();
     });
     searchInput.addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.key === 'Enter') {
         e.preventDefault();
         tipPinned = true;
-        if (!searchMatches.length) applySearchHits(searchInput.value);
-        jumpSearch(e.shiftKey ? -1 : 1);
+        const draft = String(searchInput.value || '');
+        const same =
+          String(draft || '').trim() === searchQuery && searchMatches.length > 0;
+        if (!same) applySearchHits(draft);
+        else jumpSearch(e.shiftKey ? -1 : 1);
       }
     });
-    prevBtn.addEventListener('click', (e) => {
+    tipUx()?.guardEditableHistoryKeys?.(searchInput);
+    searchClear.addEventListener('click', (e) => {
       e.preventDefault();
+      e.stopPropagation();
       tipPinned = true;
-      jumpSearch(-1);
+      searchInput.value = '';
+      syncSearchClear();
+      applySearchHits('');
+      try {
+        searchInput.focus();
+      } catch {
+        /* ignore */
+      }
     });
-    nextBtn.addEventListener('click', (e) => {
+    searchGo.addEventListener('click', (e) => {
       e.preventDefault();
+      e.stopPropagation();
       tipPinned = true;
-      jumpSearch(1);
+      applySearchHits(searchInput.value);
     });
-    searchRow.append(searchInput, searchCount, prevBtn, nextBtn);
+    searchRow.append(searchInput, searchClear, searchGo, searchCount);
     const searchMeta = document.createElement('p');
     searchMeta.className = 'tip-search-meta';
     searchMeta.hidden = true;
@@ -2611,6 +3280,26 @@
     const catalog = document.createElement('div');
     catalog.className = 'tip-catalog';
     catalog.setAttribute('role', 'listbox');
+    catalog.addEventListener('pointerenter', () => {
+      if (followPausedByUser) return;
+      if (!followPaused) setFollowPaused(true, 'hover');
+      else followPausedByHover = true;
+      syncFollowBtn();
+      paintSearchSummary();
+    });
+    catalog.addEventListener('pointerleave', () => {
+      if (!followPausedByHover) return;
+      followPausedByHover = false;
+      if (followPausedByUser) {
+        followPaused = true;
+        syncFollowBtn();
+        return;
+      }
+      followPaused = false;
+      syncFollowBtn();
+      paintCatalogFocus({ skipScroll: false });
+      paintSearchSummary();
+    });
     /** @type {number[]} */
     let indices;
     if (searchQuery) {
@@ -2619,7 +3308,45 @@
       const n = Math.min(segments.length, MAX_LIST);
       indices = Array.from({ length: n }, (_, i) => i);
     }
-    for (const i of indices) {
+    const UxCat = tipUx();
+    const catalogEntries =
+      !searchQuery &&
+      UxCat &&
+      typeof UxCat.catalogEntriesWithChapters === 'function'
+        ? UxCat.catalogEntriesWithChapters(indices, segments, resolveChapters())
+        : indices.map((index) => ({ type: 'cue', index }));
+    for (const entry of catalogEntries) {
+      if (entry.type === 'chapter') {
+        const hd = document.createElement('button');
+        hd.type = 'button';
+        hd.className = 'tip-chapter';
+        hd.dataset.chapterFrom = String(entry.time);
+        hd.dataset.i = String(entry.index);
+        hd.setAttribute('aria-label', `${ts(entry.time)} ${entry.title}`);
+        const mark = document.createElement('span');
+        mark.className = 'tip-chapter-mark';
+        mark.textContent = L('chapterMark') || '章节';
+        const tEl = document.createElement('span');
+        tEl.className = 'tip-chapter-t';
+        tEl.textContent = ts(entry.time);
+        const qEl = document.createElement('p');
+        qEl.className = 'tip-chapter-q';
+        qEl.textContent = entry.title;
+        hd.append(mark, tEl, qEl);
+        hd.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          tipPinned = true;
+          focusIdx = entry.index;
+          active = entry.index;
+          lastAnchorIdx = entry.index;
+          paintCatalogFocus({ skipScroll: false });
+          seekLocal(entry.time, { index: entry.index });
+        });
+        catalog.append(hd);
+        continue;
+      }
+      const i = entry.index;
       const s = segments[i];
       if (!s) continue;
       const row = document.createElement('div');
@@ -2682,8 +3409,8 @@
       const del = document.createElement('button');
       del.type = 'button';
       del.className = 'tip-row-del';
-      del.title = L('deleteCue');
-      del.setAttribute('aria-label', L('deleteCue'));
+      del.title = L('deselectCue') || L('clearSel');
+      del.setAttribute('aria-label', L('deselectCue') || L('clearSel'));
       del.textContent = '×';
       ['pointerdown', 'mousedown', 'dblclick'].forEach((ev) => {
         del.addEventListener(ev, (e) => e.stopPropagation());
@@ -2692,10 +3419,25 @@
         e.preventDefault();
         e.stopPropagation();
         tipPinned = true;
-        deleteOneSegment(i);
+        // × on a selected row clears it from the selection (not hard-delete the cue).
+        selected.delete(i);
+        paintCatalogFocus({ skipScroll: true });
       });
 
       row.append(wrap, body, del);
+      row.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        tipPinned = true;
+        focusIdx = i;
+        if (!selected.has(i) && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+          // Right-click a fresh row: focus it for actions without wiping multi-select
+          // unless nothing was selected.
+          if (!selected.size) selected.add(i);
+        }
+        showCtxMenu(e.clientX, e.clientY);
+        paintCatalogFocus({ skipScroll: true });
+      });
       row.addEventListener('pointerenter', () => {
         focusIdx = i;
         // Don't rebuild/scroll while auto-following — mouse over scrolling list steals 跟读.
@@ -2775,6 +3517,7 @@
               ? '已送到侧栏'
               : '已引用到侧栏输入框',
         );
+        if (out.panelOpened !== false) nudgeTipForPanel();
       } finally {
         send.disabled = false;
         input.disabled = false;
@@ -2796,6 +3539,7 @@
         hideTip();
       }
     });
+    tipUx()?.guardEditableHistoryKeys?.(input);
     input.addEventListener('focus', () => {
       tipPinned = true;
     });
@@ -2823,7 +3567,63 @@
     tipEl.classList.add('is-on');
     if (scrimEl) scrimEl.hidden = false;
     positionTipNearPointer();
+    nudgeTipForPanel();
     setRailClasses();
+  }
+
+  function resolveChapters() {
+    const Ux = tipUx();
+    let ch = Array.isArray(chapters) ? chapters : [];
+    if (Ux && typeof Ux.normalizeChapters === 'function') ch = Ux.normalizeChapters(ch);
+    // UP 主「分段章节」以 API view_points 为准；页内 DOM / 简介作缺口补齐.
+    if (ch.length < 2 && Ux && typeof Ux.readBiliChaptersFromPage === 'function') {
+      const pageCh = Ux.readBiliChaptersFromPage();
+      if (Array.isArray(pageCh) && pageCh.length >= 2) ch = pageCh;
+    }
+    return ch;
+  }
+
+  /** When SW missed view_points, re-fetch from page origin (cookies) and repaint. */
+  async function enrichNativeChapters() {
+    if (resolveChapters().length >= 2) return false;
+    const Ux = tipUx();
+    if (!Ux || typeof Ux.fetchBiliViewPointsFromPage !== 'function') return false;
+    try {
+      const pageCh = await Ux.fetchBiliViewPointsFromPage();
+      const next =
+        Ux.normalizeChapters && typeof Ux.normalizeChapters === 'function'
+          ? Ux.normalizeChapters(pageCh)
+          : Array.isArray(pageCh)
+            ? pageCh
+            : [];
+      if (next.length < 2) return false;
+      chapters = next;
+      tipBuiltFor = '';
+      paintRail();
+      if (tipIsOpen()) buildTipShell(true);
+      else paintSearchSummary();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function planNodes() {
+    const Ux = tipUx();
+    if (Ux && typeof Ux.planRailNodes === 'function') {
+      return Ux.planRailNodes(segments, resolveChapters(), MAX_DOTS);
+    }
+    const n = Math.min(segments.length, MAX_DOTS);
+    const out = [];
+    for (let i = 0; i < n; i += 1) {
+      out.push({
+        index: i,
+        from: Number(segments[i]?.from) || 0,
+        isChapter: false,
+        title: '',
+      });
+    }
+    return out;
   }
 
   function paintRail() {
@@ -2841,16 +3641,29 @@
     railEl.replaceChildren();
     railEl.hidden = false;
     tipBuiltFor = '';
-    const n = Math.min(segments.length, MAX_DOTS);
+    const nodes = planNodes();
     const frag = document.createDocumentFragment();
-    for (let i = 0; i < n; i += 1) {
+    for (const node of nodes) {
+      const i = node.index;
       const s = segments[i];
+      if (!s) continue;
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'rail-dot' + (i === active ? ' is-on' : '');
+      btn.className =
+        'rail-dot' +
+        (i === active ? ' is-on' : '') +
+        (node.isChapter ? ' is-chapter' : '');
       btn.dataset.i = String(i);
       btn.dataset.from = String(s.from);
-      btn.setAttribute('aria-label', `${ts(s.from)} ${clip(s.content, 40)}`);
+      if (node.isChapter) {
+        btn.dataset.chapter = '1';
+        btn.dataset.chapterTitle = clip(node.title || '章', 18) || '章';
+      }
+      const label =
+        node.isChapter && node.title
+          ? `${ts(s.from)} · ${clip(node.title, 40)}`
+          : `${ts(s.from)} ${clip(s.content, 40)}`;
+      btn.setAttribute('aria-label', label);
       btn.innerHTML = '<i aria-hidden="true"></i>';
       let readyTimer = 0;
       btn.addEventListener('pointerenter', (e) => {
@@ -2896,6 +3709,7 @@
       frag.appendChild(btn);
     }
     railEl.appendChild(frag);
+    setRailClasses();
   }
 
   function indexForTime(t) {
@@ -2932,7 +3746,7 @@
       paintCatalogFocus({ skipScroll: false });
     }
     if (changed && railEl) {
-      const on = railEl.querySelector(`[data-i="${idx}"]`);
+      const on = railEl.querySelector(`[data-i="${nearestRailSegIndex(idx)}"]`);
       try {
         const railBox = railEl.getBoundingClientRect();
         const rowBox = on?.getBoundingClientRect();
@@ -3046,13 +3860,25 @@
   }
 
   async function fetchSegments({ force = false } = {}) {
-    if (!isVideoPage()) return [];
+    if (!isVideoPage()) return { segments: [], chapters: [] };
     const res = await runtimeSend({
       type: 'bili_rail_load',
       payload: { url: location.href, force: !!force },
     });
-    if (!res || !res.ok || !Array.isArray(res.segments)) return [];
-    return mergeCachedZh(mapIncomingSegments(res.segments));
+    if (!res || !res.ok || !Array.isArray(res.segments)) {
+      return { segments: [], chapters: [] };
+    }
+    const Ux = tipUx();
+    const ch =
+      Ux && typeof Ux.normalizeChapters === 'function'
+        ? Ux.normalizeChapters(res.chapters)
+        : Array.isArray(res.chapters)
+          ? res.chapters
+          : [];
+    return {
+      segments: await mergeCachedZh(mapIncomingSegments(res.segments)),
+      chapters: ch,
+    };
   }
 
   async function refresh(force) {
@@ -3061,6 +3887,7 @@
     if (!prefOn || !isVideoPage()) {
       tearDown();
       segments = [];
+      chapters = [];
       return;
     }
     const url = location.href.split('?')[0];
@@ -3070,10 +3897,11 @@
       return;
     }
     const prevUrl = lastUrl;
-    const segs = await fetchSegments({ force: !!force });
+    const got = await fetchSegments({ force: !!force });
     if (gen !== bootGen) return;
     lastUrl = url;
-    segments = segs;
+    segments = got.segments || [];
+    chapters = got.chapters || [];
     active = -1;
     focusIdx = -1;
     selected = new Set();
@@ -3086,8 +3914,11 @@
     paintRail();
     bindVideoWatch();
     syncActiveFromVideo();
+    // Background fetch sometimes omits view_points — enrich from page cookies.
+    enrichNativeChapters().catch(() => {});
     if (langMode !== 'orig' && segments.length) {
-      ensureRailTranslations().catch(() => {});
+      if (autoTranslateOn) ensureRailTranslations().catch(() => {});
+      else hydrateCachedZh().catch(() => {});
     }
   }
 
@@ -3099,7 +3930,10 @@
     });
     tipBuiltFor = '';
     if (tipIsOpen()) buildTipShell(true);
-    if (langMode !== 'orig') ensureRailTranslations().catch(() => {});
+    if (langMode !== 'orig') {
+      if (autoTranslateOn) ensureRailTranslations().catch(() => {});
+      else hydrateCachedZh().catch(() => {});
+    }
   });
 
   document.addEventListener(
@@ -3120,22 +3954,37 @@
   document.addEventListener(
     'keydown',
     (e) => {
-      if (e.key === 'Escape' && tipIsOpen()) {
-        tipPinned = false;
-        hideTip();
+      if (e.key !== 'Escape' || !tipIsOpen()) return;
+      if (tipHasOpenMenu()) {
+        e.preventDefault();
+        e.stopPropagation();
+        dismissTransientMenus();
+        return;
       }
+      tipPinned = false;
+      hideTip();
     },
     true,
   );
 
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local') return;
-    if (changes[PREF_KEY]) {
-      prefOn = changes[PREF_KEY].newValue !== false;
-      if (!prefOn) tearDown();
-      else refresh(true);
-    }
-    if (changes[CATALOG_STYLE_KEY]) {
+  window.addEventListener(
+    'resize',
+    () => {
+      if (!tipIsOpen()) return;
+      nudgeTipForPanel();
+    },
+    { passive: true },
+  );
+
+  try {
+    chrome.storage?.onChanged?.addListener((changes, area) => {
+      if (area !== 'local') return;
+      if (changes[PREF_KEY]) {
+        prefOn = changes[PREF_KEY].newValue !== false;
+        if (!prefOn) tearDown();
+        else refresh(true);
+      }
+      if (changes[CATALOG_STYLE_KEY]) {
         const raw = changes[CATALOG_STYLE_KEY].newValue;
         const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
         const next = o.railMark === 'bar' ? 'bar' : 'dot';
@@ -3144,45 +3993,75 @@
           applyRailMark();
         }
       }
-      if (changes[LANG_MODE_KEY]) {
-      const next = normalizeLangMode(changes[LANG_MODE_KEY].newValue);
-      if (next === langMode) {
-        syncLangButtons();
-      } else {
-        langMode = next;
-        tipBuiltFor = `${segments.length}:${lastUrl}:${langMode}:${L('exportSubs')}`;
-        syncLangButtons();
-        if (tipIsOpen()) paintCatalogTexts();
-        if (langMode !== 'orig' && countNeedZh()) {
+      if (changes[AUTO_TRANSLATE_KEY]) {
+        autoTranslateOn = changes[AUTO_TRANSLATE_KEY].newValue === true;
+        syncAutoTranslateControls();
+        if (autoTranslateOn && langMode !== 'orig' && countNeedZh()) {
           ensureRailTranslations().catch(() => {});
         }
       }
-    }
-    if (changes.lookon_video_translation_cache && segments.length) {
-      mergeCachedZh(segments).then((withZh) => {
-        segments = withZh;
-        tipBuiltFor = `${segments.length}:${lastUrl}:${langMode}:${L('exportSubs')}`;
-        if (tipIsOpen()) paintCatalogTexts();
-      });
-    }
-  });
+      if (changes[LANG_MODE_KEY]) {
+        const next = normalizeLangMode(changes[LANG_MODE_KEY].newValue);
+        if (next === langMode) {
+          syncLangButtons();
+        } else {
+          langMode = next;
+          tipBuiltFor = `${segments.length}:${lastUrl}:${langMode}:${L('exportSubs')}`;
+          syncLangButtons();
+          if (tipIsOpen()) paintCatalogTexts();
+          if (langMode !== 'orig' && countNeedZh()) {
+            if (autoTranslateOn) ensureRailTranslations().catch(() => {});
+            else hydrateCachedZh().catch(() => {});
+          }
+        }
+      }
+      if (changes.lookon_video_translation_cache && segments.length) {
+        mergeCachedZh(segments).then((withZh) => {
+          segments = withZh;
+          tipBuiltFor = `${segments.length}:${lastUrl}:${langMode}:${L('exportSubs')}`;
+          if (tipIsOpen()) paintCatalogTexts();
+        });
+      }
+    });
+  } catch {
+    /* storage API missing / invalidated extension context */
+  }
 
-  chrome.runtime.onMessage.addListener((msg) => {
+  try {
+    chrome.runtime?.onMessage?.addListener((msg) => {
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'bili_rail_push' && Array.isArray(msg.payload?.segments)) {
       if (!prefOn) return;
-      mergeCachedZh(mapIncomingSegments(msg.payload.segments)).then((withZh) => {
+      const mapped = mapIncomingSegments(msg.payload.segments);
+      mergeCachedZh(mapped).then((withZh) => {
+        const prevSegs = segments;
+        const prevSel = selected;
+        const Ux = globalThis.LookonVideoRailTipUx;
         segments = withZh;
+        if (Array.isArray(msg.payload?.chapters)) {
+          chapters =
+            Ux && typeof Ux.normalizeChapters === 'function'
+              ? Ux.normalizeChapters(msg.payload.chapters)
+              : msg.payload.chapters;
+        }
         lastUrl = location.href.split('?')[0];
         tipBuiltFor = '';
-        selected = new Set();
+        selected =
+          Ux && typeof Ux.remapSelectedByTime === 'function'
+            ? Ux.remapSelectedByTime(prevSegs, withZh, prevSel)
+            : prevSel;
         paintRail();
+        if (tipIsOpen()) buildTipShell(true);
         bindVideoWatch();
         syncActiveFromVideo();
+        enrichNativeChapters().catch(() => {});
       });
     }
     if (msg.type === 'bili_rail_refresh') refresh(true);
   });
+  } catch {
+    /* runtime API missing / invalidated extension context */
+  }
 
   let hrefWatch = location.href;
   setInterval(() => {

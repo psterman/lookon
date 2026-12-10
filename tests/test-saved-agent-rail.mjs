@@ -31,7 +31,7 @@ assert.match(panel, /LOCAL_CONNECT_RETIRED/);
 assert.match(panel, /heroSyncHintSuppressUntil/);
 assert.match(panel, /onHeroManageClick[\s\S]*openManage/);
 assert.match(panel, /sheetSaved stacks above sheetPrefs|panel\.hidden = true/);
-assert.match(panel, /scrollToAddAgents[\s\S]*agentAddEmpty/);
+assert.match(panel, /scrollToAddAgents[\s\S]*agentAddEmpty|savedAgentAddInline/);
 assert.match(panel, /MEMORY_ONBOARD_KEY|lookon_memory_onboarded_v1/);
 assert.match(panel, /paintMemoryOnboard/);
 assert.match(panel, /openPicker:\s*true/);
@@ -54,17 +54,20 @@ assert.match(panel, /Always sync custom locals for this family/);
   assert.match(panel, /finishConnectGuideSuccess\('cursor'\)/);
   assert.match(panel, /saveWbDirHandle[\s\S]*?finishConnectGuideSuccess\('workbuddy'\)/);
 }
-// Slim guide: hide steps/hint; never show files+folder together; CSS respects [hidden].
+// Guide: show step lines when present; never show files+folder together; CSS respects [hidden].
 {
-  const paintStart = panel.indexOf('function paintConnectGuide');
+  const stepsStart = panel.indexOf('function paintConnectGuideSteps');
+  const stepsEnd = panel.indexOf('function pathHintFromGuide', stepsStart);
+  const steps = stepsStart >= 0 && stepsEnd > stepsStart ? panel.slice(stepsStart, stepsEnd) : '';
+  assert.match(steps, /stepsEl\.hidden\s*=\s*lines\.length\s*===\s*0/);
+  const paintStart = panel.indexOf('function paintConnectGuide(');
   const paintEnd = panel.indexOf('async function openConnectGuide', paintStart);
   const paint = paintStart >= 0 && paintEnd > paintStart ? panel.slice(paintStart, paintEnd) : '';
-  assert.match(paint, /stepsEl\.hidden\s*=\s*true/);
-  assert.match(paint, /hintEl\.hidden\s*=\s*true/);
+  assert.match(paint, /hintEl\.hidden\s*=\s*!tip/);
   assert.match(paint, /Exactly one primary action|never show files \+ folder/i);
   const css = readFileSync(new URL('../src/saved/saved-panel.css', import.meta.url), 'utf8');
   assert.match(css, /\.saved-manage-row\[hidden\]/);
-  assert.match(css, /#savedConnectGuideSelectHint/);
+  assert.match(css, /\.saved-connect-tip|savedConnectGuideSelectHint/);
 }
 {
   const start = panel.indexOf('async function runSourceAction');
@@ -314,8 +317,9 @@ assert.match(html, /id="prefsMemoryHub"/);
 assert.match(html, /id="savedSourcesList"/);
 assert.match(html, /data-pref-page="memory"/);
 assert.match(html, /data-i18n="autoWebMemory"/);
-// Toolbar「添加 AI」scrolls to catalog; SourcePicker is manual/custom only.
+// 「添加 AI」is inline on the outer manage page; SourcePicker is manual/custom only.
 assert.match(panel, /function scrollToAddAgents/);
+assert.match(panel, /savedAgentAddInline|lblAgentAdd/);
 assert.match(
   panel,
   /getElementById\('btnSourcesAdd'\)[\s\S]{0,280}?scrollToAddAgents\(\)/,
@@ -324,22 +328,38 @@ assert.doesNotMatch(
   panel,
   /getElementById\('btnSourcesAdd'\)[\s\S]{0,280}?openSourcePicker\(\)/,
 );
+assert.match(html, /id="savedSourcesToolbar"[^>]*hidden/);
 assert.match(panel, /data-open-source-picker/);
 assert.match(panel, /saved-agent-manual-link/);
 assert.match(panel, /savedSourcePickerTitle[\s\S]*?sourcesAddTitle/);
-assert.match(panel, /same path as catalog|scroll to catalog|manual\/custom only/i);
+assert.match(panel, /same path as catalog|scroll to catalog|manual\/custom only|inline on the outer/i);
 assert.match(panel, /action === 'add'/);
 assert.match(panel, /isAddableChatFamily|VIDEO_FAMILIES|isVideoFamily/);
 assert.match(panel, /is-catalog/);
-assert.match(panel, /Catalog rows: flat/);
+assert.match(panel, /Catalog rows: compact|catalogSyncBadge|is-compact/);
+assert.match(panel, /agentCatalogBadgeWeb|网络自动同步/);
+assert.match(panel, /agentCatalogBadgeLocal|本地同步/);
+assert.match(panel, /agentAddLead|saved-agent-add-lead/);
+assert.match(panel, /data-demo-tab|is-separate|showLocal/);
+assert.match(panel, /Once local import capability is linked|offerType = !linked\.length/);
+{
+  const css = readFileSync(new URL('../src/saved/saved-panel.css', import.meta.url), 'utf8');
+  assert.match(css, /saved-agent-catalog-grid/);
+  assert.match(css, /auto-fit|@container saved-sources/);
+  assert.match(css, /saved-agent-add-lead/);
+  assert.match(css, /saved-agent-demo-switch|is-separate/);
+  assert.match(css, /saved-mine-chip/);
+}
 assert.match(panel, /renderLocalStatus|renderWebActions|agentLocalOptionalTitle/);
 assert.match(panel, /filesPrimary|One primary action from adapter mode/);
 assert.match(panel, /Per-agent detail by situation|never two equal/);
-// 我的 Agent: horizontal icon tabs + detail panel (not a vertical card list).
+// 我的 Agent: one compact chip row + detail panel (no duplicate icon strip).
 assert.match(panel, /function renderMineAgents/);
 assert.match(panel, /saved-mine-tabs/);
+assert.match(panel, /saved-mine-chip|saved-paired-chip/);
 assert.match(panel, /data-agent-mine-tab/);
 assert.match(panel, /saved-mine-panel/);
+assert.doesNotMatch(panel, /function renderPairedAgentsStrip/);
 // 会话库管理 folder icon (not gear / sun) on hero manage only.
 {
   const heroManage = html.match(/id="btnSavedHeroManage"[\s\S]*?<\/button>/)?.[0] || '';

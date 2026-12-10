@@ -1,8 +1,8 @@
 {
-  "latest": "0.11.45",
-  "title": "过目 0.11.45",
-  "body": "字幕 tip：改为查看 / 选择 / 工具分类菜单（类 Mac 顶栏），外围只留提问已选；视频页右侧目录绿点 / 长条与侧栏 AI 目录一致，跟随设置 railMark。商店可热更；解压安装请下最新 ZIP。",
-  "highlight": "本版：字幕 tip：改为查看 / 选择 / 工具分类菜单（类 Mac 顶栏），外围只留提问已选",
+  "latest": "0.11.50",
+  "title": "过目 0.11.50",
+  "body": "字幕 tip：左侧改为处理台，勾选/收藏材料不被播放跟读覆盖；复制／提问／收藏／删除／模板改右键菜单；去掉「提问已选」。商店可热更；解压安装请下最新 ZIP。",
+  "highlight": "本版：字幕 tip：左侧改为处理台，勾选/收藏材料不被播放跟读覆盖",
   "ctaUrl": "https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh",
   "releaseUrl": "https://github.com/psterman/lookon/releases/latest",
   "badge": ""

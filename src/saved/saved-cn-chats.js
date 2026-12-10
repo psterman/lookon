@@ -744,10 +744,27 @@
     );
   }
 
+  /**
+   * Doubao transient page/shell errors (not a real assistant reply).
+   * Virtual-list jumps often scrape「出了点问题，请稍后重试」into the catalog.
+   */
+  function doubaoIsTransientErrorText(raw) {
+    const s = String(raw || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!s || s.length > 120) return false;
+    if (/出了点问题/.test(s) && /稍后重试|稍后再试/.test(s)) return true;
+    if (/^出了点问题/.test(s)) return true;
+    if (/something went wrong/i.test(s) && /try again/i.test(s)) return true;
+    if (/请稍后重试|请稍后再试/.test(s) && s.length < 40) return true;
+    return false;
+  }
+
   /** Keep human prose / markdown; drop Doubao search-meta JSON blobs. */
   function doubaoSanitizeAnswerText(raw) {
     const s = String(raw || '').trim();
     if (!s) return '';
+    if (doubaoIsTransientErrorText(s)) return '';
     if (doubaoLooksLikeMetaJson(s)) return '';
     // Mixed: prose then a trailing meta JSON object — keep the prose.
     const metaAt = s.search(/\n\s*\{\s*"(?:multi_reference|search_references|search_queries)"\s*:/);
@@ -1130,10 +1147,15 @@
   function doubaoAnswerBody(node) {
     // Prefer the assistant bubble body — avoid grabbing the whole union chrome
     // ("已搜尋 N 個關鍵字") when message_text_content / md-box exists.
+    // 2026-05+: many turns only expose markdown / receiveMessage class, not receive_message.
     const recv =
-      node.matches?.('[data-testid="receive_message"]')
+      node.matches?.(
+        '[data-testid="receive_message"], [data-testid*="receive_message"], [class*="receiveMessage"], [class*="bg-g-receive-msg-bubble"], [data-message-role="assistant"]',
+      )
         ? node
-        : node.querySelector?.('[data-testid="receive_message"]');
+        : node.querySelector?.(
+            '[data-testid="receive_message"], [data-testid*="receive_message"], [class*="receiveMessage"], [class*="bg-g-receive-msg-bubble"], [data-message-role="assistant"]',
+          );
     const scope = recv || node;
     return (
       scope.querySelector?.(
@@ -1175,11 +1197,14 @@
   const doubao = {
     id: 'doubao',
     imMessageText: doubaoImMessageText,
+    isUser: doubaoIsUser,
+    isAssistant: doubaoIsAssistant,
     normalizeQuestion: (q) =>
       doubaoHumanizeImPart(doubaoUnwrapTextEnvelope(q)) ||
       doubaoUnwrapTextEnvelope(q) ||
       String(q || '').trim(),
     sanitizeAnswer: doubaoSanitizeAnswerText,
+    isTransientErrorText: doubaoIsTransientErrorText,
     imMessagesToPrompts: doubaoImMessagesToPrompts,
     imPullPayload: doubaoImPullPayload,
     imMessagesFromPayload: doubaoImMessagesFromPayload,

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * YouTube sidepanel: auto digest on detect, subtitle catalog + click seek,
  * search / bilingual / notes / export.
  */
@@ -19,6 +19,9 @@ import {
   getSharedLangMode,
   loadSharedLangMode,
   setSharedLangMode,
+  getAutoTranslatePref,
+  setAutoTranslatePref,
+  shouldNetworkTranslate,
   paintLangModeButtons,
   ensureSegmentTranslations,
   translateBatchFree,
@@ -127,17 +130,89 @@ function setStatus(text, tone = '') {
 
 function paintLearnChrome(on) {
   const bar = el('ytLearnBar');
-  const notes = el('ytNotes');
   const hasSegs = !!state?.segments?.length;
-  const hasVideo = !!ytVideoKey();
   const showBar = !!on && hasSegs && subCatalogOn;
-  // Notes stay available without CC — timestamp notes are the no-subtitle path.
-  const showNotes = !!on && hasVideo && subCatalogOn;
   if (bar) bar.hidden = !showBar;
-  if (notes) notes.hidden = !showNotes;
-  // Lang lives in the top toolbar — always keep pressed state in sync.
+  // Notes stay in right-click popover — never inline in the drawer.
   paintLangModeButtons(el('ytLangMode'), getSharedLangMode());
-  if (showNotes) refreshNotesUi().catch(() => {});
+}
+
+function hideYtNotesPop() {
+  const pop = el('ytNotesPop');
+  if (pop) pop.hidden = true;
+  const ctx = el('ytNotesCtx');
+  if (ctx) ctx.hidden = true;
+}
+
+function ensureYtNotesCtx() {
+  let ctx = el('ytNotesCtx');
+  if (ctx) return ctx;
+  ctx = document.createElement('div');
+  ctx.id = 'ytNotesCtx';
+  ctx.className = 'bili-notes-ctx';
+  ctx.hidden = true;
+  ctx.innerHTML = `
+    <button type="button" data-act="add-stamp">${apiRef?.t('vidNoteAdd') || '记忆播放点'}</button>
+    <button type="button" data-act="manage-notes">${apiRef?.t('vidNotesManage') || '管理记忆播放点'}</button>
+  `;
+  document.body.appendChild(ctx);
+  ctx.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const act = btn.getAttribute('data-act');
+    ctx.hidden = true;
+    if (act === 'add-stamp') await addYtStampFromContext();
+    else if (act === 'manage-notes') openYtNotesPop();
+  });
+  return ctx;
+}
+
+async function addYtStampFromContext() {
+  const key = ytVideoKey();
+  if (!key) {
+    apiRef?.toast?.(apiRef?.t('vidNoVideo') || '无法识别视频');
+    return;
+  }
+  const t = await currentSeconds();
+  const segs = state?.segments || [];
+  let text = '';
+  for (const s of segs) {
+    if (Number(s.from) <= t) text = String(s.content || '').trim();
+    else break;
+  }
+  if (!text) text = apiRef?.t('vidStampDefault') || '进度标记';
+  await addNoteForVideo(key, { t, text: text.slice(0, 500) });
+  apiRef?.toast?.(
+    (apiRef?.t('vidStampAdded') || '已加记忆播放点 {t}').replace('{t}', secondsToTimestamp(t)),
+  );
+  refreshNotesUi().catch(() => {});
+}
+
+function openYtNotesPop(anchor) {
+  const pop = el('ytNotesPop');
+  if (!pop) return;
+  refreshNotesUi().catch(() => {});
+  pop.hidden = false;
+  const rect =
+    anchor && typeof anchor.getBoundingClientRect === 'function'
+      ? anchor.getBoundingClientRect()
+      : null;
+  const pad = 10;
+  let left = rect ? rect.left : Math.max(pad, window.innerWidth / 2 - 180);
+  let top = rect ? rect.bottom + 8 : Math.max(pad, window.innerHeight * 0.2);
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.top = `${Math.round(top)}px`;
+  requestAnimationFrame(() => {
+    const box = pop.getBoundingClientRect();
+    if (box.right > window.innerWidth - pad) {
+      pop.style.left = `${Math.round(window.innerWidth - box.width - pad)}px`;
+    }
+    if (box.bottom > window.innerHeight - pad) {
+      pop.style.top = `${Math.round(Math.max(pad, window.innerHeight - box.height - pad))}px`;
+    }
+  });
 }
 
 function applyImportedSegments(segs) {
@@ -195,9 +270,9 @@ function paintSummary() {
 
 function revealCatalogIfReady() {
   if (!subCatalogOn || !state?.segments?.length) return;
-  const details = el('ytSubsDetails');
-  if (details) details.open = true;
+  // Keep drawer closed while browsing the sidepanel — user folds/expands explicitly.
   paintLearnChrome(true);
+  apiRef?.syncLogDayBarVisibility?.();
 }
 
 function paintAutoToggle() {
@@ -290,10 +365,7 @@ async function setSubCatalogPref(on) {
       ? apiRef.t('ytCatalogOn') || '已开启页内字幕目录：悬停展开列表，可多选提问'
       : apiRef.t('ytCatalogOff') || '已关闭页内字幕目录',
   );
-  if (subCatalogOn) {
-    const details = el('ytSubsDetails');
-    if (details) details.open = true;
-  }
+  apiRef?.syncLogDayBarVisibility?.();
 }
 
 function runDigest({ auto = false } = {}) {
@@ -435,7 +507,7 @@ async function send(type, payload) {
   return chrome.runtime.sendMessage({ type, payload });
 }
 
-async function applyLangMode(mode, { translate = true, fromResume = false } = {}) {
+async function applyLangMode(mode, { translate = true, fromResume = false, force = false } = {}) {
   const prev = getSharedLangMode();
   await setSharedLangMode(mode);
   paintLangModeButtons(el('ytLangMode'), getSharedLangMode());
@@ -453,11 +525,19 @@ async function applyLangMode(mode, { translate = true, fromResume = false } = {}
   // zh ↔ bi display-only while a run is in flight — re-click same mode may retry.
   if (translating && (prev === 'zh' || prev === 'bi') && prev !== m) return;
 
+  const doNetwork = shouldNetworkTranslate({
+    translate,
+    fromResume,
+    force,
+    prevMode: prev,
+    nextMode: m,
+  });
+
   const vid = String(state.video?.videoId || '');
-  if (translate && fromResume && vid && Date.now() < (freeTranslateCoolUntil.get(vid) || 0)) {
+  if (doNetwork && fromResume && vid && Date.now() < (freeTranslateCoolUntil.get(vid) || 0)) {
     return;
   }
-  if (translate && !fromResume && vid) freeTranslateCoolUntil.delete(vid);
+  if (doNetwork && !fromResume && vid) freeTranslateCoolUntil.delete(vid);
 
   const gen = ++translateGen;
   translating = true;
@@ -499,7 +579,17 @@ async function applyLangMode(mode, { translate = true, fromResume = false } = {}
       }
       return;
     }
-    if (translate) apiRef?.toast?.(apiRef?.t('vidTranslating') || '正在翻译字幕…');
+    if (!doNetwork) {
+      translating = false;
+      if (!fromResume) {
+        apiRef?.toast?.(
+          apiRef?.t('vidTranslateNeedStart') ||
+            '已切换显示；点「开始翻译」或开启自动翻译',
+        );
+      }
+      return;
+    }
+    apiRef?.toast?.(apiRef?.t('vidTranslating') || '正在翻译字幕…');
     // Free rails first; SW quietly falls back to public model (no chat「未完成」spam).
     const next = await ensureSegmentTranslations({
       segments: state.segments,
@@ -507,7 +597,7 @@ async function applyLangMode(mode, { translate = true, fromResume = false } = {}
       videoId: vid,
       mode: m,
       aroundIndex: activeSegIndex >= 0 ? activeSegIndex : 0,
-      translateBatch: translate ? translateBatchFree : null,
+      translateBatch: translateBatchFree,
       onBatch: (segs) => {
         if (gen !== translateGen || getSharedLangMode() === 'orig') return;
         state = { ...state, segments: segs };
@@ -517,10 +607,8 @@ async function applyLangMode(mode, { translate = true, fromResume = false } = {}
     });
     if (gen === translateGen) {
       state = { ...state, segments: next };
-      const stillNeed =
-        translate &&
-        (state.segments || []).some((s) => segmentNeedsZhTranslation(s));
-      if (!stillNeed && translate) {
+      const stillNeed = (state.segments || []).some((s) => segmentNeedsZhTranslation(s));
+      if (!stillNeed) {
         if (vid) freeTranslateCoolUntil.delete(vid);
       } else if (stillNeed) {
         if (vid) freeTranslateCoolUntil.set(vid, Date.now() + 3 * 60 * 1000);
@@ -814,11 +902,40 @@ export function initYtPanel(api) {
   });
 
   el('ytLangMode')?.addEventListener('click', (e) => {
-    e.preventDefault();
     e.stopPropagation();
+    const startBtn = e.target.closest('[data-lang-act="start-translate"]');
+    if (startBtn) {
+      e.preventDefault();
+      applyLangMode(getSharedLangMode(), { translate: true, force: true }).catch(() => {});
+      const details = el('ytLangMode');
+      if (details instanceof HTMLDetailsElement) details.open = false;
+      return;
+    }
+    const autoLab = e.target.closest('[data-lang-act="auto-translate"]');
+    if (autoLab) {
+      // Let checkbox toggle naturally; change handler owns the pref.
+      return;
+    }
     const btn = e.target.closest('[data-mode]');
     if (!btn) return;
+    e.preventDefault();
     applyLangMode(btn.getAttribute('data-mode') || 'orig').catch(() => {});
+    const details = el('ytLangMode');
+    if (details instanceof HTMLDetailsElement) details.open = false;
+  });
+  el('chkYtAutoTranslate')?.addEventListener('change', async (e) => {
+    e.stopPropagation();
+    const on = !!e.target?.checked;
+    await setAutoTranslatePref(on);
+    paintLangModeButtons(el('ytLangMode'), getSharedLangMode());
+    apiRef?.toast?.(
+      on
+        ? apiRef?.t('vidTranslateAutoOn') || '已开启自动翻译'
+        : apiRef?.t('vidTranslateAutoOff') || '已关闭自动翻译（省额度）',
+    );
+    if (on && getSharedLangMode() !== 'orig') {
+      applyLangMode(getSharedLangMode(), { translate: true, force: true }).catch(() => {});
+    }
   });
 
   el('btnYtNoteAdd')?.addEventListener('click', async (e) => {
@@ -838,7 +955,9 @@ export function initYtPanel(api) {
     const t = await currentSeconds();
     await addNoteForVideo(key, { t, text });
     if (input) input.value = '';
-    apiRef?.toast?.(`已加时间戳 ${secondsToTimestamp(t)} · 见上方笔记`);
+    apiRef?.toast?.(
+      (apiRef?.t('vidStampAdded') || '已加记忆播放点 {t}').replace('{t}', secondsToTimestamp(t)),
+    );
     refreshNotesUi().catch(() => {});
   });
   el('ytNoteInput')?.addEventListener('keydown', (e) => {
@@ -856,7 +975,7 @@ export function initYtPanel(api) {
     const bag = await loadNotesBag();
     const notes = bag[key] || [];
     if (!notes.length) {
-      apiRef?.toast?.('暂无笔记，先点「时间戳」');
+      apiRef?.toast?.(apiRef?.t('vidNotesEmptyHint') || '暂无记忆播放点，先添加');
       return;
     }
     const vid = String(state?.video?.videoId || '');
@@ -885,7 +1004,11 @@ export function initYtPanel(api) {
     } catch {
       /* ignore */
     }
-    apiRef?.toast?.(added ? `已收藏 ${added} 条（YouTube）` : '收藏失败');
+    apiRef?.toast?.(
+      added
+        ? (apiRef?.t('vidStampsSavedN') || '已收藏 {n} 个记忆播放点').replace('{n}', String(added))
+        : apiRef?.t('vidStampSaveFail') || '记忆播放点收藏失败',
+    );
   });
 
   el('btnYtDigest')?.addEventListener('click', async (e) => {
@@ -936,6 +1059,33 @@ export function initYtPanel(api) {
     const idx = Number(row.dataset.index);
     if (Number.isFinite(idx)) markActiveSegment(idx);
     seekTo(Number(row.dataset.from) || 0);
+  });
+  subList?.addEventListener('contextmenu', (e) => {
+    if (!subCatalogOn) return;
+    const row = e.target.closest('.bili-cat-row, [data-from]');
+    if (!row || !subList.contains(row)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const idx = Number(row.dataset.index);
+    if (Number.isFinite(idx)) markActiveSegment(idx);
+    const ctx = ensureYtNotesCtx();
+    ctx.hidden = false;
+    ctx.style.left = `${Math.min(e.clientX, window.innerWidth - 180)}px`;
+    ctx.style.top = `${Math.min(e.clientY, window.innerHeight - 90)}px`;
+  });
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      const ctx = el('ytNotesCtx');
+      const pop = el('ytNotesPop');
+      const t = e.target;
+      if (ctx && !ctx.hidden && !(t instanceof Node && ctx.contains(t))) ctx.hidden = true;
+      if (pop && !pop.hidden && !(t instanceof Node && pop.contains(t))) pop.hidden = true;
+    },
+    true,
+  );
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') hideYtNotesPop();
   });
   subList?.addEventListener('pointerover', (e) => {
     if (!subCatalogOn) return;

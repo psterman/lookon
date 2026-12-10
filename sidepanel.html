@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <title>��Ŀ</title>
+    <title>过目</title>
     <style>
       :root,
       html[data-theme="light"] {
@@ -238,7 +238,7 @@
         background: var(--accent-soft); object-fit: contain;
       }
       .page-favicon[hidden] { display: none !important; }
-      /* Bվ������ hero���Ի����Ϸ�һ����չ����Ļ���� */
+      /* B站：不进 hero；对话区上方一条可展开字幕抽屉 */
       .bili-drawer {
         flex: none;
         margin: 0 10px 6px;
@@ -269,25 +269,44 @@
         border-bottom: 0;
       }
       .bili-subs > summary::-webkit-details-marker { display: none; }
-      .bili-subs > summary::before { content: '?'; color: var(--muted); font-size: 10px; flex: none; }
-      .bili-subs[open] > summary::before { content: '?'; }
+      .bili-subs > summary::before {
+        content: '';
+        width: 7px; height: 7px; flex: none;
+        border-right: 1.6px solid var(--muted);
+        border-bottom: 1.6px solid var(--muted);
+        transform: rotate(-45deg);
+        margin: 0 2px 0 1px;
+        opacity: .75;
+        transition: transform .16s ease;
+      }
+      .bili-subs[open] > summary::before { transform: rotate(45deg); }
       .bili-subs[open] > summary {
         border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
       }
       .bili-subs-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 650; }
-      /* Catalog switch sits at the title-bar left (after chevron) — labeled so it is not a bare twin. */
+      /* Catalog: icon-only fold/toggle component (no「目录」label). */
       .bili-subs-catalog {
-        display: inline-flex; align-items: center; gap: 5px; flex: none;
+        position: relative;
+        display: inline-grid; place-items: center;
+        width: 28px; height: 28px; flex: none;
         margin: 0; padding: 0; cursor: pointer; user-select: none;
-        color: var(--muted); line-height: 1;
+        border-radius: 7px; color: var(--muted);
+        background: transparent;
       }
       .bili-subs-catalog[hidden] { display: none !important; }
-      .bili-catalog-lab {
-        font-size: 11px; font-weight: 650; color: var(--muted); white-space: nowrap;
+      .bili-subs-catalog:hover { background: var(--card); color: var(--primary); }
+      .bili-subs-catalog:has(input:checked) { color: var(--primary); }
+      .bili-subs-catalog .bili-catalog-lab { display: none !important; }
+      .bili-subs-catalog .bili-switch { display: none !important; }
+      .bili-subs-catalog input {
+        position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1;
       }
-      .bili-subs-catalog:has(input:checked) .bili-catalog-lab { color: var(--primary); }
+      .bili-subs-catalog .bili-ico-face {
+        display: grid; place-items: center; pointer-events: none;
+      }
+      .bili-subs-catalog .bili-ico-face svg { width: 15px; height: 15px; display: block; }
       .bili-subs.is-catalog-off > summary::before { opacity: 0.45; }
-      /* One top toolbar: lang + digest / auto chip / save. */
+      /* One top toolbar: lang dropdown + icon actions. */
       .bili-subs-toolbar {
         display: inline-flex; align-items: center; gap: 6px; flex: none;
         max-width: min(78%, 100%);
@@ -302,42 +321,34 @@
       }
       .bili-subs-toolbar .bili-lang {
         min-width: 0;
-        overflow: hidden;
+        position: relative;
       }
-      .bili-subs-btns > button {
+      .bili-subs-btns > button,
+      .bili-subs-btns > .bili-ico-toggle {
         border: 0; background: transparent; color: var(--muted);
         font-size: 11px; font-weight: 650; padding: 0; cursor: pointer; border-radius: 7px;
         white-space: nowrap; flex: none;
         width: 28px; height: 28px;
         display: grid; place-items: center;
+        position: relative;
       }
-      .bili-subs-btns > button:hover { background: var(--card); color: var(--primary); }
-      .bili-subs-btns > button.bili-ico svg {
+      .bili-subs-btns > button:hover,
+      .bili-subs-btns > .bili-ico-toggle:hover { background: var(--card); color: var(--primary); }
+      .bili-subs-btns > button.bili-ico svg,
+      .bili-subs-btns > .bili-ico-toggle svg {
         width: 15px; height: 15px; display: block;
       }
-      /* Auto-digest: labeled chip (not a second bare switch). */
-      .bili-auto-switch {
-        position: relative;
-        display: inline-flex; align-items: center; justify-content: center;
-        height: 28px; padding: 0 8px; flex: none;
-        border-radius: 999px; cursor: pointer; user-select: none;
-        border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
-        background: var(--card);
-        color: var(--muted);
-      }
-      .bili-auto-switch:hover { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 35%, var(--line)); }
-      .bili-auto-switch.is-on {
-        color: var(--primary);
-        border-color: color-mix(in srgb, var(--primary) 45%, var(--line));
-        background: color-mix(in srgb, var(--primary) 10%, var(--card));
-      }
-      .bili-auto-switch .bili-switch { display: none; }
-      .bili-auto-switch input {
+      /* Auto-digest / catalog: icon-only toggle chip */
+      .bili-ico-toggle input {
         position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1;
       }
-      .bili-auto-lab {
-        display: inline; font-size: 11px; font-weight: 650; white-space: nowrap; pointer-events: none;
+      .bili-ico-toggle .bili-ico-face { pointer-events: none; display: grid; place-items: center; }
+      .bili-ico-toggle.is-on,
+      .bili-ico-toggle:has(input:checked) {
+        color: var(--primary);
+        background: color-mix(in srgb, var(--primary) 10%, transparent);
       }
+      .bili-auto-lab { display: none !important; }
       .bili-switch {
         position: relative; width: 32px; height: 18px; flex: none;
       }
@@ -485,19 +496,69 @@
       .bili-learn-row {
         display: flex; align-items: center; gap: 6px; flex-wrap: nowrap;
       }
+      /* Lang mode: single-column dropdown (not a horizontal segment). */
       .bili-lang {
-        display: inline-flex; gap: 1px; padding: 1px;
-        border-radius: 8px; background: color-mix(in srgb, var(--hover) 88%, transparent);
-        flex: none;
+        display: block; flex: none; position: relative;
+        margin: 0; padding: 0; border: 0;
       }
-      .bili-lang button {
-        border: 0; background: transparent; color: var(--muted);
-        font-size: 11px; font-weight: 650; padding: 5px 8px;
-        border-radius: 7px; cursor: pointer; line-height: 1;
+      .bili-lang > summary {
+        list-style: none;
+        display: inline-flex; align-items: center; justify-content: center;
+        gap: 4px; height: 28px; min-width: 52px; padding: 0 8px;
+        border-radius: 7px; cursor: pointer; user-select: none;
+        background: color-mix(in srgb, var(--hover) 88%, transparent);
+        color: var(--primary); font-size: 11px; font-weight: 700;
       }
-      .bili-lang button.is-on {
-        background: var(--card); color: var(--primary);
+      .bili-lang > summary::-webkit-details-marker { display: none; }
+      .bili-lang > summary::after {
+        content: '';
+        width: 5px; height: 5px;
+        border-right: 1.5px solid currentColor;
+        border-bottom: 1.5px solid currentColor;
+        transform: rotate(45deg); opacity: .7; margin-top: -2px;
+      }
+      .bili-lang[open] > summary {
+        background: var(--card);
         box-shadow: 0 0 0 1px color-mix(in srgb, var(--line) 80%, transparent);
+      }
+      .bili-lang-menu {
+        position: absolute; right: 0; top: calc(100% + 4px); z-index: 40;
+        display: flex; flex-direction: column; gap: 2px;
+        min-width: 88px; padding: 4px;
+        border-radius: 10px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        box-shadow: 0 8px 24px rgba(0,0,0,.12);
+      }
+      .bili-lang-menu button {
+        border: 0; background: transparent; color: var(--muted);
+        font-size: 12px; font-weight: 650; padding: 7px 10px;
+        border-radius: 7px; cursor: pointer; line-height: 1.2;
+        text-align: left; width: 100%;
+      }
+      .bili-lang-menu button:hover { background: var(--hover); color: var(--text); }
+      .bili-lang-menu button.is-on {
+        background: color-mix(in srgb, var(--primary) 12%, transparent);
+        color: var(--primary);
+      }
+      .bili-lang-menu .bili-lang-act {
+        margin-top: 2px;
+        border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+        border-radius: 7px 7px 0 0;
+        color: var(--primary);
+        font-weight: 700;
+      }
+      .bili-lang-menu .bili-lang-act[hidden] { display: none !important; }
+      .bili-lang-menu .bili-lang-auto {
+        display: flex; align-items: center; gap: 8px;
+        width: 100%; padding: 7px 10px; margin: 0;
+        border-radius: 0 0 7px 7px;
+        color: var(--muted); font-size: 12px; font-weight: 650;
+        cursor: pointer; user-select: none;
+      }
+      .bili-lang-menu .bili-lang-auto.is-on { color: var(--primary); }
+      .bili-lang-menu .bili-lang-auto input {
+        width: 14px; height: 14px; margin: 0; accent-color: var(--primary);
       }
       .bili-search {
         display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0;
@@ -552,9 +613,38 @@
         background: var(--bg, #fff);
         min-width: 44px;
       }
-      .bili-notes {
-        border-top: 1px solid var(--line); padding: 10px 12px 12px;
+      /* Notes open via right-click popover — keep styles for the pop body. */
+      .bili-notes-pop {
+        position: fixed; z-index: 80;
+        width: min(360px, calc(100vw - 24px));
+        max-height: min(52vh, 420px);
+        overflow: auto;
+        padding: 0;
+        border-radius: 12px;
         background: var(--card);
+        border: 1px solid var(--line);
+        box-shadow: 0 12px 36px rgba(0,0,0,.18);
+      }
+      .bili-notes-pop[hidden] { display: none !important; }
+      .bili-notes-ctx {
+        position: fixed; z-index: 85;
+        min-width: 168px; padding: 4px;
+        border-radius: 10px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        box-shadow: 0 10px 28px rgba(0,0,0,.16);
+      }
+      .bili-notes-ctx[hidden] { display: none !important; }
+      .bili-notes-ctx button {
+        display: block; width: 100%; text-align: left;
+        border: 0; background: transparent; color: var(--text);
+        font: 650 12px/1.3 inherit; padding: 8px 10px;
+        border-radius: 7px; cursor: pointer;
+      }
+      .bili-notes-ctx button:hover { background: var(--hover); color: var(--primary); }
+      .bili-notes {
+        border-top: 0; padding: 10px 12px 12px;
+        background: transparent;
       }
       .bili-notes-hd {
         display: flex; align-items: baseline; justify-content: space-between;
@@ -670,7 +760,7 @@
         .ask-tools {
           flex-wrap: nowrap;
           gap: 0;
-          /* Keep focus/active rings visible �� overflow:hidden was clipping the green frame. */
+          /* Keep focus/active rings visible — overflow:hidden was clipping the green frame. */
           overflow: visible;
         }
         .ask-tools .grow { min-width: 0; flex: 1 1 0; }
@@ -711,11 +801,16 @@
         scrollbar-width: none;
       }
       .log-day-filter::-webkit-scrollbar { display: none; }
-      .log-day-clear {
+      .log-day-clear,
+      .log-day-vid-fold {
         flex: none;
         width: 28px; height: 28px; border-radius: 8px;
       }
-      .log-day-clear svg { width: 15px; height: 15px; }
+      .log-day-clear svg,
+      .log-day-vid-fold svg { width: 15px; height: 15px; }
+      .log-day-vid-fold[hidden] { display: none !important; }
+      .log-day-vid-fold[aria-pressed="true"] svg { transform: rotate(180deg); }
+      .log-day-vid-fold svg { transition: transform .16s ease; }
       .hist-day-filter { padding: 8px 0 0; }
       .log-day-chip {
         appearance: none; border: 0; flex: none;
@@ -763,30 +858,30 @@
       }
       .log-nav-dot::before {
         content: '';
-        width: 6px; height: 6px; border-radius: 999px;
-        background: color-mix(in srgb, var(--muted) 36%, transparent);
+        width: 14px; height: 5px; border-radius: 999px;
+        background: color-mix(in srgb, var(--accent) 72%, transparent);
         transform-origin: center center;
         box-shadow: none;
         transition: width .28s cubic-bezier(.32,.72,0,1), height .28s cubic-bezier(.32,.72,0,1),
           background .2s ease, opacity .2s ease;
       }
       .log-nav:hover .log-nav-dot::before {
-        background: color-mix(in srgb, var(--muted) 52%, transparent);
+        background: color-mix(in srgb, var(--accent) 86%, transparent);
       }
       .log-nav-dot.is-near2::before {
-        width: 11px; height: 6px;
-        background: color-mix(in srgb, var(--accent) 45%, transparent);
+        width: 16px; height: 5px;
+        background: color-mix(in srgb, var(--accent) 80%, transparent);
         animation: lookon-lognav-breathe 1.2s ease-in-out infinite;
         animation-delay: .14s;
       }
       .log-nav-dot.is-near::before {
-        width: 15px; height: 6px;
-        background: color-mix(in srgb, var(--accent) 70%, transparent);
+        width: 18px; height: 5px;
+        background: color-mix(in srgb, var(--accent) 92%, transparent);
         animation: lookon-lognav-breathe 1.2s ease-in-out infinite;
       }
       .log-nav-dot:hover::before,
       .log-nav-dot:focus-visible::before {
-        width: 18px; height: 6px;
+        width: 20px; height: 5px;
         background: var(--accent);
         animation: none; opacity: 1;
       }
@@ -800,12 +895,13 @@
         width: 26px; height: 6px;
       }
       .log-nav-dot.is-user:not(.is-on)::before {
-        background: color-mix(in srgb, var(--accent) 45%, var(--muted));
+        background: color-mix(in srgb, var(--accent) 62%, var(--muted));
       }
       .log-nav-dot.is-user.is-on::before { background: var(--accent); }
       .log-nav-dot:focus-visible { outline: none; }
       .log-nav.is-mark-bar .log-nav-dot::before {
         width: 4px; height: 12px; animation: none;
+        background: color-mix(in srgb, var(--accent) 72%, transparent);
       }
       .log-nav.is-mark-bar .log-nav-dot.is-near2::before {
         width: 4px; height: 15px;
@@ -878,7 +974,7 @@
       .stop-btn[hidden] { display: none !important; }
       .stop-btn:hover { filter: brightness(1.05); }
       .stop-btn svg { width: 12px; height: 12px; display: block; fill: currentColor; stroke: none; flex: none; }
-      /* Icon-only �� label in title/aria; text would overflow narrow sidepanel */
+      /* Icon-only — label in title/aria; text would overflow narrow sidepanel */
       .stop-btn > span { display: none !important; }
       /*
         Sidepanel scrollbars: hairline 3px, auto-hide until wheel/touch.
@@ -2663,7 +2759,7 @@
         position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
         overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
       }
-      /* Settings �� �Ի�: Voyager-like version / rate / GitHub (not in chat stream). */
+      /* Settings — Ի: Voyager-like version / rate / GitHub (not in chat stream). */
       .chat-promo {
         display: flex; flex-direction: column; gap: 10px;
         margin: 0 0 16px; padding: 0 0 14px;
@@ -2910,7 +3006,7 @@
       .pfab-cursor.is-on { opacity: 1; }
       .pfab-cursor.is-click { transform: scale(.88); }
       .pfab-cursor.is-hold { transform: scale(.9); }
-      /* Keep tip glued while pressing / dragging �� no left/top lag above the FAB. */
+      /* Keep tip glued while pressing / dragging — no left/top lag above the FAB. */
       .pfab-cursor.is-click,
       .pfab-cursor.is-hold,
       .pfab-cursor.is-stick {
@@ -2987,7 +3083,7 @@
       }
       .catalog-preview-tabs button.is-on {
         background: var(--card); color: var(--ink);
-        /* Flat select �� no drop-shadow (that drew a vertical halo on the seam). */
+        /* Flat select — no drop-shadow (that drew a vertical halo on the seam). */
         box-shadow: none;
         outline: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
         outline-offset: -1px;
@@ -3065,7 +3161,7 @@
       .catalog-preview .tip-acts span.is-primary {
         border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink);
       }
-      /* Big-card left AI reply �� page style; scrollbar uses shared hairline auto-hide. */
+      /* Big-card left AI reply — page style; scrollbar uses shared hairline auto-hide. */
       .catalog-page-detail {
         flex: 1 1 58%; min-width: 0; overflow: auto; text-align: left;
         padding: var(--cat-pad) calc(var(--cat-pad) + 2px);
@@ -3180,7 +3276,7 @@
       }
       .catalog-style-display button.is-on {
         background: var(--card); color: var(--ink);
-        /* Flat select �� no drop-shadow (that drew a vertical halo on the seam). */
+        /* Flat select — no drop-shadow (that drew a vertical halo on the seam). */
         box-shadow: none;
         outline: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
         outline-offset: -1px;
@@ -3210,15 +3306,16 @@
         width: 14px; height: 14px; display: grid; place-items: center; flex: none;
       }
       .catalog-rail-demo-dot > i {
-        display: block; width: 7px; height: 7px; border-radius: 50%;
-        background: color-mix(in srgb, var(--muted) 38%, transparent);
+        display: block; width: 14px; height: 5px; border-radius: 999px;
+        background: color-mix(in srgb, var(--accent, var(--primary)) 72%, transparent);
         box-shadow: 0 0 0 2px transparent;
         transition: width .15s ease, height .15s ease, border-radius .15s ease, background .15s ease, box-shadow .15s ease;
       }
       .catalog-rail-demo-dot.is-on > i {
+        width: 22px; height: 6px;
         background: var(--accent, var(--primary));
         box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, var(--primary)) 28%, transparent);
-        transform: scale(1.35);
+        transform: none;
       }
       .catalog-preview.is-mark-bar .catalog-rail-demo-dot > i {
         width: 3px; height: 12px; border-radius: 999px; transform: none;
@@ -3593,7 +3690,7 @@
       .fab-demo-view.is-commands.is-active { display: block; }
       .fab-demo-view.is-catalog { align-items: stretch; }
       .fab-onboard-pfab .pfab-stage { min-height: 200px; border-radius: 12px; overflow: hidden; }
-      /* AI �����ҳ����ʵ��ǩ����+ �Ҳ�ͬһ�Ự���ִ�Ŀ¼ */
+      /* AI ——ҳ——ʵ—ǩ——+ ҲͬһỰ—ִĿ¼ */
       .fab-sync-demo {
         display: grid; grid-template-columns: 1.45fr 16px 0.85fr; gap: 6px; align-items: stretch;
         margin-top: 10px; min-height: 148px;
@@ -3699,7 +3796,7 @@
       .fab-sync-rail {
         position: relative; border-radius: 10px; background: #131314; border: 1px solid #2a2b2d;
         padding: 8px 6px 8px 8px; display: flex; gap: 6px; min-height: 148px;
-        /* Ƭ�����󡢹������ң�����ҳ������Ŀ¼��rail ����Ե�� */
+        /* Ƭ——󡢹———ң——ҳ———Ŀ¼—rail ——Ե— */
         flex-direction: row;
       }
       .fab-sync-rail-hd {
@@ -3735,7 +3832,7 @@
       .fab-sync-row em {
         display: block; font-style: normal; color: #9ad0ad; font-size: 8px; font-weight: 650; margin-bottom: 1px;
       }
-      /* ��Ƶ����ಥ�Ż���+�ײ���Ļ�����Ҳ�Ŀ¼��վ����ж�Ӧ��Ļ */
+      /* —Ƶ——ಥŻ—+ײ—Ļ——ҲĿ¼—վ——жӦ—Ļ */
       .fab-video-sync {
         display: grid; grid-template-columns: 1.15fr 1fr; gap: 8px; margin-top: 8px; min-height: 128px;
       }
@@ -3856,7 +3953,7 @@
       .fab-demo-copy { min-width: 0; flex: 1; }
       .fab-demo-copy strong { display: block; font-size: 12px; margin-bottom: 3px; }
       .fab-demo-copy span { display: block; color: var(--muted); font-size: 11px; line-height: 1.45; }
-      /* AI Ŀ¼���Ҳ�� + ��ͣչ���ظ�Ԥ���� */
+      /* AI Ŀ¼—Ҳ— + —ͣչ—ظԤ—— */
       .fab-catalog-stage {
         position: relative; flex: 1; min-height: 132px; margin-top: 8px;
         border-radius: 12px; background: #131314; border: 1px solid #2a2b2d;
@@ -4652,22 +4749,22 @@
       .perm-extra { margin-top: 8px; }
       .perm-extra .ghost { width: 100%; justify-content: center; }
     </style>
-    <script src="src/ui/sidepanel-boot.js?v=0.11.42"></script>
+    <script src="src/ui/sidepanel-boot.js?v=0.11.46"></script>
   </head>
   <body>
     <div class="app-top">
       <header class="page-head" id="pageHead">
-        <h1 id="pageCtx" class="page-head-title" title="">��⵱ǰҳ��</h1>
+        <h1 id="pageCtx" class="page-head-title" title="">检测当前页…</h1>
         <div class="page-head-link" id="pageHostRow" hidden>
           <img class="page-favicon" id="pageFavicon" alt="" width="12" height="12" hidden decoding="async" />
           <p id="pageHost" class="page-head-sub"></p>
         </div>
       </header>
       <div class="app-top-tools">
-        <button type="button" class="icon-btn" id="btnHistory" title="��ʷ�Ի�" aria-label="��ʷ�Ի�" data-i18n-title="history" data-i18n-aria="history">
+        <button type="button" class="icon-btn" id="btnHistory" title="历史对话" aria-label="历史对话" data-i18n-title="history" data-i18n-aria="history">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
         </button>
-        <button type="button" class="icon-btn" id="btnSettings" title="����" aria-label="����" data-i18n-title="settings" data-i18n-aria="settings">
+        <button type="button" class="icon-btn" id="btnSettings" title="设置" aria-label="设置" data-i18n-title="settings" data-i18n-aria="settings">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
       </div>
@@ -4677,29 +4774,38 @@
         <p class="bili-status" id="biliStatus" hidden></p>
         <details class="bili-subs" id="biliSubsDetails">
           <summary>
-            <label class="bili-subs-catalog" id="biliCatalogWrap" hidden data-i18n-title="vidCatalogWrapTitle" title="��ĻĿ¼" aria-label="��ĻĿ¼">
-              <span class="bili-switch">
-                <input type="checkbox" id="chkBiliCatalog" checked />
-                <span class="bili-switch-ui" aria-hidden="true"></span>
+            <label class="bili-subs-catalog" id="biliCatalogWrap" hidden data-i18n-title="vidCatalogWrapTitle" title="页内字幕目录" aria-label="页内字幕目录">
+              <input type="checkbox" id="chkBiliCatalog" checked />
+              <span class="bili-ico-face" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M18 5v14M14 8v8M10 6v12M6 9v6"/></svg>
               </span>
-              <span class="bili-catalog-lab" data-i18n="vidCatalogLab">目录</span>
             </label>
-            <span class="bili-subs-label" id="biliSubsSummary" data-i18n="biliSubsEmpty">��Ļ���㿪�鿴��</span>
+            <span class="bili-subs-label" id="biliSubsSummary" data-i18n="biliSubsEmpty">字幕（点开查看）</span>
             <span class="bili-subs-toolbar">
-              <div class="bili-lang" id="biliLangMode" role="group" data-i18n-aria="vidLangGroup" aria-label="��Ļ����">
-                <button type="button" data-mode="orig" class="is-on" aria-pressed="true" data-i18n="vidLangOrig">ԭ��</button>
-                <button type="button" data-mode="zh" aria-pressed="false" data-i18n="vidLangZh">����</button>
-                <button type="button" data-mode="bi" aria-pressed="false" data-i18n="vidLangBi">˫��</button>
-              </div>
+              <details class="bili-lang" id="biliLangMode" data-i18n-aria="vidLangGroup" aria-label="字幕语言">
+                <summary class="bili-lang-cur" data-i18n="vidLangOrig">原文</summary>
+                <div class="bili-lang-menu" role="group">
+                  <button type="button" data-mode="orig" class="is-on" aria-pressed="true" data-i18n="vidLangOrig">原文</button>
+                  <button type="button" data-mode="zh" aria-pressed="false" data-i18n="vidLangZh">中文</button>
+                  <button type="button" data-mode="bi" aria-pressed="false" data-i18n="vidLangBi">双语</button>
+                  <button type="button" class="bili-lang-act" data-lang-act="start-translate" hidden data-i18n="vidTranslateStart">开始翻译</button>
+                  <label class="bili-lang-auto" data-lang-act="auto-translate" data-i18n-title="vidTranslateAutoHint" title="开启后切到中文/双语或换视频时自动翻译">
+                    <input type="checkbox" id="chkBiliAutoTranslate" />
+                    <span data-i18n="vidTranslateAuto">自动翻译</span>
+                  </label>
+                </div>
+              </details>
               <span class="bili-subs-btns">
-                <button type="button" class="bili-ico" id="btnBiliDigest" data-i18n-title="biliDigestBtn" data-i18n-aria="biliDigestBtn" title="�ܽ�" aria-label="�ܽ�">
+                <button type="button" class="bili-ico" id="btnBiliDigest" data-i18n-title="biliDigestBtn" data-i18n-aria="biliDigestBtn" title="总结" aria-label="总结">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>
                 </button>
-                <label class="bili-auto-switch" id="biliAutoWrap" data-i18n-title="biliAutoDigestBtn" title="�Զ��ܽ�" aria-label="�Զ��ܽ�">
+                <label class="bili-ico-toggle" id="biliAutoWrap" data-i18n-title="biliAutoDigestBtn" title="进页整理" aria-label="进页整理">
                   <input type="checkbox" id="chkBiliAutoDigest" checked />
-                  <span class="bili-auto-lab" data-i18n="biliAutoDigestBtn">进页整理</span>
+                  <span class="bili-ico-face" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h13"/><path d="M18 10l2 2 4-4"/></svg>
+                  </span>
                 </label>
-                <button type="button" class="bili-ico" id="btnBiliSave" data-i18n-title="biliSaveBtn" data-i18n-aria="biliSaveBtn" title="�ղص��ļ���" aria-label="�ղص��ļ���">
+                <button type="button" class="bili-ico" id="btnBiliSave" data-i18n-title="biliSaveSubsBtn" data-i18n-aria="biliSaveSubsBtn" title="收藏视频字幕" aria-label="收藏视频字幕">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
                 </button>
               </span>
@@ -4708,54 +4814,65 @@
           <div class="bili-learn-bar" id="biliLearnBar" hidden>
             <div class="bili-learn-row">
               <div class="bili-search">
-                <input id="biliSubSearch" type="search" placeholder="������Ļ��" autocomplete="off" data-i18n-placeholder="vidSearchPh" />
+                <input id="biliSubSearch" type="search" placeholder="搜索字幕…" autocomplete="off" data-i18n-placeholder="vidSearchPh" />
                 <span class="bili-search-count" id="biliSubSearchCount"></span>
               </div>
             </div>
             <p class="bili-search-meta" id="biliSubSearchMeta" hidden></p>
           </div>
-          <div class="bili-notes" id="biliNotes" hidden>
-            <div class="bili-notes-hd">
-              <span class="bili-notes-title" data-i18n="vidNotesTitle">����Ƶ�ʼ�</span>
-              <span class="bili-notes-hint" data-i18n="vidNotesHintBili">ʱ��������ڴˣ��ղ�д���ղؼУ�Bվ��</span>
-            </div>
-            <div class="bili-notes-list" id="biliNotesList"></div>
-            <div class="bili-notes-compose">
-              <input id="biliNoteInput" type="text" placeholder="��ǰ���ȱ�ע��" maxlength="500" data-i18n-placeholder="vidNotePh" />
-              <button type="button" id="btnBiliNoteAdd" data-i18n="vidNoteAdd">ʱ���</button>
-              <button type="button" id="btnBiliNotesSave" title="�ղص������ղؼУ�Bվ��ǩ��" data-i18n="vidNotesSave" data-i18n-title="vidNotesSaveTitleBili">�ղ�</button>
+          <div class="bili-notes-pop" id="biliNotesPop" hidden>
+            <div class="bili-notes" id="biliNotes">
+              <div class="bili-notes-hd">
+                <span class="bili-notes-title" data-i18n="vidNotesTitle">本视频笔记</span>
+                <span class="bili-notes-hint" data-i18n="vidNotesHintStamp">管理记忆播放点；点收藏写入收藏夹</span>
+              </div>
+              <div class="bili-notes-list" id="biliNotesList"></div>
+              <div class="bili-notes-compose">
+                <input id="biliNoteInput" type="text" placeholder="当前进度备注…" maxlength="500" data-i18n-placeholder="vidNotePh" />
+                <button type="button" id="btnBiliNoteAdd" data-i18n="vidNoteAdd">记忆播放点</button>
+                <button type="button" id="btnBiliNotesSave" title="收藏记忆播放点到收藏夹" data-i18n="vidNotesSaveStamps" data-i18n-title="vidNotesSaveStampsTitle">收藏播放点</button>
+              </div>
             </div>
           </div>
-          <div class="bili-sub-list" id="biliSubList" role="listbox" data-i18n-aria="vidCatalogAria" aria-label="��ĻĿ¼"></div>
+          <div class="bili-sub-list" id="biliSubList" role="listbox" data-i18n-aria="vidCatalogAria" aria-label="字幕目录"></div>
         </details>
       </div>
       <div class="bili-drawer" id="ytDrawer" hidden>
         <p class="bili-status" id="ytStatus" hidden></p>
         <details class="bili-subs" id="ytSubsDetails">
           <summary>
-            <label class="bili-subs-catalog" id="ytCatalogWrap" hidden data-i18n-title="vidCatalogWrapTitle" title="��ĻĿ¼" aria-label="��ĻĿ¼">
-              <span class="bili-switch">
-                <input type="checkbox" id="chkYtCatalog" checked />
-                <span class="bili-switch-ui" aria-hidden="true"></span>
+            <label class="bili-subs-catalog" id="ytCatalogWrap" hidden data-i18n-title="vidCatalogWrapTitle" title="页内字幕目录" aria-label="页内字幕目录">
+              <input type="checkbox" id="chkYtCatalog" checked />
+              <span class="bili-ico-face" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M18 5v14M14 8v8M10 6v12M6 9v6"/></svg>
               </span>
-              <span class="bili-catalog-lab" data-i18n="vidCatalogLab">目录</span>
             </label>
-            <span class="bili-subs-label" id="ytSubsSummary" data-i18n="ytSubsEmpty">��Ļ���㿪�鿴��</span>
+            <span class="bili-subs-label" id="ytSubsSummary" data-i18n="ytSubsEmpty">字幕（点开查看）</span>
             <span class="bili-subs-toolbar">
-              <div class="bili-lang" id="ytLangMode" role="group" data-i18n-aria="vidLangGroup" aria-label="��Ļ����">
-                <button type="button" data-mode="orig" class="is-on" aria-pressed="true" data-i18n="vidLangOrig">ԭ��</button>
-                <button type="button" data-mode="zh" aria-pressed="false" data-i18n="vidLangZh">����</button>
-                <button type="button" data-mode="bi" aria-pressed="false" data-i18n="vidLangBi">˫��</button>
-              </div>
+              <details class="bili-lang" id="ytLangMode" data-i18n-aria="vidLangGroup" aria-label="字幕语言">
+                <summary class="bili-lang-cur" data-i18n="vidLangOrig">原文</summary>
+                <div class="bili-lang-menu" role="group">
+                  <button type="button" data-mode="orig" class="is-on" aria-pressed="true" data-i18n="vidLangOrig">原文</button>
+                  <button type="button" data-mode="zh" aria-pressed="false" data-i18n="vidLangZh">中文</button>
+                  <button type="button" data-mode="bi" aria-pressed="false" data-i18n="vidLangBi">双语</button>
+                  <button type="button" class="bili-lang-act" data-lang-act="start-translate" hidden data-i18n="vidTranslateStart">开始翻译</button>
+                  <label class="bili-lang-auto" data-lang-act="auto-translate" data-i18n-title="vidTranslateAutoHint" title="开启后切到中文/双语或换视频时自动翻译">
+                    <input type="checkbox" id="chkYtAutoTranslate" />
+                    <span data-i18n="vidTranslateAuto">自动翻译</span>
+                  </label>
+                </div>
+              </details>
               <span class="bili-subs-btns">
-                <button type="button" class="bili-ico" id="btnYtDigest" data-i18n-title="ytDigestBtn" data-i18n-aria="ytDigestBtn" title="�ܽ�" aria-label="�ܽ�">
+                <button type="button" class="bili-ico" id="btnYtDigest" data-i18n-title="ytDigestBtn" data-i18n-aria="ytDigestBtn" title="总结" aria-label="总结">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>
                 </button>
-                <label class="bili-auto-switch" id="ytAutoWrap" data-i18n-title="ytAutoDigestBtn" title="�Զ��ܽ�" aria-label="�Զ��ܽ�">
+                <label class="bili-ico-toggle" id="ytAutoWrap" data-i18n-title="ytAutoDigestBtn" title="进页整理" aria-label="进页整理">
                   <input type="checkbox" id="chkYtAutoDigest" checked />
-                  <span class="bili-auto-lab" data-i18n="ytAutoDigestBtn">进页整理</span>
+                  <span class="bili-ico-face" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h13"/><path d="M18 10l2 2 4-4"/></svg>
+                  </span>
                 </label>
-                <button type="button" class="bili-ico" id="btnYtSave" data-i18n-title="ytSaveBtn" data-i18n-aria="ytSaveBtn" title="�ղص��ļ���" aria-label="�ղص��ļ���">
+                <button type="button" class="bili-ico" id="btnYtSave" data-i18n-title="ytSaveSubsBtn" data-i18n-aria="ytSaveSubsBtn" title="收藏视频字幕" aria-label="收藏视频字幕">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
                 </button>
               </span>
@@ -4764,88 +4881,97 @@
           <div class="bili-learn-bar" id="ytLearnBar" hidden>
             <div class="bili-learn-row">
               <div class="bili-search">
-                <input id="ytSubSearch" type="search" placeholder="������Ļ��" autocomplete="off" data-i18n-placeholder="vidSearchPh" />
+                <input id="ytSubSearch" type="search" placeholder="搜索字幕…" autocomplete="off" data-i18n-placeholder="vidSearchPh" />
                 <span class="bili-search-count" id="ytSubSearchCount"></span>
               </div>
             </div>
             <p class="bili-search-meta" id="ytSubSearchMeta" hidden></p>
           </div>
-          <div class="bili-notes" id="ytNotes" hidden>
-            <div class="bili-notes-hd">
-              <span class="bili-notes-title" data-i18n="vidNotesTitle">����Ƶ�ʼ�</span>
-              <span class="bili-notes-hint" data-i18n="vidNotesHintYt">ʱ��������ڴˣ��ղ�д���ղؼУ�YouTube��</span>
-            </div>
-            <div class="bili-notes-list" id="ytNotesList"></div>
-            <div class="bili-notes-compose">
-              <input id="ytNoteInput" type="text" placeholder="��ǰ���ȱ�ע��" maxlength="500" data-i18n-placeholder="vidNotePh" />
-              <button type="button" id="btnYtNoteAdd" data-i18n="vidNoteAdd">ʱ���</button>
-              <button type="button" id="btnYtNotesSave" title="�ղص������ղؼУ�YouTube ��ǩ��" data-i18n="vidNotesSave" data-i18n-title="vidNotesSaveTitleYt">�ղ�</button>
+          <div class="bili-notes-pop" id="ytNotesPop" hidden>
+            <div class="bili-notes" id="ytNotes">
+              <div class="bili-notes-hd">
+                <span class="bili-notes-title" data-i18n="vidNotesTitle">本视频笔记</span>
+                <span class="bili-notes-hint" data-i18n="vidNotesHintStamp">管理记忆播放点；点收藏写入收藏夹</span>
+              </div>
+              <div class="bili-notes-list" id="ytNotesList"></div>
+              <div class="bili-notes-compose">
+                <input id="ytNoteInput" type="text" placeholder="当前进度备注…" maxlength="500" data-i18n-placeholder="vidNotePh" />
+                <button type="button" id="btnYtNoteAdd" data-i18n="vidNoteAdd">记忆播放点</button>
+                <button type="button" id="btnYtNotesSave" title="收藏记忆播放点到收藏夹" data-i18n="vidNotesSaveStamps" data-i18n-title="vidNotesSaveStampsTitle">收藏播放点</button>
+              </div>
             </div>
           </div>
-          <div class="bili-sub-list" id="ytSubList" role="listbox" data-i18n-aria="vidCatalogAria" aria-label="��ĻĿ¼"></div>
+          <div class="bili-sub-list" id="ytSubList" role="listbox" data-i18n-aria="vidCatalogAria" aria-label="字幕目录"></div>
         </details>
       </div>
       <div class="bili-drawer" id="openvidDrawer" hidden>
         <p class="bili-status" id="openvidStatus" hidden></p>
         <details class="bili-subs" id="openvidSubsDetails">
           <summary>
-            <label class="bili-subs-catalog" id="openvidCatalogWrap" hidden data-i18n-title="vidCatalogWrapTitle" title="��ĻĿ¼" aria-label="��ĻĿ¼">
-              <span class="bili-switch">
-                <input type="checkbox" id="chkOpenvidCatalog" checked />
-                <span class="bili-switch-ui" aria-hidden="true"></span>
+            <label class="bili-subs-catalog" id="openvidCatalogWrap" hidden data-i18n-title="vidCatalogWrapTitle" title="页内字幕目录" aria-label="页内字幕目录">
+              <input type="checkbox" id="chkOpenvidCatalog" checked />
+              <span class="bili-ico-face" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M18 5v14M14 8v8M10 6v12M6 9v6"/></svg>
               </span>
-              <span class="bili-catalog-lab" data-i18n="vidCatalogLab">目录</span>
             </label>
-            <span class="bili-subs-label" id="openvidSubsSummary" data-i18n="openvidSubsEmpty">��Ļ���㿪�鿴��</span>
+            <span class="bili-subs-label" id="openvidSubsSummary" data-i18n="openvidSubsEmpty">字幕（点开查看）</span>
             <span class="bili-subs-toolbar">
               <span class="bili-subs-btns">
-                <button type="button" class="bili-ico" id="btnOpenvidDigest" data-i18n-title="openvidDigestBtn" data-i18n-aria="openvidDigestBtn" title="�ܽ�" aria-label="�ܽ�">
+                <button type="button" class="bili-ico" id="btnOpenvidDigest" data-i18n-title="openvidDigestBtn" data-i18n-aria="openvidDigestBtn" title="总结" aria-label="总结">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>
                 </button>
-                <label class="bili-auto-switch" id="openvidAutoWrap" data-i18n-title="openvidAutoDigestBtn" title="�Զ��ܽ�" aria-label="�Զ��ܽ�">
+                <label class="bili-ico-toggle" id="openvidAutoWrap" data-i18n-title="openvidAutoDigestBtn" title="进页整理" aria-label="进页整理">
                   <input type="checkbox" id="chkOpenvidAutoDigest" checked />
-                  <span class="bili-auto-lab" data-i18n="openvidAutoDigestBtn">进页整理</span>
+                  <span class="bili-ico-face" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h13"/><path d="M18 10l2 2 4-4"/></svg>
+                  </span>
                 </label>
-                <button type="button" class="bili-ico" id="btnOpenvidSave" data-i18n-title="openvidSaveBtn" data-i18n-aria="openvidSaveBtn" title="�ղص��ļ���" aria-label="�ղص��ļ���">
+                <button type="button" class="bili-ico" id="btnOpenvidSave" data-i18n-title="openvidSaveSubsBtn" data-i18n-aria="openvidSaveSubsBtn" title="收藏视频字幕" aria-label="收藏视频字幕">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
                 </button>
               </span>
             </span>
           </summary>
-          <div class="bili-notes" id="openvidNotes" hidden>
-            <div class="bili-notes-hd">
-              <span class="bili-notes-title" data-i18n="vidNotesTitle">����Ƶ�ʼ�</span>
-              <span class="bili-notes-hint" data-i18n="vidNotesHintOpenvid">ʱ��������ڴˣ��ղ�д���ղؼ�</span>
-            </div>
-            <div class="bili-notes-list" id="openvidNotesList"></div>
-            <div class="bili-notes-compose">
-              <input id="openvidNoteInput" type="text" placeholder="��ǰ���ȱ�ע��" maxlength="500" data-i18n-placeholder="vidNotePh" />
-              <button type="button" id="btnOpenvidNoteAdd" data-i18n="vidNoteAdd">ʱ���</button>
+          <div class="bili-notes-pop" id="openvidNotesPop" hidden>
+            <div class="bili-notes" id="openvidNotes">
+              <div class="bili-notes-hd">
+                <span class="bili-notes-title" data-i18n="vidNotesTitle">本视频笔记</span>
+                <span class="bili-notes-hint" data-i18n="vidNotesHintStamp">管理记忆播放点；点收藏写入收藏夹</span>
+              </div>
+              <div class="bili-notes-list" id="openvidNotesList"></div>
+              <div class="bili-notes-compose">
+                <input id="openvidNoteInput" type="text" placeholder="当前进度备注…" maxlength="500" data-i18n-placeholder="vidNotePh" />
+                <button type="button" id="btnOpenvidNoteAdd" data-i18n="vidNoteAdd">记忆播放点</button>
+                <button type="button" id="btnOpenvidNotesSave" title="收藏记忆播放点到收藏夹" data-i18n="vidNotesSaveStamps" data-i18n-title="vidNotesSaveStampsTitle">收藏播放点</button>
+              </div>
             </div>
           </div>
-          <div class="bili-sub-list" id="openvidSubList" role="listbox" data-i18n-aria="vidCatalogAria" aria-label="��ĻĿ¼"></div>
+          <div class="bili-sub-list" id="openvidSubList" role="listbox" data-i18n-aria="vidCatalogAria" aria-label="字幕目录"></div>
         </details>
       </div>
       <div class="log-day-bar" id="logDayBar" hidden>
-        <div class="log-day-filter" id="logDayFilter" role="toolbar" data-i18n-aria="logDayFilter" aria-label="����ɸѡ"></div>
-        <button type="button" class="icon-btn log-day-clear" id="btnClear" title="��նԻ�" aria-label="���" data-i18n-title="clearChat" data-i18n-aria="clearChat">
+        <div class="log-day-filter" id="logDayFilter" role="toolbar" data-i18n-aria="logDayFilter" aria-label="按日筛选"></div>
+        <button type="button" class="icon-btn log-day-vid-fold" id="btnVidSubsFold" hidden title="折叠字幕目录" aria-label="折叠字幕目录" data-i18n-title="vidSubsFold" data-i18n-aria="vidSubsFold" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <button type="button" class="icon-btn log-day-clear" id="btnClear" title="清空对话" aria-label="清空" data-i18n-title="clearChat" data-i18n-aria="clearChat">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 6"/><path d="M4 5v6h6"/></svg>
         </button>
       </div>
       <div id="log" class="scroll-auto" aria-live="polite"></div>
       <div class="home-try-tip" id="homeTryTip" hidden role="status">
         <div class="home-try-card">
-          <p class="home-try-title" data-i18n="homeTryFabTitle">������ҳ������</p>
-          <p class="home-try-lead" data-i18n="homeTryFabLead">�� AI �Ի�ҳ�������Ҳ��ⷢ��Ŀ¼��������</p>
+          <p class="home-try-title" data-i18n="homeTryFabTitle">试试网页悬浮栏</p>
+          <p class="home-try-lead" data-i18n="homeTryFabLead">打开 AI 对话页，体验右侧外发光目录与悬浮球。</p>
           <button type="button" class="home-try-site" id="homeTrySiteBtn">
             <img class="home-try-ico" src="icons/providers/Gemini.png" alt="" width="28" height="28" decoding="async" />
             <span class="home-try-lab">Gemini</span>
           </button>
         </div>
       </div>
-      <nav class="log-nav" id="logNav" data-i18n-aria="logNavLabel" aria-label="�Ի�����" hidden></nav>
+      <nav class="log-nav" id="logNav" data-i18n-aria="logNavLabel" aria-label="对话导航" hidden></nav>
       <div class="log-nav-tip" id="logNavTip" hidden></div>
-      <button type="button" class="scroll-bottom-fab" id="btnScrollBottom" hidden title="�ص��ײ�" aria-label="�ص��ײ�" data-i18n-title="scrollBottom" data-i18n-aria="scrollBottom">
+      <button type="button" class="scroll-bottom-fab" id="btnScrollBottom" hidden title="回到底部" aria-label="回到底部" data-i18n-title="scrollBottom" data-i18n-aria="scrollBottom">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="m5 12 7 7 7-7"/></svg>
       </button>
     </div>
@@ -4854,20 +4980,20 @@
       <div class="page-tip" id="pageTip" hidden>
         <div class="page-tip-hd">
           <img class="page-tip-fav" id="pageTipFav" alt="" width="14" height="14" hidden decoding="async" />
-          <div class="page-tip-title" id="pageTipTitle">��ǰҳ</div>
-          <button type="button" class="page-tip-x" id="pageTipClose" aria-label="�ر�">��</button>
+          <div class="page-tip-title" id="pageTipTitle">当前页</div>
+          <button type="button" class="page-tip-x" id="pageTipClose" aria-label="关闭">×</button>
         </div>
         <div class="page-tip-acts">
-          <button type="button" id="pageTipSummarize">�ܽ��ҳ</button>
-          <button type="button" id="pageTipTranslate" data-i18n="pageTipZh">�������</button>
-          <button type="button" class="is-ghost" id="pageTipDismiss" data-i18n="pageTipLater">�Ժ�</button>
+          <button type="button" id="pageTipSummarize">总结此页</button>
+          <button type="button" id="pageTipTranslate" data-i18n="pageTipZh">译成中文</button>
+          <button type="button" class="is-ghost" id="pageTipDismiss" data-i18n="pageTipLater">稍后</button>
         </div>
       </div>
       <div class="tpl-rail scroll-auto" id="tplRail">
-        <nav class="read-actions" id="readActions" data-i18n-aria="readActionsLabel" aria-label="�Ķ�����">
-          <button type="button" class="read-tab read-tab-more" id="btnTplMore" data-i18n-title="tplMoreTitle" title="ȫ��ģ��">
+        <nav class="read-actions" id="readActions" data-i18n-aria="readActionsLabel" aria-label="阅读动作">
+          <button type="button" class="read-tab read-tab-more" id="btnTplMore" data-i18n-title="tplMoreTitle" title="全部模板">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h6"/></svg>
-            <span data-i18n="tplMore">���� ?</span>
+            <span data-i18n="tplMore">更多 ▾</span>
           </button>
         </nav>
         <div class="prompts" id="quickChips" hidden></div>
@@ -4877,70 +5003,70 @@
         <div class="sel-quote" id="selQuote" hidden>
           <div class="sel-quote-hd">
             <img class="sel-quote-fav" id="selQuoteFav" alt="" width="12" height="12" hidden decoding="async" />
-            <span class="grow" id="selQuoteSrc" data-i18n="selQuoteTitle">����ѡ��</span>
-            <button type="button" class="sel-quote-act" id="btnSelQuoteTr" data-i18n="qZh">�������</button>
-            <button type="button" class="sel-quote-act" id="btnSelQuoteEx" data-i18n="qEli5">ͨ�׽���</button>
-            <button type="button" class="sel-quote-x" id="btnSelQuoteClear" aria-label="���" data-i18n-aria="selQuoteClear">��</button>
+            <span class="grow" id="selQuoteSrc" data-i18n="selQuoteTitle">来自选区</span>
+            <button type="button" class="sel-quote-act" id="btnSelQuoteTr" data-i18n="qZh">译成中文</button>
+            <button type="button" class="sel-quote-act" id="btnSelQuoteEx" data-i18n="qEli5">通俗讲解</button>
+            <button type="button" class="sel-quote-x" id="btnSelQuoteClear" aria-label="清除" data-i18n-aria="selQuoteClear">×</button>
           </div>
           <div class="sel-quote-body" id="selQuoteText"></div>
         </div>
-        <div class="mention-chips" id="mentionChips" hidden aria-label="���ñ�ǩ"></div>
-        <label class="sr-only" for="q" data-i18n="askTitle">�͵�ǰҳ����</label>
-        <textarea id="q" rows="2" placeholder="����ʣ�@��ǩҳ�������ģ���@ģ�塭" title="���� @ �����ô򿪵ı�ǩҳ��ģ�壻������/ѡ���������ҳ��������������" data-i18n-placeholder="askPlaceholder" data-i18n-title="askTitle"></textarea>
+        <div class="mention-chips" id="mentionChips" hidden aria-label="引用标签"></div>
+        <label class="sr-only" for="q" data-i18n="askTitle">就当前页提问</label>
+        <textarea id="q" rows="2" placeholder="随便问，@标签页引用正文，或@模板…" title="输入 @ 可引用打开的标签页或模板；有引用/选区则针对网页，否则自由提问" data-i18n-placeholder="askPlaceholder" data-i18n-title="askTitle"></textarea>
         <div class="mention-pop" id="mentionPop" hidden role="listbox" aria-label="@"></div>
-        <div class="plus-flyout" id="plusFlyout" hidden role="dialog" aria-label="��������">
+        <div class="plus-flyout" id="plusFlyout" hidden role="dialog" aria-label="添加引用">
           <div class="plus-flyout-left" id="plusFlyoutLeft" role="tablist"></div>
           <div class="plus-flyout-right" id="plusFlyoutRight"></div>
         </div>
         <div class="ask-coach-tip" id="savedEntryCoach" hidden role="status">
-          <p class="ask-coach-kicker" data-i18n="savedEntryCoachKicker">��һ��</p>
-          <p class="ask-coach-title" id="savedEntryCoachText" data-i18n="savedEntryCoachTip">�򿪻Ự����</p>
-          <p class="ask-coach-sub" data-i18n="savedEntryCoachSub">����·���Ŀͼ��</p>
-          <button type="button" class="ask-coach-x" id="btnSavedEntryCoachDismiss" title="�ر�" aria-label="�ر�" data-i18n-title="close" data-i18n-aria="close">
+          <p class="ask-coach-kicker" data-i18n="savedEntryCoachKicker">下一步</p>
+          <p class="ask-coach-title" id="savedEntryCoachText" data-i18n="savedEntryCoachTip">打开会话记忆</p>
+          <p class="ask-coach-sub" data-i18n="savedEntryCoachSub">点击下方过目图标</p>
+          <button type="button" class="ask-coach-x" id="btnSavedEntryCoachDismiss" title="关闭" aria-label="关闭" data-i18n-title="close" data-i18n-aria="close">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </button>
         </div>
         <div class="ask-tools">
-          <button type="button" class="icon-btn" id="btnSaved" title="�Ự����" aria-label="�Ự����" data-entry-icon="lookon" data-agent-family="">
+          <button type="button" class="icon-btn" id="btnSaved" title="会话记忆" aria-label="会话记忆" data-entry-icon="lookon" data-agent-family="">
             <img class="saved-entry-ico is-lookon" src="icons/icon48.png" alt="" draggable="false" />
           </button>
-          <button type="button" class="icon-btn" id="btnPlus" title="��������" aria-label="����" data-i18n-title="plusMenuTitle" data-i18n-aria="plusMenuTitle" aria-haspopup="dialog" aria-expanded="false">
+          <button type="button" class="icon-btn" id="btnPlus" title="添加引用" aria-label="添加" data-i18n-title="plusMenuTitle" data-i18n-aria="plusMenuTitle" aria-haspopup="dialog" aria-expanded="false">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
           </button>
-          <button type="button" class="icon-btn" id="btnShot" title="��ͼ����" aria-label="��ͼ����" data-i18n-title="shotAsk" data-i18n-aria="shotAsk">
+          <button type="button" class="icon-btn" id="btnShot" title="截图提问" aria-label="截图提问" data-i18n-title="shotAsk" data-i18n-aria="shotAsk">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
           </button>
-          <button type="button" class="icon-btn is-on" id="btnTplRail" title="��ʾ��" aria-label="��ʾ��" aria-pressed="true" data-i18n-title="tplRailToggle" data-i18n-aria="tplRailToggle">
+          <button type="button" class="icon-btn is-on" id="btnTplRail" title="提示词" aria-label="提示词" aria-pressed="true" data-i18n-title="tplRailToggle" data-i18n-aria="tplRailToggle">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
           </button>
           <span class="grow"></span>
           <div class="tts-dock" id="ttsDock" aria-live="polite">
-            <button type="button" class="icon-btn" id="btnTtsPause" title="��ͣ�ʶ�" aria-label="��ͣ�ʶ�" data-i18n-title="pauseSpeak" data-i18n-aria="pauseSpeak">
+            <button type="button" class="icon-btn" id="btnTtsPause" title="暂停朗读" aria-label="暂停朗读" data-i18n-title="pauseSpeak" data-i18n-aria="pauseSpeak">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
             </button>
-            <button type="button" class="icon-btn" id="btnTtsStop" title="ֹͣ�ʶ�" aria-label="ֹͣ�ʶ�" data-i18n-title="stopSpeak" data-i18n-aria="stopSpeak">
+            <button type="button" class="icon-btn" id="btnTtsStop" title="停止朗读" aria-label="停止朗读" data-i18n-title="stopSpeak" data-i18n-aria="stopSpeak">
               <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
             </button>
           </div>
-          <!-- �ظ����޸ĵ�ͨ��/ģ���б���ѡ��������Բ��ٵ�����λ�б� -->
+          <!-- 回复上限改到通道/模型列表内选择，输入框旁不再弹出档位列表 -->
           <div class="maxout-dock" id="maxOutDock" hidden>
-            <button type="button" class="maxout-pick" id="btnMaxOut" title="�ظ���������" aria-haspopup="listbox" aria-expanded="false" data-i18n-title="maxOutTitle" data-i18n-aria="maxOutTitle">
+            <button type="button" class="maxout-pick" id="btnMaxOut" title="回复长度上限" aria-haspopup="listbox" aria-expanded="false" data-i18n-title="maxOutTitle" data-i18n-aria="maxOutTitle">
               <span class="mo-lab" id="maxOutLab">4K</span>
               <span class="mo-chev" aria-hidden="true">?</span>
             </button>
             <div class="maxout-pop" id="maxOutPop" hidden role="listbox"></div>
           </div>
-          <button type="button" class="model-pick" id="btnModelPick" title="ѡ��ͨ����ģ��" data-i18n-title="pickModel">
+          <button type="button" class="model-pick" id="btnModelPick" title="选择通道与模型" data-i18n-title="pickModel">
             <span class="mp-ico" id="mpIco" aria-hidden="true"></span>
-            <span class="mp-name" id="mpName">ͨ��</span>
+            <span class="mp-name" id="mpName">通道</span>
             <span class="mp-chev" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
             </span>
           </button>
-          <button type="button" class="stop-btn" id="btnStop" hidden title="ֹͣ���" aria-label="ֹͣ���" data-i18n-title="stopAsk" data-i18n-aria="stopAsk">
+          <button type="button" class="stop-btn" id="btnStop" hidden title="停止解读" aria-label="停止解读" data-i18n-title="stopAsk" data-i18n-aria="stopAsk">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
           </button>
-          <button type="button" class="send-btn is-empty" id="btnSend" title="����" aria-label="����" data-i18n-title="send" data-i18n-aria="send">
+          <button type="button" class="send-btn is-empty" id="btnSend" title="发送" aria-label="发送" data-i18n-title="send" data-i18n-aria="send">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
           </button>
         </div>
@@ -4949,8 +5075,8 @@
 
     <div class="model-pop" id="modelPop" hidden>
       <div class="model-pop-hd">
-        <h2 data-i18n="laneTitle">ͨ����ģ��</h2>
-        <button type="button" class="ghost" id="btnModelPopClose" data-i18n="close">�ر�</button>
+        <h2 data-i18n="laneTitle">通道与模型</h2>
+        <button type="button" class="ghost" id="btnModelPopClose" data-i18n="close">关闭</button>
       </div>
       <div class="model-pop-body">
         <div class="check-list" id="providerList"></div>
@@ -4963,41 +5089,41 @@
 
     <div class="auth-overlay" id="authOverlay" hidden>
       <div class="auth-top">
-        <h2 id="authTitle">��¼��ͨ</h2>
-        <button type="button" class="ghost" id="btnAuthClose">�ر�</button>
+        <h2 id="authTitle">登录开通</h2>
+        <button type="button" class="ghost" id="btnAuthClose">关闭</button>
       </div>
       <div class="auth-body">
         <div class="auth-panel auth-center" id="qrHost">
-          <p class="auth-hint" id="qrHint">����΢��ɨһ</p>
+          <p class="auth-hint" id="qrHint">请用微信扫一</p>
           <div id="qrFrame"></div>
         </div>
         <div class="auth-panel auth-center" id="zenHost">
-          <p class="auth-hint" id="zenHint">�����������Authorize</p>
+          <p class="auth-hint" id="zenHint">请在浏览器完Authorize</p>
           <div id="zenCode"></div>
           <div id="zenQr"></div>
           <div class="auth-acts" style="justify-content:center;margin-top:12px">
-            <button type="button" class="primary" id="btnZenOpen">����Ȩ</button>
+            <button type="button" class="primary" id="btnZenOpen">打开授权</button>
           </div>
         </div>
         <div class="auth-panel auth-center" id="wbHost">
-          <p class="auth-hint" id="wbHint">�����������ɵ�</p>
+          <p class="auth-hint" id="wbHint">请在浏览器完成登</p>
           <div class="auth-acts" style="justify-content:center;margin-top:12px">
-            <button type="button" class="primary" id="btnWbOpen">�򿪵�¼</button>
+            <button type="button" class="primary" id="btnWbOpen">打开登录</button>
           </div>
         </div>
         <div class="auth-panel" id="apiHost">
-          <p class="auth-hint" id="apiHint">���ڴ򿪵�ҳ����ɵ�¼����ɺ���·�����</p>
+          <p class="auth-hint" id="apiHint">请在打开的页面完成登录，完成后点下方继续</p>
           <div class="auth-acts" style="margin-top:12px;flex-wrap:wrap">
-            <button type="button" class="primary" id="btnApiDone">���ѵ�¼������ͬ��</button>
-            <button type="button" class="ghost" id="btnApiOpenAgain">���´򿪵�¼</button>
+            <button type="button" class="primary" id="btnApiDone">我已登录，继续同步</button>
+            <button type="button" class="ghost" id="btnApiOpenAgain">重新打开登录</button>
           </div>
         </div>
         <div class="auth-panel auth-ok" id="authOkHost">
           <div class="ok-mark" aria-hidden="true"></div>
-          <p id="authOkTitle">��¼�ɹ�</p>
-          <p class="auth-hint" id="authOkHint">���Թرմ�ҳ������ʹ�ò����Ի�</p>
+          <p id="authOkTitle">登录成功</p>
+          <p class="auth-hint" id="authOkHint">可以关闭此页，继续使用侧栏对话</p>
           <div class="auth-acts" style="justify-content:center">
-            <button type="button" class="primary" id="btnAuthOk">�ر�</button>
+            <button type="button" class="primary" id="btnAuthOk">关闭</button>
           </div>
         </div>
       </div>
@@ -5005,26 +5131,26 @@
 
     <select id="provider" hidden></select>
     <select id="model" hidden></select>
-    <select id="clipColumn" hidden><option value="">Ĭ�ϣ���һ����</option></select>
+    <select id="clipColumn" hidden><option value="">默认（第一栏）</option></select>
     <div id="guide" hidden></div>
 
     <div class="sheet" id="sheetClip" hidden>
       <div class="sheet-card">
-        <div class="sheet-hd"><h2>�ղص���</h2><button type="button" class="ghost" id="btnClipSheetClose">�ر�</button></div>
-        <p class="sheet-note">ѡ����Ŀ�뱣�淽ʽ�������ӻᱣ����������ַ</p>
+        <div class="sheet-hd"><h2>收藏到过</h2><button type="button" class="ghost" id="btnClipSheetClose">关闭</button></div>
+        <p class="sheet-note">选择栏目与保存方式。仅链接会保留标题与网址</p>
         <div class="sheet-list" id="clipColumnList"></div>
         <div class="sheet-list">
-          <button type="button" class="check-item is-on" data-clip-mode="summary"><span class="dot"></span><span class="meta"><span class="name">��ҳժҪ</span><span class="hint">���� + ��ժ+ ����</span></span></button>
-          <button type="button" class="check-item" data-clip-mode="link"><span class="dot"></span><span class="meta"><span class="name">�����ӣ������⣩</span><span class="hint">����ȡ��</span></span></button>
+          <button type="button" class="check-item is-on" data-clip-mode="summary"><span class="dot"></span><span class="meta"><span class="name">本页摘要</span><span class="hint">标题 + 短摘+ 链接</span></span></button>
+          <button type="button" class="check-item" data-clip-mode="link"><span class="dot"></span><span class="meta"><span class="name">仅链接（含标题）</span><span class="hint">不抽取正</span></span></button>
         </div>
-        <p class="sheet-note" id="clipLoginHint">δ��¼��Ŀʱ�ȴ汾�ض��У��� my.onetone.app ��¼���Զ���⣨��Ŀվ�˺� �� ��չ AI ͨ����</p>
+        <p class="sheet-note" id="clipLoginHint">未登录过目时先存本地队列；打开 my.onetone.app 登录后自动入库（过目站账号 ≠ 扩展 AI 通道）</p>
         <div class="lane-acts">
-          <button type="button" class="primary" id="btnClipConfirm">ȷ���ղ�</button>
-          <button type="button" class="ghost" id="btnClipRegister">ȥ��Ŀ��¼</button>
+          <button type="button" class="primary" id="btnClipConfirm">确认收藏</button>
+          <button type="button" class="ghost" id="btnClipRegister">去过目登录</button>
         </div>
         <div class="lane-acts" style="margin-top:8px">
-          <button type="button" class="ghost" id="btnClipExportMd" data-i18n="exportedMd">���� MD</button>
-          <button type="button" class="ghost" id="btnClipExportJson">���� JSON</button>
+          <button type="button" class="ghost" id="btnClipExportMd" data-i18n="exportedMd">导出 MD</button>
+          <button type="button" class="ghost" id="btnClipExportJson">导出 JSON</button>
           <button type="button" class="ghost" id="btnClipExportObsidian">Obsidian</button>
         </div>
       </div>
@@ -5032,10 +5158,10 @@
 
     <div class="sheet" id="sheetManage" hidden>
       <div class="sheet-card">
-        <div class="sheet-hd"><h2 data-i18n="manageTitle">�˳���¼</h2><button type="button" class="ghost" id="btnManageClose" data-i18n="close">�ر�</button></div>
-        <p class="sheet-note" data-i18n="manageNote">�˳��������µ�¼���ܼ���ʹ�ø�ͨ������Ҫ���˺ţ����˳����ٵ��ͨ�����µ�¼��</p>
+        <div class="sheet-hd"><h2 data-i18n="manageTitle">退出登录</h2><button type="button" class="ghost" id="btnManageClose" data-i18n="close">关闭</button></div>
+        <p class="sheet-note" data-i18n="manageNote">退出后需重新登录才能继续使用该通道。若要换账号：先退出，再点该通道重新登录。</p>
         <div class="lane-acts">
-          <button type="button" class="primary" id="btnLogoutConfirm" data-i18n="logoutConfirm">�˳���ǰ��¼</button>
+          <button type="button" class="primary" id="btnLogoutConfirm" data-i18n="logoutConfirm">退出当前登录</button>
         </div>
       </div>
     </div>
@@ -5043,31 +5169,31 @@
     <div class="sheet" id="sheetPrefs" hidden>
       <div class="sheet-card sheet-prefs-card">
         <div class="sheet-hd">
-          <h2 class="prefs-hd-title" id="prefsHdTitle" aria-label="����">
+          <h2 class="prefs-hd-title" id="prefsHdTitle" aria-label="设置">
             <span class="prefs-hd-ico" id="prefsHdIco" aria-hidden="true"></span>
             <span class="prefs-hd-label" id="prefsHdLabel"></span>
           </h2>
-          <button type="button" class="icon-btn" id="btnPrefsClose" title="�ر�" aria-label="�ر�" data-i18n-title="close" data-i18n-aria="close">
+          <button type="button" class="icon-btn" id="btnPrefsClose" title="关闭" aria-label="关闭" data-i18n-title="close" data-i18n-aria="close">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </button>
         </div>
         <div class="prefs-layout">
           <div class="prefs-body scroll-auto" id="prefsBody">
             <div class="pref-page" data-pref-page="chat">
-              <h3 class="pref-page-title" data-i18n="prefSecChat">�Ի�</h3>
-              <section class="chat-promo" id="chatPromo" aria-label="�汾��֧��">
+              <h3 class="pref-page-title" data-i18n="prefSecChat">对话</h3>
+              <section class="chat-promo" id="chatPromo" aria-label="版本与支持">
                 <div class="chat-promo-ver">
                   <div class="chat-promo-ver-left">
                     <span class="chat-promo-ver-text">
-                      <span data-i18n="chatPromoVersion">�汾</span>
-                      <span class="chat-promo-ver-num" id="chatPromoVer">��</span>
+                      <span data-i18n="chatPromoVersion">版本</span>
+                      <span class="chat-promo-ver-num" id="chatPromoVer">…</span>
                       <span class="chat-promo-ver-next" id="chatPromoVerNext" hidden></span>
                     </span>
                     <span class="chat-promo-badge" id="chatPromoBadge" hidden></span>
                   </div>
                   <a class="chat-promo-docs" id="chatPromoDocs" href="https://www.onetone.app/lookon-privacy.html" target="_blank" rel="noreferrer">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 3 2.5 15 0 18M12 3c-2.5 3-2.5 15 0 18"/></svg>
-                    <span data-i18n="chatPromoDocs">�ٷ��ĵ�</span>
+                    <span data-i18n="chatPromoDocs">官方文档</span>
                   </a>
                 </div>
                 <div class="chat-promo-update" id="chatPromoUpdate" hidden>
@@ -5079,40 +5205,41 @@
                     </span>
                   </div>
                   <div class="chat-promo-update-actions">
-                    <button type="button" class="is-primary" id="chatPromoUpdateApply" hidden data-i18n="chatPromoUpdateBtn">����</button>
-                    <button type="button" id="chatPromoUpdateStore" data-i18n="chatPromoOpenStore">���̵�</button>
-                    <button type="button" id="chatPromoUpdateZip" data-i18n="chatPromoOpenZip">��ѹ�� / GitHub</button>
+                    <button type="button" class="is-primary" id="chatPromoUpdateApply" hidden data-i18n="chatPromoUpdateBtn">立即更新</button>
+                    <button type="button" id="chatPromoUpdateStore" data-i18n="chatPromoOpenStore">Chrome 商店</button>
+                    <button type="button" id="chatPromoUpdateZip" data-i18n="chatPromoOpenZip">解压包 / GitHub</button>
+                    <button type="button" id="chatPromoUpdateManage" data-i18n="chatPromoOpenExtensions">打开扩展管理页</button>
                   </div>
                 </div>
                 <div class="chat-promo-rate">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3.4l2.5 5.1 5.6.8-4 3.9.9 5.6L12 16.8 6.9 19l.9-5.6-4-3.9 5.6-.8L12 3.4z"/></svg>
-                  <p id="chatPromoRateCopy" data-i18n="chatPromoRate">ϲ����Ŀ��ȥ�̵������ְ�</p>
-                  <button type="button" class="chat-promo-rate-btn" id="chatPromoRateBtn" data-i18n="chatPromoRateBtn">����</button>
+                  <p id="chatPromoRateCopy" data-i18n="chatPromoFeatureCopy">本版：记忆筛选 + 本机连接引导 + 设置页更新提示。</p>
+                  <button type="button" class="chat-promo-rate-btn" id="chatPromoRateBtn" data-i18n="chatPromoFeatureBtn">最新版功能</button>
                 </div>
                 <a class="chat-promo-gh" id="chatPromoGithub" href="https://github.com/psterman/lookon" target="_blank" rel="noreferrer">
                   <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
-                  <span data-i18n="chatPromoGithub">GitHub Star</span>
+                  <span data-i18n="chatPromoGithub">觉得好用？欢迎给个 Star</span>
                 </a>
               </section>
               <section class="pref-group">
-                <h4 class="pref-group-title" data-i18n="prefGroupSession">�Ự</h4>
+                <h4 class="pref-group-title" data-i18n="prefGroupSession">会话</h4>
                 <div class="pref-field">
-                  <div class="pref-label" data-i18n="reopenTitle">���������´�</div>
+                  <div class="pref-label" data-i18n="reopenTitle">当侧栏重新打开</div>
                   <div class="pref-row" id="reopenPrefs" style="flex-direction:column">
-                    <label data-reopen="auto"><input type="radio" name="reopenMode" value="auto" /> <span data-i18n="reopenAuto">10 �����ڻָ�����ʱ�¿�</span></label>
-                    <label data-reopen="always"><input type="radio" name="reopenMode" value="always" /> <span data-i18n="reopenAlways">ʼ�ջָ��ϴζԻ�</span></label>
-                    <label data-reopen="new"><input type="radio" name="reopenMode" value="new" /> <span data-i18n="reopenNew">ʼ�տ�ʼ�¶Ի�</span></label>
+                    <label data-reopen="auto"><input type="radio" name="reopenMode" value="auto" /> <span data-i18n="reopenAuto">10 分钟内恢复，超时新开</span></label>
+                    <label data-reopen="always"><input type="radio" name="reopenMode" value="always" /> <span data-i18n="reopenAlways">始终恢复上次对话</span></label>
+                    <label data-reopen="new"><input type="radio" name="reopenMode" value="new" /> <span data-i18n="reopenNew">始终开始新对话</span></label>
                   </div>
                 </div>
                 <div class="pref-field">
-                  <div class="pref-label" data-i18n="reopenPageTitle">Ĭ����ҳ</div>
-                  <p class="pref-hint" data-i18n="reopenPageHint">������ʱ������ѡҳ�棻��ѡ�����ҳ������ʱ�Ի�ص��Ի���ѡ����ָ������ͣ���ڶԻ���</p>
+                  <div class="pref-label" data-i18n="reopenPageTitle">默认首页</div>
+                  <p class="pref-hint" data-i18n="reopenPageHint">侧栏打开时进入所选页面；划选或针对页面提问时仍会回到对话框。选「不指定」则停留在对话框。</p>
                   <div class="reopen-page-dd" id="reopenPagePrefs">
-                    <button type="button" class="reopen-page-dd-btn" id="reopenPageBtn" aria-haspopup="listbox" aria-expanded="false" data-i18n-aria="reopenPageTitle" aria-label="Ĭ����ҳ">
-                      <span class="reopen-page-dd-ico is-empty" id="reopenPageBtnIco" aria-hidden="true">��</span>
+                    <button type="button" class="reopen-page-dd-btn" id="reopenPageBtn" aria-haspopup="listbox" aria-expanded="false" data-i18n-aria="reopenPageTitle" aria-label="默认首页">
+                      <span class="reopen-page-dd-ico is-empty" id="reopenPageBtnIco" aria-hidden="true">·</span>
                       <span class="reopen-page-dd-text">
-                        <strong id="reopenPageBtnLabel">��ָ��</strong>
-                        <small id="reopenPageBtnSub">�򿪲���ʱͣ���ڶԻ���</small>
+                        <strong id="reopenPageBtnLabel">不指定</strong>
+                        <small id="reopenPageBtnSub">打开侧栏时停留在对话框</small>
                       </span>
                       <span class="reopen-page-dd-chev" aria-hidden="true">?</span>
                     </button>
@@ -5121,9 +5248,9 @@
                 </div>
               </section>
               <section class="pref-group">
-                <h4 class="pref-group-title" data-i18n="prefGroupReading">�Ķ�����</h4>
+                <h4 class="pref-group-title" data-i18n="prefGroupReading">阅读体验</h4>
                 <div class="pref-field">
-                  <div class="pref-label" data-i18n="scrollTitle">���ظ���</div>
+                  <div class="pref-label" data-i18n="scrollTitle">长回复滚</div>
                   <div class="stream-fx-picks" id="scrollPrefs">
                     <button type="button" class="stream-fx-card is-on" data-scroll="pause">
                       <div class="scroll-demo" aria-hidden="true">
@@ -5131,7 +5258,7 @@
                           <i></i><i></i><i></i><i></i><i></i><i class="is-new"></i><i class="is-new"></i><i class="is-new"></i>
                         </div>
                       </div>
-                      <div class="fx-name" data-i18n="scrollPauseShort">�Ϸ���ͣ</div>
+                      <div class="fx-name" data-i18n="scrollPauseShort">上翻暂停</div>
                     </button>
                     <button type="button" class="stream-fx-card" data-scroll="follow">
                       <div class="scroll-demo" aria-hidden="true">
@@ -5139,27 +5266,27 @@
                           <i></i><i></i><i></i><i></i><i></i><i class="is-new"></i><i class="is-new"></i><i class="is-new"></i>
                         </div>
                       </div>
-                      <div class="fx-name" data-i18n="scrollFollowShort">ʼ�ո���</div>
+                      <div class="fx-name" data-i18n="scrollFollowShort">始终跟随</div>
                     </button>
                   </div>
                 </div>
                 <div class="pref-field">
-                  <div class="pref-label" data-i18n="streamFxTitle">��Ϣ��Ч</div>
-                  <p class="pref-hint" data-i18n="streamFxHint">��ѡԤ��Ч������ʽ�ظ�ʱʹ�ö�Ӧ��ʽ</p>
+                  <div class="pref-label" data-i18n="streamFxTitle">消息流效</div>
+                  <p class="pref-hint" data-i18n="streamFxHint">点选预览效果，流式回复时使用对应样式</p>
                   <div class="stream-fx-picks" id="streamFxPrefs">
                     <button type="button" class="stream-fx-card is-on" data-fx="classic">
-                      <div class="stream-fx-demo is-classic" aria-hidden="true"><span data-i18n="streamFxDemo">��Ŀ���ڽ��</span><span class="fx-cur"></span></div>
-                      <div class="fx-name" data-i18n="streamFxClassic">����</div>
+                      <div class="stream-fx-demo is-classic" aria-hidden="true"><span data-i18n="streamFxDemo">过目正在解读</span><span class="fx-cur"></span></div>
+                      <div class="fx-name" data-i18n="streamFxClassic">经典</div>
                     </button>
                     <button type="button" class="stream-fx-card" data-fx="plain">
-                      <div class="stream-fx-demo is-plain" aria-hidden="true"><span data-i18n="streamFxDemo">��Ŀ���ڽ��</span><span class="fx-cur"></span></div>
-                      <div class="fx-name" data-i18n="streamFxPlain">����</div>
+                      <div class="stream-fx-demo is-plain" aria-hidden="true"><span data-i18n="streamFxDemo">过目正在解读</span><span class="fx-cur"></span></div>
+                      <div class="fx-name" data-i18n="streamFxPlain">纯文</div>
                     </button>
                   </div>
                 </div>
                 <div class="pref-field">
-                  <div class="pref-label" data-i18n="maxOutTitle">�ظ���������</div>
-                  <p class="pref-hint" data-i18n="maxOutHint">���� OpenAI ����ͨ����Kilo / ���� / ���� / Zen / WorkBuddy�����λظ��� max_tokens�����̻�ضϣ��������ܸ�����Kimi ��ҳͨ���ɶԷ����ƣ��˴�����Ч��</p>
+                  <div class="pref-label" data-i18n="maxOutTitle">回复长度上限</div>
+                  <p class="pref-hint" data-i18n="maxOutHint">控制 OpenAI 兼容通道（Kilo / 波利 / 商汤 / Zen / WorkBuddy）单次回复的 max_tokens。过短会截断；过长可能更慢。Kimi 网页通道由对方限制，此处不生效。</p>
                   <div class="msg-font-picks" id="maxOutPrefs">
                     <button type="button" data-maxout="1024">1K</button>
                     <button type="button" data-maxout="2048">2K</button>
@@ -5171,11 +5298,11 @@
                 </div>
               </section>
               <section class="pref-group">
-                <h4 class="pref-group-title" data-i18n="prefGroupQuote">��ѡ��</h4>
+                <h4 class="pref-group-title" data-i18n="prefGroupQuote">划选引</h4>
                 <label class="pref-toggle" for="chkAutoQuote">
                   <input type="checkbox" id="chkAutoQuote" />
                   <span class="pref-toggle-body">
-                    <span class="pref-toggle-title" data-i18n="autoQuoteTitle">������Զ�����ѡ���ı�</span>
+                    <span class="pref-toggle-title" data-i18n="autoQuoteTitle">输入框自动引用选中文本</span>
                   </span>
                 </label>
                 <div class="aq-demo is-replay" id="autoQuoteDemo" aria-hidden="true">
@@ -5183,7 +5310,7 @@
                     <div class="aq-demo-web">
                       <div class="aq-demo-chrome" aria-hidden="true"><i></i><i></i><i></i></div>
                       <div class="aq-demo-page">
-                        <span data-i18n="aqDemoPlain">��ҳ����һ�����֣�</span><span class="aq-demo-hi" data-i18n="aqDemoHi">��ѡ���Զ�������������Ϸ�</span>
+                        <span data-i18n="aqDemoPlain">网页里有一段文字，</span><span class="aq-demo-hi" data-i18n="aqDemoHi">划选后自动出现在输入框上方</span>
                         <span class="aq-demo-cursor" aria-hidden="true">
                           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 18" width="14" height="18">
                             <path fill="#111827" stroke="#fff" stroke-width="1.2" d="M1.2 1.2 1.2 14.2 4.6 11.1 7.1 16.4 9 15.6 6.5 10.2 11.2 10.2Z"/>
@@ -5194,35 +5321,35 @@
                     <div class="aq-demo-panel">
                       <div class="aq-demo-quote">
                         <div class="aq-demo-quote-hd">
-                          <span class="grow" data-i18n="selQuoteTitle">����ѡ��</span>
-                          <span class="x" aria-hidden="true">��</span>
+                          <span class="grow" data-i18n="selQuoteTitle">来自选区</span>
+                          <span class="x" aria-hidden="true">×</span>
                         </div>
-                        <div class="aq-demo-quote-body" data-i18n="aqDemoHi">��ѡ���Զ�������������Ϸ�</div>
+                        <div class="aq-demo-quote-body" data-i18n="aqDemoHi">划选后自动出现在输入框上方</div>
                       </div>
-                      <div class="aq-demo-ask" data-i18n="askPlaceholder">����ʣ�������ԭ�ĺ����ʡ�</div>
+                      <div class="aq-demo-ask" data-i18n="askPlaceholder">随便问，或引用原文后再问…</div>
                     </div>
                   </div>
                 </div>
               </section>
               <section class="pref-group">
-                <h4 class="pref-group-title" data-i18n="prefGroupNewPage">��ҳ��Ϊ</h4>
+                <h4 class="pref-group-title" data-i18n="prefGroupNewPage">切页行为</h4>
                 <div class="pref-field">
-                  <div class="pref-label" data-i18n="newPageActionTitle">��ҳʱ�������Ѵ�</div>
-                  <p class="pref-hint" data-i18n="newPageActionHint">���߻��⣬������ʾ�����Զ����ͬʱ������</p>
+                  <div class="pref-label" data-i18n="newPageActionTitle">切页时（侧栏已打开</div>
+                  <p class="pref-hint" data-i18n="newPageActionHint">二者互斥，避免提示条与自动解读同时抢画面</p>
                   <div class="pref-row" id="newPageActionPrefs" style="flex-direction:column">
-                    <label data-newpage="tip"><input type="radio" name="newPageAction" value="tip" /> <span data-i18n="newPageActionTip">��ʾ��ҳ�����ʾ����һ���ٽ��</span></label>
-                    <label data-newpage="auto"><input type="radio" name="newPageAction" value="auto" /> <span data-i18n="newPageActionAuto">�Զ�������迪����������</span></label>
+                    <label data-newpage="tip"><input type="radio" name="newPageAction" value="tip" /> <span data-i18n="newPageActionTip">显示新页快捷提示（点一下再解读</span></label>
+                    <label data-newpage="auto"><input type="radio" name="newPageAction" value="auto" /> <span data-i18n="newPageActionAuto">自动解读（需开启跟随解读）</span></label>
                   </div>
                   <div class="np-demo is-replay is-mode-tip" id="newPageDemo" aria-hidden="true">
                     <div class="np-demo-stage">
                       <div class="np-demo-web">
                         <div class="np-demo-urlbar" aria-hidden="true">
-                          <span class="np-demo-url is-old"><i class="np-demo-dot"></i><span data-i18n="npDemoTabOld">��һƪ</span></span>
-                          <span class="np-demo-url is-new"><i class="np-demo-dot"></i><span data-i18n="npDemoTabNew">�´򿪵�����</span></span>
+                          <span class="np-demo-url is-old"><i class="np-demo-dot"></i><span data-i18n="npDemoTabOld">上一篇</span></span>
+                          <span class="np-demo-url is-new"><i class="np-demo-dot"></i><span data-i18n="npDemoTabNew">新打开的文章</span></span>
                         </div>
                         <div class="np-demo-page">
-                          <span data-i18n="aqDemoPlain">��ҳ����һ�����֣�</span>
-                          <span class="np-demo-link"><span data-i18n="npDemoTabNew">�´򿪵�����</span>
+                          <span data-i18n="aqDemoPlain">网页里有一段文字，</span>
+                          <span class="np-demo-link"><span data-i18n="npDemoTabNew">新打开的文章</span>
                             <span class="np-demo-cursor" aria-hidden="true">
                               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 18" width="14" height="18">
                                 <path fill="#111827" stroke="#fff" stroke-width="1.2" d="M1.2 1.2 1.2 14.2 4.6 11.1 7.1 16.4 9 15.6 6.5 10.2 11.2 10.2Z"/>
@@ -5234,26 +5361,26 @@
                       <div class="np-demo-panel">
                         <div class="np-demo-panel-hd" aria-hidden="true">
                           <span class="np-demo-logo"></span>
-                          <span class="grow" data-i18n="brandName">��Ŀ</span>
+                          <span class="grow" data-i18n="brandName">过目</span>
                         </div>
                         <div class="np-demo-panel-body">
                           <div class="np-demo-tip">
                             <div class="np-demo-tip-hd">
-                              <span class="np-demo-tip-title" data-i18n="npDemoTabNew">�´򿪵�����</span>
-                              <span class="np-demo-tip-x" aria-hidden="true">��</span>
+                              <span class="np-demo-tip-title" data-i18n="npDemoTabNew">新打开的文章</span>
+                              <span class="np-demo-tip-x" aria-hidden="true">×</span>
                             </div>
                             <div class="np-demo-tip-acts">
-                              <span data-i18n="pageTipSum">�ܽ��ҳ</span>
-                              <span data-i18n="pageTipZh">�������</span>
-                              <span class="is-ghost" data-i18n="pageTipLater">�Ժ�</span>
+                              <span data-i18n="pageTipSum">总结此页</span>
+                              <span data-i18n="pageTipZh">译成中文</span>
+                              <span class="is-ghost" data-i18n="pageTipLater">稍后</span>
                             </div>
                           </div>
                           <div class="np-demo-auto">
-                            <div class="np-demo-bubble" data-i18n="thinkingAuto">�Զ������</div>
+                            <div class="np-demo-bubble" data-i18n="thinkingAuto">自动解读中</div>
                           </div>
                           <div class="np-demo-rail" aria-hidden="true"><i></i><i></i><i></i></div>
                           <div class="np-demo-ask-box">
-                            <div class="np-demo-ask" data-i18n="askPlaceholder">����ʣ�������ԭ�ĺ����ʡ�</div>
+                            <div class="np-demo-ask" data-i18n="askPlaceholder">随便问，或引用原文后再问…</div>
                             <div class="np-demo-ask-tools" aria-hidden="true">
                               <i></i><i></i><span class="grow"></span><i class="is-send"></i>
                             </div>
@@ -5266,47 +5393,47 @@
               </section>
             </div>
             <div class="pref-page" data-pref-page="boost" hidden>
-              <h3 class="pref-page-title" data-i18n="prefSecBoost">�Ķ���ǿ</h3>
+              <h3 class="pref-page-title" data-i18n="prefSecBoost">阅读增强</h3>
               <div class="boost-card" id="readingBoostCard">
             <label class="boost-master">
               <input type="checkbox" id="chkReadingBoost" />
               <span>
-                <strong data-i18n="boostMaster">�Ķ���ǿ�ܿ���</strong>
-                <em id="readingBoostHint" data-i18n="boostHint">һ���򿪸��������鲻ȫ���ȵȡ����Ŷ���ƪ�����ĳ��鲻ȫʱ�ٿ���ƽʱ�ɹ���</em>
+                <strong data-i18n="boostMaster">阅读增强总开关</strong>
+                <em id="readingBoostHint" data-i18n="boostHint">一键打开跟随解读、抽不全补救等。连着读多篇或正文常抽不全时再开，平时可关着</em>
               </span>
             </label>
             <div class="boost-subs" id="boostSubs">
               <label>
-                <span class="boost-line"><input type="checkbox" id="chkAutoFollow" /> <span data-i18n="follow">������</span></span>
-                <small data-i18n="followTip">��ʱ�����������š����Ż���ƪ���£����Զ������پ������������Լ��㰴ťʱ�ص�</small>
+                <span class="boost-line"><input type="checkbox" id="chkAutoFollow" /> <span data-i18n="follow">跟随解读</span></span>
+                <small data-i18n="followTip">何时开：侧栏开着、连着换多篇文章，想自动读完再决定精读。想自己点按钮时关掉</small>
               </label>
               <label>
-                <span class="boost-line"><input type="checkbox" id="chkJinaConsent" /> <span data-i18n="jina">���ĳ鲻ȫʱJina</span></span>
-                <small data-i18n="jinaTip">��ʱ�����������֡�����̫�� / �鲻������������ӷ��� Jina ��æ��ȡ����ҳ</small>
+                <span class="boost-line"><input type="checkbox" id="chkJinaConsent" /> <span data-i18n="jina">正文抽不全时Jina</span></span>
+                <small data-i18n="jinaTip">何时开：经常出现「正文太短 / 抽不到」。会把链接发给 Jina 帮忙提取公开页</small>
               </label>
               <label>
-                <span class="boost-line"><input type="checkbox" id="chkBgTabExtract" /> <span data-i18n="bgTab">��̨��ԭ���ٳ�</span></span>
-                <small data-i18n="bgTabTip">��ʱ��������취��ʧ�ܵ��ִ���վ����ǩ��������һ�£����꼴��</small>
+                <span class="boost-line"><input type="checkbox" id="chkBgTabExtract" /> <span data-i18n="bgTab">后台打开原文再抽</span></span>
+                <small data-i18n="bgTabTip">何时开：上面办法仍失败的现代网站。标签栏可能闪一下，读完即关</small>
               </label>
               <label>
-                <span class="boost-line"><input type="checkbox" id="chkPublicFailover" /> <span data-i18n="failover">����ͨ���Զ�����</span></span>
-                <small data-i18n="failoverTip">��ʱ�������� Kilo ��ż��ʧ�ܡ����ú� Kilo ʧ��ʱ��ѱ�������/��ʾ���иķ� Pollinations</small>
+                <span class="boost-line"><input type="checkbox" id="chkPublicFailover" /> <span data-i18n="failover">公共通道自动备用</span></span>
+                <small data-i18n="failoverTip">何时开：常用 Kilo 且偶发失败。启用后 Kilo 失败时会把本次正文/提示串行改发 Pollinations</small>
               </label>
             </div>
           </div>
           <section class="pref-group" style="margin-top:14px">
-            <h4 class="pref-group-title" data-i18n="prefGroupPrivacy">��˽ȷ��</h4>
+            <h4 class="pref-group-title" data-i18n="prefGroupPrivacy">隐私确认</h4>
             <div class="pref-field">
-              <div class="pref-label" data-i18n="privacyAckClearTitle">�����˽ȷ�ϼ���</div>
+              <div class="pref-label" data-i18n="privacyAckClearTitle">清除隐私确认记忆</div>
               <p class="pref-hint" data-i18n="privacyAckClearEffect">
-                ִ�к������㹴���ġ��´β����ʡ����ƶ�ͨ��һ��������ͨ��һ����������Ի���¼��ͨ����¼���������򹫹����ÿ��أ����� Gemini �����Ͳ��ᵯȷ�ϡ�
+                执行后：忘掉你勾过的「下次不再问」（云端通道一档、公共通道一档）。不清对话记录、通道登录、跟随解读或公共备用开关；本机 Gemini 本来就不会弹确认。
               </p>
               <p class="pref-hint" data-i18n="privacyAckClearAgain">
-                �ٴο������������һ�η����ƶ˻򹫹�ͨ�����ٵ�����ȷ�Ϸ��͡������ٹ�ѡ���´β����ʡ����õ������¼�ס��ֱ���ٴ���������ù�������ʱ�Ի�ÿ�ε���ȷ�ϡ�
+                再次开启：清除后，下一次发往云端或公共通道会再弹出「确认发送」；若再勾选「下次不再问」，该档会重新记住，直到再次清除。改用公共备用时仍会每次单独确认。
               </p>
-              <p class="pref-hint" id="privacyAckClearStatus" data-i18n="privacyAckClearEmpty">��ǰû���Ѽ�ס��ȷ��</p>
+              <p class="pref-hint" id="privacyAckClearStatus" data-i18n="privacyAckClearEmpty">当前没有已记住的确认</p>
               <div class="pref-row" style="margin-top:10px">
-                <button type="button" class="ghost" id="btnPrivacyAckClear" data-i18n="privacyAckClearBtn">�������</button>
+                <button type="button" class="ghost" id="btnPrivacyAckClear" data-i18n="privacyAckClearBtn">清除记忆</button>
               </div>
             </div>
           </section>
@@ -5315,91 +5442,91 @@
           <div id="readingBoostPrefs" hidden></div>
           <div id="autoFollowPrefs" hidden></div>
           <div class="net-perm-card" id="netPermCard" style="margin-top:12px">
-            <strong data-i18n="netPerm">ȫ�� HTTPS ��ȡȨ��</strong>
-            <p class="pref-hint" id="silentReadHint" data-i18n="silentHintOff">���������վ�������������Chrome �Ի�ȷ��һ�Ρ�����ʱ�ص�</p>
+            <strong data-i18n="netPerm">全网 HTTPS 读取权限</strong>
+            <p class="pref-hint" id="silentReadHint" data-i18n="silentHintOff">开过后读新站不再逐个弹窗；Chrome 仍会确认一次。可随时关掉</p>
             <div class="pref-row" id="silentReadPrefs" style="margin-top:10px">
-              <button type="button" class="primary" id="btnSilentReadAll" data-i18n="silentEnable">����ȫ��Ȩ��</button>
-              <button type="button" class="ghost" id="btnSilentRead" hidden data-i18n="silentAllowSite">������ȡ��ǰ����Ȩվ</button>
+              <button type="button" class="primary" id="btnSilentReadAll" data-i18n="silentEnable">开启全网权限</button>
+              <button type="button" class="ghost" id="btnSilentRead" hidden data-i18n="silentAllowSite">允许读取当前待授权站</button>
             </div>
           </div>
           <div id="prefSilentPortal" style="margin-top:12px">
             <div class="pref-field">
-              <div class="pref-label" data-i18n="portalTitle">��Ŀվ����</div>
-              <p class="pref-hint" data-i18n="portalComingSoon">���ڿ������Ժ󿪷š�</p>
+              <div class="pref-label" data-i18n="portalTitle">过目站联动</div>
+              <p class="pref-hint" data-i18n="portalComingSoon">正在开发，稍后开放。</p>
             </div>
             <!-- WIP: hide interactive portal sync until ready -->
             <div id="portalIntegrationLive" hidden>
               <label class="pref-toggle" for="chkPortalIntegration">
                 <input type="checkbox" id="chkPortalIntegration" />
                 <span class="pref-toggle-body">
-                  <span class="pref-toggle-title" data-i18n="portalTitle">��Ŀվ����</span>
-                  <span class="pref-hint" id="portalIntegrationHint" data-i18n="portalHint">��������ղؽ���Ŀ��վʱ�ٿ�����Chrome �����Ƿ����� my.onetone.app</span>
+                  <span class="pref-toggle-title" data-i18n="portalTitle">过目站联动</span>
+                  <span class="pref-hint" id="portalIntegrationHint" data-i18n="portalHint">想把文章收藏进过目网站时再开。打开Chrome 会问是否允许 my.onetone.app</span>
                 </span>
               </label>
               <div id="portalAccountChip" class="portal-account-chip" hidden>
-                <div class="portal-account-avatar" id="portalAccountAvatar" aria-hidden="true">��</div>
+                <div class="portal-account-avatar" id="portalAccountAvatar" aria-hidden="true">过</div>
                 <div class="portal-account-meta">
-                  <div class="portal-account-name" id="portalAccountName">��</div>
+                  <div class="portal-account-name" id="portalAccountName">—</div>
                   <div class="portal-account-email" id="portalAccountEmail"></div>
                 </div>
               </div>
               <div id="portalIntegrationPrefs" class="pref-row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
-                <button type="button" class="primary" id="btnPortalAccount" data-i18n="portalAccountBtn">��¼ / ע���Ŀվ�˺�</button>
-                <button type="button" class="ghost" id="btnPortalSync" data-i18n="portalSyncBtn">��ͬ��ҳ</button>
+                <button type="button" class="primary" id="btnPortalAccount" data-i18n="portalAccountBtn">登录 / 注册过目站账号</button>
+                <button type="button" class="ghost" id="btnPortalSync" data-i18n="portalSyncBtn">打开同步页</button>
               </div>
               <p class="pref-hint" id="portalAccountHint" data-i18n="portalAccountHint" style="margin-top:8px">
-                ��Ŀվ�����˺��ڹ���ע���¼������չ AI ͨ���˺��໥�����������������ѵ�¼����������д����˺š�
+                过目站网络账号在官网注册登录；与扩展 AI 通道账号相互独立。开启联动后，已登录官网的数据写入该账号。
               </p>
             </div>
           </div>
             </div>
             <div class="pref-page" data-pref-page="ui" hidden>
-              <h3 class="pref-page-title" data-i18n="prefSecUi">����</h3>
+              <h3 class="pref-page-title" data-i18n="prefSecUi">界面</h3>
               <section class="pref-group">
-                <h4 class="pref-group-title" data-i18n="prefGroupLocale">��������</h4>
+                <h4 class="pref-group-title" data-i18n="prefGroupLocale">语言与外</h4>
                 <div class="pref-field">
-                  <div class="pref-label" data-i18n="langHint">��������</div>
-                  <div class="lang-flags" id="uiLangFlags" role="listbox" data-i18n-aria="langHint" aria-label="��������"></div>
+                  <div class="pref-label" data-i18n="langHint">界面语言</div>
+                  <div class="lang-flags" id="uiLangFlags" role="listbox" data-i18n-aria="langHint" aria-label="界面语言"></div>
                 </div>
                 <div class="pref-field">
-                  <div class="pref-label" data-i18n="appearanceTitle">���</div>
-                  <p class="pref-hint" data-i18n="appearanceHint">�л�ǳɫ��ɫ���⣬�����뿨Ƭͬ������</p>
+                  <div class="pref-label" data-i18n="appearanceTitle">外观</div>
+                  <p class="pref-hint" data-i18n="appearanceHint">切换浅色或暗色主题，弹窗与卡片同步适配</p>
                   <div class="msg-font-picks" id="appearancePrefs">
                     <button type="button" data-appearance="light" data-i18n="appearanceLight">ǳɫ</button>
-                    <button type="button" data-appearance="dark" data-i18n="appearanceDark">��ɫ</button>
+                    <button type="button" data-appearance="dark" data-i18n="appearanceDark">暗色</button>
                   </div>
                 </div>
               </section>
               <section class="pref-group">
-                <h4 class="pref-group-title" data-i18n="prefGroupType">����</h4>
+                <h4 class="pref-group-title" data-i18n="prefGroupType">文字</h4>
                 <div class="pref-field">
-                  <div class="pref-label" data-i18n="msgFontTitle">��Ϣ�����С</div>
-                  <p class="pref-hint" data-i18n="msgFontHint">ֻӰ��Ի����ݣ���Ӱ������ҳ�������</p>
+                  <div class="pref-label" data-i18n="msgFontTitle">消息字体大小</div>
+                  <p class="pref-hint" data-i18n="msgFontHint">只影响对话气泡，不影响设置页与输入框</p>
                   <div class="msg-font-picks" id="msgFontPrefs">
                     <button type="button" data-font="sm" data-i18n="msgFontSm"></button>
-                    <button type="button" data-font="md" data-i18n="msgFontMd">��׼</button>
+                    <button type="button" data-font="md" data-i18n="msgFontMd">标准</button>
                     <button type="button" data-font="lg" data-i18n="msgFontLg"></button>
-                    <button type="button" data-font="xl" data-i18n="msgFontXl">����</button>
+                    <button type="button" data-font="xl" data-i18n="msgFontXl">更大</button>
                   </div>
-                  <div class="msg-font-demo" id="msgFontDemo" data-i18n="msgFontDemo">��Ŀ���ڽ����ƪ���£�Ҫ��������������������</div>
+                  <div class="msg-font-demo" id="msgFontDemo" data-i18n="msgFontDemo">过目正在解读这篇文章：要点清晰、读起来更轻松</div>
                 </div>
               </section>
             </div>
             <div class="pref-page" data-pref-page="page" hidden>
-              <h3 class="pref-page-title" data-i18n="prefSecPage">����ͳ��</h3>
+              <h3 class="pref-page-title" data-i18n="prefSecPage">数据统计</h3>
               <section class="pref-group prefs-memory-library" id="prefsMemoryStats">
                 <div class="prefs-memory-library-head">
-                  <h4 class="pref-group-title" id="lblManageStats" data-i18n="prefMemoryStatsTitle">��ʷͳ��</h4>
+                  <h4 class="pref-group-title" id="lblManageStats" data-i18n="prefMemoryStatsTitle">历史统计</h4>
                 </div>
                 <div class="saved-stats-summary" id="savedStatsSummary" aria-live="polite"></div>
-                <p class="saved-manage-section" id="lblStatsDist" data-i18n="prefMemoryStatsDist">��Դ�ֲ�</p>
+                <p class="saved-manage-section" id="lblStatsDist" data-i18n="prefMemoryStatsDist">来源分布</p>
                 <div class="saved-stats-dist" id="savedStatsDist"></div>
               </section>
               <section class="pref-group prefs-memory-data">
-                <h4 class="pref-group-title" id="lblManageData" data-i18n="prefMemoryDataTitle">����</h4>
+                <h4 class="pref-group-title" id="lblManageData" data-i18n="prefMemoryDataTitle">数据</h4>
                 <div class="saved-manage-group">
                   <button type="button" class="saved-manage-row is-danger" id="btnMemoryClearAll" hidden>
-                    <span class="saved-manage-text"><strong id="lblMemoryClearAll">���ȫ���Ự</strong></span>
+                    <span class="saved-manage-text"><strong id="lblMemoryClearAll">清空全部会话</strong></span>
                   </button>
                 </div>
                 <p class="saved-manage-status" id="savedStatsStatus" role="status" aria-live="polite"></p>
@@ -5410,22 +5537,22 @@
               <label class="pref-toggle" for="chkCatalogEnabled">
                 <input type="checkbox" id="chkCatalogEnabled" checked />
                 <span class="pref-toggle-body">
-                  <span class="pref-toggle-title" data-i18n="catalogEnableTitle">���� AI Ŀ¼</span>
+                  <span class="pref-toggle-title" data-i18n="catalogEnableTitle">启用 AI 目录</span>
                 </span>
               </label>
               <div class="catalog-layout" id="catalogActsBlock">
                 <div class="catalog-edit-row">
                   <div class="catalog-agents" id="catalogAgentTabs" role="tablist" aria-label="Agent"></div>
                   <div class="sel-layout-block catalog-acts-edit">
-                    <div class="pref-label" data-i18n="catalogActsTitle">��ť�༭</div>
+                    <div class="pref-label" data-i18n="catalogActsTitle">按钮编辑</div>
                     <p class="catalog-acts-hint" id="catalogActsHint"></p>
                     <div class="sel-pools">
                       <div class="sel-pool is-on-pool">
-                        <div class="sel-pool-hd" data-i18n="catalogActsPoolOn">��ʾ��Ŀ¼</div>
+                        <div class="sel-pool-hd" data-i18n="catalogActsPoolOn">显示在目录</div>
                         <div class="sel-pool-chips" id="catalogActsPoolOn" data-catalog-pool="on"></div>
                       </div>
                       <div class="sel-pool">
-                        <div class="sel-pool-hd" data-i18n="catalogActsPoolOff">��ѡ</div>
+                        <div class="sel-pool-hd" data-i18n="catalogActsPoolOff">候选</div>
                         <div class="sel-pool-chips" id="catalogActsPoolOff" data-catalog-pool="off"></div>
                       </div>
                     </div>
@@ -5433,22 +5560,22 @@
                 </div>
                 <div class="catalog-preview-head">
                   <div class="catalog-preview-tabs" id="catalogPreviewTabs" role="tablist">
-                    <button type="button" data-catalog-preview="bar" class="is-on" data-i18n="catalogPreviewBar">������</button>
-                    <button type="button" data-catalog-preview="page" data-i18n="catalogPreviewPage">��Ƭ</button>
+                    <button type="button" data-catalog-preview="bar" class="is-on" data-i18n="catalogPreviewBar">悬浮栏</button>
+                    <button type="button" data-catalog-preview="page" data-i18n="catalogPreviewPage">大卡片</button>
                   </div>
                   <div class="catalog-rail-mark-row catalog-rail-pos-row">
-                    <span class="lab" data-i18n="catalogRailPos" data-i18n-title="catalogRailPosHint" title="����Ŀ¼�����Ҳ��� / �� / �£��ܿ�վ�ڿؼ����Ϸ�Ԥ���ɼ�ʱ�鿴��">Ŀ¼λ��</span>
-                    <div class="catalog-style-display" id="catalogRailPos" role="group" data-i18n-aria="catalogRailPos" data-i18n-title="catalogRailPosHint" title="����Ŀ¼�����Ҳ��� / �� / �£��ܿ�վ�ڿؼ����Ϸ�Ԥ���ɼ�ʱ�鿴��" aria-label="Ŀ¼λ��">
-                      <button type="button" data-catalog-rail-pos="top" data-i18n="catalogRailPosTop">����</button>
-                      <button type="button" data-catalog-rail-pos="mid" class="is-on" data-i18n="catalogRailPosMid">����</button>
-                      <button type="button" data-catalog-rail-pos="bottom" data-i18n="catalogRailPosBottom">����</button>
+                    <span class="lab" data-i18n="catalogRailPos" data-i18n-title="catalogRailPosHint" title="悬浮目录可贴右侧上 / 中 / 下，避开站内控件；上方预览可即时查看。">目录位置</span>
+                    <div class="catalog-style-display" id="catalogRailPos" role="group" data-i18n-aria="catalogRailPos" data-i18n-title="catalogRailPosHint" title="悬浮目录可贴右侧上 / 中 / 下，避开站内控件；上方预览可即时查看。" aria-label="目录位置">
+                      <button type="button" data-catalog-rail-pos="top" data-i18n="catalogRailPosTop">右上</button>
+                      <button type="button" data-catalog-rail-pos="mid" class="is-on" data-i18n="catalogRailPosMid">右中</button>
+                      <button type="button" data-catalog-rail-pos="bottom" data-i18n="catalogRailPosBottom">右下</button>
                     </div>
                   </div>
                   <div class="catalog-rail-mark-row">
-                    <span class="lab" data-i18n="catalogRailMark" data-i18n-title="catalogRailMarkHint" title="��߶Ի�Ŀ¼���ղ�Ԥ���칲�ã��Ϸ�Ԥ���ɼ�ʱ�鿴��">Ŀ¼���</span>
-                    <div class="catalog-style-display" id="catalogRailMark" role="group" data-i18n-aria="catalogRailMark" data-i18n-title="catalogRailMarkHint" title="��߶Ի�Ŀ¼���ղ�Ԥ���칲�ã��Ϸ�Ԥ���ɼ�ʱ�鿴��" aria-label="Ŀ¼���">
-                      <button type="button" data-catalog-rail-mark="dot" class="is-on" data-i18n="catalogRailMarkDot">�̵�</button>
-                      <button type="button" data-catalog-rail-mark="bar" data-i18n="catalogRailMarkBar">����</button>
+                    <span class="lab" data-i18n="catalogRailMark" data-i18n-title="catalogRailMarkHint" title="侧边对话目录、收藏预览轨共用；上方预览可即时查看。">目录标记</span>
+                    <div class="catalog-style-display" id="catalogRailMark" role="group" data-i18n-aria="catalogRailMark" data-i18n-title="catalogRailMarkHint" title="侧边对话目录、收藏预览轨共用；上方预览可即时查看。" aria-label="目录标记">
+                      <button type="button" data-catalog-rail-mark="dot" class="is-on" data-i18n="catalogRailMarkDot">绿点</button>
+                      <button type="button" data-catalog-rail-mark="bar" data-i18n="catalogRailMarkBar">长条</button>
                     </div>
                   </div>
                 </div>
@@ -5457,51 +5584,51 @@
                 </div>
                 <div class="catalog-style-block" id="catalogStyleBlock">
                   <div class="catalog-ios-row">
-                    <span class="lab" data-i18n="catalogStyleFont">�ֺ�</span>
+                    <span class="lab" data-i18n="catalogStyleFont">字号</span>
                     <input class="catalog-ios-range" type="range" id="catalogStyleFont" min="10" max="20" step="0.5" value="12.5" />
                     <span class="val" id="catalogStyleFontVal">12.5</span>
                   </div>
                   <div class="catalog-ios-pair">
                     <div class="catalog-ios-row">
-                      <span class="lab" data-i18n="catalogStylePad">�߾�</span>
+                      <span class="lab" data-i18n="catalogStylePad">边距</span>
                       <input class="catalog-ios-range" type="range" id="catalogStylePad" min="4" max="24" step="1" value="10" />
                       <span class="val" id="catalogStylePadVal">10</span>
                     </div>
                     <div class="catalog-ios-row">
-                      <span class="lab" data-i18n="catalogStyleLh">�о�</span>
+                      <span class="lab" data-i18n="catalogStyleLh">行距</span>
                       <input class="catalog-ios-range" type="range" id="catalogStyleLh" min="1.1" max="2" step="0.05" value="1.4" />
                       <span class="val" id="catalogStyleLhVal">1.4</span>
                     </div>
                   </div>
                   <div class="catalog-ios-pair">
                     <div class="catalog-ios-row">
-                      <span class="lab" data-i18n="catalogStyleIndent">����</span>
+                      <span class="lab" data-i18n="catalogStyleIndent">缩进</span>
                       <input class="catalog-ios-range" type="range" id="catalogStyleIndent" min="0" max="32" step="2" value="0" />
                       <span class="val" id="catalogStyleIndentVal">0</span>
                     </div>
                     <div class="catalog-style-display" id="catalogStyleDisplay" role="group">
-                      <button type="button" data-catalog-display="compact" data-i18n="catalogDisplayCompact">����</button>
-                      <button type="button" data-catalog-display="normal" class="is-on" data-i18n="catalogDisplayNormal">��׼</button>
-                      <button type="button" data-catalog-display="detail" data-i18n="catalogDisplayDetail">��ϸ</button>
+                      <button type="button" data-catalog-display="compact" data-i18n="catalogDisplayCompact">紧凑</button>
+                      <button type="button" data-catalog-display="normal" class="is-on" data-i18n="catalogDisplayNormal">标准</button>
+                      <button type="button" data-catalog-display="detail" data-i18n="catalogDisplayDetail">详细</button>
                     </div>
                   </div>
                 </div>
               </div>
             </div>
             <div class="pref-page" data-pref-page="fab" hidden>
-              <h3 class="pref-page-title" data-i18n="pageFabTitle">ҳ��������</h3>
+              <h3 class="pref-page-title" data-i18n="pageFabTitle">页面悬浮球</h3>
               <section class="pref-group" id="prefFabGroup">
                 <label class="pref-toggle" for="chkPageFab">
                   <input type="checkbox" id="chkPageFab" />
                   <span class="pref-toggle-body">
-                    <span class="pref-toggle-title" data-i18n="pageFabTitle">ҳ��������</span>
-                    <span class="pref-hint" data-i18n="pageFabHint">��ͣ���˵����������������϶��������ƶ����������ұߡ���������򿪻�����Ȩ��ҳʱע�롣</span>
+                    <span class="pref-toggle-title" data-i18n="pageFabTitle">页面悬浮球</span>
+                    <span class="pref-hint" data-i18n="pageFabHint">悬停出菜单；单击开侧栏；拖动可上下移动并吸附左右边。需侧栏曾打开或已授权读页时注入。</span>
                   </span>
                 </label>
                 <button type="button" class="ghost" id="btnFabDenyClear" hidden style="margin:6px 0 0;font-size:12px" data-i18n="pageFabDenyClear">
-                  ���������ҳ��
+                  清除已隐藏页面
                 </button>
-                <div class="fab-demo is-prefs" id="pageFabDemo" aria-label="����������ʾ" aria-hidden="false">
+                <div class="fab-demo is-prefs" id="pageFabDemo" aria-label="悬浮球功能演示" aria-hidden="false">
                   <div class="pfab-stage">
                     <div class="pfab-chrome" aria-hidden="true"><i></i><i></i><i></i></div>
                     <div class="pfab-lines" aria-hidden="true"></div>
@@ -5509,12 +5636,12 @@
                     <div class="pfab-edge is-right is-on" data-pfab-edge="right" aria-hidden="true"></div>
                     <div class="pfab-unit" data-pfab-unit>
                       <div class="pfab-menu" data-pfab-menu>
-                        <span class="is-import" data-i18n="fabTplImport">�� ����ģ��</span>
-                        <span data-i18n="fabCmdSummarize">�ܽ��ҳ</span>
-                        <span data-i18n="fabCmdTranslate">�������</span>
-                        <span data-i18n="fabCmdShot">��ѡ��ͼ</span>
-                        <span data-i18n="fabCmdAsk">����</span>
-                        <span class="is-plus" data-i18n="fabCustomizeMenu">�Զ���˵�</span>
+                        <span class="is-import" data-i18n="fabTplImport">＋ 导入模板</span>
+                        <span data-i18n="fabCmdSummarize">总结此页</span>
+                        <span data-i18n="fabCmdTranslate">译成中文</span>
+                        <span data-i18n="fabCmdShot">框选截图</span>
+                        <span data-i18n="fabCmdAsk">提问</span>
+                        <span class="is-plus" data-i18n="fabCustomizeMenu">自定义菜单</span>
                       </div>
                       <button type="button" class="pfab-ball" tabindex="-1" aria-hidden="true">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="40" height="40">
@@ -5539,47 +5666,47 @@
                   </div>
                 </div>
                 <div class="sel-layout-block" id="fabShortcutBlock" style="margin-top:12px">
-                  <div class="pref-label" data-i18n="fabShortcutTitle">������������</div>
-                  <p class="pref-hint" data-i18n="fabShortcutHint">��ѡ��ʾ����ͣ�˵�������Agent �Ի�ҳҲ����ͬһ�ף�����AIĿ¼��ʱ���ᣩ��</p>
+                  <div class="pref-label" data-i18n="fabShortcutTitle">悬浮球常用命令</div>
+                  <p class="pref-hint" data-i18n="fabShortcutHint">点选显示在悬停菜单里的命令；Agent 对话页也会用同一套（含「AI目录」时间轴）。</p>
                   <div class="sel-pools">
                     <div class="sel-pool is-on-pool">
-                      <div class="sel-pool-hd" data-i18n="fabShortcutPoolOn">��ʾ�ڲ˵�</div>
+                      <div class="sel-pool-hd" data-i18n="fabShortcutPoolOn">显示在菜单</div>
                       <div class="sel-pool-chips" id="fabShortcutPoolOn" data-fab-pool="on"></div>
                     </div>
                     <div class="sel-pool">
-                      <div class="sel-pool-hd" data-i18n="fabShortcutPoolOff">��ѡ</div>
+                      <div class="sel-pool-hd" data-i18n="fabShortcutPoolOff">候选</div>
                       <div class="sel-pool-chips" id="fabShortcutPoolOff" data-fab-pool="off"></div>
                     </div>
                   </div>
                   <div class="fab-tpl-import" id="fabTplImport" hidden>
-                    <div class="pref-label" data-i18n="fabTplImportTitle">�����ർ��ģ��</div>
-                    <p class="pref-hint" data-i18n="fabTplImportHint">��ѡһ������ģ�壨�ɰ���ǩ���鹴ѡ��������������˵�</p>
+                    <div class="pref-label" data-i18n="fabTplImportTitle">按分类导入模板</div>
+                    <p class="pref-hint" data-i18n="fabTplImportHint">勾选一个或多个模板（可按标签整组勾选），加入悬浮球菜单</p>
                     <div class="fab-tpl-import-list" id="fabTplImportList"></div>
                     <div class="lane-acts" style="margin-top:8px">
-                      <button type="button" class="primary" id="btnFabTplImportOk" data-i18n="fabTplImportOk">����˵�</button>
-                      <button type="button" class="ghost" id="btnFabTplImportCancel" data-i18n="cancel">ȡ��</button>
+                      <button type="button" class="primary" id="btnFabTplImportOk" data-i18n="fabTplImportOk">加入菜单</button>
+                      <button type="button" class="ghost" id="btnFabTplImportCancel" data-i18n="cancel">取消</button>
                     </div>
                   </div>
                 </div>
               </section>
             </div>
             <div class="pref-page" data-pref-page="selbar" hidden>
-              <h3 class="pref-page-title" data-i18n="selBarTitle">���ʹ�����</h3>
+              <h3 class="pref-page-title" data-i18n="selBarTitle">划词工具栏</h3>
               <section class="pref-group">
                 <div class="sel-card" id="selBarCard">
                   <label class="pref-toggle" for="chkSelectionBar">
                     <input type="checkbox" id="chkSelectionBar" />
                     <span class="pref-toggle-body">
-                      <span class="pref-toggle-title" data-i18n="selBarTitle">���ʹ�����</span>
-                      <span class="pref-hint" data-i18n="selBarHint">Ĭ�Ϲرա�������ѡ���ֳ��ֹ�������������򣩣��ɵ���ť˳������Ҳ�ɼ�����ʾ��ģ��</span>
+                      <span class="pref-toggle-title" data-i18n="selBarTitle">划词工具栏</span>
+                      <span class="pref-hint" data-i18n="selBarHint">默认关闭。开启后划选文字出现工具栏（含输入框）；可调按钮顺显隐，也可加入提示词模板</span>
                     </span>
                   </label>
                   <div class="sel-demo is-replay" id="selBarDemo" aria-hidden="false">
                     <div class="sel-demo-page">
-                      <span class="sel-demo-plain" data-i18n="selDemoPlain">��ҳ����һ������</span>
+                      <span class="sel-demo-plain" data-i18n="selDemoPlain">网页里有一段文字</span>
                       <span class="sel-demo-hi-wrap">
-                        <span class="sel-demo-hi-base" data-i18n="selDemoHi">��ѡ����ֹ�����</span>
-                        <span class="sel-demo-hi-fill" aria-hidden="true" data-i18n="selDemoHi">��ѡ����ֹ�����</span>
+                        <span class="sel-demo-hi-base" data-i18n="selDemoHi">划选后出现工具条</span>
+                        <span class="sel-demo-hi-fill" aria-hidden="true" data-i18n="selDemoHi">划选后出现工具条</span>
                         <span class="sel-demo-cursor" aria-hidden="true">
                           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 18" width="14" height="18">
                             <path fill="#111827" stroke="#fff" stroke-width="1.2" d="M1.2 1.2 1.2 14.2 4.6 11.1 7.1 16.4 9 15.6 6.5 10.2 11.2 10.2Z"/>
@@ -5591,33 +5718,33 @@
                   </div>
                   <div class="sel-card-body" id="selBarExtras" hidden>
                     <div class="sel-layout-block">
-                      <div class="pref-label" data-i18n="selBarLayoutTitle">��������</div>
-                      <p class="pref-hint" data-i18n="selBarLayoutHint">����Ԥ���·����ϵ�����ʾ�ڹ�������������ڻ������ϣ��ϵ��������ں�ѡ������ģ�����ͼ�꣬�Զ���ģ����ͳһģ��ͼ��</p>
+                      <div class="pref-label" data-i18n="selBarLayoutTitle">工具栏内</div>
+                      <p class="pref-hint" data-i18n="selBarLayoutHint">紧接预览下方：拖到「显示在工具栏」会出现在划词条上；拖到「隐藏在候选」收起。模板各有图标，自定义模板用统一模板图标</p>
                       <div class="sel-pools">
                         <div class="sel-pool is-on-pool">
-                          <div class="sel-pool-hd" data-i18n="selBarPoolOn">��ʾ�ڹ�����</div>
+                          <div class="sel-pool-hd" data-i18n="selBarPoolOn">显示在工具栏</div>
                           <div class="sel-pool-chips" id="selBarPoolOn" data-pool="on"></div>
                         </div>
                         <div class="sel-pool">
-                          <div class="sel-pool-hd" data-i18n="selBarPoolOff">�����ں�</div>
+                          <div class="sel-pool-hd" data-i18n="selBarPoolOff">隐藏在候</div>
                           <div class="sel-pool-chips" id="selBarPoolOff" data-pool="off"></div>
                         </div>
                       </div>
                     </div>
                     <div class="pref-field">
-                      <div class="pref-label" data-i18n="selBarWhen">��ʾʱ��</div>
+                      <div class="pref-label" data-i18n="selBarWhen">显示时机</div>
                       <div class="pref-row" id="selBarTriggerPrefs">
-                        <label data-trigger="select"><input type="radio" name="selBarTrigger" value="select" /> <span data-i18n="selBarWhenSelect">ѡ������</span></label>
-                        <label data-trigger="alt"><input type="radio" name="selBarTrigger" value="alt" /> <span data-i18n="selBarWhenAlt">ѡ�в���Alt</span></label>
+                        <label data-trigger="select"><input type="radio" name="selBarTrigger" value="select" /> <span data-i18n="selBarWhenSelect">选中文字</span></label>
+                        <label data-trigger="alt"><input type="radio" name="selBarTrigger" value="alt" /> <span data-i18n="selBarWhenAlt">选中并按Alt</span></label>
                       </div>
                     </div>
                     <div class="pref-field">
-                      <div class="pref-label" data-i18n="selBarDenyTitle">������վ</div>
-                      <p class="pref-hint" data-i18n="selBarDenyHint">����Щվ���ϲ���ʾ����������������վ��</p>
-                      <p class="sel-deny-empty" id="selBarDenyEmpty" data-i18n="selBarDenyEmpty">���޽���վ��</p>
+                      <div class="pref-label" data-i18n="selBarDenyTitle">禁用网站</div>
+                      <p class="pref-hint" data-i18n="selBarDenyHint">在这些站点上不显示划词栏（例如聊天站）</p>
+                      <p class="sel-deny-empty" id="selBarDenyEmpty" data-i18n="selBarDenyEmpty">暂无禁用站点</p>
                       <div class="sel-deny-list" id="selBarDenyList"></div>
                       <div class="pref-row">
-                        <button type="button" class="ghost" id="btnSelBarDenyCurrent" data-i18n="selBarDenyCurrent">���õ�ǰ</button>
+                        <button type="button" class="ghost" id="btnSelBarDenyCurrent" data-i18n="selBarDenyCurrent">禁用当前</button>
                       </div>
                     </div>
                   </div>
@@ -5625,9 +5752,9 @@
               </section>
             </div>
             <div class="pref-page" data-pref-page="keys" hidden>
-              <h3 class="pref-page-title" data-i18n="prefSecKeys">���</h3>
+              <h3 class="pref-page-title" data-i18n="prefSecKeys">快捷</h3>
               <div class="pref-field">
-            <div class="pref-label" data-i18n="sendKeyHint">���Ϳ�ݼ�����һ��ϼ����У�</div>
+            <div class="pref-label" data-i18n="sendKeyHint">发送快捷键（另一组合键换行）</div>
             <div class="pref-row" id="sendKeyPrefs">
               <label data-key="enter"><input type="radio" name="sendKey" value="enter" /> Enter</label>
               <label data-key="ctrlEnter"><input type="radio" name="sendKey" value="ctrlEnter" /> Ctrl+Enter</label>
@@ -5635,56 +5762,52 @@
             </div>
           </div>
           <div class="pref-field" style="margin-top:12px">
-            <div class="pref-label" data-i18n="cmdKeysTitle">ȫ�ֿ��</div>
-            <p class="pref-hint" data-i18n="cmdKeysHint">�򿪲��� / ��� / ���롣�ļ��赽�������չ��ݼ�ҳ����չ���޷�ֱ��д�룩</p>
+            <div class="pref-label" data-i18n="cmdKeysTitle">全局快捷</div>
+            <p class="pref-hint" data-i18n="cmdKeysHint">打开侧栏 / 解读 / 翻译。改键需到浏览器扩展快捷键页（扩展内无法直接写入）</p>
             <div class="cmd-list" id="cmdShortcutList"></div>
             <div class="pref-row" style="margin-top:8px">
-              <button type="button" class="primary" id="btnChromeShortcuts" data-i18n="cmdKeysEdit">���������Ŀ��</button>
-              <button type="button" class="ghost" id="btnRefreshShortcuts" data-i18n="cmdKeysRefresh">ˢ�µ�ǰ��</button>
+              <button type="button" class="primary" id="btnChromeShortcuts" data-i18n="cmdKeysEdit">在浏览器里改快捷</button>
+              <button type="button" class="ghost" id="btnRefreshShortcuts" data-i18n="cmdKeysRefresh">刷新当前绑定</button>
             </div>
             <p class="pref-hint" id="cmdShortcutErr" hidden></p>
           </div>
             </div>
             <div class="pref-page" data-pref-page="voice" hidden>
-              <h3 class="pref-page-title" data-i18n="prefSecTts">�ʶ�</h3>
+              <h3 class="pref-page-title" data-i18n="prefSecTts">朗读</h3>
               <label class="pref-toggle" for="chkTtsAuto">
             <input type="checkbox" id="chkTtsAuto" />
             <span class="pref-toggle-body">
-              <span class="pref-toggle-title" data-i18n="ttsAutoTitle">�Զ��ʶ��ظ�</span>
-              <span class="pref-hint" data-i18n="ttsAutoHint">AI �ظ���ɺ��Զ��ñ�������������������ʱ����Ϣ�ϵ�ֹͣ</span>
+              <span class="pref-toggle-title" data-i18n="ttsAutoTitle">自动朗读回复</span>
+              <span class="pref-hint" data-i18n="ttsAutoHint">AI 回复完成后自动用本机语音读出来，可随时点消息上的停止</span>
             </span>
           </label>
               <div class="pref-field">
-            <label class="pref-label" for="ttsVoicePick" data-i18n="ttsTitle">�ʶ���ɫ</label>
+            <label class="pref-label" for="ttsVoicePick" data-i18n="ttsTitle">朗读音色</label>
             <div class="pref-row">
               <select id="ttsVoiceSelect" class="sr-only" tabindex="-1" aria-hidden="true"></select>
               <button type="button" class="tts-voice-pick" id="ttsVoicePick" aria-haspopup="listbox" aria-expanded="false">
-                <span class="tts-voice-pick-label" id="ttsVoicePickLabel">�Զ����Ƽ���</span>
+                <span class="tts-voice-pick-label" id="ttsVoicePickLabel">自动（推荐）</span>
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
               </button>
             </div>
-            <p class="pref-hint" data-i18n="ttsHint">Ĭ���Զ���ѡ��ǰ���������¸���Ȼ�ı�����ɫ��Neural ���ȣ����޶�Ӧ���԰�ʱ������������</p>
+            <p class="pref-hint" data-i18n="ttsHint">默认自动挑选当前界面语言下更自然的本机音色（Neural 优先）。无对应语言包时可能听起来怪</p>
           </div>
               <div class="pref-field">
-            <label class="pref-label" for="ttsRateRange" data-i18n="ttsRateTitle">�ʶ���</label>
+            <label class="pref-label" for="ttsRateRange" data-i18n="ttsRateTitle">朗读语</label>
             <div class="tts-rate-row">
-              <span aria-hidden="true">0.5��</span>
+              <span aria-hidden="true">0.5×</span>
               <input type="range" id="ttsRateRange" min="0.5" max="2" step="0.1" value="1" />
-              <span aria-hidden="true">2��</span>
-              <span class="tts-rate-val" id="ttsRateVal">1.0��</span>
+              <span aria-hidden="true">2×</span>
+              <span class="tts-rate-val" id="ttsRateVal">1.0×</span>
             </div>
-            <p class="pref-hint" data-i18n="ttsRateHint">�����ʶ��ٶ�.5 ���� 2 ��������������Ч����һ���ʶ�</p>
+            <p class="pref-hint" data-i18n="ttsRateHint">本机朗读速度.5 倍到 2 倍。改完立即生效于下一次朗读</p>
           </div>
             </div>
             <div class="pref-page" data-pref-page="memory" hidden>
-              <h3 class="pref-page-title" data-i18n="prefSecMemory" id="lblManageAiTitle">���� AI</h3>
+              <h3 class="pref-page-title" data-i18n="prefSecMemory" id="lblManageAiTitle">管理 AI</h3>
               <section class="pref-group prefs-memory-hub prefs-memory-manage" id="prefsMemoryHub">
-                <h4 class="pref-group-title" id="lblManageSources" hidden data-i18n="prefMemorySourcesTitle">�ҵ� Agent</h4>
-                <p class="saved-manage-foot saved-sources-summary" id="savedSourcesSummary" role="status">�㡸���ӡ�������ҳ�Զ�ͬ������Ҫ��ȫ��ʷʱ�ٲ��䱾�����ݡ�</p>
-                <div class="saved-sources-toolbar" id="savedSourcesToolbar">
-                  <button type="button" class="saved-sources-btn is-agent" id="btnSourcesSyncAll">����</button>
-                  <button type="button" class="saved-sources-btn is-agent is-primary" id="btnSourcesAdd">���� AI</button>
-                </div>
+                <h4 class="pref-group-title" id="lblManageSources" hidden data-i18n="prefMemorySourcesTitle">我的 Agent</h4>
+                <p class="saved-manage-foot saved-sources-summary" id="savedSourcesSummary" role="status">浏览网页时自动保存，连接电脑版可补充更多历史。</p>
                 <div class="saved-sources-list" id="savedSourcesList" role="list"></div>
                 <div class="saved-manage-group" id="savedSourcesManual" hidden>
                   <button type="button" class="saved-manage-row" id="btnSourcesImportFiles">
@@ -5692,8 +5815,8 @@
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
                     </span>
                     <span class="saved-manage-text">
-                      <strong id="lblSourcesImportFiles">�ֶ������ļ�</strong>
-                      <small id="lblSourcesImportFilesSub">��ʱ����һ������ JSONL������סĿ¼</small>
+                      <strong id="lblSourcesImportFiles">手动导入文件</strong>
+                      <small id="lblSourcesImportFilesSub">临时导入一个或多个 JSONL，不记住目录</small>
                     </span>
                     <span class="saved-manage-chev" aria-hidden="true">?</span>
                   </button>
@@ -5713,19 +5836,19 @@
                 <div class="saved-source-picker" id="savedSourcePicker" hidden>
                   <div class="saved-source-picker-sheet" role="dialog" aria-modal="true" aria-labelledby="savedSourcePickerTitle">
                     <header class="saved-manage-nav">
-                      <button type="button" class="saved-manage-done" id="btnSourcePickerBack">����</button>
-                      <h3 id="savedSourcePickerTitle">��������Դ</h3>
+                      <button type="button" class="saved-manage-done" id="btnSourcePickerBack">返回</button>
+                      <h3 id="savedSourcePickerTitle">添加数据源</h3>
                       <span class="saved-manage-nav-spacer"></span>
                     </header>
                     <div class="saved-manage-body">
-                      <p class="saved-manage-foot" id="savedSourcePickerLead">����Ŀ¼���ڼ�ס���򿪻Ự��ʱ���Զ�ɨ�衣</p>
+                      <p class="saved-manage-foot" id="savedSourcePickerLead">连接目录后长期记住，打开会话库时可自动扫描。</p>
                       <div class="saved-manage-group" id="savedSourcePickerList"></div>
-                      <p class="saved-manage-section" id="lblSourceManualSep">��</p>
+                      <p class="saved-manage-section" id="lblSourceManualSep">或</p>
                       <div class="saved-manage-group">
                         <button type="button" class="saved-manage-row" id="btnSourcePickerManual">
                           <span class="saved-manage-text">
-                            <strong id="lblSourcePickerManual">�ֶ������ļ�</strong>
-                            <small id="lblSourcePickerManualSub">��ʱ���룬��������������</small>
+                            <strong id="lblSourcePickerManual">手动导入文件</strong>
+                            <small id="lblSourcePickerManualSub">临时导入，不建立长期连接</small>
                           </span>
                           <span class="saved-manage-chev" aria-hidden="true">?</span>
                         </button>
@@ -5736,27 +5859,27 @@
                 <div class="saved-source-picker" id="savedCustomSetup" hidden>
                   <div class="saved-source-picker-sheet" role="dialog" aria-modal="true" aria-labelledby="savedCustomSetupTitle">
                     <header class="saved-manage-nav">
-                      <button type="button" class="saved-manage-done" id="btnCustomSetupBack">����</button>
-                      <h3 id="savedCustomSetupTitle">�����Զ�������Դ</h3>
+                      <button type="button" class="saved-manage-done" id="btnCustomSetupBack">返回</button>
+                      <h3 id="savedCustomSetupTitle">配置自定义数据源</h3>
                       <span class="saved-manage-nav-spacer"></span>
                     </header>
                     <div class="saved-manage-body">
-                      <p class="saved-manage-foot" id="savedCustomSetupLead">ѡ��Ự������ Agent����������ʾ������ͼ�ꣻ������Ŀ¼�����ļ���</p>
-                      <label class="pref-label" for="customSetupName" id="lblCustomSetupName">��ʾ����</label>
-                      <input type="text" id="customSetupName" class="field" style="width:100%;margin:6px 0 14px" placeholder="���磺�ڲ� Agent / ��Ŀ��־" maxlength="120" />
-                      <p class="pref-label" id="lblCustomSetupAgent">���� Agent</p>
+                      <p class="saved-manage-foot" id="savedCustomSetupLead">选择会话归属的 Agent，并设置显示名称与图标；再连接目录或导入文件。</p>
+                      <label class="pref-label" for="customSetupName" id="lblCustomSetupName">显示名称</label>
+                      <input type="text" id="customSetupName" class="field" style="width:100%;margin:6px 0 14px" placeholder="例如：内部 Agent / 项目日志" maxlength="120" />
+                      <p class="pref-label" id="lblCustomSetupAgent">归属 Agent</p>
                       <div class="saved-manage-group custom-setup-agents" id="customSetupAgents" role="listbox"></div>
                       <div id="customSetupIconBlock" hidden>
-                        <p class="pref-label" id="lblCustomSetupIcon" style="margin-top:14px">ͼ��</p>
+                        <p class="pref-label" id="lblCustomSetupIcon" style="margin-top:14px">图标</p>
                         <div class="custom-setup-icons" id="customSetupIcons" role="listbox"></div>
                       </div>
                       <div class="saved-manage-group" style="margin-top:16px">
                         <button type="button" class="saved-manage-row" id="btnCustomSetupDir">
-                          <span class="saved-manage-text"><strong id="lblCustomSetupDir">����Ŀ¼</strong></span>
+                          <span class="saved-manage-text"><strong id="lblCustomSetupDir">连接目录</strong></span>
                           <span class="saved-manage-chev" aria-hidden="true">?</span>
                         </button>
                         <button type="button" class="saved-manage-row" id="btnCustomSetupFiles">
-                          <span class="saved-manage-text"><strong id="lblCustomSetupFiles">�����ļ�</strong></span>
+                          <span class="saved-manage-text"><strong id="lblCustomSetupFiles">导入文件</strong></span>
                           <span class="saved-manage-chev" aria-hidden="true">?</span>
                         </button>
                       </div>
@@ -5801,40 +5924,40 @@
                 </div>
               </section>
               <section class="pref-group prefs-memory-web">
-                <h4 class="pref-group-title" id="lblManageWeb" data-i18n="prefMemoryWebTitle">��ҳ�Ự</h4>
+                <h4 class="pref-group-title" id="lblManageWeb" data-i18n="prefMemoryWebTitle">网页会话</h4>
                 <label class="pref-toggle" for="chkMemoryAutoWeb">
                   <input type="checkbox" id="chkMemoryAutoWeb" checked />
                   <span class="pref-toggle-body">
-                    <span class="pref-toggle-title" id="lblMemoryAutoWeb" data-i18n="autoWebMemory">��ҳ�Զ���⵽���Ự��</span>
-                    <span class="pref-hint" id="lblMemoryAutoWebSub" data-i18n="autoWebMemorySub">���֧�ֵĶԻ�ҳʱ��DOM �Զ�ץȡ��ǰ�Ựд�롸�Ự��������д�롸�ղء���</span>
+                    <span class="pref-toggle-title" id="lblMemoryAutoWeb" data-i18n="autoWebMemory">自动开启</span>
+                    <span class="pref-hint" id="lblMemoryAutoWebSub" data-i18n="autoWebMemorySub">浏览支持的对话页时，DOM 自动抓取当前会话写入「会话」；不会写入「收藏」。</span>
                   </span>
                 </label>
               </section>
               <p class="saved-manage-status" id="savedManageStatus" role="status" aria-live="polite"></p>
             </div>
             <div class="pref-page" data-pref-page="tpl" hidden>
-              <h3 class="pref-page-title" data-i18n="prefSecTpl">��ʾģ��</h3>
-              <p class="pref-hint tpl-pools-hint" data-i18n="tplMenuHint">����ǩ���ࣻ����չ����ʾ/Ĭ��/�༭���϶����򣻡����������ϵĳ����ڿ��������� 5 ������</p>
-              <div class="tpl-tag-bar" id="tplTagBar" role="toolbar" aria-label="ģ���ǩ"></div>
+              <h3 class="pref-page-title" data-i18n="prefSecTpl">提示模板</h3>
+              <p class="pref-hint tpl-pools-hint" data-i18n="tplMenuHint">按标签分类；点行展开显示/默认/编辑。拖动排序；「侧栏」钉上的出现在快捷栏（最多 5 个）。</p>
+              <div class="tpl-tag-bar" id="tplTagBar" role="toolbar" aria-label="模板标签"></div>
               <div class="sheet-list" id="tplList"></div>
               <div class="lane-acts">
-                <button type="button" class="primary" id="btnTplAdd" data-i18n="tplAdd">����ģ��</button>
+                <button type="button" class="primary" id="btnTplAdd" data-i18n="tplAdd">新增模板</button>
               </div>
             </div>
           </div>
-                    <nav class="prefs-rail" id="prefsRail" aria-label="���÷���">
-            <button type="button" data-pref-page="chat" class="is-on" title="�Ի�" data-i18n-title="prefSecChat" aria-label="�Ի�" data-i18n-aria="prefSecChat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/></svg></button>
-            <button type="button" data-pref-page="memory" title="�Ự�����" data-i18n-title="prefSecMemory" aria-label="�Ự�����" data-i18n-aria="prefSecMemory"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h6"/></svg></button>
-            <button type="button" data-pref-page="page" title="����ͳ��" data-i18n-title="prefSecPage" aria-label="����ͳ��" data-i18n-aria="prefSecPage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V9"/><path d="M10 19V5"/><path d="M16 19v-7"/><path d="M22 19V8"/></svg></button>
-            <button type="button" data-pref-page="boost" title="�Ķ���ǿ" data-i18n-title="prefSecBoost" aria-label="�Ķ���ǿ" data-i18n-aria="prefSecBoost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z"/></svg></button>
-            <button type="button" data-pref-page="ui" title="����" data-i18n-title="prefSecUi" aria-label="����" data-i18n-aria="prefSecUi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 20h8M12 18v2"/></svg></button>
+                    <nav class="prefs-rail" id="prefsRail" aria-label="设置分类">
+            <button type="button" data-pref-page="chat" class="is-on" title="对话" data-i18n-title="prefSecChat" aria-label="对话" data-i18n-aria="prefSecChat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/></svg></button>
+            <button type="button" data-pref-page="memory" title="会话库管理" data-i18n-title="prefSecMemory" aria-label="会话库管理" data-i18n-aria="prefSecMemory"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h6"/></svg></button>
+            <button type="button" data-pref-page="page" title="数据统计" data-i18n-title="prefSecPage" aria-label="数据统计" data-i18n-aria="prefSecPage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V9"/><path d="M10 19V5"/><path d="M16 19v-7"/><path d="M22 19V8"/></svg></button>
+            <button type="button" data-pref-page="boost" title="阅读增强" data-i18n-title="prefSecBoost" aria-label="阅读增强" data-i18n-aria="prefSecBoost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z"/></svg></button>
+            <button type="button" data-pref-page="ui" title="界面" data-i18n-title="prefSecUi" aria-label="界面" data-i18n-aria="prefSecUi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 20h8M12 18v2"/></svg></button>
             <button type="button" data-pref-page="catalog" title="AIĿ¼" data-i18n-title="prefSecCatalog" aria-label="AIĿ¼" data-i18n-aria="prefSecCatalog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg></button>
-            <button type="button" data-pref-page="fab" title="ҳ��������" data-i18n-title="pageFabTitle" aria-label="ҳ��������" data-i18n-aria="pageFabTitle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></button>
-            <button type="button" data-pref-page="selbar" title="���ʹ�����" data-i18n-title="selBarTitle" aria-label="���ʹ�����" data-i18n-aria="selBarTitle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4l7.5 16 1.8-6.2L20 11.5Z"/><path d="M13.3 13.8 18 19"/></svg></button>
-            <button type="button" data-pref-page="keys" title="��ݼ�" data-i18n-title="prefSecKeys" aria-label="��ݼ�" data-i18n-aria="prefSecKeys"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg></button>
-            <button type="button" data-pref-page="voice" title="�ʶ�" data-i18n-title="prefSecTts" aria-label="�ʶ�" data-i18n-aria="prefSecTts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg></button>
-            <button type="button" data-pref-page="tpl" title="��ʾģ��" data-i18n-title="prefSecTpl" aria-label="��ʾģ��" data-i18n-aria="prefSecTpl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></svg></button>
-            <button type="button" class="prefs-close" id="btnPrefsCloseRail" title="�ر�" aria-label="�ر�" data-i18n-title="close" data-i18n-aria="close">
+            <button type="button" data-pref-page="fab" title="页面悬浮球" data-i18n-title="pageFabTitle" aria-label="页面悬浮球" data-i18n-aria="pageFabTitle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></button>
+            <button type="button" data-pref-page="selbar" title="划词工具栏" data-i18n-title="selBarTitle" aria-label="划词工具栏" data-i18n-aria="selBarTitle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4l7.5 16 1.8-6.2L20 11.5Z"/><path d="M13.3 13.8 18 19"/></svg></button>
+            <button type="button" data-pref-page="keys" title="快捷键" data-i18n-title="prefSecKeys" aria-label="快捷键" data-i18n-aria="prefSecKeys"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg></button>
+            <button type="button" data-pref-page="voice" title="朗读" data-i18n-title="prefSecTts" aria-label="朗读" data-i18n-aria="prefSecTts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg></button>
+            <button type="button" data-pref-page="tpl" title="提示模板" data-i18n-title="prefSecTpl" aria-label="提示模板" data-i18n-aria="prefSecTpl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></svg></button>
+            <button type="button" class="prefs-close" id="btnPrefsCloseRail" title="关闭" aria-label="关闭" data-i18n-title="close" data-i18n-aria="close">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
             </button>
           </nav>
@@ -5845,62 +5968,62 @@
     <div class="sheet" id="sheetHistory" hidden>
       <div class="sheet-card is-history">
         <div class="sheet-hd">
-          <h2 data-i18n="history">��ʷ�Ի�</h2>
-          <button type="button" class="ghost" id="btnHistoryClose" data-i18n="close">�ر�</button>
+          <h2 data-i18n="history">历史对话</h2>
+          <button type="button" class="ghost" id="btnHistoryClose" data-i18n="close">关闭</button>
         </div>
-        <div class="hist-stats" id="historyStats">�Ѱ������ <strong>0</strong> ƪ����ʡ <strong>0</strong> ����</div>
-        <input type="search" class="hist-search" id="historySearch" placeholder="�������������" data-i18n-placeholder="histSearchPlaceholder" autocomplete="off" />
+        <div class="hist-stats" id="historyStats">已帮您解读 <strong>0</strong> 篇，节省 <strong>0</strong> 分钟</div>
+        <input type="search" class="hist-search" id="historySearch" placeholder="搜索标题或内容" data-i18n-placeholder="histSearchPlaceholder" autocomplete="off" />
         <div class="hist-filters" id="histFilters">
           <div class="hist-day-bar" id="histDayBar" hidden>
-            <div class="log-day-filter hist-day-filter" id="historyDayFilter" role="toolbar" data-i18n-aria="logDayFilter" aria-label="����ɸѡ"></div>
+            <div class="log-day-filter hist-day-filter" id="historyDayFilter" role="toolbar" data-i18n-aria="logDayFilter" aria-label="按日筛选"></div>
             <div class="hist-time-pop" id="histTimePop" hidden role="dialog" aria-labelledby="histTimePopTitle">
-              <div class="htp-hd" id="histTimePopTitle" data-i18n="histTimeRangeTitle">���ڷ�Χ</div>
+              <div class="htp-hd" id="histTimePopTitle" data-i18n="histTimeRangeTitle">日期范围</div>
               <div class="htp-quick" id="histTimeQuick" role="tablist">
-                <button type="button" class="htp-q" data-quick="1d" data-i18n="histTime1d">���һ��</button>
-                <button type="button" class="htp-q" data-quick="7d" data-i18n="histTime7d">���һ��</button>
-                <button type="button" class="htp-q" data-quick="30d" data-i18n="histTime30d">���һ����</button>
+                <button type="button" class="htp-q" data-quick="1d" data-i18n="histTime1d">最近一天</button>
+                <button type="button" class="htp-q" data-quick="7d" data-i18n="histTime7d">最近一周</button>
+                <button type="button" class="htp-q" data-quick="30d" data-i18n="histTime30d">最近一个月</button>
               </div>
               <label class="htp-field">
-                <span data-i18n="histTimeStart">��ʼ����</span>
+                <span data-i18n="histTimeStart">开始日期</span>
                 <input type="date" id="histTimeFrom" />
               </label>
               <label class="htp-field">
-                <span data-i18n="histTimeEnd">��������</span>
+                <span data-i18n="histTimeEnd">结束日期</span>
                 <input type="date" id="histTimeTo" />
               </label>
               <label class="htp-switch" for="chkHistTimeDesc">
-                <span data-i18n="histTimeDesc">ʱ�䵹��</span>
+                <span data-i18n="histTimeDesc">时间倒序</span>
                 <input type="checkbox" id="chkHistTimeDesc" checked />
               </label>
               <div class="htp-sec">
-                <div class="htp-sec-lab" data-i18n="histContentType">��������</div>
+                <div class="htp-sec-lab" data-i18n="histContentType">内容类型</div>
                 <div class="htp-seg" id="histContentType" role="tablist">
-                  <button type="button" class="htp-seg-btn is-on" data-ctype="all" data-i18n="histTypeAll">ȫ��</button>
-                  <button type="button" class="htp-seg-btn" data-ctype="user" data-i18n="histTypeUser">�û�����</button>
-                  <button type="button" class="htp-seg-btn" data-ctype="ai" data-i18n="histTypeAi">AI �ظ�</button>
+                  <button type="button" class="htp-seg-btn is-on" data-ctype="all" data-i18n="histTypeAll">全部</button>
+                  <button type="button" class="htp-seg-btn" data-ctype="user" data-i18n="histTypeUser">用户提问</button>
+                  <button type="button" class="htp-seg-btn" data-ctype="ai" data-i18n="histTypeAi">AI 回复</button>
                 </div>
               </div>
               <div class="htp-acts">
                 <button type="button" class="primary" id="btnHistTimeApply" data-i18n="histTimeApply">ɸѡ</button>
-                <button type="button" class="ghost" id="btnHistTimeClear" data-i18n="histTimeClear">���</button>
+                <button type="button" class="ghost" id="btnHistTimeClear" data-i18n="histTimeClear">清空</button>
               </div>
             </div>
           </div>
-          <div class="log-day-filter hist-day-filter" id="historyAgentFilter" hidden role="toolbar" data-i18n-aria="histAgentFilter" aria-label="��ͨ��ɸѡ"></div>
+          <div class="log-day-filter hist-day-filter" id="historyAgentFilter" hidden role="toolbar" data-i18n-aria="histAgentFilter" aria-label="按通道筛选"></div>
           <div class="hist-site-bar" id="histSiteBar" hidden>
-            <div class="log-day-filter hist-day-filter" id="historySiteFilter" role="toolbar" data-i18n-aria="histSiteFilter" aria-label="����վɸѡ"></div>
+            <div class="log-day-filter hist-day-filter" id="historySiteFilter" role="toolbar" data-i18n-aria="histSiteFilter" aria-label="按网站筛选"></div>
             <div class="hist-site-pop" id="histSitePop" hidden role="dialog" aria-labelledby="histSitePopTitle">
-              <div class="hsp-hd" id="histSitePopTitle" data-i18n="histSitePickTitle">ѡ����վ</div>
-              <input type="search" class="hsp-search" id="histSiteSearch" data-i18n-placeholder="histSiteSearch" placeholder="��������" autocomplete="off" />
+              <div class="hsp-hd" id="histSitePopTitle" data-i18n="histSitePickTitle">选择网站</div>
+              <input type="search" class="hsp-search" id="histSiteSearch" data-i18n-placeholder="histSiteSearch" placeholder="搜索域名" autocomplete="off" />
               <div class="hsp-list" id="histSitePopList" role="listbox"></div>
             </div>
           </div>
         </div>
         <div class="scroll-auto" id="historyList"></div>
         <div class="lane-acts" style="flex-wrap:wrap">
-          <button type="button" class="ghost" id="btnHistoryExportTxt" data-i18n="histExportTxt">ȫ������ TXT</button>
-          <button type="button" class="ghost" id="btnHistoryExportMd" data-i18n="histExportMd">ȫ������ MD</button>
-          <button type="button" class="ghost" id="btnHistoryClear" data-i18n="histClear">�����ʷ</button>
+          <button type="button" class="ghost" id="btnHistoryExportTxt" data-i18n="histExportTxt">全部导出 TXT</button>
+          <button type="button" class="ghost" id="btnHistoryExportMd" data-i18n="histExportMd">全部导出 MD</button>
+          <button type="button" class="ghost" id="btnHistoryClear" data-i18n="histClear">清空历史</button>
         </div>
       </div>
     </div>
@@ -5908,25 +6031,25 @@
     <div class="sheet" id="sheetSaved" hidden>
       <div class="sheet-card">
         <div class="sheet-hd">
-          <button type="button" class="icon-btn" id="btnSavedBack" hidden aria-label="����">
+          <button type="button" class="icon-btn" id="btnSavedBack" hidden aria-label="返回">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M15 6 9 12l6 6"/></svg>
           </button>
-          <h2 id="savedTitle">�ղ�</h2>
-          <button type="button" class="icon-btn" id="btnSavedClose" aria-label="�ر�">
+          <h2 id="savedTitle">收藏</h2>
+          <button type="button" class="icon-btn" id="btnSavedClose" aria-label="关闭">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
           </button>
         </div>
         <div class="saved-body">
-          <div class="saved-mode-row" id="savedModeRow" role="tablist" aria-label="�Ự�������ղ�">
-            <button type="button" class="saved-mode is-on" id="btnSavedModeMemory" data-mode="memory" role="tab" aria-selected="true">����</button>
-            <button type="button" class="saved-mode" id="btnSavedModeBookmarks" data-mode="bookmarks" role="tab" aria-selected="false">�ղ�</button>
+          <div class="saved-mode-row" id="savedModeRow" role="tablist" aria-label="会话记忆与收藏">
+            <button type="button" class="saved-mode is-on" id="btnSavedModeMemory" data-mode="memory" role="tab" aria-selected="true">记忆</button>
+            <button type="button" class="saved-mode" id="btnSavedModeBookmarks" data-mode="bookmarks" role="tab" aria-selected="false">收藏</button>
           </div>
           <p class="saved-storage-hint" id="savedStorageHint" hidden></p>
-          <div class="saved-agent-tabs" id="savedAgentTabs" role="tablist" aria-label="��Ʒɸѡ"></div>
+          <div class="saved-agent-tabs" id="savedAgentTabs" role="tablist" aria-label="产品筛选"></div>
           <div class="saved-search-row">
             <input type="search" class="hist-search" id="savedSearch" autocomplete="off" />
             <div class="saved-date-wrap">
-              <button type="button" class="saved-cal-btn" id="btnSavedSince" aria-label="����ɸѡ" title="����ɸѡ" aria-haspopup="dialog" aria-expanded="false" aria-controls="savedDatePop">
+              <button type="button" class="saved-cal-btn" id="btnSavedSince" aria-label="日期筛选" title="日期筛选" aria-haspopup="dialog" aria-expanded="false" aria-controls="savedDatePop">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/></svg>
               </button>
               <div class="saved-date-pop" id="savedDatePop" hidden role="dialog" aria-modal="true" aria-labelledby="savedDatePopTitle">
@@ -5934,21 +6057,21 @@
                   <div class="saved-date-agent-block" id="savedAgentFilterBlock">
                     <div class="saved-date-agent-meta">
                       <p class="saved-date-section" id="lblSavedAgentFilter">ѡAI</p>
-                      <button type="button" class="saved-date-agent-clear" id="btnSavedAgentFilterClear" hidden>�����ѡ</button>
+                      <button type="button" class="saved-date-agent-clear" id="btnSavedAgentFilterClear" hidden>清除已选</button>
                     </div>
                     <div class="saved-date-agent-grid" id="savedAgentFilterGrid" role="group" aria-label="ѡAI"></div>
-                    <p class="saved-date-agent-hint" id="savedAgentFilterHint">Ĭ�ϡ�ȫ��������ͼ��ɶ�ѡ���ӡ�</p>
+                    <p class="saved-date-agent-hint" id="savedAgentFilterHint">默认「全部」；点图标可多选累加。</p>
                   </div>
                   <h3 class="saved-date-title" id="savedDatePopTitle" hidden>ɸѡ</h3>
                   <button type="button" class="saved-date-range-trigger" id="btnSavedDateRange" aria-expanded="false" aria-controls="savedDateRangePanel">
-                    <span class="saved-date-range-trigger-label" id="lblSavedDateRangeTitle">���ڷ�Χ</span>
-                    <span class="saved-date-range-trigger-value" id="savedDateRangeSummary">����</span>
+                    <span class="saved-date-range-trigger-label" id="lblSavedDateRangeTitle">日期范围</span>
+                    <span class="saved-date-range-trigger-value" id="savedDateRangeSummary">不限</span>
                   </button>
                   <div class="saved-date-range-panel" id="savedDateRangePanel" hidden>
-                    <div class="saved-date-presets" id="savedDatePresets" role="group" aria-label="��ݷ�Χ">
-                      <button type="button" class="saved-date-chip" data-preset="1d">���һ��</button>
-                      <button type="button" class="saved-date-chip" data-preset="7d">���һ��</button>
-                      <button type="button" class="saved-date-chip" data-preset="30d">���һ����</button>
+                    <div class="saved-date-presets" id="savedDatePresets" role="group" aria-label="快捷范围">
+                      <button type="button" class="saved-date-chip" data-preset="1d">最近一天</button>
+                      <button type="button" class="saved-date-chip" data-preset="7d">最近一周</button>
+                      <button type="button" class="saved-date-chip" data-preset="30d">最近一个月</button>
                     </div>
                     <div class="saved-date-cal-hd">
                       <button type="button" class="saved-date-cal-nav" id="btnSavedCalPrev" aria-label="Previous month">&lsaquo;</button>
@@ -5966,24 +6089,24 @@
                     </div>
                   </div>
                   <label class="saved-date-toggle" for="chkSavedSortDesc">
-                    <span id="lblSavedSortDesc">ʱ�䵹��</span>
+                    <span id="lblSavedSortDesc">时间倒序</span>
                     <span class="saved-date-switch">
                       <input type="checkbox" id="chkSavedSortDesc" checked />
                       <span class="saved-date-switch-ui" aria-hidden="true"></span>
                     </span>
                   </label>
-                  <p class="saved-date-section" id="lblSavedRoleFilter">��������</p>
-                  <div class="saved-date-presets" id="savedRoleFilter" role="group" aria-label="��������">
-                    <button type="button" class="saved-date-chip is-on" data-role="">ȫ��</button>
-                    <button type="button" class="saved-date-chip" data-role="user">�û�����</button>
-                    <button type="button" class="saved-date-chip" data-role="assistant">AI�ظ�</button>
+                  <p class="saved-date-section" id="lblSavedRoleFilter">收藏类型</p>
+                  <div class="saved-date-presets" id="savedRoleFilter" role="group" aria-label="收藏类型">
+                    <button type="button" class="saved-date-chip is-on" data-role="">全部</button>
+                    <button type="button" class="saved-date-chip" data-role="user">用户提问</button>
+                    <button type="button" class="saved-date-chip" data-role="assistant">AI回复</button>
                   </div>
                   <div class="saved-date-source-block" id="savedSourceKindBlock">
-                    <p class="saved-date-section" id="lblSavedSourceKindFilter">��Դ</p>
-                    <div class="saved-date-presets" id="savedSourceKindFilter" role="group" aria-label="��Դ">
-                      <button type="button" class="saved-date-chip is-on" data-source-kind="">ȫ��</button>
-                      <button type="button" class="saved-date-chip" data-source-kind="local">����</button>
-                      <button type="button" class="saved-date-chip" data-source-kind="web">��ҳ</button>
+                    <p class="saved-date-section" id="lblSavedSourceKindFilter">来源</p>
+                    <div class="saved-date-presets" id="savedSourceKindFilter" role="group" aria-label="来源">
+                      <button type="button" class="saved-date-chip is-on" data-source-kind="">全部</button>
+                      <button type="button" class="saved-date-chip" data-source-kind="local">本机</button>
+                      <button type="button" class="saved-date-chip" data-source-kind="web">网页</button>
                     </div>
                   </div>
                   <div class="saved-date-acts">
@@ -5993,73 +6116,73 @@
                 </div>
               </div>
             </div>
-            <button type="button" class="saved-cal-btn saved-hero-ico" id="btnSavedHeroSync" hidden title="ͬ��" aria-label="ͬ��">
+            <button type="button" class="saved-cal-btn saved-hero-ico" id="btnSavedHeroSync" hidden title="同步" aria-label="同步">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.5-5.5L20 9"/><path d="M20 4v5h-5"/><path d="M20 12a8 8 0 0 1-13.5 5.5L4 15"/><path d="M4 20v-5h5"/></svg>
             </button>
-            <button type="button" class="saved-cal-btn saved-hero-ico" id="btnSavedHeroManage" hidden title="����" aria-label="����">
+            <button type="button" class="saved-cal-btn saved-hero-ico" id="btnSavedHeroManage" hidden title="管理" aria-label="管理">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
             </button>
           </div>
-          <div class="saved-tabs" id="savedTabs" role="tablist" aria-label="�ղط���"></div>
+          <div class="saved-tabs" id="savedTabs" role="tablist" aria-label="收藏分类"></div>
           <div class="saved-status" id="savedStatus" role="status" aria-live="polite" hidden></div>
           <div class="saved-import-chip" id="savedImportChip" hidden>
             <div class="saved-import-chip-top">
-              <span id="savedImportChipText" data-i18n-saved="codexStatusSyncing">��</span>
-              <button type="button" class="saved-import-chip-hide" id="btnImportChipHide" data-i18n-saved="collapseDetail" aria-label="">��</button>
+              <span id="savedImportChipText" data-i18n-saved="codexStatusSyncing">…</span>
+              <button type="button" class="saved-import-chip-hide" id="btnImportChipHide" data-i18n-saved="collapseDetail" aria-label="">…</button>
             </div>
             <div class="saved-import-track" aria-hidden="true"><span id="savedImportBar"></span></div>
           </div>
           <div class="saved-codex-reauth" id="savedCodexReauth" hidden>
-            <button type="button" class="saved-codex-reauth-btn" id="btnCodexReauthBanner">Codex ��Ҫ������Ȩ</button>
+            <button type="button" class="saved-codex-reauth-btn" id="btnCodexReauthBanner">Codex 需要重新授权</button>
           </div>
           <div class="saved-claude-sync" id="savedClaudeSyncBanner" hidden>
-            <button type="button" class="saved-claude-sync-btn" id="btnClaudeSyncBanner">ͬ�� Claude �Ự</button>
+            <button type="button" class="saved-claude-sync-btn" id="btnClaudeSyncBanner">同步 Claude 会话</button>
           </div>
           <div class="saved-claude-sync" id="savedGeminiImportBanner" hidden>
-            <button type="button" class="saved-claude-sync-btn" id="btnGeminiImportBanner">���� Gemini ��ʷ</button>
+            <button type="button" class="saved-claude-sync-btn" id="btnGeminiImportBanner">导入 Gemini 历史</button>
           </div>
           <div class="saved-memory-onboard" id="savedMemoryOnboard" hidden>
             <div class="saved-memory-onboard-text">
-              <strong id="savedMemoryOnboardTitle">���� AI</strong>
-              <p id="savedMemoryOnboardLead">�㡸���ӡ�������ҳ�Զ�ͬ������Ҫ��ȫ��ʷʱ�ٲ��䱾�����ݡ�</p>
+              <strong id="savedMemoryOnboardTitle">管理 AI</strong>
+              <p id="savedMemoryOnboardLead">绿标为网络自动同步，橙标为本地同步。</p>
             </div>
             <div class="saved-memory-onboard-acts">
-              <button type="button" class="saved-sources-btn is-agent is-primary" id="btnMemoryOnboardAdd">���� AI</button>
-              <button type="button" class="saved-memory-onboard-dismiss" id="btnMemoryOnboardDismiss" title="�ر�" aria-label="�ر�">��</button>
+              <button type="button" class="saved-sources-btn is-agent is-primary" id="btnMemoryOnboardAdd">管理 AI</button>
+              <button type="button" class="saved-memory-onboard-dismiss" id="btnMemoryOnboardDismiss" title="关闭" aria-label="关闭">×</button>
             </div>
           </div>
           <div class="saved-memory-split" id="savedMemorySplit">
-            <aside class="saved-session-rail" aria-label="�ỰĿ¼">
+            <aside class="saved-session-rail" aria-label="会话目录">
               <div class="saved-session-list saved-scroll" id="savedSessionList"></div>
             </aside>
-            <section class="saved-transcript" aria-label="�Ự����">
+            <section class="saved-transcript" aria-label="会话内容">
               <div class="saved-transcript-hd" id="savedTranscriptHd" hidden>
                 <div class="saved-transcript-hd-main">
                   <h3 id="savedTranscriptTitle"></h3>
-                  <button type="button" class="saved-transcript-ico" id="btnTranscriptRename" title="�޸ı���" aria-label="�޸ı���">
+                  <button type="button" class="saved-transcript-ico" id="btnTranscriptRename" title="修改标题" aria-label="修改标题">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
                   </button>
                 </div>
                 <div class="saved-transcript-acts">
-                  <button type="button" class="saved-transcript-ico" id="btnTranscriptJump" title="��ԭ��" aria-label="��ԭ��" hidden>
+                  <button type="button" class="saved-transcript-ico" id="btnTranscriptJump" title="打开原文" aria-label="打开原文" hidden>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg>
                   </button>
-                  <button type="button" class="saved-transcript-ico" id="btnTranscriptCopy" title="����ȫ��" aria-label="����ȫ��">
+                  <button type="button" class="saved-transcript-ico" id="btnTranscriptCopy" title="复制全文" aria-label="复制全文">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                   </button>
-                  <button type="button" class="saved-transcript-ico" id="btnTranscriptBookmark" title="�ղ�" aria-label="�ղ�">
+                  <button type="button" class="saved-transcript-ico" id="btnTranscriptBookmark" title="收藏" aria-label="收藏">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
                   </button>
-                  <button type="button" class="saved-transcript-ico" id="btnTranscriptManage" hidden title="����" aria-label="����">
+                  <button type="button" class="saved-transcript-ico" id="btnTranscriptManage" hidden title="管理" aria-label="管理">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                   </button>
-                  <button type="button" class="saved-transcript-ico is-danger" id="btnTranscriptDelete" title="ɾ��" aria-label="ɾ��">
+                  <button type="button" class="saved-transcript-ico is-danger" id="btnTranscriptDelete" title="删除" aria-label="删除">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M10 11v6M14 11v6"/></svg>
                   </button>
                 </div>
               </div>
               <div class="saved-transcript-meta" id="savedTranscriptMeta" hidden></div>
-              <p class="saved-transcript-empty" id="savedTranscriptEmpty">ѡ�����Ự�鿴�ظ�</p>
+              <p class="saved-transcript-empty" id="savedTranscriptEmpty">选择左侧会话查看回复</p>
               <div class="saved-transcript-msgs" id="savedTranscriptMsgs" hidden></div>
             </section>
           </div>
@@ -6067,19 +6190,19 @@
         </div>
         <div class="saved-export-pop" id="savedExportPop" hidden>
           <div class="saved-export-card" role="dialog" aria-modal="true" aria-labelledby="savedExportTitle">
-            <h3 id="savedExportTitle">����</h3>
+            <h3 id="savedExportTitle">导出</h3>
             <fieldset class="saved-export-fmt">
-              <legend id="savedExportFmtLabel">�����ʽ</legend>
+              <legend id="savedExportFmtLabel">保存格式</legend>
               <label><input type="radio" name="savedExportFmt" value="json" checked /> JSON</label>
               <label><input type="radio" name="savedExportFmt" value="md" /> Markdown</label>
               <label><input type="radio" name="savedExportFmt" value="txt" /> TXT</label>
             </fieldset>
-            <label class="saved-export-name"><span id="savedExportNameLabel">�ļ���</span>
+            <label class="saved-export-name"><span id="savedExportNameLabel">文件名</span>
               <input type="text" id="savedExportName" maxlength="120" autocomplete="off" />
             </label>
             <div class="saved-export-acts">
-              <button type="button" class="ghost" id="btnSavedExportCancel">�ر�</button>
-              <button type="button" class="primary" id="btnSavedExportSave">����</button>
+              <button type="button" class="ghost" id="btnSavedExportCancel">关闭</button>
+              <button type="button" class="primary" id="btnSavedExportSave">保存</button>
             </div>
           </div>
         </div>
@@ -6089,23 +6212,23 @@
     <div class="sheet" id="sheetTplEdit" hidden>
       <div class="sheet-card">
         <div class="sheet-hd">
-          <h2 id="tplEditTitle" data-i18n="tplEditCustom">�༭ģ��</h2>
-          <button type="button" class="ghost" id="btnTplEditClose" data-i18n="close">�ر�</button>
+          <h2 id="tplEditTitle" data-i18n="tplEditCustom">编辑模板</h2>
+          <button type="button" class="ghost" id="btnTplEditClose" data-i18n="close">关闭</button>
         </div>
         <div class="tpl-editor">
-          <label><span data-i18n="tplLabel">����</span>
-            <input id="tplLabel" type="text" maxlength="24" data-i18n-placeholder="tplLabelPh" placeholder="�������磺������ô˵ / �����İ� / �ҿ� / ��ȺժҪ" />
+          <label><span data-i18n="tplLabel">标题</span>
+            <input id="tplLabel" type="text" maxlength="24" data-i18n-placeholder="tplLabelPh" placeholder="短名，如：会上怎么说 / 帮我拍板 / 找坑 / 发群摘要" />
           </label>
-          <label id="tplTagField"><span data-i18n="tplTag">��ǩĿ¼</span>
+          <label id="tplTagField"><span data-i18n="tplTag">标签目录</span>
             <select id="tplTagSelect" class="field" style="width:100%"></select>
           </label>
-          <label><span data-i18n="tplPromptLabel">���͸�ģ�͵���ʾ��</span>
-            <textarea id="tplPrompt" class="field" maxlength="2000" data-i18n-placeholder="tplPromptPh" placeholder="����ƽʱ��ô�þ���ôд"></textarea>
+          <label><span data-i18n="tplPromptLabel">发送给模型的提示词</span>
+            <textarea id="tplPrompt" class="field" maxlength="2000" data-i18n-placeholder="tplPromptPh" placeholder="按你平时怎么用就怎么写"></textarea>
           </label>
         </div>
         <div class="lane-acts">
-          <button type="button" class="primary" id="btnTplSave" data-i18n="tplSave">����</button>
-          <button type="button" class="ghost" id="btnTplEditCancel" data-i18n="cancel">ȡ��</button>
+          <button type="button" class="primary" id="btnTplSave" data-i18n="tplSave">保存</button>
+          <button type="button" class="ghost" id="btnTplEditCancel" data-i18n="cancel">取消</button>
         </div>
       </div>
     </div>
@@ -6117,21 +6240,21 @@
             <img src="icons/icon48.png" alt="" width="40" height="40" />
           </span>
           <span>
-            <strong data-i18n="welcomeTitle">���Ͽ�ʼ���</strong>
-            <span data-i18n="welcomeSub">ѡһ��ͨ�������ɶ���ҳ</span>
+            <strong data-i18n="welcomeTitle">马上开始解读</strong>
+            <span data-i18n="welcomeSub">选一个通道，即可读网页</span>
           </span>
-          <button type="button" class="ghost" id="btnWelcomeClose" data-i18n="close">�ر�</button>
+          <button type="button" class="ghost" id="btnWelcomeClose" data-i18n="close">关闭</button>
         </div>
         <p class="welcome-lead" id="welcomeHint" data-i18n="welcomeHint" data-i18n-mode="html">
-          �Ƽ� <strong>Kilo</strong>�����¼����һ�¾����á�
+          推荐 <strong>Kilo</strong>：免登录，点一下就能用。
         </p>
-        <div class="welcome-sec" data-i18n="welcomeChannelSec">ѡͨ��</div>
-        <div class="welcome-provider-list" id="welcomeProviderList" role="listbox" aria-label="ѡͨ��"></div>
+        <div class="welcome-sec" data-i18n="welcomeChannelSec">选通道</div>
+        <div class="welcome-provider-list" id="welcomeProviderList" role="listbox" aria-label="选通道"></div>
         <div class="lane-acts">
-          <button type="button" class="primary" id="btnWelcomeChannel" data-i18n="welcomeChannelAndHttps">��������ҳ����ͨ</button>
-          <button type="button" class="ghost" id="btnWelcomeChannelOnly" data-i18n="welcomeChannelOnly">�ȿ�ͨͨ��</button>
-          <button type="button" class="welcome-skip" id="btnWelcomeAllow" data-i18n="welcomeLater">�Ժ���˵</button>
-          <button type="button" class="ghost" id="btnWelcomeStart" hidden>��ʼ��</button>
+          <button type="button" class="primary" id="btnWelcomeChannel" data-i18n="welcomeChannelAndHttps">允许读网页并开通</button>
+          <button type="button" class="ghost" id="btnWelcomeChannelOnly" data-i18n="welcomeChannelOnly">先开通通道</button>
+          <button type="button" class="welcome-skip" id="btnWelcomeAllow" data-i18n="welcomeLater">稍后再说</button>
+          <button type="button" class="ghost" id="btnWelcomeStart" hidden>开始解</button>
         </div>
       </div>
     </div>
@@ -6143,17 +6266,17 @@
             <img src="icons/icon48.png" alt="" width="40" height="40" />
           </span>
           <span>
-            <strong data-i18n="hostNeed">��Ŀ��Ҫ����һҳ</strong>
-            <span data-i18n="hostNeedSub">����ǰվ�� �� ������ȫ��</span>
+            <strong data-i18n="hostNeed">过目需要读这一页</strong>
+            <span data-i18n="hostNeedSub">仅当前站点 · 方便抽出全文</span>
           </span>
         </div>
-        <div class="perm-list" id="silentSheetNote" data-i18n="hostNeedBody" data-i18n-mode="html">��Ŀ���ȡ��ǰҳ���ģ��Ա��������<br/>�㡸�������� Chrome ����ȷ��һ�Σ�Ҳ��һ����ͨȫ�����Ժ�����վ������</div>
+        <div class="perm-list" id="silentSheetNote" data-i18n="hostNeedBody" data-i18n-mode="html">过目想读取当前页正文，以便给你解读。<br/>点「允许」后 Chrome 会再确认一次；也可一键开通全网，以后不再逐站弹窗。</div>
         <div class="lane-acts">
-          <button type="button" class="ghost" id="btnSilentLater" data-i18n="deny">�ܾ�</button>
-          <button type="button" class="primary" id="btnSilentAllow" data-i18n="allowSite">������վ</button>
+          <button type="button" class="ghost" id="btnSilentLater" data-i18n="deny">拒绝</button>
+          <button type="button" class="primary" id="btnSilentAllow" data-i18n="allowSite">允许本站</button>
         </div>
         <div class="perm-extra">
-          <button type="button" class="ghost" id="btnSilentAllowAll" data-i18n="allowAllHttps">�������� HTTPS���Ƽ����ٵ�����</button>
+          <button type="button" class="ghost" id="btnSilentAllowAll" data-i18n="allowAllHttps">允许所有 HTTPS（推荐，少弹窗）</button>
         </div>
       </div>
     </div>
@@ -6165,18 +6288,18 @@
             <img src="icons/icon48.png" alt="" width="40" height="40" />
           </span>
           <span>
-            <strong id="privacyConfirmTitle" data-i18n="privacyConfirmTitle">ȷ�Ϸ���</strong>
-            <span id="privacyConfirmSub" data-i18n="privacyConfirmSub">ֻ��һ�Σ��ɼ�ס</span>
+            <strong id="privacyConfirmTitle" data-i18n="privacyConfirmTitle">确认发送</strong>
+            <span id="privacyConfirmSub" data-i18n="privacyConfirmSub">只问一次，可记住</span>
           </span>
         </div>
         <p class="privacy-confirm-line" id="privacyConfirmLine"></p>
         <label class="privacy-remember">
           <input type="checkbox" id="privacyConfirmRemember" checked />
-          <span data-i18n="privacyConfirmRemember">�´β�����</span>
+          <span data-i18n="privacyConfirmRemember">下次不再问</span>
         </label>
         <div class="lane-acts">
-          <button type="button" class="ghost" id="btnPrivacyCancel" data-i18n="privacyConfirmCancel">ȡ��</button>
-          <button type="button" class="primary" id="btnPrivacyContinue" data-i18n="privacyConfirmContinue">����</button>
+          <button type="button" class="ghost" id="btnPrivacyCancel" data-i18n="privacyConfirmCancel">取消</button>
+          <button type="button" class="primary" id="btnPrivacyContinue" data-i18n="privacyConfirmContinue">继续</button>
         </div>
       </div>
     </div>
@@ -6188,14 +6311,14 @@
             <img src="icons/icon48.png" alt="" width="40" height="40" />
           </span>
           <span>
-            <strong data-i18n="privacyFallbackTitle">���ù���ͨ����</strong>
-            <span data-i18n="privacyFallbackSub">��ǰͨ���ݲ�����</span>
+            <strong data-i18n="privacyFallbackTitle">改用公共通道？</strong>
+            <span data-i18n="privacyFallbackSub">当前通道暂不可用</span>
           </span>
         </div>
         <div class="perm-list" id="privacyFallbackBody"></div>
         <div class="lane-acts">
-          <button type="button" class="ghost" id="btnPrivacyFallbackCancel" data-i18n="privacyConfirmCancel">ȡ��</button>
-          <button type="button" class="primary" id="btnPrivacyFallbackContinue" data-i18n="privacyConfirmContinue">����</button>
+          <button type="button" class="ghost" id="btnPrivacyFallbackCancel" data-i18n="privacyConfirmCancel">取消</button>
+          <button type="button" class="primary" id="btnPrivacyFallbackContinue" data-i18n="privacyConfirmContinue">继续</button>
         </div>
       </div>
     </div>
@@ -6207,18 +6330,18 @@
             <img src="icons/icon48.png" alt="" width="40" height="40" />
           </span>
           <span>
-            <strong data-i18n="netOnboardTitle">���鿪��ȫ�� HTTPS Ȩ��</strong>
-            <span data-i18n="netOnboardSub">һ����Ȩ �� ��վ�ٵ���</span>
+            <strong data-i18n="netOnboardTitle">建议开启全网 HTTPS 权限</strong>
+            <span data-i18n="netOnboardSub">一次授权 · 换站少弹窗</span>
           </span>
         </div>
         <div class="perm-list" data-i18n="netOnboardBody" data-i18n-mode="html">
-          ��ͨͨ���󣬽����ҳ����Ҫ������Ȩ�ޡ�<br/>
-          �Ƽ����ڿ���<strong>ȫ�� HTTPS</strong>���Ժ�վһ�㲻���������������<br/>
-          <span style="color:var(--muted);font-size:12px">��һ�� Chrome �Ի�ȷ��һ�Σ�ϵͳ���޷�����ʽ����Ҳ����������֮���������￪��</span>
+          开通通道后，解读网页还需要读正文权限。<br/>
+          推荐现在开启<strong>全网 HTTPS</strong>：以后换站一般不用再逐个点允许。<br/>
+          <span style="color:var(--muted);font-size:12px">下一步 Chrome 仍会确认一次（系统窗无法改样式）。也可先跳过，之后在设置里开。</span>
         </div>
         <div class="lane-acts" style="flex-direction:column;align-items:stretch">
-          <button type="button" class="primary" id="btnNetOnboardAllow" data-i18n="silentEnable">����ȫ��Ȩ��</button>
-          <button type="button" class="ghost" id="btnNetOnboardLater" data-i18n="welcomeLater">�Ժ���˵</button>
+          <button type="button" class="primary" id="btnNetOnboardAllow" data-i18n="silentEnable">开启全网权限</button>
+          <button type="button" class="ghost" id="btnNetOnboardLater" data-i18n="welcomeLater">稍后再说</button>
         </div>
       </div>
     </div>
@@ -6230,18 +6353,18 @@
             <img src="icons/icon48.png" alt="" width="40" height="40" />
           </span>
           <span>
-            <strong id="vidAuthTitle" data-i18n="vidAuthTitle">��Ҫ��ȡ��Ƶ��Ļ</strong>
-            <span id="vidAuthSub" data-i18n="vidAuthSub">һ����Ȩ �� �ٵ���</span>
+            <strong id="vidAuthTitle" data-i18n="vidAuthTitle">需要读取视频字幕</strong>
+            <span id="vidAuthSub" data-i18n="vidAuthSub">一次授权 · 少弹窗</span>
           </span>
         </div>
         <div class="perm-list" id="vidAuthBody" data-i18n="vidAuthBody" data-i18n-mode="html">
-          ͬ����Ļ��������Ҫ���ʵ�ǰ��Ƶվ��<br/>
-          �Ƽ�����<strong>ȫ�� HTTPS</strong>��B վ / YouTube / ��ҳ���һ�θ㶨�����÷�����������
+          同步字幕到侧栏需要访问当前视频站。<br/>
+          推荐开启<strong>全网 HTTPS</strong>：B 站 / YouTube / 网页解读一次搞定，不用反复点允许。
         </div>
         <div class="lane-acts" style="flex-direction:column;align-items:stretch">
-          <button type="button" class="primary" id="btnVidAuthAll" data-i18n="vidAuthAll">����ȫ��Ȩ�ޣ��Ƽ���</button>
-          <button type="button" class="ghost" id="btnVidAuthSite" data-i18n="vidAuthSite">��������վ</button>
-          <button type="button" class="ghost" id="btnVidAuthLater" data-i18n="welcomeLater">�Ժ���˵</button>
+          <button type="button" class="primary" id="btnVidAuthAll" data-i18n="vidAuthAll">开启全网权限（推荐）</button>
+          <button type="button" class="ghost" id="btnVidAuthSite" data-i18n="vidAuthSite">仅允许本站</button>
+          <button type="button" class="ghost" id="btnVidAuthLater" data-i18n="welcomeLater">稍后再说</button>
         </div>
       </div>
     </div>
@@ -6249,13 +6372,13 @@
     <div class="sheet is-center" id="sheetFabOnboard" hidden>
       <div class="sheet-card is-fab-onboard">
         <div class="sheet-hd">
-          <h2 id="fabOnboardHd" data-i18n="fabOnboardTitle">����������</h2>
-          <button type="button" class="icon-btn" id="btnFabOnboardClose" title="�ر�" aria-label="�ر�" data-i18n-title="close" data-i18n-aria="close">
+          <h2 id="fabOnboardHd" data-i18n="fabOnboardTitle">开启悬浮球</h2>
+          <button type="button" class="icon-btn" id="btnFabOnboardClose" title="关闭" aria-label="关闭" data-i18n-title="close" data-i18n-aria="close">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </button>
         </div>
-        <p class="sheet-note" id="fabOnboardNote" data-i18n="fabOnboardHint" data-i18n-mode="html">��ҳ���½ǹ�ĿԲ����ͣ���˵���������������</p>
-        <div class="fab-demo is-onboard-wide" id="fabOnboardDemo" aria-label="������ʾ">
+        <p class="sheet-note" id="fabOnboardNote" data-i18n="fabOnboardHint" data-i18n-mode="html">网页右下角过目圆球：悬停出菜单，单击开侧栏。</p>
+        <div class="fab-demo is-onboard-wide" id="fabOnboardDemo" aria-label="功能演示">
           <div class="fab-demo-stage is-tall">
             <div class="fab-demo-view is-active is-commands" data-fab-demo-view="commands">
               <div class="fab-onboard-pfab" id="fabOnboardPfab" aria-hidden="true">
@@ -6266,10 +6389,10 @@
                   <div class="pfab-edge is-right is-on" data-fab-onboard-edge="right"></div>
                   <div class="pfab-unit" data-fab-onboard-unit>
                     <div class="pfab-menu" data-fab-onboard-menu>
-                      <span>�ܽ��ҳ</span>
-                      <span>����</span>
-                      <span>��ͼ</span>
-                      <span>����</span>
+                      <span>总结此页</span>
+                      <span>翻译</span>
+                      <span>截图</span>
+                      <span>提问</span>
                     </div>
                     <button type="button" class="pfab-ball" tabindex="-1" aria-hidden="true">
                       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="40" height="40">
@@ -6310,13 +6433,13 @@
                       </div>
                     </div>
                     <div class="fab-ai-page" id="fabOnboardAiPage">
-                      <div class="fab-ai-bubble is-user" data-fab-ai-q><strong data-fab-ai-agent>����</strong><span data-fab-ai-qtext>��ζԻ��ڽ�ʲô��</span></div>
-                      <div class="fab-ai-bubble" data-fab-ai-a>�ȿ�Ŀ¼���⣬�ٵ�������ת����Ӧ��Ϣ��</div>
+                      <div class="fab-ai-bubble is-user" data-fab-ai-q><strong data-fab-ai-agent>豆包</strong><span data-fab-ai-qtext>这段对话在讲什么？</span></div>
+                      <div class="fab-ai-bubble" data-fab-ai-a>先看目录标题，再点行内跳转到对应消息。</div>
                     </div>
                   </div>
-                  <div class="fab-sync-arrow">��</div>
+                  <div class="fab-sync-arrow">→</div>
                   <div class="fab-sync-rail">
-                    <div class="fab-sync-rail-hd" data-fab-sync-agent>����</div>
+                    <div class="fab-sync-rail-hd" data-fab-sync-agent>豆包</div>
                     <div class="fab-sync-list" id="fabOnboardSyncList"></div>
                     <div class="fab-sync-rail-dots" id="fabOnboardSyncDots"></div>
                   </div>
@@ -6330,7 +6453,7 @@
                   <div class="fab-video-player">
                     <div class="fab-video-screen">
                       <div class="fab-video-capbar">
-                        <span class="fab-video-cap" data-fab-video-cap>�ȿ��½����磬������ϸ��</span>
+                        <span class="fab-video-cap" data-fab-video-cap>先看章节脉络，再深入细节</span>
                       </div>
                     </div>
                     <div class="fab-video-progress"><i data-fab-video-prog></i></div>
@@ -6342,83 +6465,83 @@
                       <i class="is-on"></i><i class="is-ready"></i><i></i>
                     </div>
                     <div class="fab-catalog-peek is-on" id="fabOnboardVideoPeek" aria-hidden="true">
-                      <p class="fq"><time data-fab-video-peek-t>00:12</time> �� <span data-fab-video-peek-line>�ȿ��½����磬������ϸ��</span></p>
+                      <p class="fq"><time data-fab-video-peek-t>00:12</time> · <span data-fab-video-peek-line>先看章节脉络，再深入细节</span></p>
                     </div>
-                    <!-- �����У��������ű������İ� / �������� -->
-                    <div class="home-video-line is-on"><time>00:12</time><span data-fab-video-line="0">�ȿ��½����磬������ϸ��</span></div>
-                    <div class="home-video-line"><time>01:05</time><span data-fab-video-line="1">��Ļ�ɼ��������롢����</span></div>
-                    <div class="home-video-line"><time>02:40</time><span data-fab-video-line="2">������ҳ�����ͬ��</span></div>
+                    <!-- 隐藏行：供动画脚本更新文案 / 高亮索引 -->
+                    <div class="home-video-line is-on"><time>00:12</time><span data-fab-video-line="0">先看章节脉络，再深入细节</span></div>
+                    <div class="home-video-line"><time>01:05</time><span data-fab-video-line="1">字幕可检索、翻译、导出</span></div>
+                    <div class="home-video-line"><time>02:40</time><span data-fab-video-line="2">侧栏与页面进度同步</span></div>
                   </div>
                 </div>
-                <p class="fab-video-try" id="fabOnboardVideoTry" data-i18n="fabOnboardVideoTry" data-i18n-mode="html">�뿴��Ч������ <a href="https://www.bilibili.com/video/BV1GJ411x7h7" target="_blank" rel="noopener">B վʾ��</a> �� <a href="https://www.youtube.com/watch?v=jNQXAC9IVRw" target="_blank" rel="noopener">YouTube ʾ��</a>��������Ļ����</p>
+                <p class="fab-video-try" id="fabOnboardVideoTry" data-i18n="fabOnboardVideoTry" data-i18n-mode="html">想看真效果？打开 <a href="https://www.bilibili.com/video/BV1GJ411x7h7" target="_blank" rel="noopener">B 站示例</a> 或 <a href="https://www.youtube.com/watch?v=jNQXAC9IVRw" target="_blank" rel="noopener">YouTube 示例</a>（需有字幕）。</p>
               </div>
             </div>
           </div>
           <div class="fab-demo-pages" id="fabOnboardPages" aria-hidden="true">
-            <button type="button" data-fab-page="commands" class="is-on" aria-label="������"></button>
-            <button type="button" data-fab-page="sidebar" aria-label="����ͬ��"></button>
-            <button type="button" data-fab-page="video" aria-label="��ƵĿ¼"></button>
+            <button type="button" data-fab-page="commands" class="is-on" aria-label="悬浮球"></button>
+            <button type="button" data-fab-page="sidebar" aria-label="侧栏同步"></button>
+            <button type="button" data-fab-page="video" aria-label="视频目录"></button>
           </div>
         </div>
         <div class="lane-acts" style="flex-direction:column;align-items:stretch">
-          <button type="button" class="primary" id="btnFabOnboardPrimary" data-i18n="fabOnboardEnable">����������</button>
-          <button type="button" class="ghost" id="btnFabOnboardLater" data-i18n="fabOnboardNext">��һ��</button>
+          <button type="button" class="primary" id="btnFabOnboardPrimary" data-i18n="fabOnboardEnable">开启悬浮球</button>
+          <button type="button" class="ghost" id="btnFabOnboardLater" data-i18n="fabOnboardNext">下一步</button>
         </div>
-        <p class="sheet-note" id="fabOnboardFoot" data-i18n="fabOnboardFoot">Ҳ����ʱ������ �� ҳ���������￪�ء�</p>
+        <p class="sheet-note" id="fabOnboardFoot" data-i18n="fabOnboardFoot">也可随时在设置 → 页面悬浮球里开关。</p>
       </div>
     </div>
 
 <div class="sheet is-center" id="sheetClear" hidden>
       <div class="sheet-card">
-        <div class="sheet-hd"><h2 data-i18n="clearTitle">��նԻ���</h2></div>
-        <p class="sheet-note" data-i18n="clearNote" data-i18n-mode="html">��յ�ǰ�������ĶԻ����ݣ���ʷ�Ի��Իᱣ����<br/>���賹��ɾ�����뵽��ʷ�Ի��������</p>
+        <div class="sheet-hd"><h2 data-i18n="clearTitle">清空对话？</h2></div>
+        <p class="sheet-note" data-i18n="clearNote" data-i18n-mode="html">清空当前侧边栏里的对话内容；历史对话仍会保留。<br/>如需彻底删除，请到历史对话里操作。</p>
         <div class="lane-acts" style="margin-bottom:8px">
-          <button type="button" class="ghost" id="btnClearExport" data-i18n="clearExport">�����ĵ�</button>
+          <button type="button" class="ghost" id="btnClearExport" data-i18n="clearExport">导出文档</button>
         </div>
         <div class="lane-acts">
-          <button type="button" class="primary" id="btnClearConfirm" style="background:var(--danger);border-color:var(--danger)" data-i18n="clearConfirm">���</button>
-          <button type="button" class="ghost" id="btnClearCancel" data-i18n="cancel">ȡ��</button>
+          <button type="button" class="primary" id="btnClearConfirm" style="background:var(--danger);border-color:var(--danger)" data-i18n="clearConfirm">清空</button>
+          <button type="button" class="ghost" id="btnClearCancel" data-i18n="cancel">取消</button>
         </div>
       </div>
     </div>
 
     <div class="sheet" id="sheetShare" hidden>
       <div class="sheet-card">
-        <div class="sheet-hd"><h2 data-i18n="share">����</h2><button type="button" class="ghost" id="btnShareClose" data-i18n="close">�ر�</button></div>
+        <div class="sheet-hd"><h2 data-i18n="share">分享</h2><button type="button" class="ghost" id="btnShareClose" data-i18n="close">关闭</button></div>
         <div class="lane-acts" style="margin-bottom:10px">
-          <button type="button" class="ghost" id="btnShareLink" data-i18n="copyLink">��������</button>
-          <button type="button" class="ghost" id="btnShareText" data-i18n="copyText">��������</button>
+          <button type="button" class="ghost" id="btnShareLink" data-i18n="copyLink">复制链接</button>
+          <button type="button" class="ghost" id="btnShareText" data-i18n="copyText">复制正文</button>
         </div>
         <div class="share-qr" id="shareQr"></div>
-        <p class="sheet-note" id="shareHint">����΢��ɨ��򿪵�ǰ</p>
+        <p class="sheet-note" id="shareHint">可用微信扫码打开当前</p>
       </div>
     </div>
 
     <div class="sheet" id="sheetExport" hidden>
       <div class="sheet-card">
-        <div class="sheet-hd"><h2 data-i18n="export">����</h2><button type="button" class="ghost" id="btnExportClose" data-i18n="close">�ر�</button></div>
+        <div class="sheet-hd"><h2 data-i18n="export">导出</h2><button type="button" class="ghost" id="btnExportClose" data-i18n="close">关闭</button></div>
         <div class="lane-acts">
-          <button type="button" class="ghost" id="btnExportTxt" data-i18n="exportTxt">���� TXT</button>
-          <button type="button" class="ghost" id="btnExportMd" data-i18n="exportMd">���� Markdown</button>
+          <button type="button" class="ghost" id="btnExportTxt" data-i18n="exportTxt">导出 TXT</button>
+          <button type="button" class="ghost" id="btnExportMd" data-i18n="exportMd">导出 Markdown</button>
         </div>
       </div>
     </div>
 
     <div class="saved-source-menu" id="savedSourceMenu" hidden>
       <div class="saved-source-menu-sheet" role="menu">
-        <button type="button" class="saved-manage-row" data-source-act="sync" role="menuitem"><strong id="lblSrcActSync">����ͬ��</strong></button>
-        <button type="button" class="saved-manage-row" data-source-act="toggleAuto" role="menuitem"><strong id="lblSrcActAuto">��ͣ�Զ�ͬ��</strong></button>
-        <button type="button" class="saved-manage-row" data-source-act="changeDir" role="menuitem"><strong id="lblSrcActChange">����Ŀ¼</strong></button>
-        <button type="button" class="saved-manage-row" data-source-act="copyPath" role="menuitem"><strong id="lblSrcActCopy">����·��</strong></button>
-        <button type="button" class="saved-manage-row" data-source-act="importFiles" role="menuitem"><strong id="lblSrcActFiles">�ֶ������ļ�</strong></button>
-        <button type="button" class="saved-manage-row" data-source-act="rename" role="menuitem"><strong id="lblSrcActRename">������</strong></button>
-        <button type="button" class="saved-manage-row is-danger" data-source-act="disconnect" role="menuitem"><strong id="lblSrcActDisconnect">�Ͽ�����</strong></button>
+        <button type="button" class="saved-manage-row" data-source-act="sync" role="menuitem"><strong id="lblSrcActSync">立即同步</strong></button>
+        <button type="button" class="saved-manage-row" data-source-act="toggleAuto" role="menuitem"><strong id="lblSrcActAuto">暂停自动同步</strong></button>
+        <button type="button" class="saved-manage-row" data-source-act="changeDir" role="menuitem"><strong id="lblSrcActChange">更换目录</strong></button>
+        <button type="button" class="saved-manage-row" data-source-act="copyPath" role="menuitem"><strong id="lblSrcActCopy">复制路径</strong></button>
+        <button type="button" class="saved-manage-row" data-source-act="importFiles" role="menuitem"><strong id="lblSrcActFiles">手动导入文件</strong></button>
+        <button type="button" class="saved-manage-row" data-source-act="rename" role="menuitem"><strong id="lblSrcActRename">重命名</strong></button>
+        <button type="button" class="saved-manage-row is-danger" data-source-act="disconnect" role="menuitem"><strong id="lblSrcActDisconnect">断开连接</strong></button>
       </div>
     </div>
     <div class="toast" id="toast" hidden></div>
-    <link rel="stylesheet" href="src/saved/saved-panel.css?v=0.11.42" />
-    <script src="src/providers/raccoon-qr.js?v=0.11.42"></script>
-    <script type="module" src="src/ui/sidepanel.js?v=0.11.42"></script>
-    <script type="module" src="src/saved/saved-panel.js?v=0.11.42"></script>
+    <link rel="stylesheet" href="src/saved/saved-panel.css?v=0.11.46" />
+    <script src="src/providers/raccoon-qr.js?v=0.11.46"></script>
+    <script type="module" src="src/ui/sidepanel.js"></script>
+    <script type="module" src="src/saved/saved-panel.js"></script>
   </body>
 </html>

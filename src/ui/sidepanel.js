@@ -122,18 +122,31 @@ import {
 // and receive active-tab pushes for the dynamic 收藏 icon.
 // Reconnect after SW restarts — otherwise toggle thinks the panel is closed and
 // open()/close() become no-ops (FAB/toolbar click appears dead).
+// Do NOT reconnect when the panel is hidden/closing: a zombie port makes every
+// toolbar click take the close path, so the side panel never opens again.
 let sidePanelPort = null;
 let sidePanelPortRetry = 0;
+let sidePanelAllowReconnect = true;
 function wireSidePanelPort() {
   try {
+    if (!sidePanelAllowReconnect) return;
     if (!chrome?.runtime?.id) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     if (sidePanelPort) return;
     sidePanelPort = chrome.runtime.connect({ name: 'lookon_sidepanel' });
     sidePanelPortRetry = 0;
     sidePanelPort.onMessage.addListener((msg) => {
       if (!msg) return;
+      if (msg.type === 'lookon_port_probe') return;
       // Background asks us to close when sidePanel.close is missing/broken.
       if (msg.type === 'lookon_close_panel') {
+        sidePanelAllowReconnect = false;
+        try {
+          sidePanelPort?.disconnect();
+        } catch {
+          /* ignore */
+        }
+        sidePanelPort = null;
         try {
           window.close();
         } catch {
@@ -147,14 +160,41 @@ function wireSidePanelPort() {
     });
     sidePanelPort.onDisconnect.addListener(() => {
       sidePanelPort = null;
-      // Panel unload cancels this timer; SW restart keeps the document alive.
+      // SW restart: document stays visible → reconnect. Closed/hidden panel → stop
+      // or toolbar toggle keeps believing the panel is open and only calls close().
+      if (!sidePanelAllowReconnect) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       const wait = Math.min(2000, 200 + sidePanelPortRetry * 200);
       sidePanelPortRetry += 1;
-      setTimeout(wireSidePanelPort, wait);
+      setTimeout(() => {
+        if (!sidePanelAllowReconnect) return;
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        wireSidePanelPort();
+      }, wait);
     });
   } catch {
     /* ignore */
   }
+}
+function stopSidePanelPort() {
+  sidePanelAllowReconnect = false;
+  try {
+    sidePanelPort?.disconnect();
+  } catch {
+    /* ignore */
+  }
+  sidePanelPort = null;
+}
+try {
+  window.addEventListener('pagehide', stopSidePanelPort);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (!chrome?.runtime?.id) return;
+    sidePanelAllowReconnect = true;
+    wireSidePanelPort();
+  });
+} catch {
+  /* ignore */
 }
 wireSidePanelPort();
 // Mark alive as soon as the module starts evaluating (boot banner watches this).
@@ -4376,14 +4416,45 @@ function ensureLogDateHeaders() {
   applyLogDayFilter();
 }
 
-/** 底部日筛选条：有按日芯片时才露出（字幕目录开关已迁到字幕标题栏）。 */
+/** Active video drawer details element (B站 / YouTube / 公开课). */
+function activeVidSubsDetails() {
+  const ids = ['biliDrawer', 'ytDrawer', 'openvidDrawer'];
+  const detailIds = ['biliSubsDetails', 'ytSubsDetails', 'openvidSubsDetails'];
+  for (let i = 0; i < ids.length; i += 1) {
+    const drawer = document.getElementById(ids[i]);
+    if (drawer && !drawer.hidden) {
+      return document.getElementById(detailIds[i]);
+    }
+  }
+  return null;
+}
+
+function paintVidSubsFoldBtn() {
+  const btn = document.getElementById('btnVidSubsFold');
+  if (!btn) return;
+  const details = activeVidSubsDetails();
+  const show = !!details;
+  btn.hidden = !show;
+  if (!show) return;
+  const open = !!details.open;
+  btn.setAttribute('aria-pressed', open ? 'true' : 'false');
+  const label = open
+    ? t('vidSubsFold') || '折叠字幕目录'
+    : t('vidSubsExpand') || '展开字幕目录';
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+}
+
+/** 底部条：有按日芯片，或视频抽屉可见时露出（折叠字幕 / 清空）。 */
 function syncLogDayBarVisibility() {
   const bar = document.getElementById('logDayBar');
   if (!bar) return;
   const host = document.getElementById('logDayFilter');
   const hasDays = !!(host && host.childElementCount > 0);
-  bar.hidden = !hasDays;
-  bar.classList.remove('is-vid-only');
+  const hasVid = !!activeVidSubsDetails();
+  bar.hidden = !(hasDays || hasVid);
+  bar.classList.toggle('is-vid-only', hasVid && !hasDays);
+  paintVidSubsFoldBtn();
 }
 
 function paintLogDayFilter() {
@@ -5192,6 +5263,9 @@ try {
     }
     if (changes.lookon_fab_open_tpl_new && changes.lookon_fab_open_tpl_new.newValue) {
       openFabTplNew().catch(() => {});
+    }
+    if (changes.lookon_fab_open_tpl_manage && changes.lookon_fab_open_tpl_manage.newValue) {
+      openFabTplManage().catch(() => {});
     }
     if (changes[FAB_SHORTCUTS_KEY]) {
       fabShortcuts = normalizeFabShortcuts(changes[FAB_SHORTCUTS_KEY].newValue);
@@ -6314,6 +6388,19 @@ async function openFabTplNew() {
   openTplEditor('');
 }
 
+/** 视频轨右键「管理模板」→ 仅打开模板设置页。 */
+async function openFabTplManage() {
+  try {
+    await chrome.storage.local.remove('lookon_fab_open_tpl_manage');
+  } catch {
+    /* ignore */
+  }
+  if (sheetWelcome && !sheetWelcome.hidden) closeSheet(sheetWelcome);
+  if (sheetFabOnboard && !sheetFabOnboard.hidden) closeSheet(sheetFabOnboard);
+  openPrefsSheet();
+  setPrefsPage('tpl');
+}
+
 async function maybeOpenFabTplNew() {
   try {
     const data = await chrome.storage.local.get('lookon_fab_open_tpl_new');
@@ -6322,6 +6409,16 @@ async function maybeOpenFabTplNew() {
     return;
   }
   await openFabTplNew();
+}
+
+async function maybeOpenFabTplManage() {
+  try {
+    const data = await chrome.storage.local.get('lookon_fab_open_tpl_manage');
+    if (!data.lookon_fab_open_tpl_manage) return;
+  } catch {
+    return;
+  }
+  await openFabTplManage();
 }
 
 async function maybeOpenFabTplImport() {
@@ -11347,6 +11444,19 @@ function chatPromoReleaseUrl() {
   );
 }
 
+function isEdgeBrowser() {
+  try {
+    const ua = String(navigator.userAgent || '');
+    return /Edg\//i.test(ua);
+  } catch {
+    return false;
+  }
+}
+
+function extensionManageUrl() {
+  return isEdgeBrowser() ? 'edge://extensions' : 'chrome://extensions';
+}
+
 function paintChatPromo() {
   const root = document.getElementById('chatPromo');
   if (!root) return;
@@ -11360,6 +11470,7 @@ function paintChatPromo() {
   const updateApply = document.getElementById('chatPromoUpdateApply');
   const updateStore = document.getElementById('chatPromoUpdateStore');
   const updateZip = document.getElementById('chatPromoUpdateZip');
+  const updateManage = document.getElementById('chatPromoUpdateManage');
   const rateCopy = document.getElementById('chatPromoRateCopy');
   const ghEl = document.getElementById('chatPromoGithub');
 
@@ -11408,15 +11519,24 @@ function paintChatPromo() {
         if (pendingVer) {
           updateBody.textContent = remoteBody || t('chatPromoUpdateStore');
         } else {
-          updateBody.textContent = remoteBody || t('chatPromoUpdateBody');
+          updateBody.textContent = remoteBody
+            ? `${remoteBody} ${t('chatPromoUpdateUnpacked')}`
+            : t('chatPromoUpdateUnpacked');
         }
       }
       if (updateApply) {
         updateApply.hidden = !pendingVer;
         updateApply.textContent = t('chatPromoUpdateBtn');
       }
-      if (updateStore) updateStore.textContent = t('chatPromoOpenStore');
+      if (updateStore) {
+        updateStore.hidden = !pendingVer && isEdgeBrowser();
+        updateStore.textContent = t('chatPromoOpenStore');
+      }
       if (updateZip) updateZip.textContent = t('chatPromoOpenZip');
+      if (updateManage) {
+        updateManage.hidden = !!pendingVer;
+        updateManage.textContent = t('chatPromoOpenExtensions');
+      }
       updateEl.dataset.mode = pendingVer ? 'pending' : 'remote';
     }
   }
@@ -11427,8 +11547,8 @@ function paintChatPromo() {
       rateCopy.textContent = highlight;
       rateCopy.removeAttribute('data-i18n');
     } else {
-      rateCopy.setAttribute('data-i18n', 'chatPromoRate');
-      rateCopy.textContent = t('chatPromoRate');
+      rateCopy.setAttribute('data-i18n', 'chatPromoFeatureCopy');
+      rateCopy.textContent = t('chatPromoFeatureCopy');
     }
   }
 
@@ -11504,7 +11624,7 @@ function applyExtUpdateNow() {
 function bindChatPromo() {
   const rateBtn = document.getElementById('chatPromoRateBtn');
   if (rateBtn) {
-    rateBtn.onclick = () => openExternalUrl(chatPromoStoreUrl());
+    rateBtn.onclick = () => openExternalUrl(chatPromoReleaseUrl());
   }
   const updateApply = document.getElementById('chatPromoUpdateApply');
   if (updateApply) updateApply.onclick = () => applyExtUpdateNow();
@@ -11512,6 +11632,8 @@ function bindChatPromo() {
   if (updateStore) updateStore.onclick = () => openExternalUrl(chatPromoStoreUrl());
   const updateZip = document.getElementById('chatPromoUpdateZip');
   if (updateZip) updateZip.onclick = () => openExternalUrl(chatPromoReleaseUrl());
+  const updateManage = document.getElementById('chatPromoUpdateManage');
+  if (updateManage) updateManage.onclick = () => openExternalUrl(extensionManageUrl());
   paintChatPromo();
 }
 
@@ -13059,6 +13181,32 @@ if (btnClear) {
     openSheet(sheetClear);
   };
 }
+{
+  const foldBtn = document.getElementById('btnVidSubsFold');
+  foldBtn?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const details = activeVidSubsDetails();
+    if (!(details instanceof HTMLDetailsElement)) return;
+    details.open = !details.open;
+    paintVidSubsFoldBtn();
+  });
+  document.addEventListener(
+    'toggle',
+    (e) => {
+      const t = e.target;
+      if (!(t instanceof HTMLDetailsElement)) return;
+      if (
+        t.id === 'biliSubsDetails' ||
+        t.id === 'ytSubsDetails' ||
+        t.id === 'openvidSubsDetails'
+      ) {
+        paintVidSubsFoldBtn();
+      }
+    },
+    true,
+  );
+}
 if (btnPlus) {
   btnPlus.addEventListener('click', (e) => {
     e.preventDefault();
@@ -13257,6 +13405,7 @@ async function bootUi() {
   }
   try {
     await maybeOpenFabTplNew();
+    await maybeOpenFabTplManage();
     await maybeOpenFabTplImport();
     // + / configure may have left a settings flag before the panel was ready.
     try {

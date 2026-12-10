@@ -5,6 +5,7 @@ import { pairsFromConversationRows } from '../src/saved/marvis-extract-core.js';
 const api = globalThis.LookonMarvisImport;
 
 assert.equal(api.looksLikeMarvisDbName('data.db'), true);
+assert.equal(api.looksLikeMarvisDbName('data'), true);
 assert.equal(api.looksLikeMarvisDbName('data.db-wal'), false);
 assert.equal(api.looksLikeMarvisDbName('data.db-shm'), false);
 assert.equal(api.looksLikeMarvisWalName('data.db-wal'), true);
@@ -20,6 +21,17 @@ const bundle = api.resolveMarvisDbBundle([
 assert.equal(bundle.main.name, 'data.db');
 assert.equal(bundle.wal.name, 'data.db-wal');
 assert.equal(bundle.shm.name, 'data.db-shm');
+
+// Prefer session DB over business/memory even when those files are larger,
+// and accept bare "data" (Windows hiding .db).
+const preferData = api.resolveMarvisDbBundle([
+  { name: 'business', size: 999999 },
+  { name: 'memory', size: 888888 },
+  { name: 'data', size: 1000 },
+  { name: 'data.db-wal', size: 200 },
+]);
+assert.equal(preferData.main.name, 'data');
+assert.equal(preferData.wal.name, 'data.db-wal');
 
 const pairs = pairsFromConversationRows(
   { conversation_id: 'c1', title: 'T', created_at: '2024-01-01' },

@@ -128,6 +128,130 @@ async function loadCaptionsViaTab(tabId, videoId) {
           };
         };
 
+        const parseClock = (raw) => {
+          if (typeof raw === 'number' && Number.isFinite(raw)) return Math.max(0, raw);
+          const s = String(raw || '').trim();
+          if (!s) return null;
+          if (/^\d+(\.\d+)?$/.test(s)) return Math.max(0, Number(s));
+          const m = s.match(/^(?:(\d+):)?(\d{1,2}):(\d{2})(?:\.(\d+))?$/);
+          if (!m) return null;
+          return Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
+        };
+
+        const normalizeChapters = (list) => {
+          const out = [];
+          const seen = new Set();
+          for (const c of list || []) {
+            if (!c || typeof c !== 'object') continue;
+            const title = String(c.title || c.name || c.content || '')
+              .trim()
+              .replace(/\s+/g, ' ')
+              .slice(0, 120);
+            let time = parseClock(c.time ?? c.from ?? c.start ?? c.startTime);
+            if (time == null && Number.isFinite(Number(c.timeRangeStartMillis))) {
+              time = Number(c.timeRangeStartMillis) / 1000;
+            }
+            if (time == null || !Number.isFinite(time) || time < 0) continue;
+            const key = Math.round(time * 2) / 2;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            out.push({ title: title || `§${out.length + 1}`, time });
+          }
+          out.sort((a, b) => a.time - b.time);
+          return out;
+        };
+
+        const chaptersFromDesc = (desc) => {
+          const text = String(desc || '');
+          if (!text) return [];
+          const re = /(?:^|\n)\s*((?:\d{1,2}:)?\d{1,2}:\d{2})\s+([^\n]+)/g;
+          const bag = [];
+          let m;
+          while ((m = re.exec(text))) {
+            const time = parseClock(m[1]);
+            const title = String(m[2] || '').trim().replace(/\s+/g, ' ').slice(0, 120);
+            if (time == null || !title) continue;
+            bag.push({ title, time });
+          }
+          return normalizeChapters(bag);
+        };
+
+        const chaptersOf = (player) => {
+          if (!player || typeof player !== 'object') return [];
+          const bag = [];
+          const titleOf = (node) => {
+            if (!node || typeof node !== 'object') return '';
+            if (typeof node.simpleText === 'string') return node.simpleText;
+            if (Array.isArray(node.runs)) {
+              return node.runs.map((r) => String((r && r.text) || '')).join('');
+            }
+            return '';
+          };
+          const push = (title, sec) => {
+            const t = Number(sec);
+            if (!Number.isFinite(t) || t < 0) return;
+            bag.push({ title: String(title || '').trim(), time: t });
+          };
+          const ingest = (raw) => {
+            const r =
+              (raw && (raw.chapterRenderer || raw.macroMarkersListItemRenderer || raw.markerRenderer)) ||
+              raw;
+            if (!r || typeof r !== 'object') return;
+            const title = titleOf(r.title);
+            if (Number.isFinite(Number(r.timeRangeStartMillis))) {
+              push(title, Number(r.timeRangeStartMillis) / 1000);
+              return;
+            }
+            if (Number.isFinite(Number(r.startTimeMillis))) {
+              push(title, Number(r.startTimeMillis) / 1000);
+              return;
+            }
+            const sec = r.onTap && r.onTap.watchEndpoint && r.onTap.watchEndpoint.startTimeSeconds;
+            if (Number.isFinite(Number(sec))) push(title, Number(sec));
+          };
+          try {
+            const bar =
+              player.playerOverlays &&
+              player.playerOverlays.playerOverlayRenderer &&
+              player.playerOverlays.playerOverlayRenderer.decoratedPlayerBarRenderer &&
+              player.playerOverlays.playerOverlayRenderer.decoratedPlayerBarRenderer
+                .decoratedPlayerBarRenderer &&
+              player.playerOverlays.playerOverlayRenderer.decoratedPlayerBarRenderer
+                .decoratedPlayerBarRenderer.playerBar &&
+              player.playerOverlays.playerOverlayRenderer.decoratedPlayerBarRenderer
+                .decoratedPlayerBarRenderer.playerBar.multiMarkersPlayerBarRenderer;
+            const markersMap = bar && bar.markersMap;
+            if (Array.isArray(markersMap)) {
+              for (const entry of markersMap) {
+                const value = (entry && entry.value) || entry;
+                if (Array.isArray(value && value.chapters)) value.chapters.forEach(ingest);
+                if (Array.isArray(value && value.markers)) value.markers.forEach(ingest);
+              }
+            }
+          } catch {
+            /* ignore */
+          }
+          try {
+            const panels = Array.isArray(player.engagementPanels) ? player.engagementPanels : [];
+            for (const p of panels) {
+              const contents =
+                p &&
+                p.engagementPanelSectionListRenderer &&
+                p.engagementPanelSectionListRenderer.content &&
+                p.engagementPanelSectionListRenderer.content.macroMarkersListRenderer &&
+                p.engagementPanelSectionListRenderer.content.macroMarkersListRenderer.contents;
+              if (Array.isArray(contents)) contents.forEach(ingest);
+            }
+          } catch {
+            /* ignore */
+          }
+          const fromMarkers = normalizeChapters(bag);
+          if (fromMarkers.length >= 2) return fromMarkers;
+          return chaptersFromDesc(
+            player.videoDetails && player.videoDetails.shortDescription,
+          );
+        };
+
         const tracksOf = (player) =>
           (player &&
             player.captions &&
@@ -372,19 +496,30 @@ async function loadCaptionsViaTab(tabId, videoId) {
           lengthSeconds: 0,
           desc: '',
         };
+        /** @type {Array<{ title: string, time: number }>} */
+        let chapters = [];
 
         // 1) ANDROID Innertube (page origin) — reliable signed timedtext URLs
         try {
           const androidPlayer = await fetchAndroidPlayer();
           video = { ...video, ...videoFrom(androidPlayer) };
+          chapters = chaptersOf(androidPlayer);
           const androidTracks = tracksOf(androidPlayer);
           if (androidTracks.length) {
             const got = await fetchSegments(androidTracks);
             if (got.ok) {
+              // WEB player usually has richer chapter markers than ANDROID.
+              const domForChapters = readDomPlayer();
+              if (domForChapters) {
+                const domCh = chaptersOf(domForChapters);
+                if (domCh.length >= 2) chapters = domCh;
+                else if (chapters.length < 2) chapters = chaptersOf(domForChapters);
+              }
               return {
                 ok: true,
                 video,
                 via: 'tab_android',
+                chapters,
                 ...got,
               };
             }
@@ -400,7 +535,11 @@ async function loadCaptionsViaTab(tabId, videoId) {
           await sleep(300);
           player = readDomPlayer();
         }
-        if (player) video = { ...video, ...videoFrom(player) };
+        if (player) {
+          video = { ...video, ...videoFrom(player) };
+          const domCh = chaptersOf(player);
+          if (domCh.length >= 2 || chapters.length < 2) chapters = domCh;
+        }
         const domTracks = tracksOf(player);
         if (domTracks.length) {
           const got = await fetchSegments(domTracks);
@@ -409,6 +548,7 @@ async function loadCaptionsViaTab(tabId, videoId) {
               ok: true,
               video,
               via: 'tab_dom',
+              chapters,
               ...got,
             };
           }
@@ -417,6 +557,7 @@ async function loadCaptionsViaTab(tabId, videoId) {
             code: 'yt_timedtext',
             error: got.error || 'yt_timedtext_failed',
             video,
+            chapters,
             tracks: got.tracks || [],
           };
         }
@@ -426,6 +567,7 @@ async function loadCaptionsViaTab(tabId, videoId) {
           code: 'no_subtitle',
           error: 'no_caption_tracks',
           video,
+          chapters,
           tracks: [],
         };
       },
@@ -660,10 +802,12 @@ export async function fetchYtTranscript({ videoId, force = false, tabId = null }
   const tabRes = await loadCaptionsViaTab(tabId, videoId);
   if (tabRes && tabRes.ok && Array.isArray(tabRes.segments) && tabRes.segments.length) {
     const lan = String(tabRes.lan || '');
+    const chapters = Array.isArray(tabRes.chapters) ? tabRes.chapters : [];
     const record = {
       videoId,
       track: slimTrack(tabRes.track),
       segments: tabRes.segments,
+      chapters,
       lan,
       fetchedAt: Date.now(),
       video: tabRes.video || { videoId },

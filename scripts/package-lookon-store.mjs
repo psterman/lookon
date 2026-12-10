@@ -44,7 +44,7 @@ const SKIP_DIR = new Set([
   'video',
 ]);
 const SKIP_FILE_RE =
-  /^(test-.*\.mjs|\.gitignore|\.DS_Store|Thumbs\.db|.*\.md|package-lock\.json|.*\.db(-wal|-shm)?|ai-plugin-banner\.png)$/i;
+  /^(test-.*\.mjs|\.gitignore|\.DS_Store|Thumbs\.db|.*\.md|package-lock\.json|.*\.db(-wal|-shm)?|ai-plugin-banner\.png|.*\.(7z|zip|rar|gz|tgz|bz2))$/i;
 const LOCALHOST_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i;
 /** Store review: keep optional hosts to HTTPS + portal only. */
 const STORE_DROP_OPTIONAL = new Set(['http://*/*', '<all_urls>']);

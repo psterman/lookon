@@ -5,6 +5,7 @@
 
 import {
   VIDEO_LANG_MODE_KEY,
+  VIDEO_AUTO_TRANSLATE_KEY,
   VIDEO_NOTES_KEY,
   VIDEO_TRANSLATION_CACHE_KEY,
   VIDEO_TRANSLATION_MAX_SEGS,
@@ -50,6 +51,7 @@ export { secondsToTimestamp };
 
 export {
   VIDEO_LANG_MODE_KEY,
+  VIDEO_AUTO_TRANSLATE_KEY,
   VIDEO_NOTES_KEY,
   normalizeLangMode,
   findSegmentMatches,
@@ -76,6 +78,8 @@ export {
 
 /** @type {LangMode} */
 let sharedLangMode = 'orig';
+/** Opt-in auto network translate. Default off — saves free-quota. */
+let autoTranslateOn = false;
 
 /** @typedef {'orig' | 'zh' | 'bi'} LangMode */
 
@@ -83,12 +87,21 @@ export function getSharedLangMode() {
   return sharedLangMode;
 }
 
+export function getAutoTranslatePref() {
+  return !!autoTranslateOn;
+}
+
 export async function loadSharedLangMode() {
   try {
-    const data = await chrome.storage.local.get(VIDEO_LANG_MODE_KEY);
+    const data = await chrome.storage.local.get([
+      VIDEO_LANG_MODE_KEY,
+      VIDEO_AUTO_TRANSLATE_KEY,
+    ]);
     sharedLangMode = normalizeLangMode(data[VIDEO_LANG_MODE_KEY]);
+    autoTranslateOn = data[VIDEO_AUTO_TRANSLATE_KEY] === true;
   } catch {
     sharedLangMode = 'orig';
+    autoTranslateOn = false;
   }
   return sharedLangMode;
 }
@@ -104,13 +117,70 @@ export async function setSharedLangMode(mode) {
   return sharedLangMode;
 }
 
+export async function setAutoTranslatePref(on) {
+  autoTranslateOn = !!on;
+  try {
+    void chrome.storage.local.set({ [VIDEO_AUTO_TRANSLATE_KEY]: autoTranslateOn });
+  } catch {
+    /* ignore */
+  }
+  return autoTranslateOn;
+}
+
+/**
+ * Whether this applyLangMode call should spend network/quota.
+ * Cache hydrate always runs; network only on force / auto-on / same-mode retry.
+ */
+export function shouldNetworkTranslate({
+  translate = true,
+  fromResume = false,
+  force = false,
+  prevMode = 'orig',
+  nextMode = 'orig',
+} = {}) {
+  if (!translate) return false;
+  const m = normalizeLangMode(nextMode);
+  if (m === 'orig') return false;
+  if (force) return true;
+  if (getAutoTranslatePref()) return true;
+  // Re-clicking the same 中文/双语 = explicit retry / start (not a silent auto).
+  if (!fromResume && normalizeLangMode(prevMode) === m) return true;
+  return false;
+}
+
 export function paintLangModeButtons(root, mode) {
   if (!root) return;
   const m = normalizeLangMode(mode);
+  let label = '';
   root.querySelectorAll('[data-mode]').forEach((btn) => {
-    btn.classList.toggle('is-on', btn.getAttribute('data-mode') === m);
-    btn.setAttribute('aria-pressed', btn.getAttribute('data-mode') === m ? 'true' : 'false');
+    const on = btn.getAttribute('data-mode') === m;
+    btn.classList.toggle('is-on', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (on) label = String(btn.textContent || '').trim();
   });
+  const cur = root.querySelector?.('.bili-lang-cur');
+  if (cur && label) cur.textContent = label;
+  paintLangTranslateControls(root, m);
+}
+
+/** Sync「开始翻译」+「自动翻译」controls inside the lang dropdown. */
+export function paintLangTranslateControls(root, mode) {
+  if (!root) return;
+  const m = normalizeLangMode(mode ?? getSharedLangMode());
+  const startBtn = root.querySelector?.('[data-lang-act="start-translate"]');
+  const autoLab = root.querySelector?.('[data-lang-act="auto-translate"]');
+  const autoChk = autoLab?.querySelector?.('input[type="checkbox"]');
+  const showStart = m === 'zh' || m === 'bi';
+  if (startBtn instanceof HTMLElement) {
+    startBtn.hidden = !showStart;
+    startBtn.disabled = !showStart;
+  }
+  if (autoChk instanceof HTMLInputElement) {
+    autoChk.checked = getAutoTranslatePref();
+  }
+  if (autoLab instanceof HTMLElement) {
+    autoLab.classList.toggle('is-on', getAutoTranslatePref());
+  }
 }
 
 /**

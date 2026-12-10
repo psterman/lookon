@@ -1,7 +1,7 @@
 (() => {
   // Isolated world only. Do not touch the page until saved:enable — and never mutate
   // React/Angular chat trees (that white-screens fragile SPAs).
-  const LOOKON_SAVED_BUILD = '20261207-qwen-ticks';
+  const LOOKON_SAVED_BUILD = '20260410-jump-pct';
   const bag = globalThis.LookonSavedAdapters || {};
   const adapters = () =>
     [
@@ -37,6 +37,20 @@
   let active = false;
   let ui = null;
   let jumpGen = 0;
+  /** While a catalog jump is in flight, keep green focus on this index (ignore hover/scroll steal). */
+  let jumpFocusLock = -1;
+  /** Same-index re-clicks must not cancel an in-flight Doubao grow (felt like “click twice”). */
+  let jumpInFlightIndex = -1;
+  let jumpAudioCtx = null;
+  /** In-flight multi-turn jump → scrub fill + rail loading (cleared on land/cancel). */
+  let jumpProgressFrom = -1;
+  let jumpProgressTo = -1;
+  let jumpProgressRatio = 0;
+  let jumpProgressLastUi = 0;
+  /** Page scroller → right-rail follow (start at end, then track browsing). */
+  let pageFollowBound = null;
+  let pageFollowOnScroll = null;
+  let pageFollowRaf = 0;
   // Grow-only marker list across virtualized windows (Voyager turnMerge idea).
   let timelineAccum = [];
   let timelineRoute = '';
@@ -57,6 +71,8 @@
   let lastPtr = { x: 0, y: 0 };
   /** Live catalog tip controller — set while tip is an open is-catalog panel. */
   let catalogCtl = null;
+  /** Prevent rail↔tip-catalog scroll handlers from fighting each other. */
+  let railCatalogSyncLock = false;
 
   function relatedInside(root, related) {
     if (!root || !related) return false;
@@ -238,7 +254,8 @@
       :host { font: 13px/1.4 system-ui, -apple-system, sans-serif; color: #1c3224; }
       * { box-sizing: border-box; }
       .fab, .fab-wrap, .fab-menu, .panel, .toast, .load, .rail, .tip,
-      .tip-detail, .tip-side, .tip-head, .tip-catalog, .tip-row, .tip-acts, .tip-acts button, .tip-ask {
+      .tip-detail, .tip-side, .tip-head, .tip-catalog, .tip-row, .tip-acts, .tip-acts button, .tip-ask,
+      .tip-scrub, .tip-scrub-filters {
         pointer-events: auto;
       }
       .shell {
@@ -477,9 +494,10 @@
         content: '';
         position: absolute; inset: -1px -8px -1px -14px;
       }
+      /* Always-on green ticks — scannable at rest; active lengthens for focus. */
       .rail-dot i {
-        display: block; width: 6px; height: 6px; border-radius: 999px;
-        background: rgba(255,255,255,.36);
+        display: block; width: 14px; height: 5px; border-radius: 999px;
+        background: rgba(74,222,128,.68);
         transform-origin: center right;
         box-shadow: none;
         transition:
@@ -489,23 +507,23 @@
           opacity .2s ease;
       }
       .rail:hover .rail-dot i {
-        background: rgba(255,255,255,.52);
+        background: rgba(74,222,128,.82);
       }
-      /* ±2 short cylinder — same height as dot, only longer */
+      /* ±2 short cylinder — same height as tick, only longer */
       .rail-dot.is-near2 i {
-        width: 11px; height: 6px;
-        background: rgba(74,222,128,.45);
+        width: 16px; height: 5px;
+        background: rgba(74,222,128,.78);
         animation: lookon-rail-breathe 1.2s ease-in-out infinite;
         animation-delay: .14s;
       }
       /* ±1 short thick cylinder */
       .rail-dot.is-near i {
-        width: 15px; height: 6px;
-        background: rgba(74,222,128,.7);
+        width: 18px; height: 5px;
+        background: rgba(74,222,128,.9);
         animation: lookon-rail-breathe 1.2s ease-in-out infinite;
       }
       .rail-dot:hover i, .rail-dot.is-peek i {
-        width: 18px; height: 6px;
+        width: 20px; height: 5px;
         background: #4ade80;
         animation: none;
         opacity: 1;
@@ -526,35 +544,39 @@
         background: #86efac;
       }
       :host(:not(.is-dark)) .rail-dot i {
-        background: rgba(102,112,103,.38);
+        background: rgba(22,163,74,.72);
       }
       :host(:not(.is-dark)) .rail:hover .rail-dot i {
-        background: rgba(102,112,103,.52);
+        background: rgba(22,163,74,.86);
       }
       :host(:not(.is-dark)) .rail-dot.is-near2 i {
-        background: rgba(34,197,94,.4);
+        background: rgba(22,163,74,.8);
       }
       :host(:not(.is-dark)) .rail-dot.is-near i {
-        background: rgba(34,197,94,.62);
+        background: rgba(22,163,74,.92);
       }
       :host(:not(.is-dark)) .rail-dot:hover i,
       :host(:not(.is-dark)) .rail-dot.is-peek i {
-        background: #22c55e;
+        background: #16a34a;
       }
       :host(:not(.is-dark)) .rail-dot.is-on i {
-        background: #16a34a;
+        background: #15803d;
       }
       :host(:not(.is-dark)) .rail-dot.is-on:hover i,
       :host(:not(.is-dark)) .rail-dot.is-on.is-peek i {
-        background: #22c55e;
+        background: #16a34a;
       }
       :host(:not(.is-dark)) .rail-dot.is-sel:not(.is-on) i {
         background: #4ade80;
       }
-      /* Pref bar mode: vertical cylinders, constant width */
+      /* Pref bar mode: vertical cylinders, constant width — still green at rest */
       .rail.is-mark-bar .rail-dot i {
         width: 4px; height: 12px; border-radius: 999px;
         animation: none;
+        background: rgba(74,222,128,.68);
+      }
+      :host(:not(.is-dark)) .rail.is-mark-bar .rail-dot i {
+        background: rgba(22,163,74,.72);
       }
       .rail.is-mark-bar .rail-dot.is-near2 i {
         width: 4px; height: 15px;
@@ -574,7 +596,7 @@
         background: #22c55e;
       }
       :host(:not(.is-dark)) .rail.is-mark-bar .rail-dot.is-on i {
-        background: #16a34a;
+        background: #15803d;
       }
       .rail-dot.is-jumping i {
         animation: lookon-rail-pulse .5s cubic-bezier(.32,.72,0,1);
@@ -612,18 +634,21 @@
       .rail-dot:focus-visible i {
         box-shadow: 0 0 0 3px rgba(74,222,128,.4);
       }
-      /* Browse / pre-switch floating label (right-aligned like Voyager preview). */
+      /* Browse / pre-switch floating label — iOS glass card. */
       .tip {
         position: fixed; right: 30px; top: 50%;
         transform: translateY(-50%) translateX(6px);
         max-width: min(280px, 48vw);
-        padding: 10px 12px; border-radius: 12px;
-        background: rgba(255,255,255,.96); color: #1c3224;
-        border: 1px solid rgba(137,155,141,.45);
-        box-shadow: 0 12px 28px rgba(28,50,36,.14);
+        padding: 12px 14px; border-radius: 18px;
+        background: rgba(255,255,255,.72); color: #1c3224;
+        border: 0.5px solid rgba(255,255,255,.55);
+        box-shadow:
+          0 18px 48px rgba(15, 35, 25, .16),
+          0 1.5px 0 rgba(255,255,255,.65) inset;
         opacity: 0; pointer-events: none;
-        transition: opacity .18s ease, transform .22s cubic-bezier(.22,1,.36,1);
-        backdrop-filter: blur(8px);
+        transition: opacity .22s ease, transform .28s cubic-bezier(.22,1,.36,1);
+        backdrop-filter: blur(28px) saturate(180%);
+        -webkit-backdrop-filter: blur(28px) saturate(180%);
       }
       .tip.is-on {
         opacity: 1; transform: translateY(-50%) translateX(0);
@@ -635,7 +660,7 @@
         width: 48px;
       }
       .tip.is-catalog.is-on::after {
-        width: 44px;
+        width: 72px;
       }
       /* Catalog: never inherit browse-tip translateY(-50%) or its transform transition. */
       .tip.is-catalog,
@@ -663,63 +688,331 @@
       .tip-acts {
         display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px;
       }
-      /* Left answer pane: same pills, sticky under long replies. */
+      /* Left answer pane: iOS pill tray, sticky under long replies. */
       .tip-detail > .tip-acts {
         justify-content: flex-start;
         flex-shrink: 0;
         position: sticky;
         bottom: 0;
         margin-top: 10px;
-        padding: 8px 0 2px;
-        background: linear-gradient(180deg, rgba(247,250,248,0), #f7faf8 28%);
+        padding: 10px 0 4px;
+        background: linear-gradient(180deg, rgba(255,255,255,0), rgba(255,255,255,.72) 36%);
+        backdrop-filter: blur(16px) saturate(160%);
+        -webkit-backdrop-filter: blur(16px) saturate(160%);
       }
       .tip-acts button {
-        min-height: 28px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
-        border: 1px solid #d1d5db; background: #fff; color: #111827;
-        font: 600 11px system-ui, sans-serif;
-        transition: background .18s ease, border-color .18s ease, color .18s ease, transform .12s ease, box-shadow .18s ease;
+        min-height: 30px; padding: 5px 12px; border-radius: 980px; cursor: pointer;
+        border: 0; background: rgba(120,120,128,.12); color: #1c1c1e;
+        font: 600 12px/1.2 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+        letter-spacing: -.01em;
+        transition: background .18s ease, color .18s ease, transform .14s cubic-bezier(.22,1,.36,1),
+          box-shadow .18s ease;
       }
-      .tip-acts button:hover { background: #f3f4f6; border-color: #9ca3af; }
-      .tip-acts button:active { transform: scale(.97); }
-      /* Primary = emphasis border, not green fill (keep switch animation). */
+      .tip-acts button:hover { background: rgba(120,120,128,.2); }
+      .tip-acts button:active { transform: scale(.96); }
       .tip-acts button.primary {
-        background: #fff; color: #111827; border-color: #111827;
-        box-shadow: inset 0 0 0 1px #111827;
+        background: #34c759; color: #fff;
+        box-shadow: 0 4px 12px rgba(52,199,89,.28);
       }
-      .tip-acts button.primary:hover { background: #f9fafb; }
-      .tip-acts button:disabled { opacity: .65; cursor: wait; }
+      .tip-acts button.primary:hover { background: #30b753; }
+      .tip-acts button:disabled { opacity: .55; cursor: wait; }
       /* Catalog: left AI reply + right question directory.
        * Fixed height + pinned top (no translateY(-50%)): hovering rows only swaps
-       * scrollable panes — the outer box must not resize or the panel bounces. */
+       * scrollable panes — the outer box must not resize or the panel bounces.
+       * right:72px keeps a clear gap from the page-edge green rail (no overlap with cursor). */
       .tip.is-catalog {
-        right: 28px;
-        top: max(48px, calc((100vh - min(78vh, 640px)) / 2));
-        width: min(760px, 90vw); max-width: min(760px, 90vw);
+        right: 72px;
+        top: max(72px, calc((100vh - min(78vh, 640px)) / 2));
+        width: min(760px, 88vw); max-width: min(760px, 88vw);
         height: min(78vh, 640px);
         max-height: min(78vh, 640px);
         min-height: min(78vh, 640px);
         padding: 0;
-        display: flex; flex-direction: row; align-items: stretch; gap: 0;
-        overflow: hidden;
+        display: flex; flex-direction: column; align-items: stretch; gap: 8px;
+        overflow: visible;
         transform: none;
+        background: transparent;
+        border: 0;
+        box-shadow: none;
+        backdrop-filter: none;
       }
       :host([data-rail-pos="top"]) .tip.is-catalog {
-        top: max(48px, 8vh); bottom: auto;
+        top: max(72px, 10vh); bottom: auto;
         height: min(70vh, 560px);
         max-height: min(70vh, 560px);
         min-height: min(70vh, 560px);
       }
       :host([data-rail-pos="bottom"]) .tip.is-catalog {
-        top: auto; bottom: max(48px, 8vh);
+        top: auto; bottom: max(56px, 10vh);
         height: min(70vh, 560px);
         max-height: min(70vh, 560px);
         min-height: min(70vh, 560px);
+      }
+      /* Timeline sits IN tip flow — never overlays tip-body content. */
+      .tip-scrub {
+        position: relative; flex: 0 0 auto;
+        left: auto; right: auto; top: auto;
+        min-height: 0; height: auto; padding: 8px 12px 7px;
+        display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+        border-radius: 16px;
+        background: rgba(255,255,255,.92); color: #1c1c1e;
+        border: 0.5px solid rgba(0,0,0,.06);
+        box-shadow:
+          0 8px 28px rgba(0, 0, 0, .08),
+          0 1px 0 rgba(255,255,255,.9) inset;
+        backdrop-filter: blur(40px) saturate(180%);
+        -webkit-backdrop-filter: blur(40px) saturate(180%);
+        pointer-events: auto;
+        z-index: 3;
+        overflow: visible;
+      }
+      .tip-scrub.is-find-open {
+        top: auto;
+        gap: 6px;
+        padding-bottom: 8px;
+      }
+      .tip-scrub-head {
+        display: flex; align-items: center; gap: 8px; min-width: 0;
+      }
+      .tip-scrub-preview {
+        flex: 1 1 auto; min-width: 0; min-height: 15px;
+        font: 590 12px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+        letter-spacing: -.01em;
+        color: #3a3a3c; white-space: nowrap;
+        overflow: hidden; text-overflow: ellipsis;
+        transition: opacity .2s ease;
+      }
+      .tip-scrub-find {
+        flex: 0 0 auto; height: 28px; padding: 0 12px; border-radius: 980px;
+        border: 0; background: #f2f2f7; color: #1c1c1e;
+        font: 600 12px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        letter-spacing: -.01em; cursor: pointer;
+        white-space: nowrap;
+      }
+      .tip-scrub-find:hover { background: #e8e8ed; }
+      .tip-scrub-find.is-on {
+        background: rgba(52,199,89,.16); color: #248a3d;
+      }
+      .tip-scrub-filters {
+        display: none; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap;
+      }
+      .tip-scrub.is-find-open .tip-scrub-filters { display: flex; }
+      .tip-scrub-filters-dates {
+        display: flex; gap: 6px; flex: 0 0 auto;
+      }
+      .tip-scrub-filters-dates select {
+        appearance: none; -webkit-appearance: none;
+        width: auto; min-width: 4.6em; height: 28px;
+        border: 0; background: #f2f2f7 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%238E8E93' d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 8px center;
+        color: #1c1c1e; border-radius: 8px; padding: 0 22px 0 10px;
+        font: 590 12px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        letter-spacing: -.01em; cursor: pointer;
+      }
+      .tip-scrub-filters .tip-scrub-seg {
+        flex: 0 0 auto; border-radius: 9px;
+      }
+      .tip-scrub-filters .tip-scrub-seg button {
+        flex: 0 0 auto; padding: 5px 10px; white-space: nowrap;
+      }
+      .tip-scrub-filters-search {
+        flex: 1 1 200px; min-width: 140px; height: 34px;
+        border: 0; border-radius: 980px; padding: 0 14px;
+        background: #f2f2f7; color: #1c1c1e;
+        font: 400 15px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+        letter-spacing: -.02em;
+      }
+      .tip-scrub-filters-search::placeholder { color: #c7c7cc; }
+      .tip-scrub-filters-search:focus {
+        outline: none; background: #fff;
+        box-shadow: 0 0 0 3px rgba(52,199,89,.22);
+      }
+      .tip-scrub-axis {
+        position: relative; flex: 1 1 auto; min-width: 0; min-height: 0;
+        display: flex; flex-direction: column; gap: 2px;
+      }
+      .tip-scrub-track {
+        position: relative; flex: 0 0 auto; width: 100%; height: 16px;
+        border-radius: 999px; cursor: pointer;
+        background:
+          linear-gradient(90deg, rgba(52,199,89,.14), rgba(52,199,89,.04) 42%, rgba(52,199,89,.14)),
+          #f2f2f7;
+        box-shadow: inset 0 0 0 0.5px rgba(0,0,0,.06);
+        touch-action: none;
+        overflow: hidden;
+      }
+      .tip-scrub-track:hover {
+        box-shadow: inset 0 0 0 0.5px rgba(0,0,0,.1);
+      }
+      /* Jump progress — fills along the horizontal timeline toward the target turn. */
+      .tip-scrub-fill {
+        position: absolute; top: 0; bottom: 0; left: 0; width: 0;
+        border-radius: inherit;
+        background: linear-gradient(90deg, rgba(52,199,89,.22), rgba(52,199,89,.55));
+        pointer-events: none;
+        transition: left .22s cubic-bezier(.22,1,.36,1), width .22s cubic-bezier(.22,1,.36,1);
+        z-index: 0;
+      }
+      .tip-scrub.is-jumping .tip-scrub-fill {
+        background: linear-gradient(90deg, rgba(52,199,89,.28), rgba(52,199,89,.72));
+        box-shadow: 0 0 12px rgba(52,199,89,.25);
+      }
+      .tip-scrub.is-jumping .tip-scrub-thumb {
+        box-shadow: 0 0 0 3px rgba(52,199,89,.28), 0 2px 8px rgba(52,199,89,.45);
+        animation: lookon-scrub-pulse 1s ease-in-out infinite;
+      }
+      .tip-scrub.is-jumping .tip-scrub-preview {
+        color: #248a3d;
+      }
+      .tip-scrub.is-jumping {
+        /* Hands-off: ignore scrub/catalog pointer while 过目 pages history. */
+        cursor: wait;
+      }
+      .tip-scrub.is-jumping .tip-scrub-track,
+      .tip-scrub.is-jumping .tip-scrub-find,
+      .tip-scrub.is-jumping .tip-scrub-filters,
+      .tip-scrub.is-jumping .tip-scrub-filters-search,
+      .tip-scrub.is-jumping .tip-scrub-filters-acts {
+        pointer-events: none;
+        opacity: .55;
+      }
+      .tip-jump-banner {
+        display: none;
+        align-items: center; gap: 8px;
+        margin: 0 0 2px; padding: 7px 10px;
+        border-radius: 10px;
+        background: rgba(52,199,89,.12);
+        color: #1b5e2a;
+        font: 600 12px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        letter-spacing: -.01em;
+      }
+      .tip-scrub.is-jumping .tip-jump-banner { display: flex; }
+      .tip-jump-banner .lookon-dots i { background: #248a3d; }
+      @keyframes lookon-scrub-pulse {
+        0%, 100% { transform: translate(-50%, -50%) scale(1); }
+        50% { transform: translate(-50%, -50%) scale(1.12); }
+      }
+      .tip-scrub-marks {
+        position: absolute; inset: 0; pointer-events: none; z-index: 1;
+      }
+      /* Sparse day ticks only — no dense waveform. */
+      .tip-scrub-marks i {
+        position: absolute; top: 50%; left: 0;
+        display: block; width: 1.5px; height: 7px; border-radius: 999px;
+        background: rgba(52,199,89,.32);
+        transform: translate(-50%, -50%);
+        opacity: 0;
+        transition: opacity .28s ease;
+      }
+      .tip-scrub.is-ready .tip-scrub-marks i { opacity: 1; }
+      .tip-scrub-marks i.is-edge {
+        height: 10px; width: 2px; background: rgba(52,199,89,.55);
+      }
+      .tip-scrub-scale {
+        position: relative; height: 12px; pointer-events: none;
+      }
+      .tip-scrub-scale span {
+        position: absolute; top: 0; transform: translateX(-50%);
+        font: 600 9px/1.2 system-ui, sans-serif;
+        color: #6f8576; white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+        opacity: 0; transition: opacity .28s ease;
+      }
+      .tip-scrub.is-ready .tip-scrub-scale span { opacity: 1; }
+      /* Hover tip ABOVE the track — stays inside scrub, never covers tip-body. */
+      .tip-scrub-tip {
+        position: absolute; left: 0; bottom: calc(100% + 4px); top: auto;
+        transform: translateX(-50%);
+        padding: 4px 8px; border-radius: 8px;
+        background: rgba(28,28,30,.88); color: #fff;
+        font: 600 11px/1.2 -apple-system, system-ui, sans-serif;
+        letter-spacing: -.01em;
+        white-space: nowrap; pointer-events: none;
+        opacity: 0;
+        transition: opacity .16s ease, left .18s cubic-bezier(.22,1,.36,1);
+        box-shadow: 0 6px 18px rgba(0,0,0,.18);
+        z-index: 5;
+      }
+      .tip-scrub-tip.is-on { opacity: 1; }
+      .tip-scrub-thumb {
+        position: absolute; top: 50%; left: 0;
+        width: 16px; height: 16px; margin: 0; padding: 0;
+        border: 2.5px solid #fff; border-radius: 999px;
+        background: #34c759;
+        box-shadow: 0 2px 8px rgba(52,199,89,.45);
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+        transition: left .18s cubic-bezier(.22,1,.36,1);
+        z-index: 2;
+      }
+      .tip-scrub.is-scrubbing .tip-scrub-thumb,
+      .tip-scrub.is-scrubbing .tip-scrub-tip { transition: none; }
+      .tip-scrub.is-scrubbing .tip-scrub-fill { transition: none; }
+      .tip-scrub.is-landed .tip-scrub-thumb {
+        animation: lookon-scrub-land .45s cubic-bezier(.22,1,.36,1);
+      }
+      @keyframes lookon-scrub-land {
+        0% { transform: translate(-50%, -50%) scale(1); }
+        40% { transform: translate(-50%, -50%) scale(1.28); }
+        100% { transform: translate(-50%, -50%) scale(1); }
+      }
+      .tip-scrub-seg {
+        display: flex; gap: 2px; border-radius: 9px; overflow: hidden;
+        background: #e8e8ed; border: 0; padding: 2px;
+      }
+      .tip-scrub-seg button {
+        flex: 1 1 0; appearance: none; border: 0; background: transparent;
+        padding: 5px 10px; cursor: pointer; border-radius: 7px;
+        font: 600 12px/1.15 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        letter-spacing: -.01em; color: #3a3a3c;
+      }
+      .tip-scrub-seg button.is-on {
+        background: #fff; color: #1c1c1e;
+        box-shadow: 0 1px 3px rgba(0,0,0,.1), 0 0.5px 0 rgba(0,0,0,.04);
+      }
+      .tip-scrub-filters-acts {
+        display: flex; gap: 6px; flex: 0 0 auto;
+      }
+      .tip-scrub-filters-acts button {
+        height: 28px; padding: 0 12px; border-radius: 980px; cursor: pointer;
+        font: 600 12px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        letter-spacing: -.01em; border: 0;
+      }
+      .tip-scrub-filters-acts .is-clear {
+        background: #f2f2f7; color: #1c1c1e;
+      }
+      .tip-scrub-filters-acts .is-apply {
+        background: #34c759; color: #fff;
+      }
+      /* Catalog filters in place — hide non-hits without a second popup. */
+      .tip-catalog.is-filtering .tip-row[hidden] { display: none !important; }
+      .tip-body {
+        flex: 1 1 auto; min-height: 0; height: 100%;
+        display: flex; flex-direction: row; align-items: stretch; gap: 0;
+        overflow: hidden; border-radius: 20px;
+        background: rgba(255,255,255,.72); color: #1c3224;
+        border: 0.5px solid rgba(255,255,255,.5);
+        box-shadow:
+          0 24px 56px rgba(15, 35, 25, .18),
+          0 1.5px 0 rgba(255,255,255,.65) inset;
+        backdrop-filter: blur(32px) saturate(190%);
+        -webkit-backdrop-filter: blur(32px) saturate(190%);
+      }
+      /* While catalog is open, dim page-edge rail so it stays auxiliary — not mixed with tip scrollbar. */
+      :host(.is-catalog-open) .rail {
+        opacity: .34;
+        filter: saturate(.7);
+        pointer-events: auto;
+      }
+      :host(.is-catalog-open) .rail:hover,
+      :host(.is-catalog-open) .rail:focus-within {
+        opacity: .85;
+        filter: none;
       }
       .tip-detail {
         flex: 1 1 56%; min-width: 0; overflow-y: auto; overflow-x: hidden;
         padding: var(--cat-pad, 14px) calc(var(--cat-pad, 14px) + 2px) calc(var(--cat-pad, 14px) + 2px);
         text-align: left;
-        background: #f7faf8; border-right: 1px solid #d7e4da;
+        background: rgba(248,250,249,.42); border-right: 0.5px solid rgba(60,60,67,.1);
         --cat-page-sb: 6px;
         scrollbar-width: thin;
         scrollbar-color: transparent transparent;
@@ -882,8 +1175,9 @@
       .tip-side {
         flex: 0 0 min(280px, 40%); width: min(280px, 40vw);
         display: flex; flex-direction: column; gap: 8px;
-        padding: 10px 10px 12px; min-height: 0; max-height: min(78vh, 640px);
-        box-sizing: border-box;
+        padding: 10px 10px 12px; min-height: 0; height: 100%; max-height: none;
+        box-sizing: border-box; overflow: hidden;
+        background: rgba(255,255,255,.28);
       }
       .tip-head {
         display: flex; align-items: center; justify-content: space-between;
@@ -896,10 +1190,19 @@
         display: flex; flex-direction: column; gap: 4px;
         flex: 1 1 auto; min-height: 0;
         max-height: none; overflow-y: auto; overflow-x: hidden;
-        padding: 2px 6px 2px 2px;
+        /* Extra bottom pad so the native thumb can reach the true last directory row. */
+        padding: 2px 8px 8px 2px;
+        scroll-padding-bottom: 64px;
         --cat-bar-sb: 6px;
         scrollbar-width: thin;
         scrollbar-color: transparent transparent;
+      }
+      /* Spacer after the last row — guarantees max scrollTop maps to the final turn. */
+      .tip-catalog-end {
+        flex: 0 0 auto;
+        height: 56px;
+        min-height: 56px;
+        pointer-events: none;
       }
       .tip-catalog::-webkit-scrollbar { width: var(--cat-bar-sb, 6px); transition: width .12s ease; }
       .tip-catalog::-webkit-scrollbar-track { background: transparent; }
@@ -930,8 +1233,9 @@
         display: flex; flex-direction: column; align-items: stretch; gap: 3px;
         width: 100%; text-align: right;
         padding: calc(var(--cat-bar-pad, 10px) * 0.8) var(--cat-bar-pad, 10px);
-        border-radius: 10px;
+        border-radius: 14px;
         color: #5a7262;
+        transition: background .16s ease, box-shadow .16s ease;
       }
       .tip-row-turn {
         font: 600 10px/1.2 system-ui, sans-serif; color: #8a9b8e;
@@ -966,27 +1270,33 @@
       }
       :host([data-cat-bar-display="detail"]) .tip-row-q { -webkit-line-clamp: 4; }
       .tip-row .tip-acts { margin-top: 4px; justify-content: flex-end; }
-      .tip-row:hover { background: #f3f7f4; }
+      .tip-row:hover { background: rgba(120,120,128,.08); }
       .tip-row.is-on, .tip-row.is-peek {
-        background: #eef6ef;
-        box-shadow: inset 0 0 0 1px #d5e6d9;
+        background: rgba(52,199,89,.14);
+        box-shadow: none;
       }
-      .tip-row:focus-visible { outline: 2px solid #9ad0ad; outline-offset: 1px; }
+      .tip-row:focus-visible { outline: 2px solid rgba(52,199,89,.45); outline-offset: 1px; }
       .tip-ask {
         display: flex; gap: 6px; align-items: center;
         flex: 0 0 auto; margin-top: 2px; padding: 2px 2px 0;
       }
       .tip-ask-input {
-        flex: 1; min-width: 0; padding: 7px 10px; border-radius: 999px;
-        border: 1px solid #899b8d; background: #fff; color: #233b2b;
-        font: 12px system-ui, sans-serif; text-align: left; direction: ltr;
+        flex: 1; min-width: 0; padding: 8px 12px; border-radius: 980px;
+        border: 0; background: rgba(120,120,128,.12); color: #1c1c1e;
+        font: 13px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+        text-align: left; direction: ltr;
       }
-      .tip-ask-input:focus { outline: 2px solid #9ad0ad; outline-offset: 1px; }
+      .tip-ask-input:focus {
+        outline: none;
+        box-shadow: 0 0 0 3px rgba(52,199,89,.22);
+        background: rgba(255,255,255,.88);
+      }
       .tip-ask-input::placeholder { color: #8a9b8e; text-align: left; }
       .tip-ask button {
-        flex: 0 0 auto; min-height: 30px; padding: 4px 12px; border-radius: 999px;
-        border: 1px solid #235f38; background: #235f38; color: #fff;
-        font: 600 11px system-ui, sans-serif; cursor: pointer;
+        flex: 0 0 auto; min-height: 32px; min-width: 32px; padding: 4px 14px; border-radius: 980px;
+        border: 0; background: #34c759; color: #fff;
+        font: 600 12px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; cursor: pointer;
+        box-shadow: 0 4px 12px rgba(52,199,89,.28);
       }
       .tip-ask button:disabled { opacity: .65; cursor: wait; }
       .panel {
@@ -1052,6 +1362,9 @@
         position: absolute; right: 0; bottom: 52px;
         animation: lookon-fade-in .18s ease-out;
       }
+      .toast.is-landed {
+        background: #235f38; color: #fff; border-color: #235f38;
+      }
       .toast.toast-in {
         position: sticky; top: 0; bottom: auto; right: auto; width: 100%;
         max-width: none; margin: 0 0 8px; box-sizing: border-box;
@@ -1078,7 +1391,11 @@
         to { opacity: 1; transform: translateY(0); }
       }
       @media (prefers-reduced-motion: reduce) {
-        .rail-dot i, .tip, .pick, .rail-dot.is-jumping i { transition: none !important; animation: none !important; }
+        .rail-dot i, .tip, .pick, .rail-dot.is-jumping i,
+        .tip-scrub-fill, .tip-scrub.is-jumping .tip-scrub-thumb,
+        .tip-scrub.is-landed .tip-scrub-thumb {
+          transition: none !important; animation: none !important;
+        }
       }
     `;
     const shell = document.createElement('div');
@@ -1139,17 +1456,94 @@
     rail.addEventListener('pointermove', (e) => {
       lastPtr = { x: e.clientX, y: e.clientY };
     });
+    // Keep tip-catalog scrolling in lockstep with the green rail (overflow + wheel).
+    rail.addEventListener(
+      'scroll',
+      () => {
+        if (railCatalogSyncLock || !catalogIsOpen()) return;
+        const tipCat = tip.querySelector?.('.tip-catalog');
+        if (!tipCat) return;
+        const rMax = rail.scrollHeight - rail.clientHeight;
+        const cMax = tipCat.scrollHeight - tipCat.clientHeight;
+        if (rMax <= 0 || cMax <= 0) return;
+        railCatalogSyncLock = true;
+        try {
+          tipCat.scrollTop = (rail.scrollTop / rMax) * cMax;
+          followCatalogViewport(tipCat, { scrollCatalog: false, scrollRail: false });
+        } finally {
+          queueMicrotask(() => {
+            railCatalogSyncLock = false;
+          });
+        }
+      },
+      { passive: true },
+    );
+    rail.addEventListener(
+      'wheel',
+      (e) => {
+        if (!catalogIsOpen()) return;
+        const tipCat = tip.querySelector?.('.tip-catalog');
+        if (!tipCat) return;
+        const canRailScroll = rail.scrollHeight > rail.clientHeight + 2;
+        if (canRailScroll) return; // scroll listener syncs proportionally
+        railCatalogSyncLock = true;
+        try {
+          tipCat.scrollTop += e.deltaY;
+          followCatalogViewport(tipCat, { scrollCatalog: false, scrollRail: true });
+        } finally {
+          queueMicrotask(() => {
+            railCatalogSyncLock = false;
+          });
+        }
+      },
+      { passive: true },
+    );
     // Click outside rail+tip dismisses a pinned catalog (hover leave must not).
     // Use composedPath — document targets are retargeted to the host in open shadow roots,
     // so a naive e.target check would force-close the tip on every click inside it.
+    // Native <select> menus paint outside the tip DOM; keep a short guard so picking
+    // an option does not force-close the catalog mid-filter.
+    let tipSelectGuardUntil = 0;
+    const armTipSelectGuard = (ms = 1200) => {
+      tipSelectGuardUntil = Date.now() + Math.max(0, ms);
+    };
+    tip.addEventListener(
+      'pointerdown',
+      (e) => {
+        const t = e.target;
+        if (t && (t.tagName === 'SELECT' || t.closest?.('select'))) armTipSelectGuard();
+      },
+      true,
+    );
+    tip.addEventListener('focusin', (e) => {
+      if (e.target?.tagName === 'SELECT') armTipSelectGuard();
+    });
+    tip.addEventListener(
+      'change',
+      (e) => {
+        if (e.target?.tagName === 'SELECT') armTipSelectGuard(600);
+      },
+      true,
+    );
     const onPtrDown = (e) => {
       if (!catalogPinned && !catalogIsOpen()) return;
+      if (Date.now() < tipSelectGuardUntil) return;
+      const ae = document.activeElement;
+      // Select still focused inside tip while its popup receives the click.
+      if (ae?.tagName === 'SELECT' && relatedInside(tip, ae)) {
+        armTipSelectGuard();
+        return;
+      }
       const path =
         typeof e.composedPath === 'function' ? e.composedPath() : [e.target, e.srcElement];
       for (const n of path) {
         if (!n) continue;
         if (n === rail || n === tip) return;
         if (relatedInside(rail, n) || relatedInside(tip, n)) return;
+        if (n.tagName === 'SELECT' || n.tagName === 'OPTION') {
+          armTipSelectGuard();
+          return;
+        }
       }
       hideTip(0, { force: true });
     };
@@ -1277,6 +1671,23 @@
     catalogCtl = null;
     catalogPinned = false;
     railZoneHot = false;
+    if (pageFollowBound && pageFollowOnScroll) {
+      try {
+        pageFollowBound.removeEventListener('scroll', pageFollowOnScroll);
+      } catch {
+        /* ignore */
+      }
+    }
+    pageFollowBound = null;
+    pageFollowOnScroll = null;
+    if (pageFollowRaf) {
+      try {
+        cancelAnimationFrame(pageFollowRaf);
+      } catch {
+        /* ignore */
+      }
+      pageFollowRaf = 0;
+    }
     stopMemoryWatch();
     if (tipHideTimer) {
       clearTimeout(tipHideTimer);
@@ -1439,6 +1850,155 @@
     } catch {
       return 0;
     }
+  }
+
+  /** Wall-clock for a rail row — used to place timeline ticks (no month/day labels). */
+  function candidateTimeMs(c) {
+    return (
+      sourceTimeMs(c?.userCreatedAt ?? c?.createdAt ?? c?.createTime ?? c?.create_time ?? c?.timestamp) ||
+      candidateDomTimeMs(c) ||
+      0
+    );
+  }
+
+  /**
+   * Map each row to 0..1 along the edge timeline by time.
+   * Missing stamps are interpolated between known neighbors; all-unknown → index order.
+   */
+  function railTimeRatios(rows) {
+    const list = Array.isArray(rows) ? rows : [];
+    const n = list.length;
+    if (n <= 0) return [];
+    if (n === 1) return [0];
+    const raw = list.map((c) => candidateTimeMs(c));
+    const known = raw
+      .map((t, i) => (t > 0 ? { i, t } : null))
+      .filter(Boolean);
+    const filled = raw.slice();
+    if (known.length === 0) {
+      return filled.map((_, i) => i / (n - 1));
+    }
+    if (known.length === 1) {
+      // Single stamp: still spread by index so dense chats remain scannable.
+      return filled.map((_, i) => i / (n - 1));
+    }
+    // Interpolate gaps between known anchors (and edges).
+    for (let k = 0; k < known.length - 1; k++) {
+      const a = known[k];
+      const b = known[k + 1];
+      const span = b.i - a.i;
+      if (span <= 1) continue;
+      for (let i = a.i + 1; i < b.i; i++) {
+        if (filled[i] > 0) continue;
+        const r = (i - a.i) / span;
+        filled[i] = a.t + (b.t - a.t) * r;
+      }
+    }
+    // Leading / trailing unknowns → clamp to nearest known.
+    for (let i = 0; i < known[0].i; i++) {
+      if (!(filled[i] > 0)) filled[i] = known[0].t;
+    }
+    for (let i = known[known.length - 1].i + 1; i < n; i++) {
+      if (!(filled[i] > 0)) filled[i] = known[known.length - 1].t;
+    }
+    let min = Infinity;
+    let max = -Infinity;
+    for (const t of filled) {
+      if (t > 0 && t < min) min = t;
+      if (t > max) max = t;
+    }
+    if (!(min < Infinity) || !(max > min)) {
+      return filled.map((_, i) => i / (n - 1));
+    }
+    const span = max - min;
+    return filled.map((t) => {
+      const x = t > 0 ? (t - min) / span : 0;
+      // Keep a tiny edge inset so first/last ticks stay hittable inside the track.
+      return 0.02 + x * 0.96;
+    });
+  }
+
+  function railQuestionPreview(c, index = 0) {
+    const L = labels();
+    const qNorm =
+      adapterFor()?.id === 'doubao' ? doubaoCatalogQuestion(c?.question) || c?.question : c?.question;
+    const q = stripSpeakerChrome(String(qNorm || '').replace(/\s+/g, ' ').trim());
+    return firstSentence(q || L.unknownQuestion || `Turn ${index + 1}`, 64);
+  }
+
+  /** Filled wall-clock list aligned with rows (interpolated gaps). */
+  function railFilledTimes(rows) {
+    const list = Array.isArray(rows) ? rows : [];
+    const n = list.length;
+    if (!n) return [];
+    const raw = list.map((c) => candidateTimeMs(c));
+    const known = raw
+      .map((t, i) => (t > 0 ? { i, t } : null))
+      .filter(Boolean);
+    const filled = raw.slice();
+    if (known.length === 0) return filled;
+    // Single stamp: keep a flat clock so we don't invent fake month splits.
+    if (known.length === 1) {
+      const t = known[0].t;
+      for (let i = 0; i < n; i++) filled[i] = t;
+      return filled;
+    }
+    for (let k = 0; k < known.length - 1; k++) {
+      const a = known[k];
+      const b = known[k + 1];
+      const span = b.i - a.i;
+      if (span <= 1) continue;
+      for (let i = a.i + 1; i < b.i; i++) {
+        if (filled[i] > 0) continue;
+        filled[i] = a.t + (b.t - a.t) * ((i - a.i) / span);
+      }
+    }
+    for (let i = 0; i < known[0].i; i++) {
+      if (!(filled[i] > 0)) filled[i] = known[0].t;
+    }
+    for (let i = known[known.length - 1].i + 1; i < n; i++) {
+      if (!(filled[i] > 0)) filled[i] = known[known.length - 1].t;
+    }
+    return filled;
+  }
+
+  function formatScrubDay(ms) {
+    if (!(ms > 0)) return '';
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${d.getMonth() + 1}/${d.getDate()}`;
+  }
+
+  function formatScrubMonth(ms, withYear = false) {
+    if (!(ms > 0)) return '';
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return '';
+    const m = d.getMonth() + 1;
+    if (withYear) return `${String(d.getFullYear()).slice(2)}/${m}`;
+    return `${m}月`;
+  }
+
+  function formatScrubPrecise(ms) {
+    if (!(ms > 0)) return '';
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return '';
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
+  }
+
+  function scrubMonthKey(ms) {
+    if (!(ms > 0)) return '';
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${d.getMonth() + 1}`;
+  }
+
+  function scrubDayKey(ms) {
+    if (!(ms > 0)) return '';
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
   }
 
   /** Map outline/live candidate rows → memory upsert messages. */
@@ -1674,12 +2234,17 @@
     cancelTipHide();
     // Hover leave paths must not close while pinned / still in the rail/tip zone.
     // Explicit actions (总结/翻译/提问/Esc/点外侧) pass { force: true }.
-    if (!opts.force && (railPaintLock || railZoneHot || catalogPinned)) return;
+    if (!opts.force && (railPaintLock || railZoneHot || catalogPinned || catalogIsOpen())) return;
     railZoneHot = false;
     catalogPinned = false;
     const tip = ui?.tip;
     if (!tip) return;
     tip.classList.remove('is-on', 'is-catalog');
+    try {
+      ui?.host?.classList.remove('is-catalog-open');
+    } catch {
+      /* ignore */
+    }
     tip.hidden = true;
     tip.replaceChildren();
     tip.style.top = '';
@@ -1989,8 +2554,10 @@
 
   /**
    * In-place focus when catalog tip is already open — avoids tip.replaceChildren flicker.
+   * Default: do NOT auto-scroll the directory (hover/timeline browse). Pass
+   * { scrollCatalog: true } for intentional click / scrub jumps.
    */
-  function focusCatalogPeek(focusIndex) {
+  function focusCatalogPeek(focusIndex, opts = {}) {
     if (!railRows.length) return;
     cancelTipHide();
     railZoneHot = true;
@@ -2005,7 +2572,12 @@
     }
     railTipIndex = focus;
     try {
-      catalogCtl.paintFocus(focus);
+      catalogCtl.paintFocus(focus, {
+        soft: true,
+        scrollCatalog: opts.scrollCatalog === true,
+        scrollRail: false,
+        followRail: opts.followRail !== false,
+      });
     } catch {
       openCatalogPeek(focus);
     }
@@ -2028,15 +2600,22 @@
     );
     railTipIndex = focus;
     tip.classList.add('is-catalog');
+    try {
+      ui?.host?.classList.add('is-catalog-open');
+    } catch {
+      /* ignore */
+    }
     // Pin catalog dock immediately — never inherit browse-tip top:50% + translateY(-50%).
+    // Scrub is in-flow above tip-body (not absolute overlay).
     tip.style.bottom = 'auto';
     tip.style.transform = 'none';
     tip.style.height = 'min(78vh, 640px)';
     tip.style.maxHeight = 'min(78vh, 640px)';
     tip.style.minHeight = 'min(78vh, 640px)';
     if (!tip.style.top) {
-      tip.style.top = 'max(48px, calc((100vh - min(78vh, 640px)) / 2))';
+      tip.style.top = 'max(72px, calc((100vh - min(78vh, 640px)) / 2))';
     }
+    tip.style.right = '72px';
 
     const head = document.createElement('div');
     head.className = 'tip-head';
@@ -2047,6 +2626,613 @@
     });
     // Per-reply bookmarks only — use each row's 「收藏」; no batch 全部收藏.
     head.append(kicker);
+
+    // Outer top timeline — filters on bar; results in a separate narrow panel.
+    const scrub = document.createElement('div');
+    scrub.className = 'tip-scrub';
+    scrub.setAttribute('role', 'slider');
+    scrub.setAttribute('aria-label', L.pickAnswer || L.saveLatest || 'Timeline');
+    scrub.setAttribute('aria-valuemin', '1');
+    scrub.setAttribute('aria-valuemax', String(railRows.length));
+
+    const scrubHead = document.createElement('div');
+    scrubHead.className = 'tip-scrub-head';
+    const scrubPreview = document.createElement('div');
+    scrubPreview.className = 'tip-scrub-preview';
+    const scrubFind = document.createElement('button');
+    scrubFind.type = 'button';
+    scrubFind.className = 'tip-scrub-find';
+    scrubFind.textContent = L.filterSearch || L.search || '筛选搜索';
+    scrubHead.append(scrubPreview, scrubFind);
+    const jumpBanner = document.createElement('div');
+    jumpBanner.className = 'tip-jump-banner';
+    jumpBanner.setAttribute('role', 'status');
+    jumpBanner.innerHTML =
+      '<span class="lookon-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="tip-jump-banner-text"></span>';
+    const jumpBannerText = jumpBanner.querySelector('.tip-jump-banner-text');
+
+    const scrubFilters = document.createElement('div');
+    scrubFilters.className = 'tip-scrub-filters';
+    const popFilters = document.createElement('div');
+    popFilters.className = 'tip-scrub-filters-dates';
+    const selYear = document.createElement('select');
+    selYear.setAttribute('aria-label', L.allYears || '年');
+    const selMonth = document.createElement('select');
+    selMonth.setAttribute('aria-label', L.allMonths || '月');
+    const selDay = document.createElement('select');
+    selDay.setAttribute('aria-label', L.allDays || '日');
+    popFilters.append(selYear, selMonth, selDay);
+
+    const popTypeSeg = document.createElement('div');
+    popTypeSeg.className = 'tip-scrub-seg';
+    popTypeSeg.setAttribute('aria-label', L.contentType || '内容类型');
+    const typeOpts = [
+      { id: 'all', label: L.all || '全部' },
+      { id: 'user', label: L.userQuestionsShort || '提问' },
+      { id: 'ai', label: L.aiRepliesShort || '回复' },
+    ];
+    let contentType = 'all';
+    typeOpts.forEach((opt) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.type = opt.id;
+      b.textContent = opt.label;
+      if (opt.id === 'all') b.className = 'is-on';
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        contentType = opt.id;
+        popTypeSeg.querySelectorAll('button').forEach((x) => {
+          x.classList.toggle('is-on', x.dataset.type === contentType);
+        });
+        paintSearchResults();
+      });
+      popTypeSeg.append(b);
+    });
+
+    const scrubInput = document.createElement('input');
+    scrubInput.type = 'search';
+    scrubInput.className = 'tip-scrub-filters-search';
+    scrubInput.placeholder = L.searchAskedAi || '搜索我问过 AI 的内容';
+    const scrubFilterActs = document.createElement('div');
+    scrubFilterActs.className = 'tip-scrub-filters-acts';
+    const scrubClear = document.createElement('button');
+    scrubClear.type = 'button';
+    scrubClear.className = 'is-clear';
+    scrubClear.textContent = L.clear || '清空';
+    const scrubClose = document.createElement('button');
+    scrubClose.type = 'button';
+    scrubClose.className = 'is-apply';
+    scrubClose.textContent = L.done || '完成';
+    scrubFilterActs.append(scrubClear, scrubClose);
+    scrubFilters.append(popFilters, popTypeSeg, scrubInput, scrubFilterActs);
+
+    const scrubAxis = document.createElement('div');
+    scrubAxis.className = 'tip-scrub-axis';
+    const scrubTrack = document.createElement('div');
+    scrubTrack.className = 'tip-scrub-track';
+    const scrubFill = document.createElement('i');
+    scrubFill.className = 'tip-scrub-fill';
+    scrubFill.setAttribute('aria-hidden', 'true');
+    const scrubMarks = document.createElement('div');
+    scrubMarks.className = 'tip-scrub-marks';
+    scrubMarks.setAttribute('aria-hidden', 'true');
+    const scrubScale = document.createElement('div');
+    scrubScale.className = 'tip-scrub-scale';
+    scrubScale.setAttribute('aria-hidden', 'true');
+    const scrubTip = document.createElement('div');
+    scrubTip.className = 'tip-scrub-tip';
+    scrubTip.setAttribute('aria-hidden', 'true');
+    const scrubThumb = document.createElement('i');
+    scrubThumb.className = 'tip-scrub-thumb';
+    scrubTrack.append(scrubFill, scrubMarks, scrubThumb);
+    scrubAxis.append(scrubTrack, scrubScale, scrubTip);
+
+    // Filters on scrub; matched rows show in tip-catalog (no separate results popup).
+    scrub.append(jumpBanner, scrubHead, scrubFilters, scrubAxis);
+
+    const nTurns = railRows.length;
+    const scrubTimes = railFilledTimes(railRows);
+    // Progress axis = turn index (full conversation). Pad edges for precise click.
+    const indexPct = (i) =>
+      nTurns <= 1 ? 0 : (Math.max(0, Math.min(nTurns - 1, i)) / (nTurns - 1)) * 100;
+    const indexFromRatio = (ratio) => {
+      if (nTurns <= 1) return 0;
+      // Equal bins across the track — more precise than round() near edges.
+      const i = Math.floor(Math.min(0.999999, Math.max(0, ratio)) * nTurns);
+      return Math.min(nTurns - 1, Math.max(0, i));
+    };
+
+    const dayBuckets = [];
+    {
+      let dCur = null;
+      let lastDk = '';
+      for (let i = 0; i < nTurns; i++) {
+        const ms = scrubTimes[i] || 0;
+        const dk = scrubDayKey(ms) || lastDk || `t:${i}`;
+        lastDk = dk;
+        if (!dCur || dCur.key !== dk) {
+          dCur = {
+            key: dk,
+            label: formatScrubDay(ms) || fill(L.turn || 'Turn {n}', { n: i + 1 }),
+            year: ms > 0 ? new Date(ms).getFullYear() : 0,
+            month: ms > 0 ? new Date(ms).getMonth() + 1 : 0,
+            day: ms > 0 ? new Date(ms).getDate() : 0,
+            firstIdx: i,
+            lastIdx: i,
+            count: 1,
+            ms,
+          };
+          dayBuckets.push(dCur);
+        } else {
+          dCur.lastIdx = i;
+          dCur.count += 1;
+        }
+      }
+    }
+    let hoverIdx = focus;
+    let searchHits = [];
+    let popOpen = false;
+    /** Set after tip-catalog rows are mounted — filter paints into the directory. */
+    let catalogFilterHost = null;
+
+    const setThumbPct = (pct) => {
+      scrubThumb.style.left = `${pct}%`;
+    };
+
+    const setFillRange = (fromPct, toPct) => {
+      const a = Math.max(0, Math.min(100, Number(fromPct) || 0));
+      const b = Math.max(0, Math.min(100, Number(toPct) || 0));
+      const left = Math.min(a, b);
+      const width = Math.max(Math.abs(b - a), scrub.classList.contains('is-jumping') ? 1.2 : 0);
+      scrubFill.style.left = `${left}%`;
+      scrubFill.style.width = `${width}%`;
+    };
+
+    /**
+     * Drive the horizontal timeline during a multi-turn jump:
+     * thumb + green fill track progress from the start turn toward the target.
+     */
+    const handsOffHint =
+      L.jumpHandsOff ||
+      '不用动鼠标，「过目」正在自动完成跳转';
+
+    const setJumpProgress = (opts = {}) => {
+      if (opts.active === false) {
+        scrub.classList.remove('is-jumping');
+        if (jumpBannerText) jumpBannerText.textContent = '';
+        if (opts.landed && Number.isInteger(opts.index)) {
+          const i = Math.max(0, Math.min(nTurns - 1, opts.index));
+          hoverIdx = i;
+          const pct = indexPct(i);
+          setThumbPct(pct);
+          setFillRange(0, pct);
+          scrubPreview.textContent =
+            opts.text ||
+            railQuestionPreview(railRows[i], i) ||
+            fill(L.turn || 'Turn {n}', { n: i + 1 });
+          scrub.setAttribute('aria-valuenow', String(i + 1));
+          scrub.classList.remove('is-landed');
+          void scrub.offsetWidth;
+          scrub.classList.add('is-landed');
+          setTimeout(() => scrub.classList.remove('is-landed'), 480);
+        } else {
+          setFillRange(0, 0);
+        }
+        scrubTip.classList.remove('is-on');
+        return;
+      }
+      scrub.classList.add('is-jumping');
+      scrub.classList.remove('is-landed');
+      if (jumpBannerText) {
+        jumpBannerText.textContent = opts.banner || handsOffHint;
+      }
+      const from = Math.max(
+        0,
+        Math.min(nTurns - 1, Number.isInteger(opts.from) ? opts.from : hoverIdx),
+      );
+      const to = Math.max(
+        0,
+        Math.min(nTurns - 1, Number.isInteger(opts.to) ? opts.to : from),
+      );
+      const ratio = Math.max(0, Math.min(1, Number(opts.ratio) || 0));
+      const i = Number.isInteger(opts.index)
+        ? Math.max(0, Math.min(nTurns - 1, opts.index))
+        : Math.round(from + (to - from) * ratio);
+      hoverIdx = i;
+      const pct = indexPct(i);
+      const fromPct = indexPct(from);
+      setThumbPct(pct);
+      setFillRange(fromPct, pct);
+      scrub.setAttribute('aria-valuenow', String(i + 1));
+      const turn = Number.isInteger(railRows[i]?.outlineIndex)
+        ? railRows[i].outlineIndex + 1
+        : i + 1;
+      const pctLabel = Math.round(ratio * 100);
+      scrubPreview.textContent =
+        opts.text ||
+        `${handsOffHint} · ${pctLabel}% · ${fill(L.turn || 'Turn {n}', { n: turn })}`;
+      scrubTip.textContent =
+        opts.tipText ||
+        `${pctLabel}% · ${fill(L.turn || 'Turn {n}', { n: turn })}`;
+      const tipPct = Math.min(92, Math.max(8, pct));
+      scrubTip.style.left = `${tipPct}%`;
+      scrubTip.classList.add('is-on');
+    };
+
+    const paintMarks = () => {
+      scrubMarks.replaceChildren();
+      if (nTurns <= 0) return;
+      // Sparse day-boundary ticks only (Apple-style scrub) — never a dense waveform.
+      const maxTicks = 12;
+      let picks = dayBuckets.map((d) => d.firstIdx);
+      if (!picks.length) picks = [0];
+      if (picks[picks.length - 1] !== nTurns - 1) picks.push(nTurns - 1);
+      if (picks.length > maxTicks) {
+        const slim = [];
+        for (let k = 0; k < maxTicks; k++) {
+          slim.push(picks[Math.round((k * (picks.length - 1)) / Math.max(1, maxTicks - 1))]);
+        }
+        picks = [...new Set(slim)];
+      }
+      picks.forEach((i) => {
+        const tick = document.createElement('i');
+        if (i === 0 || i === nTurns - 1) tick.className = 'is-edge';
+        tick.style.left = `${indexPct(i)}%`;
+        scrubMarks.append(tick);
+      });
+    };
+
+    const paintScale = () => {
+      scrubScale.replaceChildren();
+      const steps = Math.min(6, Math.max(2, nTurns));
+      let lastLeft = -Infinity;
+      for (let k = 0; k < steps; k++) {
+        const i = Math.round((k * (nTurns - 1)) / Math.max(1, steps - 1));
+        const pct = indexPct(i);
+        if (pct - lastLeft < 8) continue;
+        lastLeft = pct;
+        const ms = scrubTimes[i] || 0;
+        const el = document.createElement('span');
+        el.textContent = formatScrubDay(ms) || fill(L.turn || '{n}', { n: i + 1 });
+        el.style.left = `${pct}%`;
+        scrubScale.append(el);
+      }
+    };
+
+    const previewIndex = (idx, opts = {}) => {
+      const i = Math.max(0, Math.min(nTurns - 1, idx));
+      if (opts.force !== true && i === hoverIdx && opts.showTip !== false) {
+        scrubTip.classList.add('is-on');
+        return i;
+      }
+      catalogPinned = true;
+      railZoneHot = true;
+      hoverIdx = i;
+      const ms = scrubTimes[i] || candidateTimeMs(railRows[i]);
+      const turn = Number.isInteger(railRows[i]?.outlineIndex)
+        ? railRows[i].outlineIndex + 1
+        : i + 1;
+      scrubPreview.textContent =
+        opts.previewText ||
+        railQuestionPreview(railRows[i], i) ||
+        fill(L.turn || 'Turn {n}', { n: turn });
+      scrub.setAttribute('aria-valuenow', String(i + 1));
+      const pct = indexPct(i);
+      setThumbPct(pct);
+      if (opts.showTip !== false) {
+        const precise = formatScrubPrecise(ms);
+        scrubTip.textContent = precise
+          ? `${precise} · ${fill(L.turn || 'Turn {n}', { n: turn })}`
+          : fill(L.turn || 'Turn {n}', { n: turn });
+        // Keep tip inside the card horizontally.
+        const tipPct = Math.min(92, Math.max(8, pct));
+        scrubTip.style.left = `${tipPct}%`;
+        scrubTip.classList.add('is-on');
+      } else {
+        scrubTip.classList.remove('is-on');
+      }
+      return i;
+    };
+
+    const syncScrub = (idx, opts = {}) =>
+      previewIndex(idx, {
+        showTip: !!opts.showTip,
+        force: true,
+        previewText: opts.previewText,
+      });
+
+    const commitIndex = (idx) => {
+      const i = Math.max(0, Math.min(nTurns - 1, idx));
+      scrubTip.classList.remove('is-on');
+      // Force catalog scroll + page jump for precise landing.
+      activateRailIndex(i, { jump: true, scrollCatalog: true });
+      previewIndex(i, { showTip: false, force: true });
+      // After Doubao reveal, re-scroll catalog once more when answer paints.
+      requestAnimationFrame(() => {
+        try {
+          catalogCtl?.paintFocus?.(i, {
+            soft: true,
+            scrollCatalog: true,
+            scrollRail: true,
+            followRail: true,
+          });
+        } catch {
+          /* ignore */
+        }
+      });
+    };
+
+    const scrubRatioFromClientX = (clientX) => {
+      const rect = scrubTrack.getBoundingClientRect();
+      if (rect.width <= 0) return 0;
+      // Inset by half-thumb so first/last turns are clickable.
+      const pad = Math.min(10, rect.width * 0.02);
+      const w = Math.max(1, rect.width - pad * 2);
+      return Math.min(1, Math.max(0, (clientX - rect.left - pad) / w));
+    };
+
+    const scrubToClientX = (clientX, opts = {}) => {
+      const i = indexFromRatio(scrubRatioFromClientX(clientX));
+      catalogPinned = true;
+      railZoneHot = true;
+      if (opts.commit) {
+        commitIndex(i);
+        return i;
+      }
+      previewIndex(i, { showTip: true });
+      return i;
+    };
+
+    let scrubDrag = false;
+    let scrubDownX = 0;
+    let scrubDownIdx = -1;
+    scrubTrack.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      scrubDrag = true;
+      scrubDownX = e.clientX;
+      scrub.classList.add('is-scrubbing');
+      catalogPinned = true;
+      try {
+        scrubTrack.setPointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+      scrubDownIdx = scrubToClientX(e.clientX, { commit: false });
+    });
+    scrubTrack.addEventListener('pointermove', (e) => {
+      if (!scrubDrag) {
+        // Hover preview without drag.
+        if (e.buttons) return;
+        scrubToClientX(e.clientX, { commit: false });
+        return;
+      }
+      e.preventDefault();
+      scrubToClientX(e.clientX, { commit: false });
+    });
+    scrubTrack.addEventListener('pointerleave', () => {
+      if (!scrubDrag) scrubTip.classList.remove('is-on');
+    });
+    const endScrubDrag = (e) => {
+      if (!scrubDrag) return;
+      scrubDrag = false;
+      scrub.classList.remove('is-scrubbing');
+      try {
+        if (e && e.pointerId != null) scrubTrack.releasePointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+      const moved = e?.clientX != null ? Math.abs(e.clientX - scrubDownX) : 0;
+      // Click (little move): commit the down index for precise jump.
+      // Drag: commit the release position.
+      if (moved < 5 && scrubDownIdx >= 0) commitIndex(scrubDownIdx);
+      else if (e?.clientX != null) scrubToClientX(e.clientX, { commit: true });
+      else commitIndex(hoverIdx);
+    };
+    scrubTrack.addEventListener('pointerup', endScrubDrag);
+    scrubTrack.addEventListener('pointercancel', endScrubDrag);
+    scrub.addEventListener('pointerenter', () => {
+      railZoneHot = true;
+      catalogPinned = true;
+      cancelTipHide();
+    });
+
+    const setPopOpen = (on) => {
+      popOpen = !!on;
+      scrub.classList.toggle('is-find-open', popOpen);
+      scrubFind.classList.toggle('is-on', popOpen);
+      scrubTip.classList.remove('is-on');
+      paintSearchResults();
+      if (popOpen) {
+        try {
+          scrubInput.focus();
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+
+    scrubFind.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setPopOpen(!popOpen);
+    });
+    scrubClose.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setPopOpen(false);
+    });
+
+    // --- Filters on scrub bar; hits shown in tip-catalog ---
+    const ALL = '';
+    const fillSelect = (sel, items, allLabel) => {
+      sel.replaceChildren();
+      const optAll = document.createElement('option');
+      optAll.value = ALL;
+      optAll.textContent = allLabel;
+      sel.append(optAll);
+      items.forEach((it) => {
+        const opt = document.createElement('option');
+        opt.value = String(it.value);
+        opt.textContent = it.label;
+        sel.append(opt);
+      });
+    };
+    const years = [...new Set(dayBuckets.map((d) => d.year).filter((y) => y > 0))].sort(
+      (a, b) => a - b,
+    );
+    fillSelect(
+      selYear,
+      years.map((y) => ({ value: y, label: `${y}` })),
+      L.allYears || '全部年',
+    );
+    const refreshMonthDayOptions = () => {
+      const y = selYear.value ? Number(selYear.value) : 0;
+      const months = [
+        ...new Set(
+          dayBuckets
+            .filter((d) => d.month > 0 && (!y || d.year === y))
+            .map((d) => d.month),
+        ),
+      ].sort((a, b) => a - b);
+      const prevM = selMonth.value;
+      fillSelect(
+        selMonth,
+        months.map((m) => ({ value: m, label: `${m}月` })),
+        L.allMonths || '全部月',
+      );
+      if (months.some((m) => String(m) === prevM)) selMonth.value = prevM;
+      const m = selMonth.value ? Number(selMonth.value) : 0;
+      const days = dayBuckets.filter(
+        (d) => d.day > 0 && (!y || d.year === y) && (!m || d.month === m),
+      );
+      const prevD = selDay.value;
+      fillSelect(
+        selDay,
+        days.map((d) => ({ value: d.key, label: d.label })),
+        L.allDays || '全部日',
+      );
+      if (days.some((d) => d.key === prevD)) selDay.value = prevD;
+    };
+    refreshMonthDayOptions();
+    selYear.addEventListener('change', () => {
+      refreshMonthDayOptions();
+      paintSearchResults();
+    });
+    selMonth.addEventListener('change', () => {
+      refreshMonthDayOptions();
+      paintSearchResults();
+    });
+    selDay.addEventListener('change', () => paintSearchResults());
+
+    const rowMatchesFilters = (i) => {
+      const c = railRows[i];
+      if (!c) return false;
+      const ms = scrubTimes[i] || candidateTimeMs(c);
+      const y = selYear.value ? Number(selYear.value) : 0;
+      const m = selMonth.value ? Number(selMonth.value) : 0;
+      const dk = selDay.value || '';
+      if (y && !(ms > 0 && new Date(ms).getFullYear() === y)) return false;
+      if (m && !(ms > 0 && new Date(ms).getMonth() + 1 === m)) return false;
+      if (dk && scrubDayKey(ms) !== dk) return false;
+      const q = String(scrubInput.value || '').trim().toLowerCase();
+      const question = String(c.question || '').toLowerCase();
+      const answer = String(c.text || c.answer || '').toLowerCase();
+      if (contentType === 'user') {
+        if (q && !question.includes(q)) return false;
+        return true;
+      }
+      if (contentType === 'ai') {
+        if (q && !answer.includes(q)) return false;
+        return Boolean(answer);
+      }
+      if (q && !question.includes(q) && !answer.includes(q)) return false;
+      return true;
+    };
+
+    const paintSearchResults = () => {
+      searchHits = [];
+      for (let i = 0; i < nTurns; i++) {
+        if (rowMatchesFilters(i)) searchHits.push(i);
+      }
+      const host = catalogFilterHost;
+      const q = String(scrubInput.value || '').trim();
+      const hasFilter =
+        !!(q || selYear.value || selMonth.value || selDay.value || contentType !== 'all');
+      if (host) {
+        const hitSet = new Set(searchHits);
+        host.querySelectorAll('.tip-row').forEach((row) => {
+          const i = Number(row.dataset.railI);
+          // Find mode: hide non-hits. Exit find: show full directory again.
+          row.hidden = popOpen ? !hitSet.has(i) : false;
+        });
+        host.classList.toggle('is-filtering', popOpen);
+      }
+      if (popOpen) {
+        kicker.textContent = searchHits.length
+          ? fill(L.searchHitCount || '共 {n} 条', { n: searchHits.length })
+          : hasFilter
+            ? L.noSearchHits || '无匹配结果'
+            : fill(L.timelineCount || '{n}', { n: nTurns });
+      } else {
+        kicker.textContent = fill(L.timelineCount || L.pickAnswer || '{n}', {
+          n: nTurns,
+        });
+      }
+    };
+
+    scrubClear.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      selYear.value = ALL;
+      refreshMonthDayOptions();
+      selMonth.value = ALL;
+      selDay.value = ALL;
+      scrubInput.value = '';
+      contentType = 'all';
+      popTypeSeg.querySelectorAll('button').forEach((x) => {
+        x.classList.toggle('is-on', x.dataset.type === 'all');
+      });
+      paintSearchResults();
+    });
+    scrubInput.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        paintSearchResults();
+        if (searchHits.length) commitIndex(searchHits[0]);
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setPopOpen(false);
+      }
+    });
+    scrubInput.addEventListener('input', () => {
+      // Live filter list while typing — does not jump until Enter/row click.
+      paintSearchResults();
+    });
+    scrubInput.addEventListener('click', (e) => e.stopPropagation());
+    scrubFilters.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+    // Boot.
+    paintMarks();
+    paintScale();
+    {
+      const targetPct = indexPct(focus);
+      hoverIdx = focus;
+      scrubPreview.textContent =
+        railQuestionPreview(railRows[focus], focus) ||
+        fill(L.turn || 'Turn {n}', { n: focus + 1 });
+      scrub.setAttribute('aria-valuenow', String(focus + 1));
+      scrubThumb.style.transition = 'none';
+      setThumbPct(0);
+      requestAnimationFrame(() => {
+        scrub.classList.add('is-ready');
+        scrubThumb.style.transition = '';
+        setThumbPct(targetPct);
+      });
+    }
 
     const catalog = document.createElement('div');
     catalog.className = 'tip-catalog';
@@ -2134,6 +3320,12 @@
       const qNorm =
         adapterFor()?.id === 'doubao' ? doubaoCatalogQuestion(c.question) || c.question : c.question;
       const qBody = stripSpeakerChrome(String(qNorm || '').replace(/\r\n/g, '\n'));
+      // Strip Doubao shell errors that were scraped as a fake reply.
+      if (isDoubaoErrorShellText(c.text)) {
+        c.text = '';
+        c.pending = true;
+        railRows[idx] = c;
+      }
       const aRaw = doubaoSanitizeAnswer(c.text || '');
       const aBody = stripSpeakerChrome(String(aRaw || '').replace(/\r\n/g, '\n'));
       const thinkBody = stripSpeakerChrome(String(c.thinking || '').replace(/\r\n/g, '\n')).trim();
@@ -2194,29 +3386,71 @@
         const empty = document.createElement('p');
         empty.className = 'tip-detail-empty';
         // Do not use L.noAnswer for pending — i18n collapses both branches to the same string.
-        empty.textContent = answerMissing(c)
-          ? L.answerPending || '点击本轮以加载回复…'
-          : L.noAnswer || '暂无回答正文';
+        const pending = answerMissing(c);
+        const jumpingHere = jumpInFlightIndex === idx || jumpFocusLock === idx;
+        empty.textContent = jumpingHere
+          ? jumpHandsOffText()
+          : pending
+            ? L.answerPending || '点击本轮以加载回复…'
+            : L.noAnswer || '暂无回答正文';
+        if (pending && !jumpingHere) {
+          empty.style.cursor = 'pointer';
+          empty.title = L.answerPending || '点击本轮以加载回复…';
+          empty.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            activateRailIndex(idx, { jump: true, scrollCatalog: true });
+          });
+        }
         detail.append(empty);
       }
       // Function pills live under the AI answer (not the right-hand question row).
       mountCatalogRowActs(detail, c);
     };
 
-    const paintPeekFocus = (idx, _opts = {}) => {
+    const scrollCatalogRowIntoView = (row) => {
+      if (!catalog || !row) return;
+      // Scroll only tip-catalog — never row.scrollIntoView (that thrash-scrolls page ancestors).
+      const pad = 10;
+      const top = row.offsetTop;
+      const bottom = top + row.offsetHeight;
+      const viewTop = catalog.scrollTop;
+      const viewBottom = viewTop + catalog.clientHeight;
+      const maxScroll = Math.max(0, catalog.scrollHeight - catalog.clientHeight);
+      // Last row only: pin to max so the native thumb can reach the true end.
+      const idx = Number(row.dataset.railI);
+      if (Number.isFinite(idx) && idx >= railRows.length - 1) {
+        catalog.scrollTop = maxScroll;
+        return;
+      }
+      if (top < viewTop + pad) catalog.scrollTop = Math.max(0, top - pad);
+      else if (bottom > viewBottom - pad) {
+        catalog.scrollTop = Math.min(maxScroll, Math.max(0, bottom - catalog.clientHeight + pad));
+      }
+    };
+
+    const paintPeekFocus = (idx, opts = {}) => {
       const same = askFocusIdx === idx;
       askFocusIdx = idx;
       railTipIndex = idx;
-      // Soft-fill answer from whatever is currently mounted (no scroll on hover).
+      // Follow-read: green is-on cursor tracks the catalog row being viewed.
+      if (opts.followRail !== false) {
+        railActive = idx;
+        setRailClasses(idx);
+        if (opts.scrollRail !== false) {
+          const railBtn = ui?.rail?.querySelector(`[data-rail-i="${idx}"]`);
+          if (railBtn) scrollRailDotIntoView(railBtn);
+        }
+      }
+      // Soft-fill answer from whatever is currently mounted (no page scroll on hover).
       softHydrateRailAnswer(idx);
       if (!same) {
         catalog.querySelectorAll('.tip-row').forEach((el) => {
           const i = Number(el.dataset.railI);
-          const on = i === railActive;
-          const peek = i === idx && i !== railActive;
+          const on = i === idx;
           el.classList.toggle('is-on', on);
-          el.classList.toggle('is-peek', peek);
-          el.setAttribute('aria-selected', on || peek ? 'true' : 'false');
+          el.classList.toggle('is-peek', false);
+          el.setAttribute('aria-selected', on ? 'true' : 'false');
           // Do not rewrite row text / expand clamp on peek — row growth ↔ pointer thrash.
         });
         // Acts moved to tip-detail; clear any leftover row pills from older builds.
@@ -2224,7 +3458,16 @@
       }
       // paintDetail is paintSig-guarded — cheap when answer text unchanged.
       paintDetail(idx);
-      // Never scrollIntoView on hover — it scrolls ancestors and makes the panel jump.
+      try {
+        syncScrub(idx);
+      } catch {
+        /* ignore */
+      }
+      // Keep catalog list following the focused row — skip when user is already scrolling it.
+      if (opts.scrollCatalog !== false) {
+        const row = catalog.querySelector(`.tip-row[data-rail-i="${idx}"]`);
+        if (row) scrollCatalogRowIntoView(row);
+      }
     };
 
     let focusBtn = null;
@@ -2239,8 +3482,9 @@
       fillCatalogRowBody(row, c, i === focus);
       row.addEventListener('pointerenter', () => {
         cancelTipHide();
-        setRailClasses(railActive, i);
-        paintPeekFocus(i, { soft: true });
+        // While jumping to a locked turn, ignore hover steal (was moving 21 → 25).
+        if (jumpFocusLock >= 0 && jumpFocusLock !== i) return;
+        paintPeekFocus(i, { soft: true, scrollCatalog: false });
       });
       const jump = (e) => {
         if (e.target.closest('button, input, textarea, .tip-ask')) return;
@@ -2257,18 +3501,111 @@
       catalog.append(row);
       if (i === focus) focusBtn = row;
     });
+    // End spacer so scrollTop max reliably lands on the last directory row.
+    const catalogEnd = document.createElement('div');
+    catalogEnd.className = 'tip-catalog-end';
+    catalogEnd.setAttribute('aria-hidden', 'true');
+    catalog.append(catalogEnd);
+    catalogFilterHost = catalog;
+    // If find mode was toggled before rows mounted, apply once now.
+    if (popOpen) paintSearchResults();
+
+    // Directory scroll → green rail cursor follows (and rail list scrolls with it).
+    catalog.addEventListener(
+      'scroll',
+      () => {
+        catalogPinned = true;
+        railZoneHot = true;
+        if (railCatalogSyncLock) return;
+        railCatalogSyncLock = true;
+        try {
+          const cMax = catalog.scrollHeight - catalog.clientHeight;
+          // Near the true end (incl. end spacer) → snap follow to the last turn.
+          if (cMax > 0 && catalog.scrollTop >= cMax - 12) {
+            const last = railRows.length - 1;
+            railTipIndex = last;
+            railActive = last;
+            setRailClasses(last);
+            try {
+              syncScrub(last);
+            } catch {
+              /* ignore */
+            }
+            try {
+              catalogCtl?.paintFocus?.(last, {
+                soft: true,
+                scrollCatalog: false,
+                scrollRail: true,
+                followRail: false,
+              });
+            } catch {
+              /* ignore */
+            }
+          } else {
+            const best = followCatalogViewport(catalog, {
+              scrollCatalog: false,
+              scrollRail: true,
+            });
+            if (best >= 0) {
+              try {
+                syncScrub(best);
+              } catch {
+                /* ignore */
+              }
+            }
+          }
+          // Keep rail scroll proportion in sync for long lists.
+          const railEl = ui?.rail;
+          if (railEl) {
+            const rMax = railEl.scrollHeight - railEl.clientHeight;
+            if (cMax > 0 && rMax > 0) {
+              railEl.scrollTop = (catalog.scrollTop / cMax) * rMax;
+            }
+          }
+        } finally {
+          queueMicrotask(() => {
+            railCatalogSyncLock = false;
+          });
+        }
+      },
+      { passive: true },
+    );
+
+    // Keep pin while using the left preview scrollbar / reading pane.
+    detail.addEventListener('pointerdown', () => {
+      catalogPinned = true;
+      railZoneHot = true;
+      cancelTipHide();
+    });
+    detail.addEventListener('scroll', () => {
+      catalogPinned = true;
+      railZoneHot = true;
+    }, { passive: true });
+    catalog.addEventListener('pointerdown', () => {
+      catalogPinned = true;
+      railZoneHot = true;
+      cancelTipHide();
+    });
 
     const side = document.createElement('div');
     side.className = 'tip-side';
     side.append(head, catalog, ask);
+    const body = document.createElement('div');
+    body.className = 'tip-body';
     // Left = AI reply (+ tip-acts); right = question directory.
-    tip.replaceChildren(detail, side);
+    body.append(detail, side);
+    tip.replaceChildren(scrub, body);
     catalogCtl = {
       paintFocus: paintPeekFocus,
       rowCount: railRows.length,
       kicker,
+      syncScrub,
+      setJumpProgress,
+      applyFilter: paintSearchResults,
+      isFiltering: () => popOpen,
     };
-    paintPeekFocus(focus, { soft: false });
+    // Open on the hovered/focused turn — never force-scroll to the newest turn.
+    paintPeekFocus(focus, { soft: false, scrollCatalog: true, followRail: true });
     tip.hidden = false;
     // Sync is-on so pointer-events work before the first move (rAF-only left a dead gap).
     tip.classList.add('is-on');
@@ -2301,7 +3638,8 @@
 
   /** Open or refocus catalog — hover / focus / explicit timeline entry. */
   function showCatalogPeek(focusIndex) {
-    if (catalogIsOpen()) focusCatalogPeek(focusIndex);
+    // Right-rail hover/focus should follow the mark in the directory (classic behavior).
+    if (catalogIsOpen()) focusCatalogPeek(focusIndex, { scrollCatalog: true });
     else openCatalogPeek(focusIndex);
   }
 
@@ -2368,10 +3706,278 @@
     });
   }
 
+  /** Scroll a rail mark into the rail viewport only — never page.scrollIntoView. */
+  function scrollRailDotIntoView(btn) {
+    const rail = ui?.rail;
+    if (!rail || !btn || !rail.contains(btn)) return;
+    const maxScroll = Math.max(0, rail.scrollHeight - rail.clientHeight);
+    const idx = Number(btn.dataset.railI);
+    // Last mark: pin thumb to true end (same as tip-catalog last-row behavior).
+    if (Number.isFinite(idx) && idx >= railRows.length - 1) {
+      rail.scrollTop = maxScroll;
+      return;
+    }
+    const pad = 12;
+    const top = btn.offsetTop;
+    const bottom = top + btn.offsetHeight;
+    const viewTop = rail.scrollTop;
+    const viewBottom = viewTop + rail.clientHeight;
+    if (top < viewTop + pad) rail.scrollTop = Math.max(0, top - pad);
+    else if (bottom > viewBottom - pad) {
+      rail.scrollTop = Math.min(maxScroll, Math.max(0, bottom - rail.clientHeight + pad));
+    }
+  }
+
+  /**
+   * While browsing the catalog, keep the green cursor on the row being read —
+   * not stuck on the newest turn after outline refresh.
+   */
+  function preferredRailActiveIndex(rowCount) {
+    const last = Math.max(0, (rowCount || railRows.length || 1) - 1);
+    if (jumpFocusLock >= 0) return Math.min(jumpFocusLock, last);
+    if (catalogIsOpen() || catalogPinned || railZoneHot) {
+      if (railTipIndex >= 0) return Math.min(railTipIndex, last);
+      if (railActive >= 0) return Math.min(railActive, last);
+    }
+    if (railActive >= 0 && railActive <= last) return railActive;
+    return last;
+  }
+
+  /**
+   * After the directory first fills (short live window → full outline), the right rail
+   * must start at the newest end — never reuse a short-window index like 19/20.
+   * Explicit jumps keep jumpFocusLock; otherwise always the last turn.
+   */
+  function tipIndexAfterRowGrow(prevTip, prevCount, _prevMeta, nextLen) {
+    const last = Math.max(0, (nextLen || railRows.length || 1) - 1);
+    if (jumpFocusLock >= 0) return Math.min(jumpFocusLock, last);
+    if (nextLen <= 0) return 0;
+    const grew = prevCount > 0 && nextLen > prevCount;
+    // 起始目录加载后：右侧从最末尾对话起，再跟随用户浏览。
+    if (grew || prevCount <= 0) return last;
+    if (prevTip >= 0) return Math.min(prevTip, last);
+    return preferredRailActiveIndex(nextLen);
+  }
+
+  function pageFollowScroller() {
+    const adapter = adapterFor();
+    return (
+      adapter?.scrollContainer?.() ||
+      findScrollContainer(
+        document.querySelector(
+          '[data-testid="message-list"], .v_list, [class*="message-list-"], main',
+        ) || document.body,
+      ) ||
+      null
+    );
+  }
+
+  function isNearScrollerBottom(sc, px = 64) {
+    if (!sc) return true;
+    try {
+      // ChatGPT column-reverse: newest end is near scrollTop ≈ 0.
+      if (isReverseScroller(sc)) {
+        return Math.abs(Number(sc.scrollTop) || 0) <= px;
+      }
+      return sc.scrollHeight - sc.scrollTop - sc.clientHeight <= px;
+    } catch {
+      return true;
+    }
+  }
+
+  /** Map the chat viewport to a rail index — newest when at bottom, else nearest mounted turn. */
+  function railIndexFromPageViewport() {
+    if (!railRows.length) return -1;
+    const last = railRows.length - 1;
+    const sc = pageFollowScroller();
+    if (isNearScrollerBottom(sc)) return last;
+    const focusY = sc
+      ? sc.getBoundingClientRect().top + Math.min(120, (sc.clientHeight || 600) * 0.22)
+      : Math.min(120, window.innerHeight * 0.22);
+    let best = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < railRows.length; i++) {
+      const n = railRows[i]?.questionNode || railRows[i]?.node;
+      if (!n?.isConnected || !n.getBoundingClientRect) continue;
+      try {
+        const top = n.getBoundingClientRect().top;
+        if (top > focusY + 48) continue;
+        const d = Math.abs(top - focusY);
+        if (d < bestDist) {
+          bestDist = d;
+          best = i;
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    if (best >= 0) return best;
+    // Virtualized: match currently mounted user bubbles to catalog rows.
+    try {
+      const nodes = Array.from(
+        document.querySelectorAll(
+          [
+            '[data-testid="send_message"]',
+            '[data-message-role="user"]',
+            '[class*="sendMessage"]',
+            '[class*="bg-g-send-msg-bubble"]',
+          ].join(','),
+        ),
+      ).filter((el) => el?.isConnected && !el.closest?.('.lookon-saved-host'));
+      nodes.sort((a, b) => {
+        try {
+          return a.getBoundingClientRect().top - b.getBoundingClientRect().top;
+        } catch {
+          return 0;
+        }
+      });
+      let pick = -1;
+      let pickDist = Infinity;
+      for (const el of nodes) {
+        const body =
+          el.querySelector?.(
+            '[data-testid="message_text_content"], .flow-markdown-body, .md-box-root, .markdown',
+          ) || el;
+        const text = String(body.innerText || body.textContent || '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (text.length < 2) continue;
+        let top = focusY;
+        try {
+          top = el.getBoundingClientRect().top;
+        } catch {
+          /* ignore */
+        }
+        if (top > focusY + 48) continue;
+        for (let i = 0; i < railRows.length; i++) {
+          const rq = railRows[i]?.question || '';
+          if (!rq) continue;
+          if (doubaoQuestionScore(text, rq) < 55 && !questionMatches(text, rq)) continue;
+          const d = Math.abs(top - focusY);
+          if (d < pickDist) {
+            pickDist = d;
+            pick = i;
+          }
+          break;
+        }
+      }
+      if (pick >= 0) return pick;
+    } catch {
+      /* ignore */
+    }
+    return -1;
+  }
+
+  function syncRailFollowPage() {
+    if (!active || !railRows.length) return;
+    if (jumpFocusLock >= 0 || jumpInFlightIndex >= 0) return;
+    // Catalog / rail hover: user is reading the directory — don't steal the green cursor.
+    if (catalogIsOpen() || catalogPinned || railZoneHot) return;
+    const idx = railIndexFromPageViewport();
+    if (idx < 0 || idx === railActive) return;
+    railActive = idx;
+    setRailClasses(idx);
+    const btn = ui?.rail?.querySelector(`[data-rail-i="${idx}"]`);
+    if (btn) scrollRailDotIntoView(btn);
+  }
+
+  function bindPageFollowScroll(opts = {}) {
+    const sc = pageFollowScroller();
+    if (!sc) return;
+    const syncNow = opts.syncNow !== false;
+    if (pageFollowBound === sc && pageFollowOnScroll) {
+      // Already wired — optional one-shot align (skip after directory first fill → stay at end).
+      if (syncNow) syncRailFollowPage();
+      return;
+    }
+    if (pageFollowBound && pageFollowOnScroll) {
+      try {
+        pageFollowBound.removeEventListener('scroll', pageFollowOnScroll);
+      } catch {
+        /* ignore */
+      }
+    }
+    pageFollowOnScroll = () => {
+      if (pageFollowRaf) return;
+      pageFollowRaf = requestAnimationFrame(() => {
+        pageFollowRaf = 0;
+        syncRailFollowPage();
+      });
+    };
+    pageFollowBound = sc;
+    try {
+      sc.addEventListener('scroll', pageFollowOnScroll, { passive: true });
+    } catch {
+      /* ignore */
+    }
+    // After directory load we keep the newest end; page scroll events take over from there.
+    if (syncNow) syncRailFollowPage();
+  }
+
+  /** Tip-catalog viewport center → green rail cursor (+ optional rail scroll). */
+  function followCatalogViewport(tipCat, opts = {}) {
+    if (!tipCat || !railRows.length) return -1;
+    // Jump in flight — don't let directory scroll steal focus to a nearby turn (e.g. 25 vs 21).
+    if (jumpFocusLock >= 0) return jumpFocusLock;
+    const mid = tipCat.scrollTop + tipCat.clientHeight / 2;
+    let best = -1;
+    let bestDist = Infinity;
+    tipCat.querySelectorAll('.tip-row').forEach((row) => {
+      const i = Number(row.dataset.railI);
+      if (!Number.isFinite(i)) return;
+      const center = row.offsetTop + row.offsetHeight / 2;
+      const d = Math.abs(center - mid);
+      if (d < bestDist) {
+        bestDist = d;
+        best = i;
+      }
+    });
+    if (best < 0) return -1;
+    railTipIndex = best;
+    railActive = best;
+    setRailClasses(best);
+    if (opts.scrollRail !== false) {
+      const btn = ui?.rail?.querySelector(`[data-rail-i="${best}"]`);
+      if (btn) scrollRailDotIntoView(btn);
+    }
+    if (catalogCtl?.paintFocus) {
+      try {
+        catalogCtl.paintFocus(best, {
+          soft: true,
+          scrollCatalog: opts.scrollCatalog === true,
+          followRail: false,
+        });
+      } catch {
+        /* ignore */
+      }
+    }
+    return best;
+  }
+
+  /** Doubao page/shell error scraped as a fake reply (left pane「出了点问题」). */
+  function isDoubaoErrorShellText(text) {
+    const raw = String(text || '');
+    if (!raw.trim()) return false;
+    try {
+      const fn = adapterFor()?.isTransientErrorText;
+      if (typeof fn === 'function' && fn(raw)) return true;
+    } catch {
+      /* ignore */
+    }
+    const s = raw.replace(/\s+/g, ' ').trim();
+    if (s.length > 120) return false;
+    if (/出了点问题/.test(s) && /稍后重试|稍后再试/.test(s)) return true;
+    if (/^出了点问题/.test(s)) return true;
+    if (/something went wrong/i.test(s) && /try again/i.test(s)) return true;
+    if (/请稍后重试|请稍后再试/.test(s) && s.length < 40) return true;
+    return false;
+  }
+
   /** Drop Doubao search-meta JSON (`multi_reference` etc.) from catalog MD preview. */
   function doubaoSanitizeAnswer(text) {
     const raw = String(text || '');
     if (!raw) return '';
+    if (isDoubaoErrorShellText(raw)) return '';
     try {
       const fn = adapterFor()?.sanitizeAnswer;
       if (typeof fn === 'function') {
@@ -2488,8 +4094,10 @@
     const prev = railRows[idx];
     const question = preferCatalogQuestion(live.question, prev.question);
     const q = normBlob(question);
+    const prevRaw = String(prev.text || '').trim();
+    const prevWasError = isDoubaoErrorShellText(prevRaw);
     const incoming = doubaoSanitizeAnswer(String(live.text || live.answer || '').trim());
-    const keep = doubaoSanitizeAnswer(String(prev.text || '').trim());
+    const keep = doubaoSanitizeAnswer(prevRaw);
     // Allow answer fill, or question-only fix when outline has a clearer prompt.
     const text =
       incoming && normBlob(incoming) !== q
@@ -2502,15 +4110,17 @@
       String(live.thinking || '').trim() || String(prev.thinking || '').trim() || '';
     const thinkChanged =
       nextThink && normBlob(nextThink) !== normBlob(String(prev.thinking || ''));
-    if ((!text || normBlob(text) === q) && !qChanged && !thinkChanged) return false;
-    if (!text && !qChanged && !thinkChanged) return false;
+    // Clear scraped Doubao shell errors so the left pane falls back to pending.
+    const clearError = prevWasError && !text;
+    if ((!text || normBlob(text) === q) && !qChanged && !thinkChanged && !clearError) return false;
+    if (!text && !qChanged && !thinkChanged && !clearError) return false;
     const next = {
       ...prev,
       ...live,
       question: question || prev.question,
-      text: text || prev.text || '',
+      text: text || '',
       thinking: nextThink || undefined,
-      pending: text ? undefined : live.pending ?? prev.pending,
+      pending: text ? undefined : true,
       node: live.node?.isConnected ? live.node : prev.node,
       questionNode: live.questionNode?.isConnected ? live.questionNode : prev.questionNode,
       key: prev.key || candidateKey(prev),
@@ -2573,10 +4183,20 @@
     if (adapterFor()?.id === 'doubao') {
       const q = doubaoCatalogQuestion(c.question) || c.question;
       const mounted = doubaoFindMountedTurn(q);
-      if (mounted && !answerMissing(mounted)) {
+      if (mounted) {
         // Prefer live human prompt over `[附件]…` catalog stub.
         const nextQ = preferCatalogQuestion(mounted.question, q);
-        if (patchRailAnswer(idx, { ...mounted, question: nextQ })) return true;
+        // Fill answer when present; also refresh question even if reply still pending.
+        if (
+          patchRailAnswer(idx, {
+            ...mounted,
+            question: nextQ,
+            text: answerMissing(mounted) ? c.text || mounted.text : mounted.text,
+            pending: answerMissing(mounted) ? true : undefined,
+          })
+        ) {
+          if (!answerMissing(railRows[idx])) return true;
+        }
       }
     }
     if (adapterFor()?.id === 'deepseek' && c.question) {
@@ -2640,7 +4260,23 @@
   function activateRailIndex(index, opts = {}) {
     const c = railRows[index];
     if (!c) return;
+    // Capture browse position BEFORE focusing the target — otherwise from===to and
+    // the scrub bar sits on turn 15 while the % climbs to a fake 92%.
+    const fromBefore =
+      Number.isInteger(opts.fromIndex)
+        ? opts.fromIndex
+        : railActive >= 0
+          ? railActive
+          : Math.max(0, (railRows.length || 1) - 1);
     railActive = index;
+    const wantJump = opts.jump !== false;
+    // Re-clicking the same row while Doubao is still growing must not bump jumpGen
+    // (that cancelled the first attempt — user had to click twice to land).
+    if (wantJump && jumpInFlightIndex === index && jumpFocusLock === index) {
+      if (catalogIsOpen()) focusCatalogPeek(index, { scrollCatalog: !!opts.scrollCatalog });
+      return;
+    }
+    if (wantJump) jumpFocusLock = index;
     setRailClasses(index);
     const btn = ui?.rail?.querySelector(`[data-rail-i="${index}"]`);
     if (btn) {
@@ -2651,9 +4287,17 @@
       setTimeout(() => btn.classList.remove('is-jumping'), 600);
     }
     // Keep catalog open and refocus — avoid flash-close when switching nodes.
-    if (catalogIsOpen()) focusCatalogPeek(index);
-    if (opts.jump !== false) {
-      jumpToCandidate(c, { silent: !!opts.silent, railIndex: index });
+    // Top scrub may pass scrollCatalog; rail click defaults to scrolling the directory once.
+    const shouldScrollCat =
+      opts.scrollCatalog != null ? !!opts.scrollCatalog : wantJump;
+    if (catalogIsOpen()) focusCatalogPeek(index, { scrollCatalog: shouldScrollCat });
+    else if (shouldScrollCat) showCatalogPeek(index);
+    if (wantJump) {
+      jumpToCandidate(c, {
+        silent: !!opts.silent,
+        railIndex: index,
+        fromIndex: fromBefore,
+      });
     }
     ui?.panel?.querySelectorAll('.pick').forEach((el, i) => {
       el.classList.toggle('is-on', i === index);
@@ -2699,12 +4343,42 @@
     }
     const tipWasOpen = catalogIsOpen();
     const prevTip = railTipIndex;
-    const prevCount = catalogCtl?.rowCount ?? -1;
+    const prevCount =
+      catalogCtl?.rowCount >= 0 ? catalogCtl.rowCount : railRows.length > 0 ? railRows.length : -1;
+    const prevTipRow =
+      prevTip >= 0 && prevTip < railRows.length ? railRows[prevTip] : null;
+    const prevTipMeta = prevTipRow
+      ? {
+          question: prevTipRow.question || '',
+          messageId: prevTipRow.messageId || '',
+          outlineIndex: prevTipRow.outlineIndex,
+        }
+      : null;
     const prevSig = railRowsSignature(railRows);
     const nextSig = railRowsSignature(next);
     syncRailTheme();
     railRows = next;
-    railActive = activeIndex >= 0 ? activeIndex : railRows.length ? railRows.length - 1 : -1;
+    const nextLen = railRows.length;
+    const lastIdx = Math.max(0, nextLen - 1);
+    const grew = prevCount > 0 && nextLen > prevCount;
+    // 起始目录加载（空→首屏 / 短窗→完整 outline）：右侧从最末尾起，再跟页内滚动。
+    const startAtNewestEnd = grew || (prevCount <= 0 && nextLen > 0);
+    // While reading the catalog, keep the green cursor on the turn being viewed —
+    // silent outline upgrades used to force "last turn" and jump the list.
+    const browsing = tipWasOpen || catalogPinned || railZoneHot || catalogIsOpen();
+    if (jumpFocusLock >= 0) {
+      railActive = Math.min(jumpFocusLock, lastIdx);
+    } else if (startAtNewestEnd) {
+      // Directory just filled: always start from the newest end (not short-window index 19).
+      railActive = lastIdx;
+      railTipIndex = lastIdx;
+    } else if (browsing) {
+      railActive = preferredRailActiveIndex(nextLen);
+    } else if (activeIndex >= 0) {
+      railActive = Math.min(activeIndex, lastIdx);
+    } else {
+      railActive = nextLen ? lastIdx : -1;
+    }
     const rail = box.rail;
     rail.hidden = false;
     rail.setAttribute('aria-label', labels().saveLatest || labels().pickAnswer || 'Timeline');
@@ -2727,20 +4401,34 @@
         );
         btn.removeAttribute('title');
       });
+      if (railActive >= 0) {
+        const on = rail.querySelector(`[data-rail-i="${railActive}"]`);
+        if (on) scrollRailDotIntoView(on);
+      }
+      try {
+        // Keep page→rail follow wired; don't yank away from newest right after directory fill.
+        bindPageFollowScroll({ syncNow: !startAtNewestEnd });
+      } catch {
+        /* ignore */
+      }
       if (tipWasOpen && railRows.length && catalogCtl) {
         catalogCtl.rowCount = railRows.length;
         if (catalogCtl.kicker) {
           try {
-            catalogCtl.kicker.textContent = fill(
-              labels().timelineCount || labels().pickAnswer || '{n}',
-              { n: railRows.length },
-            );
+            // Don't clobber filtered "共 N 条" while find mode is active.
+            if (typeof catalogCtl.isFiltering === 'function' && catalogCtl.isFiltering()) {
+              catalogCtl.applyFilter?.();
+            } else {
+              catalogCtl.kicker.textContent = fill(
+                labels().timelineCount || labels().pickAnswer || '{n}',
+                { n: railRows.length },
+              );
+            }
           } catch {
             /* ignore */
           }
         }
-        // Do NOT focusCatalogPeek here — remounting tip-acts every boot tick flickers preview.
-        // Soft-fill left detail if hydrate found answer text; paintDetail is paintSig-guarded.
+        // Soft-fill left detail only — never scroll catalog back to tipIdx (causes last-turn jumps).
         const tipIdx = Math.max(
           0,
           Math.min(railRows.length - 1, prevTip >= 0 ? prevTip : railTipIndex),
@@ -2749,7 +4437,12 @@
         const detail = box.tip?.querySelector?.('.tip-detail');
         if (detail && typeof catalogCtl.paintFocus === 'function') {
           try {
-            catalogCtl.paintFocus(tipIdx, { soft: true });
+            catalogCtl.paintFocus(tipIdx, {
+              soft: true,
+              scrollCatalog: false,
+              scrollRail: false,
+              followRail: false,
+            });
           } catch {
             /* ignore */
           }
@@ -2778,14 +4471,17 @@
         btn.addEventListener('pointerenter', (e) => {
           lastPtr = { x: e.clientX, y: e.clientY };
           railZoneHot = true;
-          // Peek pill now; linger opens catalog list (no separate article-only float).
+          // Open catalog quickly — long linger felt like "directory never loads".
           cancelTipHide();
           setRailClasses(railActive, i);
           clearTimeout(readyTimer);
-          readyTimer = setTimeout(() => {
-            setRailClasses(railActive, -1, i);
+          if (catalogIsOpen()) {
             showCatalogPeek(i);
-          }, 320);
+            return;
+          }
+          readyTimer = setTimeout(() => {
+            showCatalogPeek(i);
+          }, 60);
         });
         btn.addEventListener('pointerleave', (e) => {
           clearTimeout(readyTimer);
@@ -2799,7 +4495,6 @@
         btn.addEventListener('focus', () => {
           railZoneHot = true;
           cancelTipHide();
-          setRailClasses(railActive, -1, i);
           showCatalogPeek(i);
         });
         btn.addEventListener('blur', (e) => {
@@ -2816,20 +4511,36 @@
         });
         rail.append(btn);
       });
-      // Keep newest near visual center when many turns.
+      // Scroll the active mark inside the rail only — never page.scrollIntoView.
       if (railActive >= 0) {
         const on = rail.querySelector(`[data-rail-i="${railActive}"]`);
-        try {
-          on?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-        } catch {
-          /* ignore */
-        }
+        if (on) scrollRailDotIntoView(on);
+      }
+      try {
+        // Directory first fill / outline grow: stay on newest end; follow only after page scrolls.
+        bindPageFollowScroll({ syncNow: !startAtNewestEnd });
+      } catch {
+        /* ignore */
       }
       // Soft refresh: never hideTip mid-hover; rebuild or refocus catalog if it was open.
       if (tipWasOpen && railRows.length) {
-        const idx = Math.max(0, Math.min(railRows.length - 1, prevTip >= 0 ? prevTip : railActive));
+        // Outline grow (20 → N): remap tip by turn identity / keep newest — never raw index.
+        const idx = tipIndexAfterRowGrow(prevTip, prevCount, prevTipMeta, railRows.length);
+        railTipIndex = idx;
+        // Row count grew (outline filled in): rebuild list on the remapped tip.
         if (prevCount !== railRows.length) openCatalogPeek(idx);
-        else focusCatalogPeek(idx);
+        else {
+          try {
+            catalogCtl?.paintFocus?.(idx, {
+              soft: true,
+              scrollCatalog: false,
+              scrollRail: true,
+              followRail: true,
+            });
+          } catch {
+            focusCatalogPeek(idx);
+          }
+        }
         if (catalogCtl) catalogCtl.rowCount = railRows.length;
         if (catalogCtl?.kicker) {
           try {
@@ -2849,7 +4560,164 @@
     }
   }
 
-  function toast(text) {
+  /**
+   * Distinct “arrived” cue for catalog jumps (not the soft in-progress chime).
+   * Three-note Lookon motif via Web Audio — no asset file.
+   */
+  function playJumpLandedSound() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!jumpAudioCtx || jumpAudioCtx.state === 'closed') jumpAudioCtx = new AC();
+      const ctx = jumpAudioCtx;
+      if (ctx.state === 'suspended') ctx.resume?.();
+      const now = ctx.currentTime;
+      const tone = (freq, t0, dur, gainPeak, type = 'sine') => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, t0);
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.exponentialRampToValueAtTime(gainPeak, t0 + 0.018);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.03);
+      };
+      // Arrival motif: low confirm → bright land → soft resolve (recognizable vs loading).
+      tone(392, now, 0.11, 0.04, 'triangle');
+      tone(523.25, now + 0.09, 0.12, 0.055, 'sine');
+      tone(784, now + 0.2, 0.18, 0.038, 'sine');
+      tone(1046.5, now + 0.28, 0.1, 0.02, 'triangle');
+    } catch {
+      /* autoplay / AudioContext unavailable */
+    }
+  }
+
+  function jumpHandsOffText() {
+    const L = labels();
+    return (
+      L.jumpHandsOff ||
+      '不用动鼠标，「过目」正在自动完成跳转'
+    );
+  }
+
+  function setRailDotLoading(index, on) {
+    const rail = ui?.rail;
+    if (!rail) return;
+    rail.querySelectorAll('.rail-dot.is-loading').forEach((btn) => {
+      btn.classList.remove('is-loading');
+    });
+    if (on && index >= 0) {
+      const btn = rail.querySelector(`[data-rail-i="${index}"]`);
+      if (btn) btn.classList.add('is-loading');
+    }
+  }
+
+  /** Begin / update scrub+rail loading UI while paging across many turns. */
+  function beginJumpProgress(fromIndex, toIndex, text) {
+    const n = railRows.length;
+    if (n <= 0) return;
+    jumpProgressFrom = Math.max(0, Math.min(n - 1, fromIndex));
+    jumpProgressTo = Math.max(0, Math.min(n - 1, toIndex));
+    jumpProgressRatio = 0.04;
+    jumpProgressLastUi = 0;
+    const hands = jumpHandsOffText();
+    setRailDotLoading(jumpProgressTo, true);
+    setLoading(true, text || hands);
+    toast(hands);
+    paintJumpProgressUi({
+      ratio: jumpProgressRatio,
+      text: text || hands,
+      force: true,
+    });
+  }
+
+  function paintJumpProgressUi(opts = {}) {
+    const n = railRows.length;
+    if (n <= 0 || jumpProgressTo < 0) return;
+    const from = jumpProgressFrom >= 0 ? jumpProgressFrom : Math.max(0, n - 1);
+    const to = jumpProgressTo;
+    const ratio = Math.max(0, Math.min(1, Number(opts.ratio) || jumpProgressRatio || 0));
+    const idx = Math.round(from + (to - from) * ratio);
+    const now = Date.now();
+    // Throttle DOM churn while Doubao pages quickly.
+    if (
+      !opts.force &&
+      now - jumpProgressLastUi < 90 &&
+      Math.abs(ratio - jumpProgressRatio) < 0.02
+    ) {
+      jumpProgressRatio = Math.max(jumpProgressRatio, ratio);
+      return;
+    }
+    jumpProgressRatio = ratio;
+    jumpProgressLastUi = now;
+    const L = labels();
+    const hands = jumpHandsOffText();
+    const turn = Number.isInteger(railRows[idx]?.outlineIndex)
+      ? railRows[idx].outlineIndex + 1
+      : idx + 1;
+    const pctLabel = Math.round(ratio * 100);
+    const base = opts.text || hands;
+    const label = `${base} · ${pctLabel}%`;
+    try {
+      catalogCtl?.setJumpProgress?.({
+        active: true,
+        from,
+        to,
+        ratio,
+        index: idx,
+        banner: hands,
+        text: `${hands} · ${pctLabel}% · ${fill(L.turn || 'Turn {n}', { n: turn })}`,
+        tipText: `${pctLabel}% · ${fill(L.turn || 'Turn {n}', { n: turn })}`,
+      });
+    } catch {
+      /* ignore */
+    }
+    setLoading(true, label);
+    setRailClasses(to);
+    setRailDotLoading(to, true);
+    const btn = ui?.rail?.querySelector(`[data-rail-i="${to}"]`);
+    if (btn) scrollRailDotIntoView(btn);
+  }
+
+  function updateJumpProgress(partial = {}) {
+    if (jumpProgressTo < 0) return;
+    // Allow up to 99% while paging; only land sets 100% (old 0.92/0.96 caps looked stuck).
+    const raw = Number(partial.ratio);
+    const capped = Number.isFinite(raw)
+      ? Math.max(0, Math.min(partial.force && raw >= 1 ? 1 : 0.99, raw))
+      : jumpProgressRatio;
+    const ratio = Math.max(jumpProgressRatio, capped);
+    paintJumpProgressUi({
+      ratio,
+      text: partial.text,
+      force: !!partial.force,
+    });
+  }
+
+  function endJumpProgress(opts = {}) {
+    const landedIndex = Number.isInteger(opts.index) ? opts.index : jumpProgressTo;
+    setRailDotLoading(-1, false);
+    setLoading(false);
+    try {
+      catalogCtl?.setJumpProgress?.({
+        active: false,
+        landed: !!opts.landed,
+        index: landedIndex,
+        text: opts.text,
+      });
+    } catch {
+      /* ignore */
+    }
+    jumpProgressFrom = -1;
+    jumpProgressTo = -1;
+    jumpProgressRatio = 0;
+    jumpProgressLastUi = 0;
+  }
+
+  function toast(text, opts = {}) {
     const box = ensureUi();
     if (!box) return;
     const msg = String(text || '').trim();
@@ -2857,15 +4725,20 @@
     box.root.querySelectorAll('.toast').forEach((n) => n.remove());
     if (box.panel) box.panel.querySelectorAll('.toast').forEach((n) => n.remove());
     const note = document.createElement('div');
-    note.className = 'toast';
+    note.className = 'toast' + (opts.landed ? ' is-landed' : '');
     note.setAttribute('role', 'status');
-    const dots = document.createElement('span');
-    dots.className = 'lookon-dots';
-    dots.setAttribute('aria-hidden', 'true');
-    dots.innerHTML = '<i></i><i></i><i></i>';
     const label = document.createElement('span');
     label.textContent = msg;
-    note.append(dots, label);
+    // Arrival reminder: plain status. In-flight: keep the bouncing dots.
+    if (!opts.landed) {
+      const dots = document.createElement('span');
+      dots.className = 'lookon-dots';
+      dots.setAttribute('aria-hidden', 'true');
+      dots.innerHTML = '<i></i><i></i><i></i>';
+      note.append(dots, label);
+    } else {
+      note.append(label);
+    }
     // Open panel covers the corner toast — stick status inside the panel instead.
     if (box.panel && !box.panel.hidden) {
       note.classList.add('toast-in');
@@ -2881,7 +4754,7 @@
       } catch {
         /* ignore */
       }
-    }, 2800);
+    }, opts.landed ? 3200 : 2800);
   }
 
   /** User prompt is the previous sibling of the assistant bubble (Kimi / DeepSeek / …). */
@@ -4305,7 +6178,7 @@
     return prompts;
   }
 
-  async function fetchDoubaoOutline(adapter) {
+  async function fetchDoubaoOutline(adapter, opts = {}) {
     if (adapter?.id !== 'doubao') return null;
     const id = adapter.conversationId?.(location.href);
     if (!id) return null;
@@ -4326,6 +6199,7 @@
         ? adapter.imMessagesToPrompts.bind(adapter)
         : null;
     if (!pull || !fromPayload || !toPrompts) return null;
+    const onPartial = typeof opts.onPartial === 'function' ? opts.onPartial : null;
 
     const all = [];
     const seen = new Set();
@@ -4366,6 +6240,15 @@
           newCount += 1;
           const ix = Number(msg?.index_in_conv);
           if (Number.isFinite(ix)) indexes.push(ix);
+        }
+        // First page → paint rail early while older pages keep loading.
+        if (page === 0 && onPartial && all.length) {
+          try {
+            const partial = toPrompts(all);
+            if (partial?.length) onPartial(partial);
+          } catch {
+            /* ignore */
+          }
         }
         if (!pack.hasMore || !newCount || !indexes.length) break;
         const next = Math.min(...indexes) - 1;
@@ -4783,6 +6666,99 @@
     return out;
   }
 
+  function filterTimelineQuestions(list) {
+    return (list || []).filter((c) => {
+      const raw = String(c?.question || '').trim();
+      if (/^（续）|^\(续\)/.test(raw)) return false;
+      return normBlob(raw).length >= 2;
+    });
+  }
+
+  /** Apply an outline prompt list onto the live rail without waiting for remaining pages. */
+  function paintRailFromOutlinePrompts(adapter, prompts, { silent = true } = {}) {
+    if (!adapter || !prompts?.length) return 0;
+    try {
+      const seedList = adapter.candidates?.() || [];
+      const seed = seedList[0]?.node || document.body;
+      const viewport = findScrollContainer(seed) || adapter.scrollContainer?.();
+      const reverse = !!(viewport && isReverseScroller(viewport));
+      let list = mergeOutlineWithLive(prompts, mergeMountedWindow([], seedList, reverse));
+      list = filterTimelineQuestions(dedupeTimelineByQuestion(list));
+      if (!list.length) return 0;
+      const chronological = sortTimeline(list, false);
+      const rows = chronological.map((c, i) => {
+        const outlineIndex = Number.isFinite(c.outlineIndex) ? c.outlineIndex : i;
+        return {
+          ...c,
+          order: i,
+          outlineIndex,
+          total: chronological.length,
+          scrollHint: undefined,
+          dims: { ...(c.dims || {}), turn: outlineIndex + 1 },
+          key: c.key || candidateKey(c),
+        };
+      });
+      if (silent && railRows.length > rows.length) return railRows.length;
+      paintRail(rows, preferredRailActiveIndex(rows.length), { silent: true });
+      return rows.length;
+    } catch {
+      return 0;
+    }
+  }
+
+  /** Only hit the matching site outline — avoid chaining unrelated adapters. */
+  async function fetchOutlineForAdapter(adapter) {
+    const id = String(adapter?.id || '');
+    if (id === 'chatgpt') return fetchChatgptOutline(adapter);
+    if (id === 'dsh') return fetchDshOutline(adapter);
+    if (id === 'claude') return fetchClaudeOutline(adapter);
+    if (id === 'perplexity') return fetchPerplexityOutline(adapter);
+    if (id === 'doubao') {
+      return fetchDoubaoOutline(adapter, {
+        onPartial: (prompts) => {
+          paintRailFromOutlinePrompts(adapter, prompts, { silent: true });
+        },
+      });
+    }
+    if (id === 'deepseek') return fetchDeepseekOutline(adapter);
+    if (id === 'yuanbao') return fetchYuanbaoOutline(adapter);
+    return null;
+  }
+
+  /** Instant rail from currently mounted DOM (before outline API returns). */
+  function paintRailFromLiveDom(adapter, { silent = true } = {}) {
+    if (!adapter) return 0;
+    try {
+      const seedList = adapter.candidates?.() || [];
+      if (!seedList.length) return 0;
+      const seed = seedList[0]?.node || document.body;
+      const viewport = findScrollContainer(seed) || adapter.scrollContainer?.();
+      const reverse = !!(viewport && isReverseScroller(viewport));
+      const merged = mergeMountedWindow([], seedList, reverse);
+      let list = filterTimelineQuestions(sortTimeline(merged.slice(), reverse));
+      list = dedupeTimelineByQuestion(list);
+      if (!list.length) return 0;
+      const rows = list.map((c, i) => {
+        const outlineIndex = Number.isFinite(c.outlineIndex) ? c.outlineIndex : i;
+        return {
+          ...c,
+          order: i,
+          outlineIndex,
+          total: list.length,
+          scrollHint: undefined,
+          dims: { ...(c.dims || {}), turn: outlineIndex + 1 },
+          key: c.key || candidateKey(c),
+        };
+      });
+      // Prefer growing the rail; never shrink a fuller outline-backed rail with a short DOM window.
+      if (silent && railRows.length > rows.length) return railRows.length;
+      paintRail(rows, preferredRailActiveIndex(rows.length), { silent: true });
+      return rows.length;
+    } catch {
+      return 0;
+    }
+  }
+
   // Never scroll the host while harvesting — that is what blanks AI replies.
   async function sweepCandidates(adapter) {
     const route = location.pathname;
@@ -4795,14 +6771,7 @@
 
     timelineAccum = mergeMountedWindow(timelineAccum, seedList, reverse);
 
-    const outline =
-      (await fetchChatgptOutline(adapter)) ||
-      (await fetchDshOutline(adapter)) ||
-      (await fetchClaudeOutline(adapter)) ||
-      (await fetchPerplexityOutline(adapter)) ||
-      (await fetchDoubaoOutline(adapter)) ||
-      (await fetchDeepseekOutline(adapter)) ||
-      (await fetchYuanbaoOutline(adapter));
+    const outline = await fetchOutlineForAdapter(adapter);
     let list;
     if (outline?.length) {
       // Full prompt list from the API / imported jsonl, then overlay whatever is mounted.
@@ -4819,11 +6788,7 @@
     list = dedupeTimelineByQuestion(list);
     // Never keep prompt-less ghosts (show up as「未获取到对应问题」until click remounts).
     // Also drop Perplexity「（续）」orphan-answer ghosts that used to pad a fake last turn.
-    list = list.filter((c) => {
-      const raw = String(c?.question || '').trim();
-      if (/^（续）|^\(续\)/.test(raw)) return false;
-      return normBlob(raw).length >= 2;
-    });
+    list = filterTimelineQuestions(list);
     timelineAccum = dedupeTimelineByQuestion(
       list.map((c, i) => ({
         ...c,
@@ -5044,7 +7009,21 @@
     const L = labels();
     const silent = !!opts.silent;
     const railIndex = Number.isInteger(opts.railIndex) ? opts.railIndex : -1;
+    // Same row still growing/scanning — keep the first attempt (second click used to cancel it).
+    if (railIndex >= 0 && jumpInFlightIndex === railIndex && jumpFocusLock === railIndex) {
+      return true;
+    }
     const gen = ++jumpGen;
+    // Prefer caller-captured fromIndex — railActive is often already the target here.
+    const fromIndex = Number.isInteger(opts.fromIndex)
+      ? Math.max(0, Math.min((railRows.length || 1) - 1, opts.fromIndex))
+      : railActive >= 0 && railActive !== railIndex
+        ? railActive
+        : Math.max(0, (railRows.length || 1) - 1);
+    if (railIndex >= 0) {
+      jumpFocusLock = railIndex;
+      jumpInFlightIndex = railIndex;
+    }
     const tip = {
       messageId: c?.messageId || null,
       answerMessageId: c?.answerMessageId || c?.answerId || null,
@@ -5061,6 +7040,12 @@
       node: c?.node || null,
       questionNode: c?.questionNode || null,
     };
+    const span =
+      railIndex >= 0 ? Math.abs(railIndex - fromIndex) : Number.isInteger(tip.order) ? tip.order : 0;
+    const longJump = !silent && (span >= 3 || adapterFor()?.id === 'doubao');
+    if (longJump && railIndex >= 0) {
+      beginJumpProgress(fromIndex, railIndex, jumpHandsOffText());
+    }
 
     const harvestPerplexityAnswer = (question) => {
       // Prefer answer inside the matching data-workflow-entry (not sidebar chips).
@@ -5100,13 +7085,39 @@
         await frames(8);
         await new Promise((r) => setTimeout(r, 420));
       }
-      // Doubao v_list: calm reveal only (estimate + short scan). No remount thrash after.
+      // Doubao v_list: grow older window if needed, then estimate + short scan. No remount thrash.
       if (agentId === 'doubao' && tip.question) {
         // Attachment turns may still carry raw entities JSON from an older outline cache.
         tip.question = doubaoCatalogQuestion(tip.question) || tip.question;
-        if (!silent) toast(L.jumping || L.loading || '…');
-        await doubaoRevealRound(tip.question, tip);
+        if (!silent && !longJump) toast(L.jumping || L.loading || '…');
+        const onProgress = (p) => {
+          if (gen !== jumpGen || silent) return;
+          updateJumpProgress(p);
+        };
+        let revealed = await doubaoRevealRound(tip.question, tip, {
+          silent,
+          gen,
+          onProgress,
+        });
         await frames(4);
+        // First pass often only pages the window closer; one automatic retry lands without
+        // requiring the user to click the same row again.
+        if (!revealed && gen === jumpGen) {
+          if (!silent) {
+            updateJumpProgress({
+              ratio: Math.max(jumpProgressRatio, 0.35),
+              text: L.jumping || L.loading || '正在加载更早对话…',
+              force: true,
+            });
+            if (!longJump) toast(L.jumping || L.loading || '正在加载更早对话…');
+          }
+          revealed = await doubaoRevealRound(tip.question, tip, {
+            silent,
+            gen,
+            onProgress,
+          });
+          await frames(4);
+        }
       }
 
       const seed = tip.questionNode || tip.node || null;
@@ -5114,15 +7125,20 @@
         (seed && findScrollContainer(seed)) ||
         adapterFor()?.scrollContainer?.() ||
         findScrollContainer(document.body);
-      let live = resolveLiveCandidate(tip);
-      if (!live?.node?.isConnected && agentId === 'doubao' && tip.question) {
-        live = doubaoFindMountedTurn(tip.question);
-      }
+      let live =
+        agentId === 'doubao' && tip.question
+          ? doubaoStrictHit(tip.question, tip)
+          : resolveLiveCandidate(tip);
       if (!live?.node?.isConnected && agentId === 'deepseek' && tip.question) {
         live = deepseekFindMountedTurn(tip.question);
       }
 
-      if (live?.node?.isConnected && tip.question && !questionMatches(live.question, tip.question)) {
+      if (
+        live?.node?.isConnected &&
+        tip.question &&
+        agentId !== 'doubao' &&
+        !questionMatches(live.question, tip.question)
+      ) {
         // Keep if soft prefix still matches (outline vs live wording drift).
         const q = normBlob(tip.question);
         const lq = normBlob(live.question);
@@ -5149,8 +7165,16 @@
       // Doubao: never fall through to remountByQuestion (binary + linear thrash).
       // Reveal already did a bounded estimate scan; miss → fail toast, don't sweep again.
       if (!live?.node?.isConnected && viewport && agentId !== 'doubao') {
-        if (!silent) toast(L.jumping || L.loading || '…');
+        if (!silent && !longJump) toast(L.jumping || L.loading || '…');
+        if (longJump) {
+          updateJumpProgress({
+            ratio: Math.max(jumpProgressRatio, 0.4),
+            text: L.jumping || L.loading || '…',
+            force: true,
+          });
+        }
         live = await remountByQuestion(tip, viewport, gen);
+        if (longJump) updateJumpProgress({ ratio: Math.max(jumpProgressRatio, 0.75), force: true });
       }
 
       if (gen !== jumpGen) return false;
@@ -5160,22 +7184,38 @@
         (adapterFor()?.id === 'perplexity'
           ? harvestPerplexityAnswer(tip.question)
           : null) ||
-        resolveLiveCandidate(tip) ||
         (adapterFor()?.id === 'doubao' && tip.question
-          ? doubaoFindMountedTurn(tip.question)
+          ? doubaoStrictHit(tip.question, tip)
           : null) ||
         (adapterFor()?.id === 'deepseek' && tip.question
           ? deepseekFindMountedTurn(tip.question)
           : null) ||
+        (adapterFor()?.id !== 'doubao' ? resolveLiveCandidate(tip) : null) ||
         (adapterFor()?.candidates?.() || []).find(
           (x) => tip.question && questionMatches(x.question, tip.question) && !answerMissing(x),
         ) ||
         live;
-      if (railIndex >= 0 && refreshed) {
+      // Doubao: question often mounts before assistant markdown — wait briefly for reply body.
+      if (
+        agentId === 'doubao' &&
+        tip.question &&
+        (!refreshed || answerMissing(refreshed))
+      ) {
+        const waited = await doubaoWaitMountedAnswer(tip.question, { gen, tries: 8, gapMs: 140 });
+        if (waited && doubaoHitMatchesQuestion(waited, tip.question)) {
+          if (!refreshed || !answerMissing(waited)) refreshed = waited;
+        }
+      }
+      if (railIndex >= 0 && refreshed && (agentId !== 'doubao' || doubaoHitMatchesQuestion(refreshed, tip.question))) {
         patchRailAnswer(railIndex, refreshed);
         if (catalogIsOpen()) {
           try {
-            catalogCtl?.paintFocus?.(railIndex);
+            catalogCtl?.paintFocus?.(railIndex, {
+              soft: true,
+              scrollCatalog: true,
+              scrollRail: true,
+              followRail: true,
+            });
           } catch {
             /* ignore */
           }
@@ -5189,6 +7229,7 @@
         !refreshed?.questionNode?.isConnected
       ) {
         if (!silent) toast(L.jumpFailed || L.missing || 'Jump failed');
+        endJumpProgress({ index: railIndex });
         return false;
       }
 
@@ -5196,42 +7237,119 @@
         refreshed?.node?.isConnected || refreshed?.questionNode?.isConnected
           ? refreshed
           : live;
+      // Doubao: never home onto a nearby turn (25) when the tip is another question (21).
+      if (agentId === 'doubao' && tip.question && !doubaoHitMatchesQuestion(anchorLive, tip.question)) {
+        if (!silent) toast(L.jumpFailed || L.missing || 'Jump failed');
+        endJumpProgress({ index: railIndex });
+        return false;
+      }
       // Homing target = user question (Kimi sibling / stored questionNode), not the answer.
       const qNode =
         (anchorLive.questionNode?.isConnected && anchorLive.questionNode) ||
         previousUserTurn(anchorLive.node) ||
         anchorLive.node;
+      if (longJump) {
+        updateJumpProgress({
+          ratio: 0.9,
+          text: L.jumping || L.loading || '正在定位…',
+          force: true,
+        });
+      }
       const node = await settleOntoQuestion(tip, qNode, viewport, gen);
       if (gen !== jumpGen) return false;
       if (!node) {
         if (!silent) toast(L.jumpFailed || L.missing || 'Jump failed');
+        endJumpProgress({ index: railIndex });
         return false;
       }
       // One more hydrate after settle — answer often mounts a beat after the question.
       await frames(4);
-      await new Promise((r) => setTimeout(r, 200));
-      const after =
+      await sleep(200);
+      let after =
         (adapterFor()?.id === 'perplexity'
           ? harvestPerplexityAnswer(tip.question)
-          : null) || resolveLiveCandidate(tip);
-      if (railIndex >= 0 && after && !answerMissing(after)) {
-        patchRailAnswer(railIndex, after);
-        if (catalogIsOpen()) {
-          try {
-            catalogCtl?.paintFocus?.(railIndex);
-          } catch {
-            /* ignore */
+          : null) ||
+        (adapterFor()?.id === 'doubao' && tip.question
+          ? await doubaoWaitMountedAnswer(tip.question, { gen, tries: 10, gapMs: 160 })
+          : null) ||
+        (adapterFor()?.id === 'deepseek' && tip.question
+          ? deepseekFindMountedTurn(tip.question)
+          : null) ||
+        (adapterFor()?.id !== 'doubao' ? resolveLiveCandidate(tip) : null);
+      if (railIndex >= 0 && after) {
+        if (
+          answerMissing(after) &&
+          agentId === 'doubao' &&
+          tip.question &&
+          doubaoHitMatchesQuestion(after, tip.question)
+        ) {
+          after =
+            (await doubaoWaitMountedAnswer(tip.question, { gen, tries: 6, gapMs: 180 })) || after;
+        }
+        if (
+          agentId === 'doubao' &&
+          tip.question &&
+          !doubaoHitMatchesQuestion(after, tip.question)
+        ) {
+          after = null;
+        }
+        if (after && (!answerMissing(after) || after?.questionNode || after?.node)) {
+          patchRailAnswer(railIndex, after);
+          if (catalogIsOpen()) {
+            try {
+              catalogCtl?.paintFocus?.(railIndex, {
+                soft: true,
+                scrollCatalog: true,
+                scrollRail: true,
+                followRail: true,
+              });
+            } catch {
+              /* ignore */
+            }
           }
         }
       }
-      if (!silent) toast(L.jumped || L.jumpHere || 'Jumped');
+      if (longJump) {
+        updateJumpProgress({ ratio: 1, text: L.jumped || L.jumpHere || 'Jumped', force: true });
+      }
+      endJumpProgress({
+        landed: true,
+        index: railIndex >= 0 ? railIndex : undefined,
+        text: L.jumped || L.jumpHere || 'Jumped',
+      });
+      // Keep filling left pane after land — never leave「出了点问题」as the reply.
+      if (railIndex >= 0 && tip.question) {
+        void finishJumpAnswerHydrate(railIndex, tip.question, gen);
+      }
+      if (!silent) {
+        if (
+          railIndex >= 0 &&
+          (answerMissing(railRows[railIndex]) ||
+            isDoubaoErrorShellText(railRows[railIndex]?.text))
+        ) {
+          toast(L.answerPending || '正在加载回复…');
+        } else {
+          toast(L.jumped || L.jumpHere || '已到达', { landed: true });
+        }
+      }
       paintJumpMarker(node, L.jumped || L.jumpHere || 'Here');
+      if (!silent) playJumpLandedSound();
       return true;
     };
 
-    run().catch(() => {
-      if (gen === jumpGen && !silent) toast(L.jumpFailed || L.missing || 'Jump failed');
-    });
+    run()
+      .catch(() => {
+        if (gen === jumpGen && !silent) toast(L.jumpFailed || L.missing || 'Jump failed');
+        if (gen === jumpGen) endJumpProgress({ index: railIndex });
+      })
+      .finally(() => {
+        if (gen === jumpGen) {
+          jumpFocusLock = -1;
+          jumpInFlightIndex = -1;
+          // Cancelled / superseded jumps still drop the loading chrome.
+          if (jumpProgressTo >= 0) endJumpProgress({ index: railIndex });
+        }
+      });
     return true;
   }
 
@@ -5562,6 +7680,92 @@
     return 0;
   }
 
+  /** Reject false settles (e.g. stop on 第25轮「330」while jumping to 第21轮). */
+  function doubaoHitMatchesQuestion(hit, question) {
+    if (!hit) return false;
+    const q = normBlob(doubaoCatalogQuestion(question) || question);
+    if (q.length < 2) return false;
+    const hq = normBlob(doubaoCatalogQuestion(hit.question) || hit.question || '');
+    if (hq.length >= 2) {
+      if (hq === q) return true;
+      if (questionMatches(hq, q)) return true;
+      return doubaoQuestionScore(hq, q) >= 55;
+    }
+    // No usable question on the hit — do not accept messageId-only / empty-question matches.
+    return false;
+  }
+
+  function doubaoStrictHit(question, tip) {
+    const q = doubaoCatalogQuestion(question) || question;
+    const found = doubaoFindMountedTurn(q);
+    if (found && doubaoHitMatchesQuestion(found, q)) return found;
+    const live = resolveLiveCandidate(tip || { question: q });
+    if (live?.node?.isConnected && doubaoHitMatchesQuestion(live, q)) return live;
+    return null;
+  }
+
+  /** True when a Doubao sibling node looks like the assistant reply for this turn. */
+  function doubaoSiblingIsAssistant(sib) {
+    if (!sib || !sib.isConnected) return false;
+    try {
+      const isAsst = adapterFor()?.isAssistant;
+      if (typeof isAsst === 'function' && isAsst(sib)) return true;
+    } catch {
+      /* ignore */
+    }
+    if (
+      sib.matches?.(
+        [
+          '[data-testid="receive_message"]',
+          '[data-testid*="receive_message"]',
+          '[data-message-role="assistant"]',
+          '[class*="receiveMessage"]',
+          '[class*="bg-g-receive-msg-bubble"]',
+          '[class*="receive-msg-bubble"]',
+        ].join(','),
+      )
+    ) {
+      return true;
+    }
+    if (
+      sib.querySelector?.(
+        [
+          '[data-testid="receive_message"]',
+          '[data-testid*="receive_message"]',
+          '[data-message-role="assistant"]',
+          '[class*="receiveMessage"]',
+          '[class*="bg-g-receive-msg-bubble"]',
+        ].join(','),
+      )
+    ) {
+      return true;
+    }
+    // 2026-05+: assistant item often only has markdown body, no receive_* testid.
+    const item = sib.matches?.('[class*="inner-item-"], [class*="top-item-"], [data-testid="union_message"]')
+      ? sib
+      : null;
+    if (!item) return false;
+    if (item.querySelector?.('[data-message-role="user"], [data-testid="send_message"], [class*="sendMessage"]')) {
+      return false;
+    }
+    return Boolean(
+      item.querySelector?.(
+        '.flow-markdown-body, .md-box-root, [class*="md-box-root"], [data-testid="message_text_content"]',
+      ),
+    );
+  }
+
+  function doubaoAssistantTextFromNode(asst) {
+    if (!asst) return '';
+    const asstBody =
+      asst.querySelector?.(
+        '[data-testid="message_text_content"], .flow-markdown-body, .md-box-root, [class*="md-box-root"], .markdown',
+      ) || asst;
+    return doubaoSanitizeAnswer(
+      String(asstBody?.innerText || asstBody?.textContent || '').trim(),
+    ).slice(0, 8000);
+  }
+
   /**
    * Doubao v_list often mounts the user bubble before the assistant reply.
    * Scan user DOM nodes only — never bare assistant unions (soft-match false hits).
@@ -5575,6 +7779,7 @@
           '[data-testid="send_message"]',
           '[data-message-role="user"]',
           '[class*="sendMessage"]',
+          '[class*="bg-g-send-msg-bubble"]',
         ].join(','),
       ),
     );
@@ -5584,7 +7789,13 @@
     for (const el of nodes) {
       if (!el || !el.isConnected) continue;
       if (el.closest?.('.lookon-saved-host')) continue;
-      if (el.closest?.('[data-testid="receive_message"]')) continue;
+      if (
+        el.closest?.(
+          '[data-testid="receive_message"], [data-message-role="assistant"], [class*="receiveMessage"]',
+        )
+      ) {
+        continue;
+      }
       const role =
         el.getAttribute?.('data-message-role') ||
         el.querySelector?.('[data-message-role]')?.getAttribute('data-message-role') ||
@@ -5596,7 +7807,9 @@
         ) || el;
       const text = String(body.innerText || body.textContent || '').trim();
       // File chips often sit outside message_text_content — include union text for [附件] match.
-      const union = el.closest?.('[data-testid="union_message"], [class*="inner-item-"]') || el;
+      const union =
+        el.closest?.('[data-testid="union_message"], [class*="inner-item-"], [class*="top-item-"]') ||
+        el;
       const unionText = String(union?.innerText || union?.textContent || '').trim();
       if (text.length < 2 && unionText.length < 2) continue;
       if (text.length > 4000 && unionText.length > 4000) continue;
@@ -5618,31 +7831,122 @@
       best;
     let asst = null;
     let sib = questionNode.nextElementSibling;
-    for (let i = 0; sib && i < 5; i++, sib = sib.nextElementSibling) {
-      const hit =
-        sib.querySelector?.(
-          '[data-testid="receive_message"], [data-message-role="assistant"]',
-        ) ||
-        (sib.matches?.('[data-testid="receive_message"], [data-message-role="assistant"]')
-          ? sib
-          : null);
-      if (hit) {
-        asst = hit.closest?.('[data-testid="union_message"], [class*="inner-item-"]') || hit;
-        break;
-      }
+    for (let i = 0; sib && i < 8; i++, sib = sib.nextElementSibling) {
+      if (!doubaoSiblingIsAssistant(sib)) continue;
+      asst =
+        sib.closest?.('[data-testid="union_message"], [class*="inner-item-"], [class*="top-item-"]') ||
+        sib;
+      break;
     }
-    const asstBody =
-      asst?.querySelector?.(
-        '[data-testid="message_text_content"], .flow-markdown-body, .md-box-root, .markdown',
-      ) || asst;
-    const asstText = String(asstBody?.innerText || asstBody?.textContent || '').trim();
+    const asstText = doubaoAssistantTextFromNode(asst);
     return {
       questionNode,
       node: asst || questionNode,
       question: bestText.slice(0, 2000),
-      text: asstText.slice(0, 8000),
+      text: asstText,
       pending: asstText.length < 2 ? true : undefined,
     };
+  }
+
+  /**
+   * After reveal, user bubble often mounts a beat before the assistant markdown.
+   * Poll briefly so catalog left pane can fill instead of staying on「点击本轮以加载回复».
+   */
+  async function doubaoWaitMountedAnswer(question, opts = {}) {
+    const gen = opts.gen;
+    const tries = Math.max(1, Number(opts.tries) || 10);
+    const gapMs = Math.max(40, Number(opts.gapMs) || 160);
+    let last = null;
+    for (let i = 0; i < tries; i++) {
+      if (gen != null && gen !== jumpGen) return last;
+      last = doubaoStrictHit(question, { question });
+      if (
+        last &&
+        doubaoHitMatchesQuestion(last, question) &&
+        !answerMissing(last) &&
+        !isDoubaoErrorShellText(last.text)
+      ) {
+        return last;
+      }
+      // Shell error / empty assistant: keep polling — reply often mounts a beat later.
+      await sleep(gapMs);
+    }
+    if (!last || !doubaoHitMatchesQuestion(last, question)) return null;
+    if (isDoubaoErrorShellText(last.text) || answerMissing(last)) {
+      return { ...last, text: '', pending: true };
+    }
+    return last;
+  }
+
+  /**
+   * After the page lands on a turn, keep filling the left pane until a real answer
+   * appears (outline ∪ mounted DOM). Rejects Doubao「出了点问题」shell text.
+   */
+  async function finishJumpAnswerHydrate(railIndex, question, gen) {
+    if (railIndex < 0 || !question) return;
+    const repaint = () => {
+      if (!catalogIsOpen()) return;
+      try {
+        // Bust paintSig so cleared error / new answer redraws the left pane.
+        const detail = ui?.tip?.querySelector?.('.tip-detail');
+        if (detail) detail.dataset.paintSig = '';
+        catalogCtl?.paintFocus?.(railIndex, {
+          soft: true,
+          scrollCatalog: false,
+          scrollRail: true,
+          followRail: true,
+        });
+      } catch {
+        /* ignore */
+      }
+    };
+    // Drop any scraped shell error immediately so UI shows pending, not「出了点问题」.
+    if (railIndex < railRows.length && isDoubaoErrorShellText(railRows[railIndex]?.text)) {
+      patchRailAnswer(railIndex, {
+        ...railRows[railIndex],
+        text: '',
+        pending: true,
+      });
+      repaint();
+    }
+    for (let i = 0; i < 14; i++) {
+      if (gen != null && gen !== jumpGen) return;
+      softHydrateRailAnswer(railIndex);
+      const row = railRows[railIndex];
+      if (row && !answerMissing(row) && !isDoubaoErrorShellText(row.text)) {
+        repaint();
+        return;
+      }
+      const waited = await doubaoWaitMountedAnswer(question, {
+        gen,
+        tries: 3,
+        gapMs: 180,
+      });
+      if (
+        waited &&
+        doubaoHitMatchesQuestion(waited, question) &&
+        !answerMissing(waited) &&
+        !isDoubaoErrorShellText(waited.text)
+      ) {
+        patchRailAnswer(railIndex, waited);
+        repaint();
+        return;
+      }
+      if (waited && answerMissing(waited)) {
+        patchRailAnswer(railIndex, { ...waited, text: '', pending: true });
+        repaint();
+      }
+      await sleep(220);
+    }
+    softHydrateRailAnswer(railIndex);
+    if (railIndex < railRows.length && isDoubaoErrorShellText(railRows[railIndex]?.text)) {
+      patchRailAnswer(railIndex, {
+        ...railRows[railIndex],
+        text: '',
+        pending: true,
+      });
+    }
+    repaint();
   }
 
   /**
@@ -5753,10 +8057,276 @@
   }
 
   /**
-   * Remount a Doubao virtual-list turn without thrashing the scrollbar.
-   * Estimate by outline order, then a short one-way scan — never ping-pong for seconds.
+   * Read the oldest-looking user prompts currently mounted in Doubao's v_list.
+   * Virtual lists often keep scrollHeight flat while swapping older rows in —
+   * so grow progress must track content / outline order, not height alone.
    */
-  async function doubaoRevealRound(question, tip) {
+  function doubaoMountedWindowMeta() {
+    const nodes = Array.from(
+      document.querySelectorAll(
+        [
+          '[data-testid="send_message"]',
+          '[data-message-role="user"]',
+          '[class*="sendMessage"]',
+          '[class*="bg-g-send-msg-bubble"]',
+        ].join(','),
+      ),
+    ).filter((el) => {
+      if (!el?.isConnected) return false;
+      if (el.closest?.('.lookon-saved-host')) return false;
+      if (
+        el.closest?.(
+          '[data-testid="receive_message"], [data-message-role="assistant"], [class*="receiveMessage"]',
+        )
+      ) {
+        return false;
+      }
+      return true;
+    });
+    nodes.sort((a, b) => {
+      try {
+        return a.getBoundingClientRect().top - b.getBoundingClientRect().top;
+      } catch {
+        return 0;
+      }
+    });
+    const tops = [];
+    let minOrder = Infinity;
+    for (const el of nodes.slice(0, 10)) {
+      const body =
+        el.querySelector?.(
+          '[data-testid="message_text_content"], .flow-markdown-body, .md-box-root, .markdown',
+        ) || el;
+      const text = String(body.innerText || body.textContent || '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (text.length < 2) continue;
+      tops.push(normBlob(text).slice(0, 56));
+      const rows = railRows.length ? railRows : outlineCache.prompts || [];
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const rq = row?.question || row?.q || '';
+        if (!rq) continue;
+        if (doubaoQuestionScore(text, rq) < 55 && !questionMatches(text, rq)) continue;
+        const ord = Number.isInteger(row.outlineIndex)
+          ? row.outlineIndex
+          : Number.isInteger(row.order)
+            ? row.order
+            : i;
+        if (ord < minOrder) minOrder = ord;
+        break;
+      }
+    }
+    return {
+      fingerprint: tops.join('|'),
+      minOrder: Number.isFinite(minOrder) ? minOrder : -1,
+      topCount: tops.length,
+    };
+  }
+
+  /**
+   * Pin Doubao v_list to the top until the target turn mounts, or the top window stops
+   * moving older. Do NOT stop merely because scrollHeight stalled — v_list often keeps a
+   * flat height while paging Sept↔Nov content.
+   */
+  async function doubaoGrowHistoryUntil(sc, tryHit, opts = {}) {
+    if (!sc || typeof tryHit !== 'function') return { hit: null, grew: false };
+    const gen = opts.gen;
+    const targetOrder = Number.isInteger(opts.targetOrder) ? opts.targetOrder : -1;
+    const stallLimit = Math.max(2, Number(opts.stallLimit) || 5);
+    const heightEps = Math.max(1, Number(opts.heightEps) || 8);
+    const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
+    // Budget scales with how far above the mounted window the target sits.
+    const seedMeta = doubaoMountedWindowMeta();
+    const gap =
+      targetOrder >= 0 && seedMeta.minOrder >= 0
+        ? Math.max(0, seedMeta.minOrder - targetOrder)
+        : targetOrder >= 0
+          ? Math.max(80, targetOrder < 40 ? 200 : 120)
+          : 120;
+    const maxRounds = Math.min(
+      140,
+      Math.max(60, Number(opts.maxRounds) || Math.ceil(gap / 1.5) + 24),
+    );
+    const maxMs = Math.min(
+      120000,
+      Math.max(45000, Number(opts.maxMs) || gap * 160 + 20000),
+    );
+    const started = Date.now();
+    let stall = 0;
+    let lastH = sc.scrollHeight || 0;
+    let lastFp = seedMeta.fingerprint;
+    let lastMinOrder = seedMeta.minOrder;
+    let grew = false;
+    const startMinOrder = seedMeta.minOrder;
+
+    const emitProgress = (meta, round, optsProg = {}) => {
+      if (!onProgress) return;
+      // Round fallback keeps the bar moving even when order metadata is flat.
+      let ratio = 0.05 + (round / Math.max(1, maxRounds)) * 0.9;
+      if (targetOrder >= 0 && startMinOrder > targetOrder && meta?.minOrder >= 0) {
+        const span = Math.max(1, startMinOrder - targetOrder);
+        const moved = Math.max(0, startMinOrder - meta.minOrder);
+        // Linear toward target — no 0.92 ceiling (that froze the Edge toast).
+        const byOrder = moved / span;
+        ratio = Math.max(ratio, byOrder);
+      }
+      if (targetOrder >= 0 && meta?.minOrder >= 0 && meta.minOrder <= targetOrder) {
+        ratio = Math.max(ratio, 0.97);
+      }
+      if (optsProg.found) ratio = Math.max(ratio, 0.99);
+      ratio = Math.max(0.05, Math.min(0.99, ratio));
+      try {
+        onProgress({
+          ratio,
+          minOrder: meta?.minOrder,
+          round,
+          maxRounds,
+          text: labels().jumping || labels().loading || '正在加载更早对话…',
+        });
+      } catch {
+        /* ignore */
+      }
+    };
+
+    const liveHit = () => {
+      const hit = tryHit();
+      if (!(hit?.questionNode?.isConnected || hit?.node?.isConnected)) return null;
+      return hit;
+    };
+
+    const stillNeedOlder = (meta) => {
+      if (targetOrder < 0) return true;
+      // Unknown mounted order — keep going until fingerprint stalls hard.
+      if (!meta || meta.minOrder < 0) return true;
+      // e.g. target 21 while window top is still 25 → must keep paging.
+      return meta.minOrder > targetOrder;
+    };
+
+    let hit = liveHit();
+    if (hit) return { hit, grew: false };
+    emitProgress(seedMeta, 0);
+
+    const pinTop = (wheel = 64) => {
+      try {
+        // Nudge away from absolute 0 first so some hosts re-fire edge fetch.
+        if ((sc.scrollTop || 0) <= 0) {
+          try {
+            sc.scrollTop = 1;
+          } catch {
+            /* ignore */
+          }
+        }
+        if (typeof sc.scrollTo === 'function') sc.scrollTo({ top: 0, behavior: 'auto' });
+        else sc.scrollTop = 0;
+      } catch {
+        try {
+          sc.scrollTop = 0;
+        } catch {
+          /* ignore */
+        }
+      }
+      try {
+        sc.dispatchEvent(
+          new WheelEvent('wheel', {
+            deltaY: -Math.abs(wheel),
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      } catch {
+        /* ignore */
+      }
+    };
+
+    for (let round = 0; round < maxRounds; round++) {
+      if (gen != null && gen !== jumpGen) return { hit: null, grew };
+      if (Date.now() - started > maxMs) break;
+
+      pinTop(round % 3 === 2 ? 140 : 72);
+      await waitDomQuiet(sc, 360);
+      // Network page-in is often slower than MutationObserver quiet.
+      await sleep(280);
+
+      hit = liveHit();
+      if (hit) {
+        emitProgress(doubaoMountedWindowMeta(), round, { found: true });
+        return { hit, grew };
+      }
+
+      // Stay pinned — prepend often bumps scrollTop off 0.
+      if ((sc.scrollTop || 0) > 2) {
+        pinTop(96);
+        await waitDomQuiet(sc, 220);
+        await sleep(160);
+        hit = liveHit();
+        if (hit) {
+          emitProgress(doubaoMountedWindowMeta(), round, { found: true });
+          return { hit, grew };
+        }
+      }
+
+      const meta = doubaoMountedWindowMeta();
+      const h = sc.scrollHeight || 0;
+      const heightGrew = h > lastH + heightEps;
+      const fpChanged = meta.fingerprint && meta.fingerprint !== lastFp;
+      const orderImproved =
+        meta.minOrder >= 0 && (lastMinOrder < 0 || meta.minOrder < lastMinOrder);
+      emitProgress(meta, round);
+
+      if (heightGrew || fpChanged || orderImproved) {
+        grew = true;
+        stall = 0;
+        if (heightGrew) lastH = h;
+        if (fpChanged) lastFp = meta.fingerprint;
+        if (orderImproved || meta.minOrder >= 0) lastMinOrder = meta.minOrder;
+        // Still newer than the target (stopped at 25 while needing 21) — keep paging.
+        if (stillNeedOlder(meta)) continue;
+        // Mounted window already covers target order but tryHit missed — stop grow; scan next.
+        break;
+      }
+
+      // Flat window: Doubao often throttles older fetches — wait longer before stalling out
+      // when the top is still newer than the jump target.
+      if (stillNeedOlder(meta)) {
+        await sleep(Math.min(1400, 320 + stall * 160));
+        pinTop(180);
+        await waitDomQuiet(sc, 420);
+        await sleep(320);
+        hit = liveHit();
+        if (hit) return { hit, grew: true };
+        const meta2 = doubaoMountedWindowMeta();
+        const h2 = sc.scrollHeight || 0;
+        if (
+          (meta2.fingerprint && meta2.fingerprint !== lastFp) ||
+          (meta2.minOrder >= 0 && (lastMinOrder < 0 || meta2.minOrder < lastMinOrder)) ||
+          h2 > lastH + heightEps
+        ) {
+          grew = true;
+          stall = 0;
+          lastFp = meta2.fingerprint || lastFp;
+          if (meta2.minOrder >= 0) lastMinOrder = meta2.minOrder;
+          if (h2 > lastH) lastH = h2;
+          if (stillNeedOlder(meta2)) continue;
+          break;
+        }
+      }
+
+      stall += 1;
+      // Need more consecutive flat rounds when target is still above the window.
+      const need = stillNeedOlder(meta) ? stallLimit + 4 : stallLimit;
+      if (stall >= need) break;
+    }
+
+    return { hit: liveHit(), grew };
+  }
+
+  /**
+   * Remount a Doubao virtual-list turn without thrashing the scrollbar.
+   * Early turns: grow history at the top first (lazy window), then estimate + short scan.
+   * Never ping-pong for seconds / never fall through to remountByQuestion.
+   */
+  async function doubaoRevealRound(question, tip, opts = {}) {
     const q = normBlob(doubaoCatalogQuestion(question));
     if (q.length < 4) return false;
     const adapter = adapterFor();
@@ -5773,10 +8343,13 @@
       null;
     if (!sc) return false;
 
-    const tryHit = () =>
-      resolveLiveCandidate(tip || { question }) || doubaoFindMountedTurn(question);
+    const gen = opts.gen != null ? opts.gen : jumpGen;
+    const silent = !!opts.silent;
+    // Strict match only — loose resolveLiveCandidate used to "succeed" on nearby turns (25 vs 21).
+    const tryHit = () => doubaoStrictHit(question, tip || { question });
 
     const settle = async (hit) => {
+      if (!doubaoHitMatchesQuestion(hit, question)) return false;
       const el = hit?.questionNode?.isConnected
         ? hit.questionNode
         : hit?.node?.isConnected
@@ -5791,6 +8364,41 @@
 
     let hit = tryHit();
     if (await settle(hit)) return true;
+    if (gen != null && gen !== jumpGen) return false;
+
+    const total = Math.max(1, Number(tip?.total) || railRows.length || 1);
+    const order = Number.isInteger(tip?.order)
+      ? tip.order
+      : Number.isInteger(tip?.outlineIndex)
+        ? tip.outlineIndex
+        : -1;
+    // Outline fraction in the older ~70% usually sits above the loaded Nov-style window.
+    const early =
+      order < 0 || (total > 1 && order / Math.max(1, total - 1) <= 0.72);
+
+    const growThen = async () => {
+      if (!silent && typeof opts.onProgress !== 'function') {
+        toast(labels().jumping || labels().loading || '正在加载更早对话…');
+      }
+      // Pass outline order so grow keeps paging while the mounted window is still newer
+      // than the target (v_list scrollHeight often stays flat).
+      const grown = await doubaoGrowHistoryUntil(sc, tryHit, {
+        gen,
+        targetOrder: order,
+        // Early targets (e.g. 21 of 663) need patience past newer windows like 25.
+        stallLimit: order >= 0 && order <= 40 ? 8 : 5,
+        onProgress: opts.onProgress,
+      });
+      if (gen != null && gen !== jumpGen) return false;
+      if (await settle(grown.hit)) return true;
+      return null;
+    };
+
+    if (early) {
+      const grownOk = await growThen();
+      if (grownOk === false) return false;
+      if (grownOk === true) return true;
+    }
 
     // Light unpin only when we actually need to move (avoid entry-time jitter).
     try {
@@ -5801,14 +8409,15 @@
 
     const view = Math.max(240, sc.clientHeight || 600);
     const step = view * 0.85;
-    const total = Math.max(1, Number(tip?.total) || railRows.length || 1);
-    const order = Number.isInteger(tip?.order)
-      ? tip.order
-      : Number.isInteger(tip?.outlineIndex)
-        ? tip.outlineIndex
-        : -1;
-    const range = Math.max(0, (sc.scrollHeight || 0) - (sc.clientHeight || 0));
+    // Re-read after possible grow — scrollHeight expands as older pages mount.
+    let range = Math.max(0, (sc.scrollHeight || 0) - (sc.clientHeight || 0));
     if (range <= 0) {
+      if (!early) {
+        const grownOk = await growThen();
+        if (grownOk === false) return false;
+        if (grownOk === true) return true;
+        range = Math.max(0, (sc.scrollHeight || 0) - (sc.clientHeight || 0));
+      }
       hit = tryHit();
       return settle(hit);
     }
@@ -5825,6 +8434,7 @@
       sc.scrollTop = estimate;
     }
     await waitDomQuiet(sc, 180);
+    if (gen != null && gen !== jumpGen) return false;
     hit = tryHit();
     if (await settle(hit)) return true;
 
@@ -5832,6 +8442,7 @@
     const dirs = order >= total / 2 ? [-1, 1] : [1, -1];
     for (const dir of dirs) {
       for (let n = 1; n <= 8; n++) {
+        if (gen != null && gen !== jumpGen) return false;
         const next = Math.max(0, Math.min(range, estimate + dir * n * step));
         try {
           if (typeof sc.scrollTo === 'function') sc.scrollTo({ top: next, behavior: 'auto' });
@@ -5839,12 +8450,33 @@
         } catch {
           sc.scrollTop = next;
         }
-        await new Promise((r) => setTimeout(r, 90));
+        await sleep(90);
         hit = tryHit();
         if (await settle(hit)) return true;
         if ((dir < 0 && next <= 0) || (dir > 0 && next >= range)) break;
       }
     }
+
+    // Estimate miss on a late-looking turn that was still outside the loaded window.
+    if (!early) {
+      const grownOk = await growThen();
+      if (grownOk === false) return false;
+      if (grownOk === true) return true;
+      range = Math.max(0, (sc.scrollHeight || 0) - (sc.clientHeight || 0));
+      if (range > 0 && order >= 0 && total > 1) {
+        estimate = (range * order) / Math.max(1, total - 1);
+        try {
+          if (typeof sc.scrollTo === 'function') sc.scrollTo({ top: estimate, behavior: 'auto' });
+          else sc.scrollTop = estimate;
+        } catch {
+          sc.scrollTop = estimate;
+        }
+        await waitDomQuiet(sc, 180);
+        hit = tryHit();
+        if (await settle(hit)) return true;
+      }
+    }
+
     hit = tryHit();
     return settle(hit);
   }
@@ -6318,6 +8950,14 @@
     const gen = ++openGen;
     // Silent auto-open only paints the rail — avoid covering the chat with the panel.
     if (!opts.silent) setLoading(true, labels().loading || '…');
+    // First paint from live DOM so the green rail appears before outline API finishes.
+    if (opts.silent || !railRows.length) {
+      try {
+        paintRailFromLiveDom(live, { silent: true });
+      } catch {
+        /* ignore */
+      }
+    }
     return sweepCandidates(live)
       .then((list) => {
         if (gen !== openGen) return false;
@@ -6337,7 +8977,8 @@
         });
         timelineAccum = rows.map((c) => ({ ...c, key: c.key || candidateKey(c) }));
         // Silent boot paints rail dots only — catalog preview opens on rail hover/focus.
-        paintRail(rows, rows.length - 1, { silent: !!opts.silent });
+        // Prefer the turn the user is reading when the catalog is open (avoid jump-to-last).
+        paintRail(rows, preferredRailActiveIndex(rows.length), { silent: !!opts.silent });
         if (live.id === 'perplexity') {
           paintPerplexityOutlineHint({
             live: live.candidates?.()?.length || 0,
@@ -7395,6 +10036,7 @@
     const gen = ++railBootGen;
     let best = 0;
     let hydrated = false;
+    let upgraded = false;
     const scheduleHydrate = () => {
       if (hydrated || adapterFor()?.id !== 'perplexity') return;
       hydrated = true;
@@ -7402,6 +10044,13 @@
         perplexityHydrateHistory().catch(() => {});
       }, 700);
     };
+    // Instant DOM rail before any network outline (Doubao long-chat felt empty for seconds).
+    try {
+      const n0 = paintRailFromLiveDom(adapterFor(), { silent: true });
+      if (n0 > best) best = n0;
+    } catch {
+      /* ignore */
+    }
     const tryOnce = (attempt) => {
       if (gen !== railBootGen || !active) return;
       openTimeline({ silent: true, ...opts }).then((ok) => {
@@ -7409,16 +10058,21 @@
         const n = railRows.length;
         if (n > best) best = n;
         // Paint dots only — never auto-open catalog (hover/focus/explicit action only).
-        if (attempt >= 8) {
+        if (attempt >= 5) {
           scheduleHydrate();
           return;
         }
-        // Stop only after a few successful paints so outline can fill the missing turn.
-        if (ok && n >= 1 && attempt >= 4 && n >= best) {
+        // First successful paint is enough to show the rail; one upgrade pass fills outline.
+        if (ok && n >= 1) {
+          if (!upgraded && n <= best) {
+            upgraded = true;
+            setTimeout(() => tryOnce(attempt + 1), 500);
+            return;
+          }
           scheduleHydrate();
           return;
         }
-        setTimeout(() => tryOnce(attempt + 1), 700 + attempt * 350);
+        setTimeout(() => tryOnce(attempt + 1), 280 + attempt * 180);
       });
     };
     tryOnce(0);
@@ -7580,7 +10234,7 @@
           active = true;
           lastPath = routeKey();
           markCurrentAgentVisited();
-          // Defer so Kimi/ChatGPT React trees finish hydrating, then mount the multi-dot rail.
+          // Short defer so React trees finish hydrating, then mount the multi-dot rail.
           setTimeout(() => {
             try {
               paintFab();
@@ -7589,7 +10243,7 @@
             }
             bootRail();
             startMemoryWatch();
-          }, 800);
+          }, 120);
           reply({ ok: true });
         });
       } catch {

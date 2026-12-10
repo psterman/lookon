@@ -2,8 +2,8 @@
 
 与 Chrome 同源包（`node scripts/package-lookon-store.mjs --edge`）。Partner Center **只认**包内 `_locales` + `default_locale` + manifest 的 `__MSG_*__`；硬编码中文不会被识别成中文软件。
 
-- 版本：`0.11.45`（与 `manifest.json` / Chrome 文案一致）
-- 打包：`node scripts/package-lookon-store.mjs --edge` → `artifacts/lookon-edge-store/lookon-edge-0.11.45.zip`
+- 版本：`0.11.50`（与 `manifest.json` / Chrome 文案一致）
+- 打包：`node scripts/package-lookon-store.mjs --edge` → `artifacts/lookon-edge-store/lookon-edge-0.11.50.zip`
 - 上传：https://partner.microsoft.com/dashboard/microsoftedge
 - 隐私政策：`https://www.onetone.app/lookon-privacy.html`
 - Chrome 文案对照：[`STORE_LISTING.md`](STORE_LISTING.md)
@@ -26,6 +26,33 @@
 ## 功能更新清单（简要 · 与 Chrome 同口径）
 
 ```
+0.11.50
+• 字幕 tip：左侧改为处理台，勾选/收藏材料不被播放跟读覆盖
+• 复制／提问／收藏／删除／模板改右键菜单；去掉「提问已选」
+• 查看／选择／工具菜单配图标；跟随／暂停外置；悬停目录自动暂停跟读
+• 「可见」改为附近快速多选；多选在字幕推送后按时间轴保留
+• 「时间戳」改为收藏片段弹窗：高亮对应句、入处理台并写入收藏夹（带 t= 跳转）
+
+0.11.49
+• 字幕 tip：左侧改为处理台，勾选/收藏材料不被播放跟读覆盖
+• 复制／提问／收藏／删除／模板改右键菜单；去掉「提问已选」
+• 查看／选择／工具菜单配图标；跟随／暂停外置；悬停目录自动暂停跟读
+• 「可见」改为附近快速多选；多选在字幕推送后按时间轴保留
+• 「时间戳」改为收藏片段弹窗：高亮对应句、入处理台并写入收藏夹（带 t= 跳转）
+
+0.11.48
+• 修复右键菜单 duplicate id（lookon_page_interpret / sel_*）：串行 rebuild，并等待 create 回调
+• 消除 Unchecked runtime.lastError: Cannot create item with duplicate id
+
+0.11.47
+• 修复 sidepanel.html 中文被写成 U+FFFD（自 0.11.41）：Edge 侧栏乱码与「脚本未加载」
+• ES module 去掉 ?v= 缓存戳，避免 Edge 模块图解析失败
+• 回归：test-sidepanel-html-encoding / test-sidepanel-toggle
+
+0.11.46
+• 修复工具栏图标无法再次打开侧栏：关闭后僵尸 port 误判已打开，toggle 只走 close
+• Alt+K 改为在用户手势回合内打开，避免 await 丢手势
+
 0.11.45
 • 字幕 tip：改为查看 / 选择 / 工具分类菜单（类 Mac 顶栏），外围只留提问已选
 • 视频页右侧目录绿点 / 长条与侧栏 AI 目录一致，跟随设置 railMark
@@ -181,7 +208,7 @@ Built-in on-device Gemini is not listed in the channel picker in this release.
 
 ## 素材
 
-1. 截图 ≥1 张（建议 1280×800），**中文 UI**，与 **0.11.45** 界面一致
+1. 截图 ≥1 张（建议 1280×800），**中文 UI**，与 **0.11.50** 界面一致
 2. Extension logo：`icons/icon128.png`（绿底眼形）
 3. 详情页显著说明：正文会发送给用户选择的第三方 AI；启用公共备用后还可能发往 Pollinations
 
@@ -192,7 +219,7 @@ Built-in on-device Gemini is not listed in the channel picker in this release.
 ## 与 Chrome 文案的冲突说明
 
 - 产品名、简介、单一用途、权限理由应与 Chrome 保持同口径；仅把「Chrome」改为「Edge / Microsoft Edge」。
-- 两边版本号必须同为 `0.11.45`；勿一边仍写 `0.11.40` / `0.11.37` / `0.11.27`。
+- 两边版本号必须同为 `0.11.50`；勿一边仍写 `0.11.40` / `0.11.37` / `0.11.27`。
 - Edge 包同样经打包脚本剥离 localhost 与点文件；zip 应含 `LICENSE` / `NOTICE`。
 
 ## 提交检查清单

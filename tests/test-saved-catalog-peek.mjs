@@ -54,8 +54,9 @@ assert.match(page, /runtimeFab\('configure'\)/);
 assert.ok(page.includes('tip-detail'), 'catalog opens an AI reply detail pane');
 assert.ok(page.includes('tip-side'), 'question directory sits in tip-side next to detail');
 assert.ok(
-  /tip\.replaceChildren\(\s*detail\s*,\s*side\s*\)/.test(page),
-  'left = AI reply, right = question directory',
+  /body\.append\(\s*detail\s*,\s*side\s*\)/.test(page) &&
+    /tip\.replaceChildren\(\s*scrub\s*,\s*body\s*\)/.test(page),
+  'left = AI reply, right = question directory (under tip-scrub)',
 );
 assert.ok(page.includes('fetchDeepseekOutline'), 'DeepSeek uses history_messages outline');
 assert.ok(page.includes('history_messages?chat_session_id'), 'DeepSeek outline hits chat history API');
@@ -95,7 +96,110 @@ assert.ok(/Linear sweep from estimate/.test(page), 'jump does linear sweep after
 assert.ok(page.includes('function doubaoRevealRound'), 'Doubao has dedicated virtual-list reveal');
 assert.ok(page.includes('function doubaoFindMountedTurn'), 'Doubao scans user bubbles for jump');
 assert.ok(
-  /agentId === 'doubao'[\s\S]{0,280}doubaoRevealRound/.test(page),
+  page.includes('function doubaoGrowHistoryUntil'),
+  'Doubao grows v_list history by pinning to top',
+);
+assert.ok(
+  page.includes('function doubaoWaitMountedAnswer'),
+  'Doubao waits for assistant markdown after user bubble mounts',
+);
+assert.ok(
+  page.includes('function doubaoStrictHit') && page.includes('function doubaoHitMatchesQuestion'),
+  'Doubao jump requires strict question match (no false settle on nearby turns)',
+);
+assert.ok(
+  page.includes('jumpFocusLock'),
+  'catalog focus locks to jump target so hover/scroll cannot steal 21→25',
+);
+assert.ok(
+  page.includes('jumpInFlightIndex') && /jumpInFlightIndex === (index|railIndex)/.test(page),
+  'same-row re-click does not cancel an in-flight jump',
+);
+assert.ok(
+  page.includes('function tipIndexAfterRowGrow'),
+  'outline grow remaps catalog tip (avoid stranding on first ~20 live turns)',
+);
+assert.ok(
+  /起始目录加载后[\s\S]{0,80}最末尾|grew\) return last|Directory just filled[\s\S]{0,80}newest end|startAtNewestEnd/.test(
+    page,
+  ),
+  'after directory loads, right rail starts at newest end',
+);
+assert.ok(
+  page.includes('function bindPageFollowScroll') &&
+    page.includes('function syncRailFollowPage') &&
+    page.includes('function railIndexFromPageViewport'),
+  'right rail follows page browse progress after directory load',
+);
+assert.ok(
+  /bindPageFollowScroll\(\{\s*syncNow:\s*!startAtNewestEnd\s*\}\)/.test(page),
+  'directory fill keeps newest end (no immediate viewport yank)',
+);
+assert.ok(
+  page.includes('function playJumpLandedSound') && /AudioContext|webkitAudioContext/.test(page),
+  'jump plays a landed sound cue',
+);
+assert.ok(
+  /playJumpLandedSound\(\)/.test(page),
+  'successful jump calls playJumpLandedSound',
+);
+assert.ok(
+  page.includes('function beginJumpProgress') &&
+    page.includes('function updateJumpProgress') &&
+    page.includes('function endJumpProgress') &&
+    page.includes('tip-scrub-fill') &&
+    page.includes('setJumpProgress'),
+  'multi-turn jump drives scrub fill + loading progress UI',
+);
+assert.ok(
+  /onProgress/.test(page) && /emitProgress|updateJumpProgress/.test(page),
+  'Doubao grow reports progress into the horizontal timeline',
+);
+assert.ok(
+  /toast\([^\)]*landed:\s*true/.test(page) && /playJumpLandedSound\(\)/.test(page),
+  'landing plays sound and shows arrival reminder toast',
+);
+assert.ok(
+  /不用动鼠标|jumpHandsOff|过目.*自动完成跳转/.test(page),
+  'jump shows hands-off hint so users do not move the mouse',
+);
+assert.ok(
+  page.includes('function isDoubaoErrorShellText') &&
+    page.includes('function finishJumpAnswerHydrate') &&
+    /出了点问题/.test(page),
+  'jump rejects Doubao shell errors and keeps hydrating the left pane',
+);
+assert.ok(
+  /tone\(392[\s\S]{0,200}523\.25[\s\S]{0,200}784/.test(page),
+  'landing uses a distinct multi-note arrival sound',
+);
+assert.ok(
+  /fromBefore|opts\.fromIndex/.test(page) &&
+    /fromIndex:\s*fromBefore/.test(page),
+  'jump progress fromIndex is captured before focusing the target row',
+);
+assert.ok(
+  !/Math\.min\(0\.92/.test(page) && /Math\.min\(0\.99/.test(page),
+  'jump progress is not hard-capped at 92%',
+);
+assert.ok(
+  page.includes('function doubaoSiblingIsAssistant'),
+  'Doubao assistant sibling match covers markdown-only items',
+);
+assert.ok(
+  page.includes('function doubaoMountedWindowMeta'),
+  'Doubao grow tracks mounted earliest turn, not only scrollHeight',
+);
+assert.ok(
+  /targetOrder|minOrder|fingerprint/.test(page) && /stallLimit/.test(page),
+  'Doubao grow continues while mounted window is newer than target',
+);
+assert.ok(
+  /正在加载更早对话/.test(page),
+  'Doubao grow toast mentions loading earlier turns',
+);
+assert.ok(
+  /agentId === 'doubao'[\s\S]{0,900}doubaoRevealRound/.test(page),
   'jumpToCandidate calls doubaoRevealRound',
 );
 assert.ok(
@@ -165,7 +269,10 @@ assert.ok(
   'openTimeline documents hover-only catalog preview',
 );
 assert.ok(page.includes('pointerInRailOrTip(e.relatedTarget)'), 'leave uses combined rail+tip zone');
-assert.ok(page.includes('focusCatalogPeek(index)'), 'click switch refocuses open catalog');
+assert.ok(
+  /focusCatalogPeek\(\s*index\b/.test(page),
+  'click switch refocuses open catalog',
+);
 assert.ok(
   /silent && railRows\.length > 0/.test(page),
   'silent empty paintRail keeps last good rail',
@@ -180,11 +287,15 @@ assert.ok(page.includes('scheduleTipHide'), 'tip hide is deferred + re-checked')
 assert.ok(page.includes('catalogPinned'), 'open catalog stays pinned while reading');
 assert.ok(page.includes('composedPath'), 'outside dismiss uses composedPath (shadow retarget)');
 assert.ok(
+  /tipSelectGuardUntil|armTipSelectGuard/.test(page),
+  'native select option clicks must not force-close catalog',
+);
+assert.ok(
   /hideTip\(0,\s*\{\s*force:\s*true\s*\}\)/.test(page),
   'intentional closes force-hide tip',
 );
 assert.ok(
-  /paintFocus\(tipIdx,\s*\{\s*soft:\s*true\s*\}\)/.test(page),
+  /paintFocus\(tipIdx,\s*\{[\s\S]*?soft:\s*true/.test(page),
   'sameStructure boot refresh must not remount tip-acts',
 );
 assert.ok(

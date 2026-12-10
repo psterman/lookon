@@ -47,6 +47,7 @@ if (api.looksLikeMarvisJsonl('{"type":"message","role":"user"}', 'sess.jsonl')) 
 }
 
 if (!api.looksLikeMarvisDbName('data.db')) throw new Error('db name data.db');
+if (!api.looksLikeMarvisDbName('data')) throw new Error('db name bare data');
 if (!api.looksLikeMarvisDbName('User/database/data.db')) throw new Error('db path');
 if (!api.looksLikeMarvisDbName('backup.sqlite')) throw new Error('sqlite name');
 if (api.looksLikeMarvisDbName('marvis_qa.jsonl')) throw new Error('reject jsonl as db');

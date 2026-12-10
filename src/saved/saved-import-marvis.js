@@ -114,7 +114,13 @@
       .toLowerCase();
     // Exclude WAL/SHM sidecars — those are companions, not the main DB.
     if (/\.(db|sqlite3?)-(wal|shm)$/i.test(name)) return false;
-    return name === 'data.db' || /\.db$/i.test(name) || /\.sqlite3?$/i.test(name);
+    // Windows may hide .db → picker shows bare "data". Prefer that over business/memory.
+    return (
+      name === 'data.db' ||
+      name === 'data' ||
+      /\.db$/i.test(name) ||
+      /\.sqlite3?$/i.test(name)
+    );
   }
 
   function looksLikeMarvisWalName(fileName = '') {
@@ -154,10 +160,23 @@
       }
     }
     mains.sort((a, b) => {
-      const an = String(a.name || a.handle?.name || '').toLowerCase();
-      const bn = String(b.name || b.handle?.name || '').toLowerCase();
-      const ap = an === 'data.db' || an.endsWith('/data.db') ? 2 : 1;
-      const bp = bn === 'data.db' || bn.endsWith('/data.db') ? 2 : 1;
+      const an = String(a.name || a.handle?.name || '')
+        .replace(/\\/g, '/')
+        .replace(/^.*\//, '')
+        .toLowerCase();
+      const bn = String(b.name || b.handle?.name || '')
+        .replace(/\\/g, '/')
+        .replace(/^.*\//, '')
+        .toLowerCase();
+      const rank = (n) => {
+        if (n === 'data.db' || n === 'data') return 3;
+        if (n === 'business.db' || n === 'business' || n === 'memory.db' || n === 'memory') {
+          return 0;
+        }
+        return 1;
+      };
+      const ap = rank(an);
+      const bp = rank(bn);
       if (ap !== bp) return bp - ap;
       return Number(b.size || 0) - Number(a.size || 0);
     });

@@ -753,9 +753,15 @@ export function formatAgentSummaryText(summary, tr, opts = {}) {
     partial: () => tr('agentSummaryPartial') || '已保存部分会话，部分历史未更新',
     local_connected: () => tr('agentSummaryLocalConnected') || '已导入本机会话',
     local_codex: () => tr('agentSummaryLocalCodex') || '已连接 Codex',
-    catalog_connect: () => tr('agentSummaryCatalogAddLocal') || tr('agentSummaryCatalogConnect') || '导入本机里的会话',
-    catalog_add_local: () => tr('agentSummaryCatalogAddLocal') || '导入本机里的会话',
-    catalog_add_web: () => tr('agentSummaryCatalogAddWeb') || '打开网页后自动保存',
+    catalog_connect: () =>
+      tr('agentCatalogBadgeLocal') ||
+      tr('agentSummaryCatalogAddLocal') ||
+      tr('agentSummaryCatalogConnect') ||
+      '本地同步',
+    catalog_add_local: () =>
+      tr('agentCatalogBadgeLocal') || tr('agentSummaryCatalogAddLocal') || '本地同步',
+    catalog_add_web: () =>
+      tr('agentCatalogBadgeWeb') || tr('agentSummaryCatalogAddWeb') || '网络自动同步',
     local_updating: () => tr('agentSummaryLocalUpdating') || '正在导入本机会话',
   };
   for (const code of summary?.lines || []) {

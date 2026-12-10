@@ -46,14 +46,36 @@ node scripts/run-tests.mjs saved i18n   # 按文件名子串筛选
 
 改动相关模块时，请至少跑通触及的那几个测试文件。
 
-## 商店包（维护者）
+## 商店包 / 升版本（维护者）
+
+日常只打 zip（不改版本号）：
 
 ```bash
-node scripts/package-lookon-store.mjs          # Chrome zip → artifacts/
-node scripts/package-lookon-store.mjs --edge   # Edge zip
+node scripts/package-lookon-store.mjs          # Chrome → artifacts/lookon-chrome-store/lookon-<ver>.zip
+node scripts/package-lookon-store.mjs --edge   # Edge  → artifacts/lookon-edge-store/lookon-edge-<ver>.zip
 ```
 
 脚本会剥离 `localhost` 主机权限，并排除测试、`docs`、`fixtures`、`node_modules` 等。日常贡献**不必**打商店包。
+
+**一键升版 + 同步文档 + 打双端 zip**（推荐发版）：
+
+```bash
+# 预览（不写盘）
+node scripts/release.mjs patch --dry-run --notes "• 要点 A`n• 要点 B"
+
+# 正式：patch  bump（也可写 minor / major / 0.12.0）
+# --no-gh：只出包与笔记，不立刻 gh release create
+node scripts/release.mjs patch --no-gh --notes "• 要点 A`n• 要点 B"
+```
+
+脚本会依次：改 `manifest.json` 版本 → 写 `CHANGELOG.md` / `docs/lookon-announce.json` / 商店文案 / 各 README 版本字面量 → 打 Chrome+Edge zip → 写出 `artifacts/lookon-release-notes-<ver>.md`。不加 `--no-gh` 时会尝试 `gh release create`。
+
+发版后手工收尾：
+
+1. `git add` 版本相关文件并 commit / push（产物 zip 仍在 `artifacts/`，默认不入库）
+2. 上传 Chrome / Edge zip 到各自商店后台
+3. 把 `docs/lookon-announce.json` 发到 `https://www.onetone.app/lookon-announce.json`
+4. 需要时再跑：`gh release create v<ver> <chrome.zip> <edge.zip> --title "Lookon v<ver>" --notes-file artifacts/lookon-release-notes-<ver>.md`
 
 ## 提交建议
 

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * TED / Khan / open-course sidepanel: auto digest when transcript is available.
  */
 
@@ -198,10 +198,7 @@ async function setSubCatalogPref(on) {
       ? apiRef.t('openvidCatalogOn') || '已开启页内字幕目录：悬停展开列表'
       : apiRef.t('openvidCatalogOff') || '已关闭页内字幕目录',
   );
-  if (subCatalogOn) {
-    const details = el('openvidSubsDetails');
-    if (details) details.open = true;
-  }
+  apiRef?.syncLogDayBarVisibility?.();
 }
 
 function runDigest({ auto = false } = {}) {
@@ -366,9 +363,99 @@ async function loadTranscript({ force = false, quiet = false } = {}) {
 }
 
 function paintNotesVisibility() {
+  // Notes live in the right-click popover — never inline in the drawer.
   const notes = el('openvidNotes');
-  if (!notes) return;
-  notes.hidden = !openvidVideoKey();
+  if (notes) notes.hidden = false;
+}
+
+function hideOpenvidNotesPop() {
+  const pop = el('openvidNotesPop');
+  if (pop) pop.hidden = true;
+  const ctx = el('openvidNotesCtx');
+  if (ctx) ctx.hidden = true;
+}
+
+function ensureOpenvidNotesCtx() {
+  let ctx = el('openvidNotesCtx');
+  if (ctx) return ctx;
+  ctx = document.createElement('div');
+  ctx.id = 'openvidNotesCtx';
+  ctx.className = 'bili-notes-ctx';
+  ctx.hidden = true;
+  ctx.innerHTML = `
+    <button type="button" data-act="add-stamp">${apiRef?.t('vidNoteAdd') || '记忆播放点'}</button>
+    <button type="button" data-act="manage-notes">${apiRef?.t('vidNotesManage') || '管理记忆播放点'}</button>
+  `;
+  document.body.appendChild(ctx);
+  ctx.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const act = btn.getAttribute('data-act');
+    ctx.hidden = true;
+    if (act === 'add-stamp') await addOpenvidStampFromContext();
+    else if (act === 'manage-notes') openOpenvidNotesPop();
+  });
+  return ctx;
+}
+
+async function currentSeconds() {
+  const tabId = state?.tabId;
+  if (tabId == null) return 0;
+  try {
+    const res = await chrome.tabs.sendMessage(tabId, { type: 'openvid_rail_time' });
+    const t = Number(res?.t);
+    return Number.isFinite(t) && t >= 0 ? t : 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function addOpenvidStampFromContext() {
+  const key = openvidVideoKey();
+  if (!key) {
+    apiRef?.toast?.(apiRef?.t('vidNoVideo') || '无法识别视频');
+    return;
+  }
+  const t = await currentSeconds();
+  const segs = state?.segments || [];
+  let text = '';
+  for (const s of segs) {
+    if (Number(s.from) <= t) text = String(s.content || '').trim();
+    else break;
+  }
+  if (!text) text = apiRef?.t('vidStampDefault') || '进度标记';
+  await addNoteForVideo(key, { t, text: text.slice(0, 500) });
+  apiRef?.toast?.(
+    (apiRef?.t('vidStampAdded') || '已加记忆播放点 {t}').replace('{t}', secondsToTimestamp(t)),
+  );
+  refreshNotesUi().catch(() => {});
+}
+
+function openOpenvidNotesPop(anchor) {
+  const pop = el('openvidNotesPop');
+  if (!pop) return;
+  refreshNotesUi().catch(() => {});
+  pop.hidden = false;
+  const rect =
+    anchor && typeof anchor.getBoundingClientRect === 'function'
+      ? anchor.getBoundingClientRect()
+      : null;
+  const pad = 10;
+  let left = rect ? rect.left : Math.max(pad, window.innerWidth / 2 - 180);
+  let top = rect ? rect.bottom + 8 : Math.max(pad, window.innerHeight * 0.2);
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.top = `${Math.round(top)}px`;
+  requestAnimationFrame(() => {
+    const box = pop.getBoundingClientRect();
+    if (box.right > window.innerWidth - pad) {
+      pop.style.left = `${Math.round(window.innerWidth - box.width - pad)}px`;
+    }
+    if (box.bottom > window.innerHeight - pad) {
+      pop.style.top = `${Math.round(Math.max(pad, window.innerHeight - box.height - pad))}px`;
+    }
+  });
 }
 
 function applyImportedSegments(segs) {
@@ -472,17 +559,67 @@ export function initOpenvidPanel(api) {
     const input = /** @type {HTMLInputElement|null} */ (el('openvidNoteInput'));
     const text = String(input?.value || '').trim();
     if (!key) {
-      apiRef?.toast?.('无法识别视频');
+      apiRef?.toast?.(apiRef?.t('vidNoVideo') || '无法识别视频');
       return;
     }
     if (!text) {
-      apiRef?.toast?.('先写一句备注');
+      apiRef?.toast?.(apiRef?.t('vidNoteNeedText') || '先写一句备注');
       return;
     }
-    await addNoteForVideo(key, { t: 0, text });
+    const t = await currentSeconds();
+    await addNoteForVideo(key, { t, text });
     if (input) input.value = '';
-    apiRef?.toast?.(`已加备注`);
+    apiRef?.toast?.(
+      (apiRef?.t('vidStampAdded') || '已加记忆播放点 {t}').replace('{t}', secondsToTimestamp(t)),
+    );
     refreshNotesUi().catch(() => {});
+  });
+  el('openvidNoteInput')?.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      el('btnOpenvidNoteAdd')?.click();
+    }
+  });
+  el('btnOpenvidNotesSave')?.addEventListener('click', async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const key = openvidVideoKey();
+    if (!key) return;
+    const bag = await loadNotesBag();
+    const notes = bag[key] || [];
+    if (!notes.length) {
+      apiRef?.toast?.(apiRef?.t('vidNotesEmptyHint') || '暂无记忆播放点，先添加');
+      return;
+    }
+    const site = String(state?.video?.site || 'openvid');
+    const title = String(state?.video?.title || state?.url || site);
+    let added = 0;
+    try {
+      const { saveRecord } = await import('../saved/saved-store.js');
+      for (const n of notes) {
+        try {
+          await saveRecord({
+            platform: 'openvid',
+            kind: 'text',
+            url: String(state?.url || ''),
+            title,
+            question: `[${secondsToTimestamp(n.t)}] ${title}`.slice(0, 200),
+            answer: n.text,
+          });
+          added += 1;
+        } catch {
+          /* ignore one */
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    apiRef?.toast?.(
+      added
+        ? (apiRef?.t('vidStampsSavedN') || '已收藏 {n} 个记忆播放点').replace('{n}', String(added))
+        : apiRef?.t('vidStampSaveFail') || '记忆播放点收藏失败',
+    );
   });
 
   const subList = el('openvidSubList');
@@ -503,6 +640,33 @@ export function initOpenvidPanel(api) {
     const idx = Number(row.dataset.index);
     if (Number.isFinite(idx)) markActiveSegment(idx);
     seekTo(Number(row.dataset.from) || 0);
+  });
+  subList?.addEventListener('contextmenu', (e) => {
+    if (!subCatalogOn) return;
+    const row = e.target.closest('.bili-cat-row, [data-from]');
+    if (!row || !subList.contains(row)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const idx = Number(row.dataset.index);
+    if (Number.isFinite(idx)) markActiveSegment(idx);
+    const ctx = ensureOpenvidNotesCtx();
+    ctx.hidden = false;
+    ctx.style.left = `${Math.min(e.clientX, window.innerWidth - 180)}px`;
+    ctx.style.top = `${Math.min(e.clientY, window.innerHeight - 90)}px`;
+  });
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      const ctx = el('openvidNotesCtx');
+      const pop = el('openvidNotesPop');
+      const t = e.target;
+      if (ctx && !ctx.hidden && !(t instanceof Node && ctx.contains(t))) ctx.hidden = true;
+      if (pop && !pop.hidden && !(t instanceof Node && pop.contains(t))) pop.hidden = true;
+    },
+    true,
+  );
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') hideOpenvidNotesPop();
   });
 
   startFollowLoop();

@@ -161,31 +161,123 @@ export async function fetchBiliVideoInfo(bvid, page = 1) {
   };
 }
 
-async function fetchSubtitleTracks(bvid, cid, aid = '') {
-  const primaryUrl =
-    'https://api.bilibili.com/x/player/wbi/v2' +
-    `?aid=${encodeURIComponent(aid)}` +
-    `&cid=${encodeURIComponent(String(cid))}` +
-    `&bvid=${encodeURIComponent(bvid)}`;
+function viewPointsCount(data) {
+  return Array.isArray(data?.view_points) ? data.view_points.length : 0;
+}
+
+/**
+ * Player payload — prefer signed WBI so UP「分段章节」view_points is present.
+ * Unsigned /wbi/v2 sometimes returns code 0 with subtitles but empty chapters.
+ */
+async function fetchPlayerData(bvid, cid, aid = '') {
+  const params = { bvid, cid: String(cid) };
+  if (aid) params.aid = String(aid);
   const fallbackUrl =
     'https://api.bilibili.com/x/player/v2' +
     `?bvid=${encodeURIComponent(bvid)}` +
     `&cid=${encodeURIComponent(String(cid))}` +
     (aid ? `&aid=${encodeURIComponent(aid)}` : '');
+  const unsignedWbi =
+    'https://api.bilibili.com/x/player/wbi/v2' +
+    `?aid=${encodeURIComponent(aid)}` +
+    `&cid=${encodeURIComponent(String(cid))}` +
+    `&bvid=${encodeURIComponent(bvid)}`;
 
-  let playerData;
+  /** @type {object|null} */
+  let best = null;
   try {
-    playerData = (await fetchJson(primaryUrl)).data;
+    best = (await signedGet('/x/player/wbi/v2', params)).data || null;
   } catch {
+    /* try unsigned paths */
+  }
+  if (viewPointsCount(best) >= 2) return best;
+
+  for (const url of [fallbackUrl, unsignedWbi]) {
     try {
-      playerData = (await fetchJson(fallbackUrl)).data;
+      const data = (await fetchJson(url)).data || null;
+      if (!data) continue;
+      if (!best) best = data;
+      else {
+        best = {
+          ...best,
+          ...data,
+          view_points:
+            viewPointsCount(data) >= viewPointsCount(best)
+              ? data.view_points
+              : best.view_points,
+          subtitle: data.subtitle || best.subtitle,
+        };
+      }
+      if (viewPointsCount(best) >= 2) return best;
     } catch {
-      const params = { bvid, cid: String(cid) };
-      if (aid) params.aid = String(aid);
-      playerData = (await signedGet('/x/player/wbi/v2', params)).data;
+      /* next */
     }
   }
+  return best;
+}
+
+async function fetchSubtitleTracks(bvid, cid, aid = '') {
+  const playerData = await fetchPlayerData(bvid, cid, aid);
   return playerData?.subtitle?.subtitles || [];
+}
+
+/** Bilibili UP 主「分段章节」= player `view_points`. */
+function chaptersFromViewPoints(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const out = [];
+  const seen = new Set();
+  for (const v of list) {
+    if (!v || typeof v !== 'object') continue;
+    const title = String(v.content || v.title || v.name || '')
+      .trim()
+      .replace(/\s+/g, ' ')
+      .slice(0, 120);
+    const time = Number(v.from ?? v.time ?? v.start);
+    if (!title || !Number.isFinite(time) || time < 0) continue;
+    const key = Math.round(time * 2) / 2;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ title, time });
+  }
+  out.sort((a, b) => a.time - b.time);
+  return out;
+}
+
+/** Fallback: `0:00 标题` style chapters from the video description. */
+function chaptersFromDesc(desc) {
+  const text = String(desc || '');
+  if (!text) return [];
+  const re = /(?:^|\n)\s*((?:\d{1,2}:)?\d{1,2}:\d{2})\s+([^\n]+)/g;
+  const bag = [];
+  const seen = new Set();
+  let m;
+  while ((m = re.exec(text))) {
+    const parts = String(m[1] || '').split(':').map(Number);
+    let time = 0;
+    if (parts.length === 3) time = parts[0] * 3600 + parts[1] * 60 + parts[2];
+    else if (parts.length === 2) time = parts[0] * 60 + parts[1];
+    else continue;
+    const title = String(m[2] || '')
+      .trim()
+      .replace(/\s+/g, ' ')
+      .slice(0, 120);
+    if (!title || time < 0) continue;
+    const key = Math.round(time * 2) / 2;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    bag.push({ title, time });
+  }
+  bag.sort((a, b) => a.time - b.time);
+  return bag;
+}
+
+function resolveBiliNativeChapters(playerData, video) {
+  const fromPoints = chaptersFromViewPoints(playerData?.view_points);
+  if (fromPoints.length >= 2) return fromPoints;
+  const desc = String(video?.desc || '');
+  const fromDesc = chaptersFromDesc(desc);
+  if (fromDesc.length >= 2) return fromDesc;
+  return fromPoints.length ? fromPoints : fromDesc;
 }
 
 function transcriptKey(bvid, cid, lan = '') {
@@ -202,7 +294,17 @@ export async function fetchBiliTranscript({ bvid, cid, aid, page = 1, force = fa
   }
   if (!cid) throw Object.assign(new Error('missing_cid'), { code: 'missing_cid' });
 
-  const tracks = await fetchSubtitleTracks(bvid, cid, aid);
+  const playerData = await fetchPlayerData(bvid, cid, aid);
+  const tracks = playerData?.subtitle?.subtitles || [];
+  // Prefer live view_points; when cid/aid were pre-filled, video may be null — fetch desc then.
+  if (!video) {
+    try {
+      video = await fetchBiliVideoInfo(bvid, page);
+    } catch {
+      /* keep null */
+    }
+  }
+  const chapters = resolveBiliNativeChapters(playerData, video);
   if (!tracks.length) {
     return {
       ok: true,
@@ -213,6 +315,7 @@ export async function fetchBiliTranscript({ bvid, cid, aid, page = 1, force = fa
       tracks: [],
       track: null,
       segments: [],
+      chapters,
       empty: true,
       code: 'no_subtitle',
     };
@@ -235,7 +338,16 @@ export async function fetchBiliTranscript({ bvid, cid, aid, page = 1, force = fa
       const hasBi = cached.segments.some((s) => String(s?.contentZh || '').trim());
       const dual = !!(zhTrack && track && zhTrack !== track && !isZhBiliLan(track.lan));
       if (hasBi || !dual) {
-        return { ok: true, ...cached, video: video || cached.video || null, cached: true };
+        return {
+          ok: true,
+          ...cached,
+          chapters:
+            Array.isArray(cached.chapters) && cached.chapters.length >= 2
+              ? cached.chapters
+              : chapters,
+          video: video || cached.video || null,
+          cached: true,
+        };
       }
     }
   }
@@ -250,6 +362,7 @@ export async function fetchBiliTranscript({ bvid, cid, aid, page = 1, force = fa
       tracks,
       track: track || null,
       segments: [],
+      chapters,
       empty: true,
       code: 'no_subtitle',
     };
@@ -283,6 +396,7 @@ export async function fetchBiliTranscript({ bvid, cid, aid, page = 1, force = fa
     tracks,
     track,
     segments,
+    chapters,
     lan,
     fetchedAt: Date.now(),
     video: video || null,

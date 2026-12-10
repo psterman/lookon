@@ -2625,64 +2625,93 @@ const SELECTION_BAR_SCRIPT_ID = 'lookon-selection-bar';
 const PAGE_FAB_SCRIPT_ID = 'lookon-page-fab';
 let selectionBarPanelAlive = false;
 
+/** Serialize menu rebuilds — overlapping removeAll/create races → duplicate id errors. */
+let contextMenusRebuild = Promise.resolve();
+
+function contextMenusRemoveAll() {
+  return new Promise((resolve) => {
+    try {
+      chrome.contextMenus.removeAll(() => {
+        void chrome.runtime.lastError;
+        resolve();
+      });
+    } catch {
+      resolve();
+    }
+  });
+}
+
+function contextMenusCreate(item) {
+  return new Promise((resolve) => {
+    try {
+      chrome.contextMenus.create(item, () => {
+        // Swallow duplicate-id if a prior run partially applied; next rebuild is clean.
+        void chrome.runtime.lastError;
+        resolve();
+      });
+    } catch {
+      resolve();
+    }
+  });
+}
+
 async function ensureContextMenus() {
+  if (!chrome.contextMenus) return;
+  const run = contextMenusRebuild.then(() => rebuildContextMenus());
+  // Keep the chain alive even when a rebuild fails.
+  contextMenusRebuild = run.catch(() => {});
+  await run;
+}
+
+async function rebuildContextMenus() {
   if (!chrome.contextMenus) return;
   const portalOn = await hasPortalIntegration();
   const lang = await resolveUiLang();
   const brand = lang === 'zh' || lang === 'zh-TW' ? '过目' : 'Lookon';
   const sep = lang === 'en' || lang === 'es' || lang === 'ru' ? ': ' : '：';
-  await new Promise((resolve) => {
-    chrome.contextMenus.removeAll(() => {
-      try {
-        chrome.contextMenus.create({
-          id: CTX_PAGE_INTERPRET,
-          title: brand + sep + tIn(lang, 'qPage'),
-          contexts: ['page', 'selection'],
-          documentUrlPatterns: ['http://*/*', 'https://*/*'],
-        });
-        chrome.contextMenus.create({
-          id: CTX_SEL_TRANSLATE,
-          title: brand + sep + tIn(lang, 'qZh'),
-          contexts: ['selection'],
-          documentUrlPatterns: ['http://*/*', 'https://*/*'],
-        });
-        chrome.contextMenus.create({
-          id: CTX_SEL_EXPLAIN,
-          title: brand + sep + tIn(lang, 'qEli5'),
-          contexts: ['selection'],
-          documentUrlPatterns: ['http://*/*', 'https://*/*'],
-        });
-        chrome.contextMenus.create({
-          id: CTX_SEL_ASK,
-          title: brand + sep + tIn(lang, 'selAsk'),
-          contexts: ['selection'],
-          documentUrlPatterns: ['http://*/*', 'https://*/*'],
-        });
-        if (portalOn) {
-          chrome.contextMenus.create({
-            id: CTX_CLIP_PAGE_SUMMARY,
-            title: '加入过目（本页摘要）',
-            contexts: ['page', 'selection', 'frame'],
-            documentUrlPatterns: ['http://*/*', 'https://*/*'],
-          });
-          chrome.contextMenus.create({
-            id: CTX_CLIP_PAGE_LINK,
-            title: '加入过目（仅链接）',
-            contexts: ['page', 'frame'],
-            documentUrlPatterns: ['http://*/*', 'https://*/*'],
-          });
-          chrome.contextMenus.create({
-            id: CTX_CLIP_LINK_ONLY,
-            title: '将链接加入过目',
-            contexts: ['link'],
-            targetUrlPatterns: ['http://*/*', 'https://*/*'],
-          });
-        }
-      } catch {
-        /* ignore */
-      }
-      resolve();
-    });
+  await contextMenusRemoveAll();
+  await contextMenusCreate({
+    id: CTX_PAGE_INTERPRET,
+    title: brand + sep + tIn(lang, 'qPage'),
+    contexts: ['page', 'selection'],
+    documentUrlPatterns: ['http://*/*', 'https://*/*'],
+  });
+  await contextMenusCreate({
+    id: CTX_SEL_TRANSLATE,
+    title: brand + sep + tIn(lang, 'qZh'),
+    contexts: ['selection'],
+    documentUrlPatterns: ['http://*/*', 'https://*/*'],
+  });
+  await contextMenusCreate({
+    id: CTX_SEL_EXPLAIN,
+    title: brand + sep + tIn(lang, 'qEli5'),
+    contexts: ['selection'],
+    documentUrlPatterns: ['http://*/*', 'https://*/*'],
+  });
+  await contextMenusCreate({
+    id: CTX_SEL_ASK,
+    title: brand + sep + tIn(lang, 'selAsk'),
+    contexts: ['selection'],
+    documentUrlPatterns: ['http://*/*', 'https://*/*'],
+  });
+  if (!portalOn) return;
+  await contextMenusCreate({
+    id: CTX_CLIP_PAGE_SUMMARY,
+    title: '加入过目（本页摘要）',
+    contexts: ['page', 'selection', 'frame'],
+    documentUrlPatterns: ['http://*/*', 'https://*/*'],
+  });
+  await contextMenusCreate({
+    id: CTX_CLIP_PAGE_LINK,
+    title: '加入过目（仅链接）',
+    contexts: ['page', 'frame'],
+    documentUrlPatterns: ['http://*/*', 'https://*/*'],
+  });
+  await contextMenusCreate({
+    id: CTX_CLIP_LINK_ONLY,
+    title: '将链接加入过目',
+    contexts: ['link'],
+    targetUrlPatterns: ['http://*/*', 'https://*/*'],
   });
 }
 
@@ -2738,13 +2767,41 @@ try {
   /* ignore */
 }
 
+/** Drop disconnected ports so toggle does not stuck on the close path. */
+function pruneDeadSidePanelPorts() {
+  for (const port of [...sidePanelPorts]) {
+    try {
+      port.postMessage({ type: 'lookon_port_probe' });
+    } catch {
+      sidePanelPorts.delete(port);
+      sidePanelPortCount = Math.max(0, sidePanelPortCount - 1);
+    }
+  }
+  if (!sidePanelPorts.size) {
+    sidePanelPortCount = 0;
+    selectionBarPanelAlive = false;
+  } else {
+    sidePanelPortCount = sidePanelPorts.size;
+  }
+}
+
+function sidePanelOpenOptions(tab) {
+  if (!tab) return null;
+  const opts = {};
+  if (tab.windowId != null) opts.windowId = tab.windowId;
+  if (tab.id != null) opts.tabId = tab.id;
+  if (opts.windowId == null && opts.tabId == null) return null;
+  return opts;
+}
+
 /** Invoke sidePanel.open in the same turn as a user gesture (no await before this). */
 function openSidePanelForTab(tab) {
-  if (!(tab && tab.windowId != null)) return Promise.resolve({ ok: false, error: 'no_tab' });
+  const opts = sidePanelOpenOptions(tab);
+  if (!opts) return Promise.resolve({ ok: false, error: 'no_tab' });
   selectionBarPanelAlive = true;
   try {
     return chrome.sidePanel
-      .open({ windowId: tab.windowId, tabId: tab.id })
+      .open(opts)
       .then(() => ({ ok: true, opened: true }))
       .catch((e) => ({
         ok: false,
@@ -2783,21 +2840,24 @@ function markSidePanelClosedLocally() {
 
 /** Close side panel. Prefer sidePanel.close (Chrome 141+); always also poke ports. */
 function closeSidePanelForTab(tab) {
-  if (!(tab && tab.windowId != null)) return Promise.resolve({ ok: false, error: 'no_tab' });
+  const opts = sidePanelOpenOptions(tab);
+  if (!opts) return Promise.resolve({ ok: false, error: 'no_tab' });
   const viaPorts = askSidePanelPortsToClose();
   if (chrome.sidePanel && typeof chrome.sidePanel.close === 'function') {
     try {
+      const closeOpts =
+        opts.windowId != null ? { windowId: opts.windowId } : { tabId: opts.tabId };
       return chrome.sidePanel
-        .close({ windowId: tab.windowId })
+        .close(closeOpts)
         .then(() => {
           markSidePanelClosedLocally();
           return { ok: true, closed: true };
         })
         .catch(async (e) => {
           // Chrome 145+: windowId close can miss some panel modes — try tabId.
-          if (tab.id != null) {
+          if (opts.tabId != null && closeOpts.windowId != null) {
             try {
-              await chrome.sidePanel.close({ tabId: tab.id });
+              await chrome.sidePanel.close({ tabId: opts.tabId });
               markSidePanelClosedLocally();
               return { ok: true, closed: true };
             } catch {
@@ -2833,7 +2893,9 @@ function closeSidePanelForTab(tab) {
 
 /** Toggle: open if closed, close if open. Must run before any await (gesture). */
 function toggleSidePanelForTab(tab) {
-  if (sidePanelPorts.size > 0 || sidePanelPortCount > 0) return closeSidePanelForTab(tab);
+  pruneDeadSidePanelPorts();
+  // Trust live ports only — a stale count with an empty set used to block open forever.
+  if (sidePanelPorts.size > 0) return closeSidePanelForTab(tab);
   return openSidePanelForTab(tab);
 }
 
@@ -3650,37 +3712,60 @@ async function railTranslateBatch(payload) {
   return freeResult;
 }
 
-async function pushBiliRailToTab(tabId, segments) {
+function slimRailChapters(chapters) {
+  return (Array.isArray(chapters) ? chapters : [])
+    .map((c) => {
+      if (!c || typeof c !== 'object') return null;
+      const title = String(c.title || c.name || c.content || '')
+        .trim()
+        .replace(/\s+/g, ' ')
+        .slice(0, 120);
+      const time = Number(c.time ?? c.from ?? c.start);
+      if (!Number.isFinite(time) || time < 0) return null;
+      return { title: title || `§`, time };
+    })
+    .filter(Boolean)
+    .slice(0, 80);
+}
+
+async function pushBiliRailToTab(tabId, segments, chapters) {
   if (tabId == null) return;
   try {
     await chrome.tabs.sendMessage(tabId, {
       type: 'bili_rail_push',
-      payload: { segments: slimRailSegments(segments) },
+      payload: {
+        segments: slimRailSegments(segments),
+        chapters: slimRailChapters(chapters),
+      },
     });
   } catch {
     /* content script may not be injected yet */
   }
 }
 
-async function pushYtRailToTab(tabId, segments) {
+async function pushYtRailToTab(tabId, segments, chapters) {
   if (tabId == null) return;
   try {
     await chrome.tabs.sendMessage(tabId, {
       type: 'yt_rail_push',
-      payload: { segments: slimRailSegments(segments) },
+      payload: {
+        segments: slimRailSegments(segments),
+        chapters: slimRailChapters(chapters),
+      },
     });
   } catch {
     /* content script may not be injected yet */
   }
 }
 
-async function pushOpenvidRailToTab(tabId, segments, pageKey) {
+async function pushOpenvidRailToTab(tabId, segments, pageKey, chapters) {
   if (tabId == null) return;
   try {
     await chrome.tabs.sendMessage(tabId, {
       type: 'openvid_rail_push',
       payload: {
         segments: slimRailSegments(segments),
+        chapters: slimRailChapters(chapters),
         pageKey: pageKey ? String(pageKey) : '',
       },
     });
@@ -3707,6 +3792,7 @@ async function registerBiliRailContentScript() {
           'src/shared/lookon-export.js',
           'src/video/video-rail-i18n.js',
           'src/video/video-rail-translate.js',
+          'src/video/video-rail-tip-ux.js',
           'src/video/bili-rail.js',
         ],
         runAt: 'document_idle',
@@ -3728,6 +3814,7 @@ async function registerBiliRailContentScript() {
             'src/shared/lookon-export.js',
             'src/video/video-rail-i18n.js',
             'src/video/video-rail-translate.js',
+            'src/video/video-rail-tip-ux.js',
             'src/video/bili-rail.js',
           ],
         });
@@ -3758,6 +3845,7 @@ async function registerYtRailContentScript() {
           'src/shared/lookon-export.js',
           'src/video/video-rail-i18n.js',
           'src/video/video-rail-translate.js',
+          'src/video/video-rail-tip-ux.js',
           'src/video/yt-rail.js',
         ],
         runAt: 'document_idle',
@@ -3778,6 +3866,7 @@ async function registerYtRailContentScript() {
             'src/shared/lookon-export.js',
             'src/video/video-rail-i18n.js',
             'src/video/video-rail-translate.js',
+            'src/video/video-rail-tip-ux.js',
             'src/video/yt-rail.js',
           ],
         });
@@ -3820,6 +3909,7 @@ async function registerOpenvidRailContentScript() {
           'src/shared/lookon-export.js',
           'src/video/video-rail-i18n.js',
           'src/video/video-rail-translate.js',
+          'src/video/video-rail-tip-ux.js',
           'src/video/openvid-rail.js',
         ],
         runAt: 'document_idle',
@@ -3849,6 +3939,7 @@ async function registerOpenvidRailContentScript() {
             'src/shared/lookon-export.js',
             'src/video/video-rail-i18n.js',
             'src/video/video-rail-translate.js',
+            'src/video/video-rail-tip-ux.js',
             'src/video/openvid-rail.js',
           ],
         });
@@ -4173,6 +4264,14 @@ async function handlePageFabAction(payload, sender) {
       /* ignore */
     }
     return { ok: true, tplNew: true };
+  }
+  if (action === 'tpl_manage') {
+    try {
+      await chrome.storage.local.set({ lookon_fab_open_tpl_manage: Date.now() });
+    } catch {
+      /* ignore */
+    }
+    return { ok: true, tplManage: true };
   }
   if (action === 'import_tpl') {
     try {
@@ -5959,13 +6058,18 @@ if (chrome.contextMenus && chrome.contextMenus.onClicked) {
 
 if (chrome.commands && chrome.commands.onCommand) {
   chrome.commands.onCommand.addListener((command) => {
+    // open_side_panel: resolve tab via callback (not await) so sidePanel.open
+    // stays in the user-gesture turn whenever Chrome preserves it.
+    if (command === 'open_side_panel') {
+      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+        const tab = tabs && tabs[0];
+        toggleSidePanelForTab(tab);
+        if (tab && tab.id != null) injectSelectionBar(tab.id).catch(() => {});
+      });
+      return;
+    }
     (async () => {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (command === 'open_side_panel') {
-        await toggleSidePanelForTab(tab);
-        if (tab && tab.id != null) injectSelectionBar(tab.id).catch(() => {});
-        return;
-      }
       if (command === 'summarize_page') {
         await interpretFromContextMenu(tab);
         return;
@@ -6090,7 +6194,7 @@ try {
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
 try {
   chrome.action.onClicked.addListener((tab) => {
-    // 同回合内 toggle，保留用户手势
+    // 同回合内 toggle，保留用户手势。tab 在部分受限页可能缺 windowId——open 仍可走 tabId。
     toggleSidePanelForTab(tab);
     if (tab && tab.id != null) {
       injectSelectionBar(tab.id).catch(() => {});
@@ -7267,12 +7371,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           alreadyGranted: true,
         });
         if (out && out.ok && out.tabId != null) {
-          pushBiliRailToTab(out.tabId, out.segments).catch(() => {});
+          pushBiliRailToTab(out.tabId, out.segments, out.chapters).catch(() => {});
         }
         return {
           id,
           ok: !!(out && out.ok),
           segments: (out && out.segments) || [],
+          chapters: (out && out.chapters) || [],
           error: out && out.error,
           code: out && out.code,
         };
@@ -7280,7 +7385,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (type === 'bili_load') {
         const out = await loadActiveBiliTranscript(msg.payload || {});
         if (out && out.ok && out.tabId != null) {
-          pushBiliRailToTab(out.tabId, out.segments).catch(() => {});
+          pushBiliRailToTab(out.tabId, out.segments, out.chapters).catch(() => {});
         }
         return { id, ...out };
       }
@@ -7367,12 +7472,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           alreadyGranted: true,
         });
         if (out && out.ok && out.tabId != null) {
-          pushYtRailToTab(out.tabId, out.segments).catch(() => {});
+          pushYtRailToTab(out.tabId, out.segments, out.chapters).catch(() => {});
         }
         return {
           id,
           ok: !!(out && out.ok),
           segments: (out && out.segments) || [],
+          chapters: (out && out.chapters) || [],
           error: out && out.error,
           code: out && out.code,
         };
@@ -7380,7 +7486,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (type === 'yt_load') {
         const out = await loadActiveYtTranscript(msg.payload || {});
         if (out && out.ok && out.tabId != null) {
-          pushYtRailToTab(out.tabId, out.segments).catch(() => {});
+          pushYtRailToTab(out.tabId, out.segments, out.chapters).catch(() => {});
         }
         return { id, ...out };
       }
@@ -7473,12 +7579,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               : out.video && out.video.site && out.video.id
                 ? `${out.video.site}:${out.video.id}`
                 : '';
-          pushOpenvidRailToTab(out.tabId, out.segments, pk).catch(() => {});
+          pushOpenvidRailToTab(out.tabId, out.segments, pk, out.chapters).catch(() => {});
         }
         return {
           id,
           ok: !!(out && out.ok),
           segments: (out && out.segments) || [],
+          chapters: (out && out.chapters) || [],
           error: out && out.error,
           code: out && out.code,
         };
@@ -7492,7 +7599,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               : out.video && out.video.site && out.video.id
                 ? `${out.video.site}:${out.video.id}`
                 : '';
-          pushOpenvidRailToTab(out.tabId, out.segments, pk).catch(() => {});
+          pushOpenvidRailToTab(out.tabId, out.segments, pk, out.chapters).catch(() => {});
         }
         return { id, ...out };
       }

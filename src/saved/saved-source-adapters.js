@@ -117,7 +117,7 @@ export const SOURCE_ADAPTERS = {
     // Prefer state.vscdb under globalStorage (paged via wa-sqlite). JSONL under
     // ~/.cursor/projects remains a fallback when the DB folder is not linked.
     pathHint: '%APPDATA%\\Cursor\\User\\globalStorage',
-    pathHintDisplay: '~/%APPDATA%/Cursor/User/globalStorage（多选 state.vscdb + WAL）',
+    pathHintDisplay: 'globalStorage（进入后多选 state.vscdb + WAL）',
     detectBlurbKey: 'sourceDetectCursor',
     platform: 'cursor',
     handleKey: 'cursor-projects-v1',
@@ -168,10 +168,11 @@ export const SOURCE_ADAPTERS = {
     id: 'marvis',
     label: 'Marvis',
     defaultName: 'Marvis',
-    // Paste into the *file* picker address bar → largest user\database\
-    // → multi-select data.db + data.db-wal. Directory picker cannot open AppData.
+    // Paste into the *file* picker address bar → largest long user ID folder
+    // → database → multi-select data.db + data.db-wal (not business/memory).
+    // Directory picker cannot open AppData.
     pathHint: '%APPDATA%\\Tencent\\Marvis\\User',
-    pathHintDisplay: '对比体积 → 最大用户文件夹 → database（多选 data.db + WAL）',
+    pathHintDisplay: 'User → 最大超长文件夹 → database（多选 data.db + WAL）',
     detectBlurbKey: 'sourceDetectMarvis',
     platform: 'marvis',
     handleKey: 'marvis-export-v1',
@@ -190,7 +191,7 @@ export const SOURCE_ADAPTERS = {
     label: 'OpenCode',
     defaultName: 'OpenCode',
     pathHint: '%USERPROFILE%\\.local\\share\\opencode',
-    pathHintDisplay: '~/.local/share/opencode（多选 opencode.db + WAL）',
+    pathHintDisplay: '~/.local/share/opencode（进入后多选 opencode.db + WAL）',
     detectBlurbKey: 'sourceDetectOpencode',
     platform: 'opencode',
     handleKey: 'opencode-db-v1',
@@ -209,7 +210,7 @@ export const SOURCE_ADAPTERS = {
     label: 'Orca',
     defaultName: 'Orca',
     pathHint: '%APPDATA%\\orca',
-    pathHintDisplay: '%APPDATA%/orca（多选 journal.db + WAL）',
+    pathHintDisplay: '%APPDATA%/orca（进入后多选 agent-session-journal.db + WAL）',
     detectBlurbKey: 'sourceDetectOrca',
     platform: 'orca',
     handleKey: 'orca-journal-v1',

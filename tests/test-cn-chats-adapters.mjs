@@ -136,7 +136,20 @@ assert.match(
 );
 assert.match(page, /function doubaoRevealRound/);
 assert.match(page, /function doubaoFindMountedTurn/);
-assert.match(page, /never ping-pong|Short one-way scan/);
+assert.match(page, /function doubaoGrowHistoryUntil/);
+assert.match(page, /function doubaoMountedWindowMeta/);
+assert.match(page, /function doubaoWaitMountedAnswer/);
+assert.match(page, /function doubaoStrictHit/);
+assert.match(page, /function doubaoHitMatchesQuestion/);
+assert.match(page, /jumpFocusLock/);
+assert.match(page, /jumpInFlightIndex/);
+assert.match(page, /function playJumpLandedSound/);
+assert.match(page, /function doubaoSiblingIsAssistant/);
+assert.match(page, /never ping-pong|Short one-way scan|grow history at the top/);
+assert.match(page, /targetOrder|minOrder|fingerprint/);
+assert.match(page, /stallLimit/);
+assert.match(page, /minOrder > targetOrder|stillNeedOlder/);
+assert.match(src, /isAssistant:\s*doubaoIsAssistant/);
 assert.doesNotMatch(page, /passes < 48/);
 {
   const payload = bag.doubao.imPullPayload('38445881659781634', {
@@ -325,6 +338,10 @@ assert.doesNotMatch(page, /passes < 48/);
   }), '');
   assert.equal(typeof bag.doubao.sanitizeAnswer, 'function');
   assert.equal(bag.doubao.sanitizeAnswer(metaJson), '');
+  assert.equal(typeof bag.doubao.isTransientErrorText, 'function');
+  assert.equal(bag.doubao.isTransientErrorText('出了点问题，请稍后重试。'), true);
+  assert.equal(bag.doubao.sanitizeAnswer('出了点问题，请稍后重试。'), '');
+  assert.equal(bag.doubao.isTransientErrorText('摇一摇广告的专利争议需要分开看。'), false);
   const withMetaAndMd = bag.doubao.imMessageText({
     user_type: 2,
     content_block: [

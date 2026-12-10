@@ -524,20 +524,18 @@ function isStatsOpen() {
   return isPrefsPageOpen('page');
 }
 
-/** Scroll the manage page to the「添加 AI」catalog (primary add path). */
+/** Scroll to the inline「添加 AI」catalog on the manage page (no popup sheet). */
 function scrollToAddAgents() {
-  closeSourcePicker();
-  closeConnectGuide();
+  closeAgentAddSheet();
   const view = currentFamilySourcesView();
-  const empty = !view.catalog.length;
-  // When every chat agent is already in「我的」, scroll alone looks like a dead button.
-  if (empty) {
+  if (!view.catalog.length) {
     status(tr('agentAddEmpty') || '可添加的 AI 都在「我的 Agent」里了', { force: true });
   }
-  paintSourcesCenter();
-  const addSec =
-    document.getElementById('lblAgentAdd') || document.getElementById('savedSourcesList');
-  addSec?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  const target =
+    document.getElementById('lblAgentAdd') ||
+    document.getElementById('savedAgentAddInline') ||
+    document.getElementById('savedSourcesList');
+  target?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
 }
 
 /** Full source manager lives in Settings → 会话库管理. */
@@ -579,6 +577,8 @@ function closeManage() {
   closeConnectGuide();
   closeCustomSetup();
   closeSourceMenu();
+  closeAgentAddSheet();
+  closeAgentAddConfirm(false);
   const m = document.getElementById('savedManageStatus');
   if (m) m.textContent = '';
   const stats = document.getElementById('savedStatsStatus');
@@ -846,9 +846,6 @@ function paintLabels() {
   }
   setText('lblManageAiTitle', tr('agentManageTitle') || tr('manageSectionSources'));
   setText('lblManageSources', tr('agentMineSection') || tr('manageSectionSources'));
-  setText('btnSourcesSyncAll', tr('agentActionUpdate') || tr('sourcesSyncAll'));
-  // Toolbar「添加 AI」= scroll to catalog (same as card Add). Picker is manual/custom only.
-  setText('btnSourcesAdd', tr('agentAddSection') || tr('sourcesAdd'));
   setText('lblSourcesImportFiles', tr('sourcesImportFiles'));
   setText('lblSourcesImportFilesSub', tr('sourcesImportFilesSub'));
   // Picker is「手动导入 / 自定义」advanced path — not a second「添加 AI」screen.
@@ -2768,6 +2765,7 @@ async function handleAgentPrimaryAction(family, action) {
     if (LOCAL_CONNECT_RETIRED.has(fam) && !WEB_AGENT_REGISTRY[fam]) return;
     const type = sourceTypeForFamily(fam);
     const localOnly = LOCAL_ONLY_FAMILIES.has(fam) || (!WEB_AGENT_REGISTRY[fam] && !!type);
+    // The catalog is the add surface. Only local sources open a picker/guide.
     await pinAgent(fam).catch(() => {});
     pinnedAgents = await loadPinnedAgents().catch(() => pinnedAgents);
     if (localOnly && type) {
@@ -2784,6 +2782,7 @@ async function handleAgentPrimaryAction(family, action) {
     }
     await markAgentVisited(fam).catch(() => {});
     await refreshMemorySourcesUi().catch(() => {});
+    closeAgentAddSheet();
     paintSourcesCenter();
     return;
   }
@@ -3540,7 +3539,23 @@ function folderCount(id) {
   return records.filter((r) => r.folderId === id).length;
 }
 
+let locateBusy = false;
+
+function paintLocateBusyChrome() {
+  const ids = ['btnSavedSince', 'btnSavedHeroSync', 'btnSavedHeroManage'];
+  for (const id of ids) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    el.disabled = !!locateBusy;
+    el.setAttribute('aria-disabled', locateBusy ? 'true' : 'false');
+    el.classList.toggle('is-locate-busy', !!locateBusy);
+  }
+}
+
 async function jumpBack(record, btn) {
+  if (locateBusy) return;
+  locateBusy = true;
+  paintLocateBusyChrome();
   if (btn) {
     btn.disabled = true;
     btn.textContent = tr('jumping');
@@ -3552,6 +3567,8 @@ async function jumpBack(record, btn) {
   } catch (err) {
     status(tr(err.message in LookonSavedStrings.en ? err.message : 'failed'));
   } finally {
+    locateBusy = false;
+    paintLocateBusyChrome();
     if (btn) {
       btn.disabled = false;
       btn.textContent = tr('back');
@@ -6177,23 +6194,43 @@ function localProgressLine(src, { reauth = false } = {}) {
   return [time, resultLine].filter(Boolean).join(' · ');
 }
 
+function localSyncState(src) {
+  if (!src) return 'pending';
+  if (sourceNeedsHardReauth(src) || src.status === 'need_auth' || src.permission === 'denied') return 'error';
+  if (src.status === 'syncing' || (importBusy && src.displayName)) return 'syncing';
+  if (src.error || src.status === 'error' || src.lastResult?.error) return 'error';
+  if (src.lastSyncAt || src.lastResult) return 'done';
+  return 'pending';
+}
+
+function localSyncStateLabel(state) {
+  if (state === 'done') return tr('agentSyncUpToDate') || '已同步';
+  if (state === 'syncing') return tr('codexStatusSyncing') || '同步中…';
+  if (state === 'error') return tr('agentSyncFailed') || '同步错误';
+  return '未同步';
+}
+
+function renderLocalSyncState(src) {
+  const state = localSyncState(src);
+  const label = localSyncStateLabel(state);
+  return `<span class="saved-sync-status is-${state}" data-sync-state="${state}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"><i aria-hidden="true"></i><span>${escapeHtml(label)}</span></span>`;
+}
+
+function renderOpenWebIconButton(family) {
+  const label = tr('agentActionOpenSite') || '打开网页';
+  return `<button type="button" class="saved-agent-icon-action" data-agent-open-web="${escapeHtml(family)}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M18 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+}
+
 /** Web actions only — no second「网页自动同步」title (header already explains). */
 function renderWebActions(row) {
-  const hint = fillTpl(tr('agentWebHowHint') || '浏览 {name} 时自动同步；打开网页即可开始', {
-    name: row.name,
-  });
-  const acts = [
-    `<button type="button" class="saved-sources-btn is-agent is-primary" data-agent-open-web="${escapeHtml(row.family)}">${escapeHtml(tr('agentActionOpenSite') || '打开网页')}</button>`,
-  ];
+  const acts = [];
   if (row.family === 'gemini') {
     acts.push(
       `<button type="button" class="saved-sources-btn is-agent" data-agent-gemini-import="1">${escapeHtml(tr('geminiImportHistory') || '导入历史')}</button>`,
     );
   }
-  return `<div class="saved-agent-fact" data-channel="web">
-    <p class="saved-agent-fact-hint">${escapeHtml(hint)}</p>
-    <div class="saved-agent-fact-acts">${acts.join('')}</div>
-  </div>`;
+  if (!acts.length) return '';
+  return `<div class="saved-agent-fact" data-channel="web"><div class="saved-agent-fact-acts">${acts.join('')}</div></div>`;
 }
 
 /** Local connected: progress/time + one Sync + ⋯ (no duplicate pause/view buttons). */
@@ -6204,6 +6241,7 @@ function renderLocalStatus(row, local) {
   const title = localChannelTitle(local);
   const progress = localProgressLine(src, { reauth });
   const method = localMethodHint(type);
+  const syncState = renderLocalSyncState(src);
   const autoOff = src?.autoSync === false;
   const autoNote = autoOff
     ? `<p class="saved-agent-fact-note">${escapeHtml(tr('agentLocalAutoPaused') || '自动同步已暂停')}</p>`
@@ -6212,7 +6250,7 @@ function renderLocalStatus(row, local) {
     ? `<button type="button" class="saved-sources-btn is-agent is-primary" data-source-act-inline="reauth">${escapeHtml(tr('agentActionReauth') || '重新授权')}</button>`
     : `<button type="button" class="saved-sources-btn is-agent is-primary" data-source-act-inline="sync">${escapeHtml(tr('sourcesSyncNow') || '立即同步')}</button>`;
   return `<div class="saved-agent-fact is-local" data-channel="local" data-source-id="${escapeHtml(local.sourceId)}">
-    <p class="saved-agent-fact-title">${escapeHtml(title)}</p>
+    <p class="saved-agent-fact-title"><span>${escapeHtml(title)}</span>${syncState}</p>
     <p class="saved-agent-fact-progress">${escapeHtml(progress)}</p>
     <p class="saved-agent-fact-method">${escapeHtml(method)}</p>
     ${autoNote}
@@ -6247,6 +6285,7 @@ function renderLocalConnect(row, type, { secondary = false } = {}) {
 /**
  * Per-agent detail by situation — never two equal「网页 / 本机」panels.
  * web-only | web+local-offer | web+local-linked | local-only-offer | local-only-linked
+ * Once local import capability is linked, never re-offer「导入本机」.
  */
 function renderAgentDetail(row) {
   const locals = row.locals || [];
@@ -6255,7 +6294,7 @@ function renderAgentDetail(row) {
     : localTypesForFamily(row.family);
   const hasWeb = !!row.web;
   const linked = locals.filter((l) => l.connected || sourceNeedsHardReauth(l.source));
-  const offerType = localTypes[0] || '';
+  const offerType = !linked.length ? localTypes[0] || '' : '';
 
   if (!hasWeb) {
     if (linked.length) return linked.map((l) => renderLocalStatus(row, l)).join('');
@@ -6299,29 +6338,79 @@ function agentCardSummary(row) {
   return summary;
 }
 
-/** Catalog rows: flat「添加」— no nested channels / second 添加 AI screen. */
-function renderAgentCard(row) {
-  const summary = agentCardSummary(row);
-  const act = row.summary?.primaryAction || 'add';
-  const actLabel = primaryActionLabel(act, tr);
-  const ico = providerIconHtml(row.icon || row.family);
-  const tone = agentRowToneClass(row.summary?.tone);
-  const actBtn = actLabel
-    ? `<button type="button" class="saved-sources-btn is-agent is-primary saved-agent-primary" data-agent-primary="${escapeHtml(act)}" data-agent-family="${escapeHtml(row.family)}">${escapeHtml(actLabel)}</button>`
-    : '';
-  return `<article class="saved-agent-card saved-source-card is-catalog ${tone}" role="listitem" data-agent-family="${escapeHtml(row.family)}">
-    <div class="saved-agent-row">
-      <span class="saved-source-ico-wrap" aria-hidden="true">${ico}</span>
-      <span class="saved-agent-copy">
-        <span class="saved-source-name">${escapeHtml(row.name)}</span>
-        <span class="saved-source-meta">${escapeHtml(summary)}</span>
-      </span>
-      ${actBtn}
-    </div>
-  </article>`;
+/** Catalog sync-mode badge: web auto-sync vs local DB import. */
+function catalogSyncBadge(row) {
+  const code = String(row?.summary?.code || '');
+  const lines = Array.isArray(row?.summary?.lines) ? row.summary.lines : [];
+  const local =
+    code === 'catalog_add_local' ||
+    code === 'catalog_connect' ||
+    lines.includes('catalog_add_local') ||
+    lines.includes('catalog_connect') ||
+    (!row?.web && (row?.locals?.length || localTypesForFamily(row?.family).length));
+  if (local) {
+    return {
+      kind: 'local',
+      label: tr('agentCatalogBadgeLocal') || tr('agentSummaryCatalogAddLocal') || '本地同步',
+    };
+  }
+  return {
+    kind: 'web',
+    label: tr('agentCatalogBadgeWeb') || tr('agentSummaryCatalogAddWeb') || '网络自动同步',
+  };
 }
 
-/** 「我的 Agent」: horizontal icon tabs + one detail pane. */
+/** Scheme blurb under catalog name — mirrors「导入本机会话」detect copy. */
+function agentCatalogSchemeBlurb(row) {
+  const badge = catalogSyncBadge(row);
+  if (badge.kind === 'local') {
+    const type = sourceTypeForFamily(row?.family) || localTypesForFamily(row?.family)[0] || '';
+    const adapter = type ? getSourceAdapter(type) : null;
+    if (adapter?.detectBlurbKey) {
+      const blurb = tr(adapter.detectBlurbKey);
+      if (blurb && blurb !== adapter.detectBlurbKey) return blurb;
+    }
+    if (adapter?.pathHintDisplay) return String(adapter.pathHintDisplay);
+    return tr('agentSummaryCatalogAddLocal') || '连接本机数据';
+  }
+  return (
+    fillTpl(tr('agentWebHowHint') || '浏览 {name} 时自动同步；打开网页即可开始', {
+      name: row?.name || '',
+    }) ||
+    tr('agentCatalogBadgeWeb') ||
+    '网络自动同步'
+  );
+}
+
+/** Catalog rows: same manage-row layout as「导入本机会话」. */
+function renderAgentCard(row) {
+  const act = row.summary?.primaryAction || 'add';
+  const badge = catalogSyncBadge(row);
+  const blurb = agentCatalogSchemeBlurb(row);
+  const ico = providerIconHtml(row.icon || row.family);
+  const localSource = (row.locals || []).find((item) => item.connected || item.source);
+  const syncState = badge.kind === 'local' ? localSyncState(localSource?.source) : '';
+  const syncStatus = syncState
+    ? `<span class="saved-sync-status is-${syncState}" data-sync-state="${syncState}" title="${escapeHtml(localSyncStateLabel(syncState))}" aria-label="${escapeHtml(localSyncStateLabel(syncState))}"><i aria-hidden="true"></i><span>${escapeHtml(localSyncStateLabel(syncState))}</span></span>`
+    : '';
+  return `<button type="button" class="saved-manage-row saved-agent-catalog-row is-${escapeHtml(badge.kind)}" role="listitem" data-agent-primary="${escapeHtml(act)}" data-agent-family="${escapeHtml(row.family)}" data-sync-kind="${escapeHtml(badge.kind)}" title="${escapeHtml(blurb)}">
+    <span class="saved-manage-ico" aria-hidden="true">${ico}</span>
+    <span class="saved-manage-text">
+      <strong>${escapeHtml(row.name)} <span class="saved-agent-badge is-${escapeHtml(badge.kind)}">${escapeHtml(badge.label)}</span>${syncStatus}</strong>
+      <small>${escapeHtml(blurb)}</small>
+    </span>
+    <span class="saved-manage-chev" aria-hidden="true">›</span>
+  </button>`;
+}
+
+/** Paired channel kind for mine / catalog: local DB vs network auto-sync. */
+function agentPairedKind(row) {
+  if (LOCAL_ONLY_FAMILIES.has(row?.family)) return 'local';
+  if (row?.web) return 'web';
+  return catalogSyncBadge(row).kind === 'local' ? 'local' : 'web';
+}
+
+/** 「我的 Agent」: one compact chip row (no second icon strip) + detail pane. */
 function renderMineAgents(mine) {
   if (!mine.length) {
     return `<div class="saved-source-card is-empty">${escapeHtml(tr('agentMineEmpty') || tr('sourcesEmptyHint') || '')}</div>`;
@@ -6336,31 +6425,247 @@ function renderMineAgents(mine) {
   const act = selected.summary?.primaryAction || 'update';
   const actLabel = primaryActionLabel(act, tr);
   const tone = agentRowToneClass(selected.summary?.tone);
+  const selectedBadge = catalogSyncBadge(selected);
+  const linkedLocals = (selected.locals || []).filter(
+    (local) => local.connected || sourceNeedsHardReauth(local.source),
+  );
   const tabs = mine
     .map((row) => {
       const on = row.family === selectedId;
-      return `<button type="button" class="saved-mine-tab${on ? ' is-on' : ''}" role="tab" aria-selected="${on ? 'true' : 'false'}" data-agent-mine-tab="${escapeHtml(row.family)}" title="${escapeHtml(row.name)}" aria-label="${escapeHtml(row.name)}"><span class="saved-source-ico-wrap" aria-hidden="true">${providerIconHtml(row.icon || row.family)}</span></button>`;
+      const kind = agentPairedKind(row);
+      const kindLabel =
+        kind === 'local'
+          ? tr('agentPairedLocal') || '本地'
+          : tr('agentPairedWeb') || '网络';
+      return `<button type="button" class="saved-paired-chip saved-mine-chip is-${escapeHtml(kind)}${on ? ' is-on' : ''}" role="tab" aria-selected="${on ? 'true' : 'false'}" data-agent-mine-tab="${escapeHtml(row.family)}" data-sync-kind="${escapeHtml(kind)}" title="${escapeHtml(`${row.name} · ${kindLabel}`)}" aria-label="${escapeHtml(`${row.name} · ${kindLabel}`)}">
+        <span class="saved-source-ico-wrap" aria-hidden="true">${providerIconHtml(row.icon || row.family)}</span>
+        ${kind === 'local' ? `<i class="saved-mine-chip-status is-${localSyncState((row.locals || []).find((item) => item.connected || item.source)?.source)}" aria-hidden="true"></i>` : ''}
+      </button>`;
     })
     .join('');
-  const localOwnsAction = selected.locals?.some((local) =>
-    act === 'reauth' ? sourceNeedsHardReauth(local.source) : act === 'update' && local.connected,
-  );
-  const actBtn = actLabel && !localOwnsAction
-    ? `<button type="button" class="saved-sources-btn is-agent saved-agent-primary" data-agent-primary="${escapeHtml(act)}" data-agent-family="${escapeHtml(selected.family)}">${escapeHtml(actLabel)}</button>`
-    : '';
+  // Local sync / connect CTAs live in the detail pane — hide duplicate header verbs
+  // once local capability is already linked (or owned by the local channel).
+  const localOwnsAction =
+    (act === 'connect' && linkedLocals.length > 0) ||
+    selected.locals?.some((local) =>
+      act === 'reauth' ? sourceNeedsHardReauth(local.source) : act === 'update' && local.connected,
+    );
+  const actBtn =
+    actLabel && !localOwnsAction && act !== 'connect'
+      ? `<button type="button" class="saved-sources-btn is-agent saved-agent-primary" data-agent-primary="${escapeHtml(act)}" data-agent-family="${escapeHtml(selected.family)}">${escapeHtml(actLabel)}</button>`
+      : '';
+  const openWebBtn = selected.web ? renderOpenWebIconButton(selected.family) : '';
+  const headerActs = [actBtn, openWebBtn].filter(Boolean).join('');
   return `<div class="saved-mine-board">
-    <div class="saved-mine-tabs" role="tablist" aria-label="${escapeHtml(tr('agentMineSection') || '我的 Agent')}">${tabs}</div>
-    <article class="saved-agent-card saved-source-card saved-mine-panel ${tone} is-open" role="tabpanel" data-agent-family="${escapeHtml(selected.family)}">
+    <div class="saved-mine-tabs saved-paired-strip" role="tablist" aria-label="${escapeHtml(tr('agentMineSection') || '我的 Agent')}">${tabs}</div>
+    <article class="saved-agent-card saved-source-card saved-mine-panel ${tone} is-open" role="tabpanel" data-agent-family="${escapeHtml(selected.family)}" data-sync-kind="${escapeHtml(selectedBadge.kind)}">
       <div class="saved-agent-row">
         <div class="saved-agent-copy">
           <span class="saved-source-name">${escapeHtml(selected.name)}</span>
+          <span class="saved-agent-badge is-${escapeHtml(selectedBadge.kind)}">${escapeHtml(selectedBadge.label)}</span>
           <span class="saved-source-meta">${escapeHtml(summary)}</span>
         </div>
-        ${actBtn}
+        ${headerActs ? `<div class="saved-agent-header-acts">${headerActs}</div>` : ''}
       </div>
       <div class="saved-agent-detail">${renderAgentDetail(selected)}</div>
     </article>
   </div>`;
+}
+
+function renderCatalogGroups(catalog) {
+  if (!catalog.length) {
+    return `<div class="saved-source-card is-empty">${escapeHtml(
+      tr('agentAddEmpty') || '可添加的 AI 都在「我的 Agent」里了',
+    )}</div>`;
+  }
+  const web = catalog.filter((row) => catalogSyncBadge(row).kind === 'web');
+  const local = catalog.filter((row) => catalogSyncBadge(row).kind !== 'web');
+  const chunks = [];
+  if (web.length) {
+    chunks.push(
+      `<p class="saved-agent-catalog-group" id="lblAgentCatalogWeb">${escapeHtml(
+        tr('agentCatalogGroupWeb') || tr('agentCatalogBadgeWeb') || '网络自动同步',
+      )}</p>`,
+    );
+    chunks.push(
+      `<div class="saved-manage-group saved-agent-catalog-list" role="list">${web
+        .map(renderAgentCard)
+        .join('')}</div>`,
+    );
+  }
+  if (local.length) {
+    chunks.push(
+      `<p class="saved-agent-catalog-group" id="lblAgentCatalogLocal">${escapeHtml(
+        tr('agentCatalogGroupLocal') || tr('agentCatalogBadgeLocal') || '本地同步',
+      )}</p>`,
+    );
+    chunks.push(
+      `<div class="saved-manage-group saved-agent-catalog-list" role="list">${local
+        .map(renderAgentCard)
+        .join('')}</div>`,
+    );
+  }
+  return chunks.join('');
+}
+
+/** Local import demo: 4-scene reel (clipboard → paste → pick → sync). */
+function renderLocalImportReel({ compact = false } = {}) {
+  const scenes = [
+    {
+      key: 'clip',
+      label: tr('agentAddDemoLocalStep1') || '路径已放入剪贴板',
+      body: `<span class="saved-agent-demo-node is-clip is-lg"></span>
+        <span class="saved-agent-demo-path-chip">%APPDATA%\\…</span>
+        <span class="saved-agent-demo-copied">${escapeHtml(tr('connectGuideCopiedBadge') || '已复制')}</span>`,
+    },
+    {
+      key: 'paste',
+      label: tr('agentAddDemoLocalStep2') || '粘贴到选择器地址栏',
+      body: `<div class="saved-agent-demo-picker">
+          <span class="saved-agent-demo-picker-bar"><i></i></span>
+          <span class="saved-agent-demo-paste-caret"></span>
+        </div>`,
+    },
+    {
+      key: 'pick',
+      label: tr('agentAddDemoLocalStep3') || '选择文件夹 / 数据文件',
+      body: `<div class="saved-agent-demo-picker is-files">
+          <span class="saved-agent-demo-node is-folder is-lg"></span>
+          <span class="saved-agent-demo-file-row is-on"></span>
+          <span class="saved-agent-demo-file-row"></span>
+        </div>`,
+    },
+    {
+      key: 'sync',
+      label: tr('agentAddDemoLocalStep4') || '同步本机对话',
+      body: `<span class="saved-agent-demo-node is-db is-lg"></span>
+        <span class="saved-agent-demo-flow is-local"></span>
+        <span class="saved-agent-demo-node is-lookon is-lg"></span>`,
+    },
+  ];
+  return `<div class="saved-agent-demo-reel${compact ? ' is-compact' : ''}" aria-hidden="true">
+    <div class="saved-agent-demo-reel-stage">
+      ${scenes
+        .map(
+          (s, i) => `<div class="saved-agent-demo-reel-slide" data-scene="${escapeHtml(s.key)}" style="--scene:${i}">
+        <div class="saved-agent-demo-reel-visual">${s.body}</div>
+        <p class="saved-agent-demo-reel-label">${escapeHtml(s.label)}</p>
+      </div>`,
+        )
+        .join('')}
+    </div>
+    <div class="saved-agent-demo-reel-dots" aria-hidden="true">
+      ${scenes.map((_, i) => `<i style="--scene:${i}"></i>`).join('')}
+    </div>
+  </div>`;
+}
+
+/**
+ * Educational loop — show web / local animations separately (tab switch),
+ * never side-by-side. Hide a lane when that catalog kind is already empty.
+ * @param {{ showWeb?: boolean, showLocal?: boolean, webCatalog?: object[], localCatalog?: object[] }} [opts]
+ */
+function renderAgentAddDemo({ showWeb = true, showLocal = true, webCatalog = [], localCatalog = [] } = {}) {
+  const webOn = showWeb !== false;
+  const localOn = showLocal !== false;
+  if (!webOn && !localOn) return '';
+  const title = tr('agentAddDemoTitle') || '两种同步方式';
+  const webTitle = tr('agentAddDemoWebTitle') || '网络自动同步';
+  const webCap =
+    tr('agentAddDemoWebCap') || '在 AI 网页对话页自动同步对话数据';
+  const localTitle = tr('agentAddDemoLocalTitle') || '本地同步';
+  const localCap =
+    tr('agentAddDemoLocalCap') || '路径已复制，粘贴地址栏后选择文件夹/数据文件';
+  const webSteps = [
+    tr('agentAddDemoWebStep1') || '打开 AI 对话网页',
+    tr('agentAddDemoWebStep2') || '浏览时自动抓取对话',
+    tr('agentAddDemoWebStep3') || '写入会话库',
+  ];
+  const initial = localOn ? 'local' : 'web';
+  const switcher =
+    webOn && localOn
+      ? `<div class="saved-agent-demo-switch" role="tablist" aria-label="${escapeHtml(title)}">
+        <button type="button" class="saved-agent-demo-tab is-local${initial === 'local' ? ' is-on' : ''}" role="tab" aria-selected="${initial === 'local' ? 'true' : 'false'}" data-demo-tab="local">${escapeHtml(localTitle)}</button>
+        <button type="button" class="saved-agent-demo-tab is-web${initial === 'web' ? ' is-on' : ''}" role="tab" aria-selected="${initial === 'web' ? 'true' : 'false'}" data-demo-tab="web">${escapeHtml(webTitle)}</button>
+      </div>`
+      : '';
+  const webLane = webOn
+    ? `<div class="saved-agent-demo-lane is-web${initial === 'web' ? ' is-on' : ''}" data-demo-lane="web"${initial === 'web' ? '' : ' hidden'}>
+        <span class="saved-agent-badge is-web">${escapeHtml(webTitle)}</span>
+        <div class="saved-agent-demo-scene is-web" aria-hidden="true">
+          <div class="saved-agent-demo-browser">
+            <span class="saved-agent-demo-browser-bar"></span>
+            <span class="saved-agent-demo-bubble is-q"></span>
+            <span class="saved-agent-demo-bubble is-a"></span>
+            <span class="saved-agent-demo-bubble is-q is-late"></span>
+          </div>
+          <span class="saved-agent-demo-flow is-web"></span>
+          <span class="saved-agent-demo-node is-lookon"></span>
+        </div>
+        <ol class="saved-agent-demo-steps">
+          ${webSteps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}
+        </ol>
+        <p class="saved-agent-demo-cap">${escapeHtml(webCap)}</p>
+        <div class="saved-agent-demo-agents" data-demo-agents="web">
+          ${renderCatalogGroups(webCatalog)}
+        </div>
+      </div>`
+    : '';
+  const localLane = localOn
+    ? `<div class="saved-agent-demo-lane is-local${initial === 'local' ? ' is-on' : ''}" data-demo-lane="local"${initial === 'local' ? '' : ' hidden'}>
+        <span class="saved-agent-badge is-local">${escapeHtml(localTitle)}</span>
+        ${renderLocalImportReel()}
+        <p class="saved-agent-demo-cap">${escapeHtml(localCap)}</p>
+        <div class="saved-agent-demo-agents" data-demo-agents="local">
+          ${renderCatalogGroups(localCatalog)}
+        </div>
+      </div>`
+    : '';
+  return `<section class="saved-agent-demo" data-demo-kind="${escapeHtml(initial)}" aria-label="${escapeHtml(title)}">
+    <p class="saved-agent-demo-title">${escapeHtml(title)}</p>
+    ${switcher}
+    <div class="saved-agent-demo-lanes is-separate">
+      ${localLane}
+      ${webLane}
+    </div>
+  </section>`;
+}
+
+function renderAgentAddConfirmDemo(kind) {
+  if (kind === 'local') {
+    return `<div class="saved-agent-confirm-demo is-local" aria-hidden="true">${renderLocalImportReel({
+      compact: true,
+    })}</div>`;
+  }
+  return `<div class="saved-agent-confirm-demo is-web" aria-hidden="true">
+    <div class="saved-agent-demo-browser is-compact">
+      <span class="saved-agent-demo-browser-bar"></span>
+      <span class="saved-agent-demo-bubble is-q"></span>
+      <span class="saved-agent-demo-bubble is-a"></span>
+    </div>
+    <span class="saved-agent-demo-flow is-web"></span>
+    <span class="saved-agent-demo-node is-lookon"></span>
+  </div>`;
+}
+
+/** @deprecated Add AI lives inline on the outer manage page — keep sheet closed. */
+function paintAgentAddSheet() {
+  closeAgentAddSheet();
+}
+
+/** Prefer the outer-page catalog; never open the legacy popup sheet. */
+function openAgentAddSheet() {
+  closeSourcePicker();
+  closeConnectGuide();
+  closeCustomSetup();
+  closeAgentAddConfirm(false);
+  closeAgentAddSheet();
+  scrollToAddAgents();
+}
+
+function closeAgentAddSheet() {
+  const host = document.getElementById('savedAgentAddSheet');
+  if (host) host.hidden = true;
 }
 
 function paintSourcesCenter() {
@@ -6371,19 +6676,40 @@ function paintSourcesCenter() {
   }
   if (!listEl) return;
   const view = currentFamilySourcesView();
+  const webCatalog = view.catalog.filter((row) => catalogSyncBadge(row).kind === 'web');
+  const localCatalog = view.catalog.filter((row) => catalogSyncBadge(row).kind !== 'web');
   const chunks = [];
   chunks.push(`<p class="saved-agent-section" id="lblAgentMine">${escapeHtml(tr('agentMineSection') || '我的 Agent')}</p>`);
   chunks.push(renderMineAgents(view.mine));
-  chunks.push(`<p class="saved-agent-section" id="lblAgentAdd">${escapeHtml(tr('agentAddSection') || '添加 AI')}</p>`);
-  if (!view.catalog.length) {
+  // Add AI catalog + demos live on the outer page (no popup / no 更新·添加 AI toolbar).
+  chunks.push(
+    `<p class="saved-agent-section" id="lblAgentAdd">${escapeHtml(tr('agentAddSection') || '添加 AI')}</p>`,
+  );
+  chunks.push(`<div id="savedAgentAddInline" class="saved-agent-add-inline">`);
+  if (view.catalog.length) {
+    chunks.push(
+      renderAgentAddDemo({
+        showWeb: webCatalog.length > 0,
+        showLocal: localCatalog.length > 0,
+        webCatalog,
+        localCatalog,
+      }),
+    );
+    const lead =
+      tr('agentAddSheetLead') ||
+      tr('agentAddLead') ||
+      '选择要添加的 AI。网络自动同步打开网页即可；本地同步会复制路径并引导选择文件夹/数据文件。';
+    if (lead && lead !== 'agentAddLead' && lead !== 'agentAddSheetLead') {
+      chunks.push(`<p class="saved-agent-add-lead" id="lblAgentAddLead">${escapeHtml(lead)}</p>`);
+    }
+  } else {
     chunks.push(
       `<div class="saved-source-card is-empty">${escapeHtml(
         tr('agentAddEmpty') || '可添加的 AI 都在「我的 Agent」里了',
       )}</div>`,
     );
-  } else {
-    chunks.push(...view.catalog.map(renderAgentCard));
   }
+  chunks.push(`</div>`);
   // Manual / custom import stays secondary — not a parallel「添加 AI」path.
   chunks.push(
     `<button type="button" class="saved-agent-manual-link" data-open-source-picker="1">${escapeHtml(
@@ -6391,6 +6717,7 @@ function paintSourcesCenter() {
     )}</button>`,
   );
   listEl.innerHTML = chunks.join('');
+  closeAgentAddSheet();
 }
 
 function escapeHtml(s) {
@@ -6523,6 +6850,8 @@ async function ensureBuiltinSourceRecord(type, extra = {}) {
 }
 
 function openSourcePicker() {
+  closeAgentAddSheet();
+  closeAgentAddConfirm(false);
   const host = document.getElementById('savedSourcePicker');
   const list = document.getElementById('savedSourcePickerList');
   if (!host || !list) return;
@@ -6554,6 +6883,67 @@ function openSourcePicker() {
 function closeSourcePicker() {
   const host = document.getElementById('savedSourcePicker');
   if (host) host.hidden = true;
+}
+
+/** @type {null | ((ok: boolean) => void)} */
+let agentAddConfirmResolve = null;
+
+function closeAgentAddConfirm(ok = false) {
+  const host = document.getElementById('savedAgentAddConfirm');
+  if (host) host.hidden = true;
+  const resolve = agentAddConfirmResolve;
+  agentAddConfirmResolve = null;
+  if (resolve) resolve(!!ok);
+}
+
+/**
+ * Confirm before pinning / opening an agent from「添加 AI」.
+ * Surfaces sync kind (network vs local) so the add type is obvious.
+ * @param {{ family: string, name: string, icon: string, kind: 'web'|'local', label: string }} opts
+ * @returns {Promise<boolean>}
+ */
+function openAgentAddConfirm(opts) {
+  const host = document.getElementById('savedAgentAddConfirm');
+  if (!host) return Promise.resolve(true);
+  closeAgentAddConfirm(false);
+  const title = document.getElementById('savedAgentAddConfirmTitle');
+  const body = document.getElementById('savedAgentAddConfirmBody');
+  const badge = document.getElementById('savedAgentAddConfirmBadge');
+  const icon = document.getElementById('savedAgentAddConfirmIcon');
+  const btnOk = document.getElementById('btnAgentAddConfirmOk');
+  const btnCancel = document.getElementById('btnAgentAddConfirmCancel');
+  const kind = opts.kind === 'local' ? 'local' : 'web';
+  if (title) {
+    title.textContent = fillTpl(tr('agentAddConfirmTitle') || '添加 {name}', { name: opts.name || opts.family });
+  }
+  if (body) {
+    body.textContent =
+      kind === 'local'
+        ? tr('agentAddConfirmLocalBody') ||
+          '类型：本地同步。确认后会把数据路径放入剪贴板，你可粘贴到选择器地址栏，再选文件夹/数据文件并同步。'
+        : tr('agentAddConfirmWebBody') ||
+          '类型：网络自动同步。确认后会打开 AI 对话网页，浏览时自动同步对话数据。';
+  }
+  const demo = document.getElementById('savedAgentAddConfirmDemo');
+  if (demo) demo.innerHTML = renderAgentAddConfirmDemo(kind);
+  if (badge) {
+    badge.className = `saved-agent-badge is-${kind}`;
+    badge.textContent =
+      opts.label ||
+      (kind === 'local'
+        ? tr('agentCatalogBadgeLocal') || '本地同步'
+        : tr('agentCatalogBadgeWeb') || '网络自动同步');
+  }
+  if (icon) icon.innerHTML = providerIconHtml(opts.icon || opts.family);
+  if (btnOk) btnOk.textContent = tr('agentAddConfirmOk') || '确认添加';
+  if (btnCancel) btnCancel.textContent = tr('agentAddConfirmCancel') || '取消';
+  host.hidden = false;
+  host.dataset.agentFamily = opts.family || '';
+  host.dataset.syncKind = kind;
+  requestAnimationFrame(() => btnOk?.focus?.());
+  return new Promise((resolve) => {
+    agentAddConfirmResolve = resolve;
+  });
 }
 
 /** @type {string} */
@@ -6818,6 +7208,8 @@ async function openConnectGuide(type, { intent = 'connect', autoPick = false } =
   connectGuideIntent = intent === 'change' ? 'change' : 'connect';
   closeSourcePicker();
   closeCustomSetup();
+  closeAgentAddSheet();
+  closeAgentAddConfirm(false);
   // ConnectGuide lives under #sheetPrefs. Transcript/gear actions open from
   // #sheetSaved (stacks above) — surface prefs so first-time paste tip is visible.
   openManage({ focusFamily: familyForSourceType(type) || type });
@@ -9704,8 +10096,8 @@ function codebuddyProjectsPathHint() {
 function marvisExportPathHint() {
   // In-place AppData path. Chrome blocks showDirectoryPicker here, but the classic
   // <input type=file> dialog can still open files under AppData — paste this into
-  // the file dialog address bar, open the largest user\database\, multi-select
-  // data.db + data.db-wal. No Desktop copy required.
+  // the file dialog address bar, open the largest long user-ID folder → database\,
+  // multi-select data.db + data.db-wal (not business/memory). No Desktop copy required.
   return '%APPDATA%\\Tencent\\Marvis\\User';
 }
 
@@ -12090,7 +12482,7 @@ async function importMarvisDirPickFlow({ fileFallbackOnCancel = true } = {}) {
     // Wrong/empty pick — status already set by pickNamedDirectory; do not force file dialog.
     status(
       (tr('marvisDirEmpty') ||
-        '未找到 data.db。请对比 User 下各文件夹体积，进入最大的那个里的 database，再多选 data.db 与 data.db-wal') +
+        '未找到 data.db。请打开 User 下体积最大的超长用户文件夹 → database，再多选 data.db 与 data.db-wal') +
         ' · AppData 请取消文件夹选择后改用多选 data.db + WAL',
       { force: true },
     );
@@ -12730,12 +13122,17 @@ function bind() {
       status(syncErrorStatus(err), { force: true }),
     );
   });
-  document.getElementById('btnSourcesSyncAll')?.addEventListener('click', () => {
-    syncAgentFamily('', { quiet: false }).catch(() => {});
+  document.getElementById('btnAgentAddSheetBack')?.addEventListener('click', () => {
+    closeAgentAddSheet();
   });
-  document.getElementById('btnSourcesAdd')?.addEventListener('click', () => {
-    // Toolbar「添加 AI」= same path as catalog cards (scroll). Picker is manual/custom only.
-    scrollToAddAgents();
+  document.getElementById('btnAgentAddConfirmOk')?.addEventListener('click', () => {
+    closeAgentAddConfirm(true);
+  });
+  document.getElementById('btnAgentAddConfirmCancel')?.addEventListener('click', () => {
+    closeAgentAddConfirm(false);
+  });
+  document.getElementById('savedAgentAddConfirm')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeAgentAddConfirm(false);
   });
   document.getElementById('btnSourcePickerBack')?.addEventListener('click', () => {
     closeSourcePicker();
@@ -12802,7 +13199,45 @@ function bind() {
     if (!btn) return;
     addSourceOfType(btn.getAttribute('data-add-type'));
   });
+  document.getElementById('savedAgentAddSheetBody')?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-open-source-picker]')) {
+      closeAgentAddSheet();
+      openSourcePicker();
+      return;
+    }
+    const primary = e.target.closest('[data-agent-primary]');
+    if (primary) {
+      const fam = primary.getAttribute('data-agent-family');
+      const act = primary.getAttribute('data-agent-primary');
+      handleAgentPrimaryAction(fam, act).catch((err) =>
+        status(syncErrorStatus(err) || tr('agentSyncFailed'), { force: true }),
+      );
+    }
+  });
   document.getElementById('savedSourcesList')?.addEventListener('click', (e) => {
+    const demoTab = e.target.closest('[data-demo-tab]');
+    if (demoTab) {
+      const kind = demoTab.getAttribute('data-demo-tab') === 'local' ? 'local' : 'web';
+      const host = demoTab.closest('.saved-agent-demo');
+      if (host) {
+        host.dataset.demoKind = kind;
+        host.querySelectorAll('[data-demo-tab]').forEach((btn) => {
+          const on = btn.getAttribute('data-demo-tab') === kind;
+          btn.classList.toggle('is-on', on);
+          btn.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        host.querySelectorAll('[data-demo-lane]').forEach((lane) => {
+          const on = lane.getAttribute('data-demo-lane') === kind;
+          lane.classList.toggle('is-on', on);
+          lane.hidden = !on;
+        });
+      }
+      return;
+    }
+    if (e.target.closest('[data-open-agent-add]')) {
+      scrollToAddAgents();
+      return;
+    }
     if (e.target.closest('[data-open-source-picker]')) {
       openSourcePicker();
       return;
@@ -13009,6 +13444,7 @@ function bind() {
   bindAutoScrollbar(document.getElementById('savedTranscriptMsgs'));
   document.getElementById('btnSavedSince')?.addEventListener('click', (e) => {
     e.stopPropagation();
+    if (locateBusy) return;
     toggleDatePop();
   });
   document.getElementById('btnSavedDateRange')?.addEventListener('click', (e) => {
@@ -13152,6 +13588,7 @@ function bind() {
     bookmarkAllVisibleConversations().catch((err) => status(bookmarkErrorStatus(err)));
   });
   document.getElementById('btnSavedHeroSync')?.addEventListener('click', () => {
+    if (locateBusy) return;
     onHeroSyncClick().catch((err) => {
       if (primaryMemoryAgent() === 'claude') {
         status(syncErrorStatus(err, { product: 'Claude' }), { force: true });
@@ -13162,6 +13599,7 @@ function bind() {
     });
   });
   document.getElementById('btnSavedHeroManage')?.addEventListener('click', () => {
+    if (locateBusy) return;
     onHeroManageClick();
   });
   // Open chat tabs → hero「更新」dot (all agents share this flow).
@@ -13292,6 +13730,14 @@ panel?.addEventListener('keydown', (e) => {
   e.stopPropagation();
   if (!document.getElementById('savedSourceMenu')?.hidden) {
     closeSourceMenu();
+    return;
+  }
+  if (!document.getElementById('savedAgentAddConfirm')?.hidden) {
+    closeAgentAddConfirm(false);
+    return;
+  }
+  if (!document.getElementById('savedAgentAddSheet')?.hidden) {
+    closeAgentAddSheet();
     return;
   }
   if (!document.getElementById('savedSourcePicker')?.hidden) {

@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 버전 | `0.11.45` · [Releases](https://github.com/psterman/lookon/releases) |
+| 버전 | `0.11.50` · [Releases](https://github.com/psterman/lookon/releases) |
 | 설치 | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 개인정보 | https://www.onetone.app/lookon-privacy.html |
 | 라이선스 | [Apache-2.0](./LICENSE) |
@@ -42,9 +42,9 @@
   <img src="docs/readme/local-import-banner.png" alt="로컬 클라이언트 가져오기 · 11개 소스" width="880" />
 </p>
 
-### 최근 업데이트（0.11.43 → 0.11.45）
+### 최근 업데이트（0.11.43 → 0.11.50）
 
-- **0.11.45**: 자막 tip을 보기 / 선택 / 도구 메뉴로 정리; 영상 레일 표시를 사이드바 railMark와 통일; FAB 위쪽 열림 시 아래로 반전; Google 정리 JSON을 섹션으로 표시  
+- **0.11.50**: 자막 tip을 보기 / 선택 / 도구 메뉴로 정리; 영상 레일 표시를 사이드바 railMark와 통일; FAB 위쪽 열림 시 아래로 반전; Google 정리 JSON을 섹션으로 표시  
 - **0.11.43**: FAB 가장자리 드래그; 개요 tip 본문·시스템 흰 바 제거; 입력창 클릭 가능; 스트림 커서 수정; `scripts/release.mjs`  
 
 ### 세 단계
