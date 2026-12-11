@@ -1,6 +1,17 @@
 import { chatOnce, refreshAccessToken, createChat, purgeChatsNamed } from './src/providers/kimi-core.js';
 import { openaiChatOnce, normalizeChatMessages } from './src/providers/openai-core.js';
-import { listProviders, providerById } from './src/providers/providers.js';
+import { listProviders, providerById as builtinProviderById } from './src/providers/providers.js';
+import {
+  CUSTOM_PROVIDERS_KEY,
+  isCustomProviderId,
+  loadCustomProviders,
+  upsertCustomProvider,
+  removeCustomProvider,
+  toLaneShape,
+  toRuntimeProvider,
+  isCustomProviderReady,
+  originPatternFromBaseUrl,
+} from './src/providers/custom-providers.js';
 import {
   allowPublicFallback,
   makeFallbackConfirmationError,
@@ -642,13 +653,43 @@ async function ensureFreshZenCreds(force = false) {
   return creds;
 }
 
+/** Cached custom OpenAI-compatible lanes (with apiKey). */
+let customProviderRecords = [];
+let customProvidersReady = false;
+
+async function refreshCustomProviders() {
+  customProviderRecords = await loadCustomProviders();
+  customProvidersReady = true;
+  return customProviderRecords;
+}
+
+async function ensureCustomProviders() {
+  if (!customProvidersReady) await refreshCustomProviders();
+  return customProviderRecords;
+}
+
+function providerById(id) {
+  const builtin = builtinProviderById(id);
+  if (builtin) return builtin;
+  const row = customProviderRecords.find((p) => p.id === id);
+  return row ? toRuntimeProvider(row) : null;
+}
+
+function listProvidersPublic() {
+  const builtins = listProviders();
+  const customs = customProviderRecords.map((row) => toLaneShape(row));
+  return builtins.concat(customs);
+}
+
 async function getActiveProviderId() {
+  await ensureCustomProviders();
   const data = await chrome.storage.local.get(ACTIVE_PROVIDER_KEY);
   const id = data[ACTIVE_PROVIDER_KEY] || 'kilo';
   return providerById(id) ? id : 'kilo';
 }
 
 async function providerModelIds(providerId) {
+  await ensureCustomProviders();
   const p = providerById(providerId);
   const ids = new Set((p && p.models ? p.models : []).map((m) => m.id));
   if (p && p.defaultModel) ids.add(p.defaultModel);
@@ -738,6 +779,11 @@ async function isProviderReady(id) {
   if (id === 'workbuddy') {
     const c = await ensureFreshWorkbuddyCreds();
     return !!(c && c.accessToken);
+  }
+  if (isCustomProviderId(id)) {
+    await ensureCustomProviders();
+    const row = customProviderRecords.find((p) => p.id === id);
+    return isCustomProviderReady(row);
   }
   const map = await getReadyMap();
   return !!map[id];
@@ -836,6 +882,7 @@ async function status() {
     }
   }
   const readyMap = await getReadyMap();
+  await ensureCustomProviders();
   const chromeAvail = await chromeAiAvailability().catch(() => ({ ready: false }));
   const chromeDevice =
     (await chrome.storage.local.get('lookon_chrome_ai_device')).lookon_chrome_ai_device || null;
@@ -852,7 +899,7 @@ async function status() {
     device: chromeDevice,
     busy: chromeBusy,
   });
-  let providers = listProviders().map((p) => {
+  let providers = listProvidersPublic().map((p) => {
     let ready = !!readyMap[p.id];
     if (p.id === 'kimi_web') ready = kimiReady;
     if (p.id === 'raccoon') ready = raccoonReady;
@@ -861,6 +908,9 @@ async function status() {
     if (p.id === 'kilo' || p.id === 'pollinations') ready = !!readyMap[p.id];
     // Gemini 本机由侧栏探测后写入 readyMap（SW 里 LanguageModel 通常不可用）
     if (p.id === 'chrome_ai') ready = !!readyMap.chrome_ai;
+    if (p.custom) {
+      ready = isCustomProviderReady(p);
+    }
     let models = p.models.slice();
     if (p.id === 'workbuddy') {
       // 未开通不展示占位模型，避免「能选但不能发」
@@ -1214,10 +1264,30 @@ async function pollRaccoon(payload) {
 }
 
 async function connect(payload) {
+  await ensureCustomProviders();
   const providerId = (payload && payload.providerId) || (await getActiveProviderId());
   const p = providerById(providerId);
   if (!p) throw Object.assign(new Error('unknown_provider'), { code: 'unknown_provider' });
   await setActiveProvider(p.id);
+
+  if (p.connectKind === 'custom_api' || isCustomProviderId(p.id)) {
+    const row = customProviderRecords.find((x) => x.id === p.id);
+    if (!isCustomProviderReady(row)) {
+      return {
+        ok: true,
+        providerId: p.id,
+        ready: false,
+        action: 'custom_form',
+      };
+    }
+    await setProviderReady(p.id, true);
+    return {
+      ok: true,
+      providerId: p.id,
+      ready: true,
+      action: 'already_ready',
+    };
+  }
 
   if (p.connectKind === 'one_tap') {
     await setProviderReady(p.id, true);
@@ -2794,10 +2864,29 @@ function sidePanelOpenOptions(tab) {
   return opts;
 }
 
-/** Invoke sidePanel.open in the same turn as a user gesture (no await before this). */
+/**
+ * Invoke sidePanel.open in the same turn as a user gesture (no await before this).
+ * When no live lookon_sidepanel port exists, also fire close first: after extension
+ * reload Chrome may keep a dead shell where open() alone is a no-op.
+ * Skip that close when a live port exists — panel is already a real document.
+ */
 function openSidePanelForTab(tab) {
   const opts = sidePanelOpenOptions(tab);
   if (!opts) return Promise.resolve({ ok: false, error: 'no_tab' });
+  pruneDeadSidePanelPorts();
+  if (
+    !sidePanelPorts.size &&
+    chrome.sidePanel &&
+    typeof chrome.sidePanel.close === 'function'
+  ) {
+    const closeOpts =
+      opts.windowId != null ? { windowId: opts.windowId } : { tabId: opts.tabId };
+    try {
+      chrome.sidePanel.close(closeOpts).catch(() => {});
+    } catch {
+      /* ignore */
+    }
+  }
   selectionBarPanelAlive = true;
   try {
     return chrome.sidePanel
@@ -2896,6 +2985,7 @@ function toggleSidePanelForTab(tab) {
   pruneDeadSidePanelPorts();
   // Trust live ports only — a stale count with an empty set used to block open forever.
   if (sidePanelPorts.size > 0) return closeSidePanelForTab(tab);
+  // openSidePanelForTab ghost-busts (close+open) when ports are empty.
   return openSidePanelForTab(tab);
 }
 
@@ -5936,6 +6026,9 @@ async function bootPortalIntegration(details) {
 }
 
 chrome.runtime.onInstalled.addListener((details) => {
+  ensureSidePanelActionToggle();
+  // Drop any in-memory port belief from a previous SW generation (reload/update).
+  markSidePanelClosedLocally();
   if (details && details.reason === 'update') {
     clearUpdatePending().catch(() => {});
     const to = localExtensionVersion();
@@ -5954,6 +6047,8 @@ chrome.runtime.onUpdateAvailable.addListener((details) => {
   setUpdatePending(details).catch(() => {});
 });
 chrome.runtime.onStartup.addListener(() => {
+  ensureSidePanelActionToggle();
+  markSidePanelClosedLocally();
   reconcilePortalIntegrationPermission()
     .then(async (on) => {
       await ensureContextMenus();
@@ -5972,6 +6067,13 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !changes || !changes[UI_LANG_KEY]) return;
   ensureContextMenus().catch(() => {});
 });
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes || !changes[CUSTOM_PROVIDERS_KEY]) return;
+  refreshCustomProviders().catch(() => {});
+});
+
+refreshCustomProviders().catch(() => {});
 
 reconcilePortalIntegrationPermission()
   .then(async (on) => {
@@ -6190,8 +6292,16 @@ try {
   }
 })().catch(() => {});
 
-// 工具栏图标开⇄关侧栏（需关掉 openPanelOnActionClick 才能收到 onClicked）
-chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
+// 工具栏图标开⇄关侧栏（需关掉 openPanelOnActionClick 才能收到 onClicked）。
+// Behavior persists across reload — set on every SW boot AND onInstalled so a
+// stale true from an older build cannot swallow onClicked (Chrome opens natively
+// and our toggle never runs → feels like a random open/close conflict).
+function ensureSidePanelActionToggle() {
+  return chrome.sidePanel
+    .setPanelBehavior({ openPanelOnActionClick: false })
+    .catch(() => {});
+}
+ensureSidePanelActionToggle();
 try {
   chrome.action.onClicked.addListener((tab) => {
     // 同回合内 toggle，保留用户手势。tab 在部分受限页可能缺 windowId——open 仍可走 tabId。
@@ -6695,6 +6805,7 @@ async function chatOpenai(provider, model, payload, depth = 0) {
 async function chat(payload) {
   payload = payload || {};
   payload.uiLang = await resolveUiLang(payload);
+  await ensureCustomProviders();
   const msgs = normalizeChatMessages(payload.messages);
   const hasMessages = msgs.length > 0;
   const freeAsk = !!(payload && payload.freeAsk);
@@ -6944,6 +7055,8 @@ const EXTENSION_UI_ONLY_TYPES = new Set([
   'page_fab_pref',
   'capture_ask',
   'capture_selection_quote',
+  'custom_provider_upsert',
+  'custom_provider_remove',
 ]);
 
 function isWebContentScriptSender(sender) {
@@ -7137,6 +7250,41 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (type === 'logout') return { id, ...(await logout()) };
       if (type === 'set_provider') {
         return { id, ...(await setActiveProvider(msg.payload?.providerId, msg.payload?.model)) };
+      }
+      if (type === 'custom_provider_upsert') {
+        await ensureCustomProviders();
+        const payload = msg.payload || {};
+        const existingId = String(payload.existingId || payload.id || '').trim();
+        const row = await upsertCustomProvider(payload, {
+          existingId: isCustomProviderId(existingId) ? existingId : '',
+        });
+        await refreshCustomProviders();
+        await setProviderReady(row.id, true);
+        const model = payload.model || row.defaultModel;
+        await setActiveProvider(row.id, model);
+        return {
+          id,
+          ok: true,
+          providerId: row.id,
+          model: model || row.defaultModel,
+          provider: toLaneShape(row),
+          hostPattern: originPatternFromBaseUrl(row.baseUrl),
+        };
+      }
+      if (type === 'custom_provider_remove') {
+        await ensureCustomProviders();
+        const pid = String((msg.payload && msg.payload.providerId) || '').trim();
+        if (!isCustomProviderId(pid)) {
+          return { id, ok: false, error: 'not_custom_provider' };
+        }
+        await removeCustomProvider(pid);
+        await setProviderReady(pid, false);
+        await refreshCustomProviders();
+        const active = await getActiveProviderId();
+        if (active === pid) {
+          await setActiveProvider('kilo');
+        }
+        return { id, ok: true, providerId: pid, activeProviderId: await getActiveProviderId() };
       }
       if (type === 'set_ready') {
         const pid = String((msg.payload && msg.payload.providerId) || '');

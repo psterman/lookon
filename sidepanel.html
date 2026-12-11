@@ -2337,10 +2337,144 @@
       select.field option:checked {
         background: var(--accent-soft); color: var(--accent);
       }
-      input[type=text], input[type=tel], textarea.field {
+      input[type=text], input[type=tel], input[type=password], input[type=url], textarea.field {
         border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; font: inherit; width: 100%;
         background: var(--card); color: var(--ink);
       }
+      /* Full-bleed custom-lane editor (same idea as settings). */
+      #sheetCustomLane {
+        align-items: stretch; padding: 0;
+      }
+      #sheetCustomLane .sheet-card {
+        height: 100%; max-height: none;
+        border-radius: 0; animation: none;
+        box-shadow: none; border: 0;
+        display: flex; flex-direction: column;
+        overflow: hidden; padding: 0;
+      }
+      #sheetCustomLane .sheet-hd {
+        flex: none; margin: 0; padding: 14px 14px 10px;
+        border-bottom: 1px solid var(--line);
+      }
+      #sheetCustomLane .custom-lane-body {
+        flex: 1 1 auto; min-height: 0;
+        overflow-x: hidden; overflow-y: auto;
+        padding: 12px 14px 16px;
+        -webkit-overflow-scrolling: touch;
+      }
+      #sheetCustomLane .custom-lane-acts {
+        flex: none; margin: 0; padding: 12px 14px 16px;
+        border-top: 1px solid var(--line);
+        background: var(--card);
+      }
+      .custom-lane-editor {
+        display: flex; flex-direction: column; gap: 12px;
+        padding: 4px 0 0;
+      }
+      .custom-lane-editor label {
+        display: flex; flex-direction: column; gap: 4px;
+        font-size: 12px; font-weight: 600; color: var(--muted);
+      }
+      .custom-lane-editor label > span { color: var(--muted); }
+      .custom-lane-editor .field-hint {
+        margin: 0; font-size: 11px; font-weight: 400; color: var(--muted); line-height: 1.4;
+      }
+      .custom-lane-preset-pick {
+        position: relative; width: 100%;
+      }
+      .custom-lane-preset-trigger {
+        appearance: none; width: 100%; display: flex; align-items: center; gap: 8px;
+        border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
+        background: var(--card); color: var(--ink); font: inherit; text-align: left;
+        cursor: pointer;
+      }
+      .custom-lane-preset-trigger:focus {
+        outline: none; border-color: var(--focus);
+      }
+      .custom-lane-preset-trigger .custom-lane-preset-label {
+        flex: 1; min-width: 0; font-size: 13px; font-weight: 560;
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .custom-lane-preset-trigger .custom-lane-preset-chev {
+        flex: none; color: var(--muted); font-size: 12px;
+      }
+      .custom-lane-preset-menu {
+        position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 5;
+        max-height: min(52vh, 320px); overflow: auto;
+        border: 1px solid var(--line); border-radius: 10px;
+        background: var(--card); box-shadow: 0 10px 28px rgba(22, 61, 41, 0.12);
+        padding: 4px;
+      }
+      .custom-lane-preset-menu[hidden] { display: none !important; }
+      .custom-lane-preset-sec {
+        margin: 8px 6px 4px; font-size: 11px; font-weight: 650;
+        color: var(--muted); letter-spacing: .02em;
+      }
+      .custom-lane-preset-sec:first-child { margin-top: 4px; }
+      .custom-lane-preset-opt {
+        appearance: none; width: 100%; display: flex; align-items: center; gap: 8px;
+        border: 0; border-radius: 8px; padding: 8px 10px;
+        background: transparent; color: var(--ink); font: inherit; text-align: left;
+        cursor: pointer;
+      }
+      .custom-lane-preset-opt:hover,
+      .custom-lane-preset-opt.is-on {
+        background: var(--accent-soft);
+      }
+      .custom-lane-preset-opt .name {
+        flex: 1; min-width: 0; font-size: 12.5px; font-weight: 560;
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .p-ico.p-ico-letter {
+        font-size: 11px; font-weight: 700; color: #fff;
+        letter-spacing: 0;
+      }
+      .p-ico-agent img {
+        width: 22px; height: 22px; display: block; object-fit: cover;
+      }
+      .p-ico-agent:has(img) svg { display: none; }
+      .p-ico-agent svg { width: 18px; height: 18px; display: block; }
+      .check-item .lane-chev {
+        flex: none; width: 22px; height: 22px; border: 0; border-radius: 6px;
+        background: transparent; color: var(--muted); cursor: pointer;
+        font: inherit; font-size: 12px; line-height: 1;
+        display: grid; place-items: center; padding: 0;
+      }
+      .check-item .lane-chev:hover { color: var(--ink); background: var(--fill-soft, var(--surface-2)); }
+      .check-item.is-expanded .lane-chev { color: var(--ink); }
+      .custom-lane-advanced {
+        border: 1px solid var(--line); border-radius: 10px; padding: 0;
+        background: var(--card);
+      }
+      .custom-lane-advanced > summary {
+        cursor: pointer; list-style: none; padding: 10px 12px;
+        font-size: 12px; font-weight: 650; color: var(--ink);
+        user-select: none;
+      }
+      .custom-lane-advanced > summary::-webkit-details-marker { display: none; }
+      .custom-lane-advanced > summary::before {
+        content: '▸'; display: inline-block; margin-right: 6px; color: var(--muted);
+      }
+      .custom-lane-advanced[open] > summary::before { content: '▾'; }
+      .custom-lane-advanced-body {
+        display: flex; flex-direction: column; gap: 10px;
+        padding: 0 12px 12px; border-top: 1px solid var(--line);
+        padding-top: 10px;
+      }
+      .custom-lane-models { display: flex; flex-direction: column; gap: 6px; }
+      .custom-lane-model-row {
+        display: flex; gap: 6px; align-items: center;
+      }
+      .custom-lane-model-row input { flex: 1; min-width: 0; }
+      .custom-lane-model-row .ghost {
+        flex: none; padding: 4px 8px; font-size: 12px;
+      }
+      .check-item.is-add-custom {
+        border-style: dashed; color: var(--muted); justify-content: center;
+        font-weight: 600; gap: 8px;
+      }
+      .check-item.is-add-custom:hover { color: var(--ink); border-color: var(--ring); }
+      .model-pop .sec.is-custom { margin-top: 14px; }
       /* List rows: divider only, no card chrome. Actions accordion. */
       .tpl-tag-bar {
         display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px;
@@ -4749,7 +4883,7 @@
       .perm-extra { margin-top: 8px; }
       .perm-extra .ghost { width: 100%; justify-content: center; }
     </style>
-    <script src="src/ui/sidepanel-boot.js?v=0.11.46"></script>
+    <script src="src/ui/sidepanel-boot.js?v=0.11.51"></script>
   </head>
   <body>
     <div class="app-top">
@@ -6233,6 +6367,56 @@
       </div>
     </div>
 
+    <div class="sheet" id="sheetCustomLane" hidden>
+      <div class="sheet-card">
+        <div class="sheet-hd">
+          <h2 id="customLaneTitle" data-i18n="customLaneAdd">添加自定义通道</h2>
+          <button type="button" class="ghost" id="btnCustomLaneClose" data-i18n="close">关闭</button>
+        </div>
+        <div class="custom-lane-body">
+          <p class="sheet-note" data-i18n="customLaneHint">从预设选提供商，填入 API 密钥即可；或选「手动填写」连接自建 / 中转站。</p>
+          <div class="custom-lane-editor">
+            <label><span data-i18n="customLanePreset">提供商</span>
+              <div class="custom-lane-preset-pick" id="customLanePresetPick">
+                <button type="button" class="custom-lane-preset-trigger" id="customLanePresetBtn" aria-haspopup="listbox" aria-expanded="false" aria-controls="customLanePresetMenu">
+                  <span class="custom-lane-preset-ico" id="customLanePresetIco" aria-hidden="true"></span>
+                  <span class="custom-lane-preset-label" id="customLanePresetLabel"></span>
+                  <span class="custom-lane-preset-chev" aria-hidden="true">▾</span>
+                </button>
+                <div class="custom-lane-preset-menu" id="customLanePresetMenu" hidden role="listbox"></div>
+              </div>
+              <p class="field-hint" data-i18n="customLanePresetHint">仅列出 OpenAI Chat Completions 兼容接口；选中后会自动填入地址与模型</p>
+            </label>
+            <label><span data-i18n="customLaneApiKey">API 密钥</span>
+              <input id="customLaneApiKey" type="password" maxlength="512" data-i18n-placeholder="customLaneApiKeyPh" placeholder="输入 API Key" autocomplete="off" />
+              <p class="field-hint" id="customLaneApiKeyHint" data-i18n="customLaneApiKeyHint">密钥只保存在本机；编辑时可留空以保留原密钥</p>
+            </label>
+            <details class="custom-lane-advanced" id="customLaneAdvanced">
+              <summary data-i18n="customLaneAdvanced">自定义设置</summary>
+              <div class="custom-lane-advanced-body">
+                <label><span data-i18n="customLaneName">显示名称</span>
+                  <input id="customLaneName" type="text" maxlength="48" data-i18n-placeholder="customLaneNamePh" placeholder="例如：公司网关" autocomplete="off" />
+                </label>
+                <label><span data-i18n="customLaneBaseUrl">API 地址</span>
+                  <input id="customLaneBaseUrl" type="url" maxlength="320" data-i18n-placeholder="customLaneBaseUrlPh" placeholder="https://gateway.example/v1" autocomplete="off" />
+                  <p class="field-hint" data-i18n="customLaneBaseUrlHint">OpenAI Chat Completions 兼容地址，末尾不要带 /chat/completions</p>
+                </label>
+                <div>
+                  <span style="display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:4px" data-i18n="customLaneModels">模型</span>
+                  <div class="custom-lane-models" id="customLaneModels"></div>
+                  <button type="button" class="ghost" id="btnCustomLaneAddModel" style="margin-top:6px" data-i18n="customLaneAddModel">+ 添加模型</button>
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>
+        <div class="lane-acts custom-lane-acts">
+          <button type="button" class="primary" id="btnCustomLaneSave" data-i18n="customLaneSave">保存并开通</button>
+          <button type="button" class="ghost" id="btnCustomLaneCancel" data-i18n="cancel">取消</button>
+        </div>
+      </div>
+    </div>
+
     <div class="sheet is-center" id="sheetWelcome" hidden>
       <div class="sheet-card is-perm is-welcome-combo">
         <div class="perm-brand">
@@ -6539,8 +6723,8 @@
       </div>
     </div>
     <div class="toast" id="toast" hidden></div>
-    <link rel="stylesheet" href="src/saved/saved-panel.css?v=0.11.46" />
-    <script src="src/providers/raccoon-qr.js?v=0.11.46"></script>
+    <link rel="stylesheet" href="src/saved/saved-panel.css?v=0.11.51" />
+    <script src="src/providers/raccoon-qr.js?v=0.11.51"></script>
     <script type="module" src="src/ui/sidepanel.js"></script>
     <script type="module" src="src/saved/saved-panel.js"></script>
   </body>

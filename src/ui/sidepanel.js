@@ -56,6 +56,16 @@ import {
   allBuiltinInstructionTexts,
 } from '../providers/kimi-core.js';
 import {
+  CUSTOM_LANE_PRESETS,
+  CUSTOM_LANE_DEFAULT_PRESET_ID,
+  CUSTOM_LANE_AGENT_ICON,
+  customLaneGroupsForLang,
+  customLaneDefaultPresetId,
+  customLanePresetById,
+  matchCustomLanePreset,
+  resolvePresetForLaneId,
+} from '../providers/custom-lane-presets.js';
+import {
   initBiliPanel,
   refreshBiliPanelForUrl,
   getBiliTranscriptText,
@@ -460,6 +470,8 @@ const sheetNetOnboard = document.getElementById('sheetNetOnboard');
 const sheetVidAuth = document.getElementById('sheetVidAuth');
 const sheetFabOnboard = document.getElementById('sheetFabOnboard');
 const sheetWelcome = document.getElementById('sheetWelcome');
+const sheetCustomLane = document.getElementById('sheetCustomLane');
+const laneAccountActsEl = document.getElementById('laneAccountActs');
 /** @type {object|null} privacy state for the in-flight ask() */
 let activeRequestPrivacy = null;
 /** Last successfully used provider — detects local→cloud switches. */
@@ -1660,8 +1672,65 @@ function send(type, payload) {
   }
 }
 
-/** Official brand marks (PNG under icons/providers/). */
-function providerIconSvg(id) {
+const LETTER_ICON_COLORS = [
+  '#0f766e',
+  '#1d4ed8',
+  '#b45309',
+  '#7c3aed',
+  '#be123c',
+  '#047857',
+  '#0369a1',
+  '#c2410c',
+];
+
+function letterIconColor(seed) {
+  const s = String(seed || '');
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return LETTER_ICON_COLORS[h % LETTER_ICON_COLORS.length];
+}
+
+function providerImgIconHtml(file, { mono = false } = {}) {
+  const src = `icons/providers/${encodeURIComponent(file)}`;
+  const monoCls = mono ? ' is-mono-ink' : '';
+  return `<span class="p-ico p-ico-img${monoCls}" title=""><img src="${src}" alt="" /></span>`;
+}
+
+function letterIconHtml(label, seed) {
+  const ch = String(label || seed || '?')
+    .trim()
+    .charAt(0)
+    .toUpperCase() || '?';
+  const bg = letterIconColor(seed || label || ch);
+  return `<span class="p-ico p-ico-letter" style="background:${bg}" title="">${ch}</span>`;
+}
+
+/** Agent mark for manual / unmatched custom lanes (icons/providers/agent.png). */
+function agentIconHtml() {
+  const file = String(CUSTOM_LANE_AGENT_ICON || 'agent.png').trim() || 'agent.png';
+  return providerImgIconHtml(file);
+}
+
+/** Preset / manual icon for the custom-lane picker. */
+function customLanePresetIconHtml(presetId) {
+  const id = String(presetId || 'manual');
+  if (!id || id === 'manual') return agentIconHtml();
+  const preset = customLanePresetById(id);
+  if (!preset) return agentIconHtml();
+  const file = String(preset.icon || '').trim();
+  if (file) {
+    // Groq mark is black ink — invert under dark theme.
+    return providerImgIconHtml(file, { mono: file === 'Groq.png' });
+  }
+  return letterIconHtml(preset.label, preset.id);
+}
+
+/**
+ * Official brand marks (PNG under icons/providers/).
+ * @param {string} id
+ * @param {{ baseUrl?: string, label?: string, shortLabel?: string } | null} [provider]
+ */
+function providerIconSvg(id, provider) {
   const file =
     id === 'kilo'
       ? 'kilo.png'
@@ -1672,18 +1741,28 @@ function providerIconSvg(id) {
           : id === 'workbuddy'
             ? 'workbuddy.png'
             : id === 'opencode_zen'
-                ? 'opencode.png'
-                : id === 'kimi_web'
-                  ? 'kimi.png'
-                  : '';
+              ? 'opencode.png'
+              : id === 'kimi_web'
+                ? 'kimi.png'
+                : '';
   if (file) {
     // kilo.png is black ink — invert under dark theme via .is-mono-ink.
-    const mono = id === 'kilo' ? ' is-mono-ink' : '';
-    return `<span class="p-ico p-ico-img${mono}" title=""><img src="icons/providers/${file}" alt="" /></span>`;
+    return providerImgIconHtml(file, { mono: id === 'kilo' });
   }
   if (id === 'pollinations') {
     const common = 'xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"';
     return `<span class="p-ico" style="background:#7c3aed" title="${t('prov_pollinations')}"><svg ${common}><circle cx="12" cy="12" r="8" stroke="#fff" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="#fff"/></svg></span>`;
+  }
+  if (String(id || '').startsWith('custom_') || (provider && provider.custom)) {
+    const matched =
+      (provider && provider.baseUrl && matchCustomLanePreset(provider.baseUrl)) ||
+      resolvePresetForLaneId(id);
+    if (matched) {
+      const ico = String(matched.icon || '').trim();
+      if (ico) return providerImgIconHtml(ico, { mono: ico === 'Groq.png' });
+      return letterIconHtml(matched.label || provider?.shortLabel || provider?.label, matched.id);
+    }
+    return agentIconHtml();
   }
   return `<span class="p-ico" style="background:#e5e5e5"></span>`;
 }
@@ -7539,6 +7618,16 @@ async function connectProvider(providerId, opts) {
       await paintStatus();
       return res;
     }
+    if (res.action === 'custom_form') {
+      hideAllAuthUi();
+      const lane =
+        (lastStatus &&
+          Array.isArray(lastStatus.providers) &&
+          lastStatus.providers.find((p) => p.id === pid)) ||
+        { id: pid, custom: true };
+      openCustomLaneEditor(lane);
+      return res;
+    }
     if (res.action === 'one_tap') {
       hideAllAuthUi();
       modelPop.hidden = true;
@@ -7550,7 +7639,9 @@ async function connectProvider(providerId, opts) {
           ? t('authRaccoonReady')
           : pid === 'opencode_zen'
             ? t('authZenReady')
-            : t('authReady'),
+            : isCustomLane({ id: pid })
+              ? t('customLaneReady') || t('authReady')
+              : t('authReady'),
       );
     } else if (res.action === 'chrome_ai_probe' || res.action === 'chrome_ai') {
       const ai = await enableChromeAiWithProgress();
@@ -7669,7 +7760,7 @@ async function paintWelcomeProviders() {
     b.title = shortLabel(p);
     const icoWrap = document.createElement('span');
     icoWrap.setAttribute('aria-hidden', 'true');
-    icoWrap.innerHTML = providerIconSvg(p.id);
+    icoWrap.innerHTML = providerIconSvg(p.id, p);
     const ico = icoWrap.firstElementChild || icoWrap;
     const meta = document.createElement('span');
     meta.className = 'welcome-lane-meta';
@@ -8417,6 +8508,10 @@ async function refreshUiLang(lang) {
   paintLogDayFilter();
   paintFollowPrefs();
   paintCatalogPrefs();
+  // Rebuild custom-lane provider menu order/labels for the new locale.
+  if (sheetCustomLane && !sheetCustomLane.hidden) {
+    paintCustomLanePresetSelect(customLanePresetId);
+  }
   syncPrefsHdTitle(prefsPage);
   catalogDemoCtrl.bump();
   try {
@@ -8787,7 +8882,7 @@ function paintModelPick(s) {
   const modelLabel = m ? modelDisplayLabel(m) : '';
   const short = modelLabel || lane;
   const full = modelLabel ? `${lane} · ${modelLabel}` : lane;
-  if (mpIco) mpIco.innerHTML = active ? providerIconSvg(active.id) : '';
+  if (mpIco) mpIco.innerHTML = active ? providerIconSvg(active.id, active) : '';
   if (mpName) mpName.textContent = short;
   if (btnModelPick) {
     btnModelPick.title = active
@@ -8796,6 +8891,376 @@ function paintModelPick(s) {
         : `${lane}${t('statusOff')}`
       : t('pickModel');
   }
+}
+
+/** @type {{ id: string, hasApiKey: boolean } | null} */
+let customLaneEdit = null;
+/** Preset id selected in the add/edit form (`manual` or catalog id). */
+let customLanePresetId = 'manual';
+/** Which lane row has nested models expanded in the channel pop (null = all collapsed). */
+let expandedLaneId = null;
+
+function isCustomLane(p) {
+  return !!(p && (p.custom || String(p.id || '').startsWith('custom_')));
+}
+
+function closeCustomLanePresetMenu() {
+  const menu = document.getElementById('customLanePresetMenu');
+  const btn = document.getElementById('customLanePresetBtn');
+  if (menu) menu.hidden = true;
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function paintCustomLanePresetTrigger(selectedId) {
+  const ico = document.getElementById('customLanePresetIco');
+  const label = document.getElementById('customLanePresetLabel');
+  const cur = String(selectedId || 'manual');
+  const preset = customLanePresetById(cur);
+  const text =
+    cur === 'manual' || !preset
+      ? t('customLanePresetManual') || '手动填写（中转站 / 自建）'
+      : preset.label;
+  if (ico) ico.innerHTML = customLanePresetIconHtml(cur === 'manual' || !preset ? 'manual' : cur);
+  if (label) label.textContent = text;
+}
+
+function appendCustomLanePresetOpt(menu, row) {
+  const opt = document.createElement('button');
+  opt.type = 'button';
+  opt.className = 'custom-lane-preset-opt' + (row.id === customLanePresetId ? ' is-on' : '');
+  opt.setAttribute('role', 'option');
+  opt.setAttribute('aria-selected', row.id === customLanePresetId ? 'true' : 'false');
+  opt.dataset.presetId = row.id;
+  opt.innerHTML = `${customLanePresetIconHtml(row.id)}<span class="name">${row.label}</span>`;
+  opt.addEventListener('click', () => {
+    selectCustomLanePreset(row.id);
+  });
+  menu.appendChild(opt);
+}
+
+function paintCustomLanePresetSelect(selectedId) {
+  const menu = document.getElementById('customLanePresetMenu');
+  const cur = String(selectedId || 'manual');
+  const valid = cur === 'manual' || CUSTOM_LANE_PRESETS.some((p) => p.id === cur);
+  customLanePresetId = valid ? cur : 'manual';
+  paintCustomLanePresetTrigger(customLanePresetId);
+  if (!menu) return;
+  menu.innerHTML = '';
+  const groups = customLaneGroupsForLang(getUiLang());
+  groups.forEach((g) => {
+    const list = CUSTOM_LANE_PRESETS.filter((p) => p.group === g.id);
+    if (!list.length) return;
+    const sec = document.createElement('p');
+    sec.className = 'custom-lane-preset-sec';
+    sec.textContent = t(`customLaneGroup_${g.id}`) || g.label;
+    menu.appendChild(sec);
+    list.forEach((p) => appendCustomLanePresetOpt(menu, { id: p.id, label: p.label }));
+  });
+  // Orphans (missing group) still listed
+  const known = new Set(groups.map((g) => g.id));
+  const orphans = CUSTOM_LANE_PRESETS.filter((p) => !known.has(p.group));
+  if (orphans.length) {
+    const sec = document.createElement('p');
+    sec.className = 'custom-lane-preset-sec';
+    sec.textContent = t('customLaneGroupOther') || '其他';
+    menu.appendChild(sec);
+    orphans.forEach((p) => appendCustomLanePresetOpt(menu, { id: p.id, label: p.label }));
+  }
+  const customSec = document.createElement('p');
+  customSec.className = 'custom-lane-preset-sec';
+  customSec.textContent = t('customLaneGroupCustom') || '自定义';
+  menu.appendChild(customSec);
+  appendCustomLanePresetOpt(menu, {
+    id: 'manual',
+    label: t('customLanePresetManual') || '手动填写（中转站 / 自建）',
+  });
+  closeCustomLanePresetMenu();
+}
+
+function selectCustomLanePreset(presetId) {
+  const id = String(presetId || 'manual');
+  if (id === 'manual') {
+    customLanePresetId = 'manual';
+    paintCustomLanePresetSelect('manual');
+    const adv = document.getElementById('customLaneAdvanced');
+    if (adv) adv.open = true;
+    return;
+  }
+  applyCustomLanePreset(id, { focusKey: true });
+  paintCustomLanePresetSelect(id);
+}
+
+function applyCustomLanePreset(presetId, { focusKey = true } = {}) {
+  const adv = document.getElementById('customLaneAdvanced');
+  const nameEl = document.getElementById('customLaneName');
+  const urlEl = document.getElementById('customLaneBaseUrl');
+  const keyEl = document.getElementById('customLaneApiKey');
+  const preset = customLanePresetById(presetId);
+  customLanePresetId = preset ? preset.id : 'manual';
+  if (!preset) {
+    if (adv) adv.open = true;
+    if (focusKey) {
+      try {
+        (nameEl || keyEl)?.focus();
+      } catch {
+        /* ignore */
+      }
+    }
+    return;
+  }
+  if (nameEl) nameEl.value = preset.label;
+  if (urlEl) urlEl.value = preset.baseUrl;
+  const models = (preset.models || []).map((m) => ({ id: m.id, label: m.label }));
+  // Put defaultModel first
+  const def = String(preset.defaultModel || '').trim();
+  if (def && models.length) {
+    const i = models.findIndex((m) => m.id === def);
+    if (i > 0) {
+      const [row] = models.splice(i, 1);
+      models.unshift(row);
+    }
+  }
+  paintCustomLaneModelRows(models.length ? models : [{ id: '', label: '' }]);
+  if (adv) adv.open = !!preset.openAdvanced;
+  if (focusKey) {
+    try {
+      if (preset.openAdvanced && urlEl) urlEl.focus();
+      else if (keyEl) keyEl.focus();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function paintCustomLaneModelRows(models) {
+  const host = document.getElementById('customLaneModels');
+  if (!host) return;
+  host.innerHTML = '';
+  const rows = Array.isArray(models) && models.length ? models : [{ id: '', label: '' }];
+  rows.forEach((m, idx) => {
+    const row = document.createElement('div');
+    row.className = 'custom-lane-model-row';
+    const idInput = document.createElement('input');
+    idInput.type = 'text';
+    idInput.maxLength = 160;
+    idInput.placeholder = t('customLaneModelIdPh') || 'model-id';
+    idInput.value = String(m.id || '');
+    idInput.dataset.role = 'model-id';
+    const labelInput = document.createElement('input');
+    labelInput.type = 'text';
+    labelInput.maxLength = 80;
+    labelInput.placeholder = t('customLaneModelLabelPh') || t('customLaneName') || '显示名';
+    labelInput.value = String(m.label || '');
+    labelInput.dataset.role = 'model-label';
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'ghost';
+    del.textContent = t('del') || '删除';
+    del.disabled = rows.length <= 1;
+    del.addEventListener('click', () => {
+      const next = readCustomLaneModelsFromDom().filter((_, i) => i !== idx);
+      paintCustomLaneModelRows(next.length ? next : [{ id: '', label: '' }]);
+    });
+    row.append(idInput, labelInput, del);
+    host.appendChild(row);
+  });
+}
+
+function readCustomLaneModelsFromDom() {
+  const host = document.getElementById('customLaneModels');
+  if (!host) return [];
+  const out = [];
+  host.querySelectorAll('.custom-lane-model-row').forEach((row) => {
+    const id = String(row.querySelector('[data-role="model-id"]')?.value || '').trim();
+    const label = String(row.querySelector('[data-role="model-label"]')?.value || '').trim();
+    if (!id) return;
+    out.push({ id, label: label || id });
+  });
+  return out;
+}
+
+function openCustomLaneEditor(provider) {
+  customLaneEdit = provider
+    ? { id: provider.id, hasApiKey: !!provider.hasApiKey }
+    : null;
+  const title = document.getElementById('customLaneTitle');
+  if (title) {
+    title.textContent = customLaneEdit ? t('customLaneEdit') : t('customLaneAdd');
+  }
+  const nameEl = document.getElementById('customLaneName');
+  const urlEl = document.getElementById('customLaneBaseUrl');
+  const keyEl = document.getElementById('customLaneApiKey');
+  const keyHint = document.getElementById('customLaneApiKeyHint');
+  const adv = document.getElementById('customLaneAdvanced');
+  if (keyEl) {
+    keyEl.value = '';
+    keyEl.placeholder = customLaneEdit?.hasApiKey
+      ? t('customLaneApiKeyKeepPh') || '留空保留原密钥'
+      : t('customLaneApiKeyPh') || '输入 API Key';
+  }
+  if (keyHint) {
+    keyHint.textContent = customLaneEdit?.hasApiKey
+      ? t('customLaneApiKeyHintEdit') || t('customLaneApiKeyHint')
+      : t('customLaneApiKeyHint');
+  }
+
+  if (provider) {
+    const matched = matchCustomLanePreset(provider.baseUrl);
+    paintCustomLanePresetSelect(matched ? matched.id : 'manual');
+    if (nameEl) nameEl.value = String(provider.shortLabel || provider.label || '');
+    if (urlEl) urlEl.value = String(provider.baseUrl || '');
+    paintCustomLaneModelRows(
+      provider.models?.length ? provider.models : [{ id: '', label: '' }],
+    );
+    if (adv) adv.open = true;
+  } else {
+    const def =
+      customLaneDefaultPresetId(getUiLang()) || CUSTOM_LANE_DEFAULT_PRESET_ID || 'deepseek';
+    paintCustomLanePresetSelect(def);
+    applyCustomLanePreset(def, { focusKey: false });
+    if (adv && !customLanePresetById(def)?.openAdvanced) adv.open = false;
+  }
+
+  if (modelPop) modelPop.hidden = true;
+  openSheet(sheetCustomLane);
+  try {
+    (keyEl || nameEl)?.focus();
+  } catch {
+    /* ignore */
+  }
+}
+
+function closeCustomLaneEditor() {
+  customLaneEdit = null;
+  customLanePresetId = 'manual';
+  closeCustomLanePresetMenu();
+  closeSheet(sheetCustomLane);
+}
+
+async function ensureCustomLaneHostAccess(baseUrl) {
+  const u = String(baseUrl || '').trim();
+  if (!/^https?:\/\//i.test(u)) return { granted: false, error: 'invalid_url' };
+  try {
+    const origin = new URL(u);
+    const pattern = `${origin.protocol}//${origin.hostname}/*`;
+    if (await chrome.permissions.contains({ origins: [pattern] })) {
+      return { granted: true, already: true, pattern };
+    }
+    const granted = await chrome.permissions.request({ origins: [pattern] });
+    return { granted: !!granted, pattern };
+  } catch {
+    return { granted: false, error: 'invalid_url' };
+  }
+}
+
+async function saveCustomLaneEditor() {
+  const name = String(document.getElementById('customLaneName')?.value || '').trim();
+  const baseUrl = String(document.getElementById('customLaneBaseUrl')?.value || '').trim();
+  const apiKey = String(document.getElementById('customLaneApiKey')?.value || '').trim();
+  const models = readCustomLaneModelsFromDom();
+  if (!name) {
+    toast(t('customLaneNeedName') || '请填写显示名称');
+    return;
+  }
+  if (!baseUrl) {
+    toast(t('customLaneNeedUrl') || '请填写 API 地址');
+    return;
+  }
+  if (!models.length) {
+    toast(t('customLaneNeedModel') || '请至少添加一个模型');
+    return;
+  }
+  const host = await ensureCustomLaneHostAccess(baseUrl);
+  if (!host.granted) {
+    toast(t('customLaneHostDenied') || '需要允许访问该 API 域名');
+    note(t('customLaneHostDeniedNote') || '未授予站点权限，无法调用自定义 API', 'err');
+    return;
+  }
+  if (!customLaneEdit?.id && !apiKey) {
+    toast(t('customLaneNeedKey') || '请填写 API 密钥');
+    try {
+      document.getElementById('customLaneApiKey')?.focus();
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  setBusy(true);
+  try {
+    const payload = {
+      label: name,
+      shortLabel: name,
+      baseUrl,
+      models,
+      defaultModel: models[0].id,
+    };
+    if (customLaneEdit?.id) payload.existingId = customLaneEdit.id;
+    else if (customLanePresetId && customLanePresetId !== 'manual') {
+      payload.id = customLanePresetId;
+    }
+    if (apiKey) payload.apiKey = apiKey;
+    const res = await send('custom_provider_upsert', payload);
+    if (!res || !res.ok) throw new Error((res && res.error) || 'save_failed');
+    closeCustomLaneEditor();
+    const savedId = String(res.providerId || payload.existingId || '');
+    if (savedId && models.length > 1) expandedLaneId = savedId;
+    await paintStatus();
+    if (modelPop) modelPop.hidden = false;
+    toast(t('customLaneSaved') || '自定义通道已保存');
+    afterChannelReady(t('customLaneReady') || t('authReady'));
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    note(t('customLaneSaveFail', { err: msg }) || `保存失败：${msg}`, 'err');
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function removeCustomLane(providerId) {
+  const pid = String(providerId || '');
+  if (!pid.startsWith('custom_')) return;
+  const ok = window.confirm(t('customLaneDeleteConfirm') || '删除此自定义通道？密钥会一并清除。');
+  if (!ok) return;
+  setBusy(true);
+  try {
+    const res = await send('custom_provider_remove', { providerId: pid });
+    if (!res || !res.ok) throw new Error((res && res.error) || 'remove_failed');
+    await paintStatus();
+    toast(t('customLaneDeleted') || '已删除自定义通道');
+  } catch (e) {
+    note(String((e && e.message) || e), 'err');
+  } finally {
+    setBusy(false);
+  }
+}
+
+function paintLaneAccountActs(s, active) {
+  if (!laneAccountActsEl) return;
+  laneAccountActsEl.innerHTML = '';
+  if (!active || !isCustomLane(active)) {
+    laneAccountActsEl.hidden = true;
+    return;
+  }
+  laneAccountActsEl.hidden = false;
+  const noteEl = document.createElement('p');
+  noteEl.className = 'sheet-note';
+  noteEl.textContent = active.baseUrl
+    ? `${t('customLaneEndpoint') || '端点'}：${active.baseUrl}`
+    : t('customLaneHint') || '';
+  const acts = document.createElement('div');
+  acts.className = 'lane-acts';
+  const edit = document.createElement('button');
+  edit.type = 'button';
+  edit.className = 'ghost';
+  edit.textContent = t('edit') || '编辑';
+  edit.addEventListener('click', () => openCustomLaneEditor(active));
+  const del = document.createElement('button');
+  del.type = 'button';
+  del.className = 'ghost';
+  del.textContent = t('del') || '删除';
+  del.addEventListener('click', () => removeCustomLane(active.id));
+  acts.append(edit, del);
+  laneAccountActsEl.append(noteEl, acts);
 }
 
 function paintLanePop(s, opts) {
@@ -8828,13 +9293,19 @@ function paintLanePop(s, opts) {
     tip.innerHTML = '推荐先点 <strong>Kilo 公共</strong>，再点下方继续。';
     listHost.appendChild(tip);
   }
-  list.forEach((p) => {
+
+  const builtins = list.filter((p) => !isCustomLane(p));
+  const customs = list.filter((p) => isCustomLane(p));
+
+  const appendLane = (p) => {
     const on = p.id === (active && active.id);
+    const expanded = nestModels && expandedLaneId === p.id;
     const b = document.createElement('button');
     b.type = 'button';
     b.className =
       'check-item' +
       (on ? ' is-on' : '') +
+      (expanded ? ' is-expanded' : '') +
       (guideKilo && p.id === 'kilo' ? ' is-guide' : '');
     const status = p.ready
       ? t('statusReady')
@@ -8857,14 +9328,49 @@ function paintLanePop(s, opts) {
       },
       modelForHint
     );
+    const models = Array.isArray(p.models) ? p.models : [];
+    const curModel =
+      on && modelForHint
+        ? models.find((m) => m.id === modelForHint) || models[0]
+        : null;
+    const curModelLabel = curModel ? modelDisplayLabel(curModel) : '';
+    // Active multi-model lanes: show which model is selected (not only the channel name).
+    const nameText =
+      on && curModelLabel && models.length > 1
+        ? `${shortLabel(p)} · ${curModelLabel}${status}`
+        : `${shortLabel(p)}${status}`;
+    const rowHint =
+      on && curModelLabel && models.length > 1
+        ? `${curModelLabel} · ${fileHint}`
+        : fileHint;
+    const chevHtml = nestModels
+      ? `<span class="lane-chev" data-role="lane-chev" aria-hidden="true">${expanded ? '▾' : '▸'}</span>`
+      : '';
     b.innerHTML = `<span class="dot"></span><span class="meta"><span class="name">${providerIconSvg(
-      p.id
-    )}<span>${shortLabel(p)}${status}</span></span><span class="hint">${fileHint}</span></span>`;
-    b.title = fileHint;
-    b.addEventListener('click', async () => {
+      p.id,
+      p
+    )}<span>${nameText}</span></span><span class="hint">${rowHint}</span></span>${chevHtml}`;
+    b.title = rowHint;
+    b.addEventListener('click', async (ev) => {
+      const chevHit = !!(ev.target && ev.target.closest && ev.target.closest('[data-role="lane-chev"]'));
+      if (isCustomLane(p) && !p.ready) {
+        openCustomLaneEditor(p);
+        return;
+      }
+      // Already selected: chevron or body tap toggles model nest.
+      if (nestModels && on) {
+        expandedLaneId = expandedLaneId === p.id ? null : p.id;
+        paintLanePop(s, opts);
+        return;
+      }
       if (p.id === 'kimi_web' && !p.ready) {
         toast(t('kimiSyncOpening'));
         note(t('kimiConnecting'), 'sys');
+      }
+      // Multi-model lanes expand after select so the user can switch models immediately.
+      if (nestModels) {
+        const multi = models.length > 1;
+        expandedLaneId = chevHit || multi ? p.id : null;
       }
       const nextModel =
         on && cur
@@ -8884,9 +9390,8 @@ function paintLanePop(s, opts) {
     });
     listHost.appendChild(b);
 
-    // nest models under the selected channel for quick pick (full lane pop only)
-    if (nestModels && on) {
-      const models = p.models || [];
+    // nest models only when this lane is explicitly expanded (full lane pop only)
+    if (nestModels && expanded) {
       if (!models.length) {
         const tip = document.createElement('p');
         tip.className = 'sheet-note';
@@ -8894,11 +9399,27 @@ function paintLanePop(s, opts) {
         tip.textContent = p.ready
           ? s.wbModelsError
             ? `模型同步失败：${s.wbModelsError}（再点「同步模型」）`
-            : '暂无模型，请点「同步模型」'
+            : isCustomLane(p)
+              ? t('customLaneNeedModel') || '请编辑并添加模型'
+              : '暂无模型，请点「同步模型」'
           : s.wbPending
             ? '正在等待网页登录完成…'
-            : '请先开通，登录成功后会自动同步模型';
+            : isCustomLane(p)
+              ? t('customLaneConfigure') || '请先填写 API 地址与模型'
+              : '请先开通，登录成功后会自动同步模型';
         listHost.appendChild(tip);
+        if (isCustomLane(p) && !p.ready) {
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'check-item is-model';
+          editBtn.style.marginLeft = '18px';
+          editBtn.textContent = t('customLaneEdit') || t('edit') || '编辑';
+          editBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            openCustomLaneEditor(p);
+          });
+          listHost.appendChild(editBtn);
+        }
       } else if (!p.ready) {
         const tip = document.createElement('p');
         tip.className = 'sheet-note';
@@ -8938,6 +9459,19 @@ function paintLanePop(s, opts) {
           listHost.appendChild(tip);
           listHost.appendChild(retryBtn);
           listHost.appendChild(getBtn);
+        } else if (isCustomLane(p)) {
+          tip.textContent = t('customLaneConfigure') || t('lanePickAfterEnable');
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'check-item is-model';
+          editBtn.style.marginLeft = '18px';
+          editBtn.textContent = t('customLaneEdit') || t('edit') || '编辑';
+          editBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            openCustomLaneEditor(p);
+          });
+          listHost.appendChild(tip);
+          listHost.appendChild(editBtn);
         } else {
           tip.textContent =
             p.id === 'chrome_ai' ? t('chromeAiEnableTip') : t('lanePickAfterEnable');
@@ -8949,7 +9483,18 @@ function paintLanePop(s, opts) {
           mb.type = 'button';
           mb.className = 'check-item is-model' + (m.id === cur ? ' is-on' : '');
           const mLabel = modelDisplayLabel(m);
-          mb.innerHTML = `<span class="dot"></span><span class="meta"><span class="name">${mLabel}</span></span>`;
+          const mHint = providerFileAcceptHint(
+            p.id,
+            {
+              textOnly: t('laneFileTextOnly'),
+              visionModel: t('laneFileVisionModel'),
+              vision: t('laneFileVision'),
+              chromeAi: t('laneFileChromeAi'),
+            },
+            m.id
+          );
+          mb.innerHTML = `<span class="dot"></span><span class="meta"><span class="name">${mLabel}</span><span class="hint">${mHint}</span></span>`;
+          mb.title = mHint;
           mb.addEventListener('click', async (ev) => {
             ev.stopPropagation();
             await send('set_provider', { providerId: p.id, model: m.id });
@@ -8961,7 +9506,23 @@ function paintLanePop(s, opts) {
         });
       }
     }
-  });
+  };
+
+  builtins.forEach(appendLane);
+
+  if (nestModels) {
+    const sec = document.createElement('p');
+    sec.className = 'sec is-custom';
+    sec.textContent = t('customLaneSection') || '自定义';
+    listHost.appendChild(sec);
+    customs.forEach(appendLane);
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'check-item is-add-custom';
+    addBtn.innerHTML = `${agentIconHtml()}<span>${t('customLaneAdd') || '+ 添加自定义通道'}</span>`;
+    addBtn.addEventListener('click', () => openCustomLaneEditor(null));
+    listHost.appendChild(addBtn);
+  }
 
   if (active) {
     const chromeNeedRetry =
@@ -8970,18 +9531,21 @@ function paintLanePop(s, opts) {
     btnConnect.textContent =
       chromeNeedRetry
         ? t('chromeAiDetectEnable')
-        : active.ready && active.id === 'workbuddy'
-          ? t('syncModels')
-          : active.ready
-            ? t('reconnect')
-            : s.wbPending && active.id === 'workbuddy'
-              ? t('waitLogin')
-              : active.id === 'chrome_ai'
-                ? t('chromeAiDetectEnable')
-                : t('oneTap');
+        : isCustomLane(active) && !active.ready
+          ? t('customLaneEdit') || t('edit')
+          : active.ready && active.id === 'workbuddy'
+            ? t('syncModels')
+            : active.ready
+              ? t('reconnect')
+              : s.wbPending && active.id === 'workbuddy'
+                ? t('waitLogin')
+                : active.id === 'chrome_ai'
+                  ? t('chromeAiDetectEnable')
+                  : t('oneTap');
     btnConnect.classList.toggle('primary', !active.ready || chromeNeedRetry);
     btnConnect.classList.toggle('ghost', !!active.ready && !chromeNeedRetry);
   }
+  if (nestModels) paintLaneAccountActs(s, active);
   paintModelPick(s);
 }
 
@@ -11657,10 +12221,20 @@ if (btnModelPick) btnModelPick.onclick = (e) => {
   // Memory sheet sits above modelPop — close it before asking / picking a model.
   ensureChatViewForAsk();
   dialogFocusReturn = document.activeElement;
+  // Auto-expand the active multi-model lane so switching models is one click away.
+  const providers = lastStatus && Array.isArray(lastStatus.providers) ? lastStatus.providers : [];
+  const activeOpen =
+    (lastStatus &&
+      providers.find((p) => p && p.id === lastStatus.providerId)) ||
+    providers[0] ||
+    null;
+  expandedLaneId =
+    activeOpen && Array.isArray(activeOpen.models) && activeOpen.models.length > 1
+      ? activeOpen.id
+      : null;
   modelPop.hidden = false;
   modelPop.setAttribute('role', 'dialog');
   modelPop.setAttribute('aria-modal', 'true');
-  const providers = lastStatus && Array.isArray(lastStatus.providers) ? lastStatus.providers : [];
   if (providers.length) paintLanePop(lastStatus);
   else paintLanePop({ providers: [], error: lastStatus && lastStatus.error });
   if (!providers.length) {
@@ -13037,6 +13611,37 @@ bindClick('btnFabTplImportCancel', () => {
 bindClick('btnTplEditClose', () => closeSheet(sheetTplEdit));
 bindClick('btnTplEditCancel', () => closeSheet(sheetTplEdit));
 bindClick('btnTplSave', () => saveTplEditor());
+bindClick('btnCustomLaneClose', () => closeCustomLaneEditor());
+bindClick('btnCustomLaneCancel', () => closeCustomLaneEditor());
+bindClick('btnCustomLaneSave', () => saveCustomLaneEditor());
+bindClick('btnCustomLaneAddModel', () => {
+  const cur = readCustomLaneModelsFromDom();
+  paintCustomLaneModelRows(cur.concat([{ id: '', label: '' }]));
+  const adv = document.getElementById('customLaneAdvanced');
+  if (adv) adv.open = true;
+});
+(() => {
+  const btn = document.getElementById('customLanePresetBtn');
+  const menu = document.getElementById('customLanePresetMenu');
+  const pick = document.getElementById('customLanePresetPick');
+  if (!btn || !menu) return;
+  btn.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const open = menu.hidden;
+    if (open) {
+      menu.hidden = false;
+      btn.setAttribute('aria-expanded', 'true');
+    } else {
+      closeCustomLanePresetMenu();
+    }
+  });
+  document.addEventListener('click', (ev) => {
+    if (!pick || menu.hidden) return;
+    if (pick.contains(ev.target)) return;
+    closeCustomLanePresetMenu();
+  });
+})();
 
 if (btnSend) {
   btnSend.onclick = () => {
@@ -13254,7 +13859,7 @@ bindClick('btnClearExport', () => {
   openSheet(sheetExport);
 });
 
-[sheetClip, sheetManage, sheetPrefs, sheetSilent, sheetNetOnboard, sheetVidAuth, sheetFabOnboard, sheetShare, sheetExport, sheetClear, sheetTplEdit, sheetWelcome, sheetHistory].forEach(
+[sheetClip, sheetManage, sheetPrefs, sheetSilent, sheetNetOnboard, sheetVidAuth, sheetFabOnboard, sheetShare, sheetExport, sheetClear, sheetTplEdit, sheetCustomLane, sheetWelcome, sheetHistory].forEach(
   (sheet) => {
     if (!sheet) return;
     sheet.addEventListener('click', (e) => {

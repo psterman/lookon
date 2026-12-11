@@ -27,6 +27,7 @@ export const SECRET_STORAGE_KEYS = Object.freeze([
   'raccoon_pending',
   'zen_pending',
   'workbuddy_pending',
+  'lookon_custom_providers',
 ]);
 
 /** 字段名黑名单（对象属性）。 */
@@ -90,10 +91,10 @@ export const LOOKON_DOMAINS = Object.freeze([
     id: 'providers',
     group: 'channels',
     label: '解读通道',
-    storage: 'chrome.storage.local:active_provider|provider_ready|*_creds',
+    storage: 'chrome.storage.local:active_provider|provider_ready|*_creds|lookon_custom_providers',
     containsSecrets: true,
     syncPolicy: SYNC_POLICIES.metadata_only,
-    notes: '可导出已开通通道 id；凭据 never',
+    notes: '可导出已开通通道 id；凭据 never；自定义通道含 apiKey',
   },
   {
     id: 'web_agents',

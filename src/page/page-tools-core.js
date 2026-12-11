@@ -239,6 +239,11 @@ export function providerVisionMode(providerId, modelId) {
     if (!mid) return 'text_only';
     return modelLikelyVision(mid) ? 'vision' : 'text_only';
   }
+  // User OpenAI-compatible gateways: infer from model id (same heuristics as WorkBuddy).
+  if (String(id).startsWith('custom_')) {
+    if (!mid) return 'text_only';
+    return modelLikelyVision(mid) ? 'vision' : 'text_only';
+  }
   return 'text_only';
 }
 

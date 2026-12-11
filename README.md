@@ -50,7 +50,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | | |
 |---|---|
-| 版本 | `0.11.50`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
+| 版本 | `0.11.51`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
 | 仓库 | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | 关注 | [X @stolenothers](https://x.com/stolenothers) |
 | 安装 | [Chrome 应用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · [源码 ZIP](https://github.com/psterman/lookon/archive/refs/heads/main.zip) · Edge 可加载已解压扩展 |
@@ -76,12 +76,12 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/local-import-banner.png" alt="本机客户端导入 · 11 个源" width="880" />
 </p>
 
-### 近期更新（0.11.49 → 0.11.50）
+### 近期更新（0.11.50 → 0.11.51）
 
 | 版本 | 要点 |
 |---|---|
-| **0.11.50** | 字幕 tip：左侧改为处理台，勾选/收藏材料不被播放跟读覆盖；复制／提问／收藏／删除／模板改右键菜单；去掉「提问已选」 |
-| **0.11.49** | （见 CHANGELOG） |
+| **0.11.51** | 修复扩展重载/更新后点工具栏侧栏打不开：清掉僵尸壳后再 open；自定义 OpenAI 兼容通道：主流预设、品牌图标、按界面语言切换分组顺序 |
+| **0.11.50** | （见 CHANGELOG） |
 
 完整条目见 [CHANGELOG.md](./CHANGELOG.md)。
 

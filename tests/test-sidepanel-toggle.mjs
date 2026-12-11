@@ -77,10 +77,20 @@ assert.match(bg, /function pruneDeadSidePanelPorts/);
 assert.match(bg, /lookon_port_probe/);
 assert.match(bg, /Trust live ports only/);
 assert.match(bg, /if \(sidePanelPorts\.size > 0\) return closeSidePanelForTab/);
+assert.match(bg, /ghost-busts \(close\+open\) when ports are empty/);
+assert.match(bg, /!sidePanelPorts\.size/);
+assert.match(bg, /ensureSidePanelActionToggle/);
+assert.match(bg, /openPanelOnActionClick:\s*false/);
+assert.match(bg, /onStartup\.addListener[\s\S]*ensureSidePanelActionToggle/);
 assert.doesNotMatch(
   bg,
   /if \(sidePanelPorts\.size > 0 \|\| sidePanelPortCount > 0\) return closeSidePanelForTab/,
   'must not reopen the stale-count close trap',
+);
+assert.doesNotMatch(
+  bg,
+  /function reopenSidePanelForTab/,
+  'reopen folded into openSidePanelForTab',
 );
 
 assert.match(sp, /sidePanelAllowReconnect/);

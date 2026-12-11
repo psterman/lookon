@@ -59,11 +59,31 @@
           '<div style="padding:20px 16px;font:14px/1.5 system-ui,sans-serif;color:#111">' +
           '<p style="margin:0 0 8px;font-weight:650">扩展已更新</p>' +
           '<p style="margin:0;color:#666">请关闭本侧栏，再点工具栏过目图标重新打开。</p></div>';
+        // Auto-dismiss the ghost shell so the next toolbar click can open() a
+        // fresh document (otherwise open is a no-op on the dead shell).
+        setTimeout(function () {
+          try {
+            window.close();
+          } catch (_) {
+            /* ignore */
+          }
+        }, 80);
       }
     } catch (e) {
       try {
         document.body.innerHTML =
           '<div style="padding:20px 16px;font:14px/1.5 system-ui,sans-serif">扩展已更新，请关闭侧栏后重开。</div>';
+      } catch (_) {
+        /* ignore */
+      }
+      try {
+        setTimeout(function () {
+          try {
+            window.close();
+          } catch (_) {
+            /* ignore */
+          }
+        }, 80);
       } catch (_) {
         /* ignore */
       }

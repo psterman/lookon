@@ -1,8 +1,8 @@
 {
-  "latest": "0.11.50",
-  "title": "过目 0.11.50",
-  "body": "字幕 tip：左侧改为处理台，勾选/收藏材料不被播放跟读覆盖；复制／提问／收藏／删除／模板改右键菜单；去掉「提问已选」。商店可热更；解压安装请下最新 ZIP。",
-  "highlight": "本版：字幕 tip：左侧改为处理台，勾选/收藏材料不被播放跟读覆盖",
+  "latest": "0.11.51",
+  "title": "过目 0.11.51",
+  "body": "修复扩展重载/更新后点工具栏侧栏打不开：清掉僵尸壳后再 open；自定义 OpenAI 兼容通道：主流预设、品牌图标、按界面语言切换分组顺序。商店可热更；解压安装请下最新 ZIP。",
+  "highlight": "本版：修复扩展重载/更新后点工具栏侧栏打不开：清掉僵尸壳后再 open",
   "ctaUrl": "https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh",
   "releaseUrl": "https://github.com/psterman/lookon/releases/latest",
   "badge": ""

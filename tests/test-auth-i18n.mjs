@@ -13,6 +13,18 @@ const keys = [
   'errNoActiveTab',
   'errRestrictedPageHead',
   'errRestrictedClip',
+  'customLaneAdd',
+  'customLaneSave',
+  'customLaneReady',
+  'customLanePreset',
+  'customLanePresetManual',
+  'customLaneGroup_cn',
+  'customLaneGroup_intl',
+  'customLaneGroup_fast',
+  'customLaneGroupCustom',
+  'customLaneGroupOther',
+  'customLaneAdvanced',
+  'customLaneNeedKey',
 ];
 
 setUiLang('en');
