@@ -2,8 +2,8 @@
 
 与 Chrome 同源包（`node scripts/package-lookon-store.mjs --edge`）。Partner Center **只认**包内 `_locales` + `default_locale` + manifest 的 `__MSG_*__`；硬编码中文不会被识别成中文软件。
 
-- 版本：`0.11.51`（与 `manifest.json` / Chrome 文案一致）
-- 打包：`node scripts/package-lookon-store.mjs --edge` → `artifacts/lookon-edge-store/lookon-edge-0.11.51.zip`
+- 版本：`0.11.52`（与 `manifest.json` / Chrome 文案一致）
+- 打包：`node scripts/package-lookon-store.mjs --edge` → `artifacts/lookon-edge-store/lookon-edge-0.11.52.zip`
 - 上传：https://partner.microsoft.com/dashboard/microsoftedge
 - 隐私政策：`https://www.onetone.app/lookon-privacy.html`
 - Chrome 文案对照：[`STORE_LISTING.md`](STORE_LISTING.md)
@@ -26,6 +26,12 @@
 ## 功能更新清单（简要 · 与 Chrome 同口径）
 
 ```
+0.11.52
+• 会话正文保真：同身份择优升级，纯文本可被 Markdown/API 正文补全，不重复不降级
+• 重开对话自然补全：打开过的页可升级旧纯文本；full 会话不再误拦 web merge
+• 支持导入 ChatGPT 官方导出（conversations.json / ZIP），可中断续接
+• 页面采集 DOM→Markdown，公式 KaTeX 按需渲染；搜索文本更完整
+
 0.11.51
 • 修复扩展重载/更新后点工具栏侧栏打不开：清掉僵尸壳后再 open
 • 自定义 OpenAI 兼容通道：主流预设、品牌图标、按界面语言切换分组顺序
@@ -213,7 +219,7 @@ Built-in on-device Gemini is not listed in the channel picker in this release.
 
 ## 素材
 
-1. 截图 ≥1 张（建议 1280×800），**中文 UI**，与 **0.11.51** 界面一致
+1. 截图 ≥1 张（建议 1280×800），**中文 UI**，与 **0.11.52** 界面一致
 2. Extension logo：`icons/icon128.png`（绿底眼形）
 3. 详情页显著说明：正文会发送给用户选择的第三方 AI；启用公共备用后还可能发往 Pollinations
 
@@ -224,7 +230,7 @@ Built-in on-device Gemini is not listed in the channel picker in this release.
 ## 与 Chrome 文案的冲突说明
 
 - 产品名、简介、单一用途、权限理由应与 Chrome 保持同口径；仅把「Chrome」改为「Edge / Microsoft Edge」。
-- 两边版本号必须同为 `0.11.51`；勿一边仍写 `0.11.40` / `0.11.37` / `0.11.27`。
+- 两边版本号必须同为 `0.11.52`；勿一边仍写 `0.11.40` / `0.11.37` / `0.11.27`。
 - Edge 包同样经打包脚本剥离 localhost 与点文件；zip 应含 `LICENSE` / `NOTICE`。
 
 ## 提交检查清单

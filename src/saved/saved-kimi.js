@@ -5,68 +5,14 @@
   const USERS = ['.chat-content-item-user', '.segment-user'];
   const CONTENT = '.markdown, .markdown-body, .markdown-container, .segment-content, .segment-content-box';
 
-  /** Escape pipes so GFM table cells stay intact for md-lite. */
-  function gfmCell(text) {
-    return String(text || '')
-      .replace(/\s+/g, ' ')
-      .replace(/\|/g, '\\|')
-      .trim();
-  }
-
-  /** HTML <table> → GFM pipe table (header + separator + rows). */
-  function tableToGfm(table) {
-    const rows = [];
-    try {
-      table.querySelectorAll('tr').forEach((tr) => {
-        const cells = [...tr.querySelectorAll('th,td')].map((cell) =>
-          gfmCell(cell.innerText || cell.textContent || ''),
-        );
-        if (cells.length) rows.push(cells);
-      });
-    } catch {
-      return '';
-    }
-    if (!rows.length) return '';
-    const width = Math.max(...rows.map((r) => r.length));
-    const norm = rows.map((r) => {
-      const out = r.slice();
-      while (out.length < width) out.push('');
-      return out;
-    });
-    const line = (cells) => `| ${cells.join(' | ')} |`;
-    const header = norm[0];
-    const sep = header.map(() => '---');
-    const body = norm.slice(1);
-    return `\n${[line(header), line(sep), ...body.map(line)].join('\n')}\n`;
-  }
-
-  function readable(node) {
-    if (!node) return '';
-    try {
-      const copy = node.cloneNode(true);
-      copy
-        .querySelectorAll('script,style,button,svg,canvas,video,audio,[data-lookon-saved],.lookon-saved-host')
-        .forEach((n) => n.remove());
-      // Replace tables with GFM before flattening — tab/newline alone loses the grid.
-      copy.querySelectorAll('table').forEach((table) => {
-        const md = tableToGfm(table);
-        const holder = copy.ownerDocument.createElement('div');
-        holder.textContent = md || String(table.innerText || table.textContent || '');
-        table.replaceWith(holder);
-      });
-      copy.querySelectorAll('pre').forEach((n) => {
-        n.textContent = '\n```\n' + n.textContent + '\n```\n';
-      });
-      copy.querySelectorAll('p,div,li,h1,h2,h3,blockquote,br').forEach((n) => {
-        n.append('\n');
-      });
-      return (copy.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
-    } catch {
-      return String(node.innerText || node.textContent || '')
+  // Shared DOM→Markdown (dom-to-md.js must inject before this file).
+  const readable =
+    (globalThis.LookonDomToMd && globalThis.LookonDomToMd.readable) ||
+    (globalThis.LookonSavedAdapters && LookonSavedAdapters.readable) ||
+    ((node) =>
+      String(node?.innerText || node?.textContent || '')
         .replace(/\n{3,}/g, '\n\n')
-        .trim();
-    }
-  }
+        .trim());
 
   function matchesAny(node, selectors) {
     return selectors.some((sel) => {

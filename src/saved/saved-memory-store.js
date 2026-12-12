@@ -39,6 +39,17 @@ import {
   resolveSessionIdentity,
   SOURCE_KINDS,
 } from './session-identity.js';
+import {
+  allowClearAllMessages,
+  bumpQualityStat,
+  capContent,
+  enrichMessageMeta,
+  getQualityStats,
+  legacyAliasConfirmsSameAnswer,
+  mergeMessageMeta,
+  shouldReplaceMessageContent,
+} from './content-fidelity-api.js';
+import { toSearchText } from './dom-to-md-api.js';
 
 export { MEMORY_SCHEMA_VERSION, MEMORY_MIGRATION_VERSION };
 export { conversationActivityMs, parseSourceTimeMs } from './saved-memory-time.js';
@@ -55,6 +66,13 @@ export {
   completenessRank,
   applyLegacyConversationDefaults,
 } from './session-identity.js';
+export {
+  shouldReplaceMessageContent,
+  pickBetterContent,
+  enrichMessageMeta,
+  getQualityStats,
+  allowClearAllMessages,
+} from './content-fidelity-api.js';
 
 /** First N user turns concatenated into the session aggregate doc. */
 export const SESSION_AGG_USER_TURNS = 3;
@@ -70,6 +88,9 @@ function indexMessageDoc(index, msg) {
     index.remove(String(msg.id));
     return;
   }
+  // Index derived plain/search text; manuscript stays in IDB untouched.
+  const raw = String(msg.content || '');
+  const text = toSearchText(raw) || raw;
   index.upsert({
     id: String(msg.id),
     conversationId: String(msg.conversationId),
@@ -77,7 +98,7 @@ function indexMessageDoc(index, msg) {
     turnIndex: Number.isInteger(msg.turnIndex) ? msg.turnIndex : 0,
     createdAt: Number(msg.createdAt) || 0,
     kind: 'message',
-    text: String(msg.content || ''),
+    text,
   });
 }
 
@@ -496,27 +517,59 @@ export async function upsertConversation(raw) {
 }
 
 /**
- * Prepare message rows (hashes) outside the transaction, then write.
+ * Prepare message rows (hashes + fidelity meta) outside the transaction, then write.
+ * Cover rules: never let longer/newer plain crush richer manuscripts.
  */
 export async function upsertMessages(conversationId, list) {
   if (!conversationId) throw Error('invalid');
   const prepared = [];
   const rows = Array.isArray(list) ? list : [];
+  let skippedUnchanged = 0;
+  let refusedDowngrade = 0;
+  let upgraded = 0;
   for (let i = 0; i < rows.length; i++) {
     const raw = rows[i] || {};
     const role = str(raw.role, 32) || 'assistant';
-    const content = String(raw.content || '').trim();
-    if (!content || content.length > 2_000_000) continue;
+    const capped = capContent(String(raw.content || '').trim());
+    if (!capped.content) continue;
+    if (capped.oversize) bumpQualityStat('truncated', 1);
     const turnIndex = Number.isInteger(raw.turnIndex) ? raw.turnIndex : i;
     const externalId = str(raw.externalId, 256);
-    const contentHash = raw.contentHash || (await sha256Hex(content));
+    const legacyExternalIds = Array.isArray(raw.legacyExternalIds)
+      ? raw.legacyExternalIds.map((x) => str(x, 256)).filter(Boolean)
+      : [];
+    // Hash before format/feature analysis so same-body paths can short-circuit.
+    const contentHash = raw.contentHash || (await sha256Hex(capped.content));
+    const callerHasAxes =
+      !!(raw.contentSource && raw.contentFormat && raw.contentCompleteness) ||
+      Array.isArray(raw.contentFeatures);
     prepared.push({
       role,
-      content,
+      content: capped.content,
       turnIndex,
       externalId,
+      legacyExternalIds,
       contentHash,
       createdAt: parseSourceTimeMs(raw.createdAt) || Date.now(),
+      contentSource: raw.contentSource,
+      contentFormat: raw.contentFormat,
+      contentCompleteness: raw.contentCompleteness,
+      contentFeatures: Array.isArray(raw.contentFeatures) ? raw.contentFeatures : undefined,
+      captureVersion: raw.captureVersion,
+      truncated: capped.truncated || raw.truncated,
+      oversize: capped.oversize,
+      pending: raw.pending,
+      streaming: raw.streaming,
+      fromApi: raw.fromApi,
+      fromDom: raw.fromDom,
+      fromImport: raw.fromImport,
+      complete: raw.complete,
+      finished: raw.finished,
+      done: raw.done,
+      isNewVersion: !!raw.isNewVersion,
+      forceReplace: !!raw.forceReplace,
+      _deferEnrich: true,
+      _callerHasAxes: callerHasAxes,
     });
   }
 
@@ -569,7 +622,14 @@ export async function upsertMessages(conversationId, list) {
             conversation.updatedAt = conversation.lastActivityAt;
           }
           bag.conversations.put(conversation);
-          done({ conversation, added, updated });
+          done({
+            conversation,
+            added,
+            updated,
+            skippedUnchanged,
+            refusedDowngrade,
+            upgraded,
+          });
         } catch (error) {
           fail(error);
         }
@@ -581,11 +641,28 @@ export async function upsertMessages(conversationId, list) {
       const byId = new Map();
       let loaded = false;
 
-      const remember = (next, prevDedupe) => {
+      const remember = (next, prevDedupe, prevExternalId = null) => {
         byId.set(next.id, next);
         if (next.externalId) byExt.set(next.externalId, next);
+        // Keep prior id keyed so same-batch legacy lookups still resolve after upgrade.
+        if (prevExternalId && prevExternalId !== next.externalId) {
+          byExt.set(prevExternalId, next);
+        }
         byDedupe.set(next.dedupeKey, next);
         if (prevDedupe && prevDedupe !== next.dedupeKey) byDedupe.delete(prevDedupe);
+      };
+
+      const findExisting = (row, dedupeKey) => {
+        if (row.externalId && byExt.has(row.externalId)) return byExt.get(row.externalId);
+        // Legacy aliases (e.g. `${question}:assistant`) are many-to-one. Only merge
+        // when the body confirms this native id is the same answer as the old row;
+        // otherwise keep the new answer as its own message (branch).
+        for (const leg of row.legacyExternalIds || []) {
+          if (!leg || !byExt.has(leg)) continue;
+          const hit = byExt.get(leg);
+          if (legacyAliasConfirmsSameAnswer(hit, row)) return hit;
+        }
+        return byDedupe.get(dedupeKey) || null;
       };
 
       const step = () => {
@@ -594,31 +671,136 @@ export async function upsertMessages(conversationId, list) {
           return;
         }
         try {
-          const row = prepared[i++];
-          const dedupeKey = messageDedupeKey(convKey, row.externalId, row.role, row.turnIndex);
-          let existing = row.externalId ? byExt.get(row.externalId) : null;
-          if (!existing) existing = byDedupe.get(dedupeKey) || null;
+          const rawRow = prepared[i++];
+          const dedupeKey = messageDedupeKey(
+            convKey,
+            rawRow.externalId,
+            rawRow.role,
+            rawRow.turnIndex,
+          );
+          const existing = findExisting(rawRow, dedupeKey);
+          // Same body hash → skip format/feature re-analysis; only check meta deltas.
+          const sameHash =
+            existing &&
+            existing.contentHash &&
+            rawRow.contentHash &&
+            String(existing.contentHash) === String(rawRow.contentHash);
+          let row = rawRow;
+          if (sameHash) {
+            row = {
+              ...rawRow,
+              content: existing.content,
+              contentFormat: rawRow.contentFormat || existing.contentFormat,
+              contentSource: rawRow.contentSource || existing.contentSource,
+              contentCompleteness:
+                rawRow.contentCompleteness || existing.contentCompleteness,
+              contentFeatures: existing.contentFeatures || rawRow.contentFeatures || [],
+            };
+          } else if (rawRow._deferEnrich) {
+            row = enrichMessageMeta(
+              {
+                ...rawRow,
+                content: rawRow.content,
+                truncated: rawRow.truncated,
+                oversize: rawRow.oversize,
+              },
+              {
+                contentSource: rawRow.contentSource,
+                contentFormat: rawRow.contentFormat,
+                contentCompleteness: rawRow.contentCompleteness,
+                pending: rawRow.pending,
+                streaming: rawRow.streaming,
+                truncated: rawRow.truncated,
+                oversize: rawRow.oversize,
+                fromApi: rawRow.fromApi,
+                fromDom: rawRow.fromDom,
+                fromImport: rawRow.fromImport,
+                complete: rawRow.complete,
+                finished: rawRow.finished,
+                done: rawRow.done,
+                skipFeatures: !!rawRow._callerHasAxes && Array.isArray(rawRow.contentFeatures),
+              },
+            );
+          }
           if (existing) {
-            const longer = row.content.length > String(existing.content || '').length;
-            const newer = row.createdAt >= (existing.createdAt || 0);
-            const same = existing.content === row.content;
-            if (same && existing.dedupeKey === dedupeKey) {
+            const decision = shouldReplaceMessageContent(existing, row);
+            if (decision.reason === 'unchanged') {
+              // Still upgrade externalId when sync brings a canonical id via legacy match.
+              if (
+                row.externalId &&
+                existing.externalId &&
+                row.externalId !== existing.externalId
+              ) {
+                const next = {
+                  ...existing,
+                  externalId: row.externalId,
+                  turnIndex: row.turnIndex,
+                  dedupeKey,
+                };
+                bag.messages.put(next);
+                remember(next, existing.dedupeKey, existing.externalId);
+                updated += 1;
+              } else {
+                skippedUnchanged += 1;
+              }
               step();
               return;
             }
-            if (!same && !(longer || newer) && existing.dedupeKey === dedupeKey) {
+            if (decision.reason === 'refuse_downgrade' || decision.reason === 'refuse_short_cover') {
+              refusedDowngrade += 1;
+            }
+            if (
+              decision.replace &&
+              (decision.reason === 'format_upgrade' ||
+                decision.reason === 'source_wins' ||
+                decision.reason === 'source_upgrade' ||
+                decision.reason === 'prefix_complete' ||
+                decision.reason === 'upgrade_complete')
+            ) {
+              bumpQualityStat(`historyUpgrade_${decision.reason}`, 1);
+            }
+            if (decision.metaOnly && !decision.replace) {
+              const merged = mergeMessageMeta(existing, row);
+              const next = {
+                ...existing,
+                ...merged,
+                content: existing.content,
+                contentHash: existing.contentHash,
+                role: row.role || existing.role,
+                externalId: row.externalId || existing.externalId,
+                turnIndex: row.turnIndex,
+                dedupeKey,
+                hiddenAt: existing.hiddenAt || null,
+              };
+              bag.messages.put(next);
+              remember(next, existing.dedupeKey);
+              updated += 1;
               step();
               return;
             }
+            if (!decision.replace) {
+              step();
+              return;
+            }
+            upgraded += 1;
             const next = {
               ...existing,
               role: row.role || existing.role,
-              content: same ? existing.content : longer || newer ? row.content : existing.content,
-              createdAt: newer ? row.createdAt : existing.createdAt,
+              content: row.content,
+              createdAt:
+                row.createdAt >= (existing.createdAt || 0) ? row.createdAt : existing.createdAt,
               externalId: row.externalId || existing.externalId,
               contentHash: row.contentHash || existing.contentHash,
               turnIndex: row.turnIndex,
               dedupeKey,
+              contentSource: row.contentSource,
+              contentFormat: row.contentFormat,
+              contentCompleteness: row.contentCompleteness,
+              contentFeatures: row.contentFeatures,
+              captureVersion:
+                Number(row.captureVersion) > Number(existing.captureVersion || 0)
+                  ? row.captureVersion
+                  : existing.captureVersion,
               // Soft-hide survives content refresh / upsert.
               hiddenAt: existing.hiddenAt || null,
             };
@@ -626,6 +808,31 @@ export async function upsertMessages(conversationId, list) {
             remember(next, existing.dedupeKey);
             updated += 1;
           } else {
+            if (rawRow._deferEnrich && row === rawRow) {
+              row = enrichMessageMeta(
+                {
+                  ...rawRow,
+                  content: rawRow.content,
+                  truncated: rawRow.truncated,
+                  oversize: rawRow.oversize,
+                },
+                {
+                  contentSource: rawRow.contentSource,
+                  contentFormat: rawRow.contentFormat,
+                  contentCompleteness: rawRow.contentCompleteness,
+                  pending: rawRow.pending,
+                  streaming: rawRow.streaming,
+                  truncated: rawRow.truncated,
+                  oversize: rawRow.oversize,
+                  fromApi: rawRow.fromApi,
+                  fromDom: rawRow.fromDom,
+                  fromImport: rawRow.fromImport,
+                  complete: rawRow.complete,
+                  finished: rawRow.finished,
+                  done: rawRow.done,
+                },
+              );
+            }
             const next = {
               id: crypto.randomUUID(),
               conversationId,
@@ -636,10 +843,16 @@ export async function upsertMessages(conversationId, list) {
               contentHash: row.contentHash,
               turnIndex: row.turnIndex,
               dedupeKey,
+              contentSource: row.contentSource,
+              contentFormat: row.contentFormat,
+              contentCompleteness: row.contentCompleteness,
+              contentFeatures: row.contentFeatures,
+              captureVersion: row.captureVersion,
             };
             bag.messages.add(next);
             remember(next, null);
             added += 1;
+            bumpQualityStat('bytesStored', row.content.length);
           }
           step();
         } catch (error) {
@@ -712,6 +925,16 @@ export async function memoryUpsert({ conversation, messages, replaceMessages = f
   const visibleBlocksLocal =
     String(enriched.sourceKind || '') === 'visible_only' &&
     String(existing?.sourceKind || '') === 'local_transcript';
+  const incomingKind = String(enriched.sourceKind || '');
+  const captureIntent = String(enriched.captureIntent || '');
+  // Natural reopen backfill / web merge: upgrade message bodies even when the
+  // conversation is already `full` and incoming snapshot is `partial`. Still
+  // never clear-all; conversation completeness stays non-decreasing above.
+  const allowMergeUpgradeDespiteCover =
+    !replaceMessages &&
+    (captureIntent === 'reopen_backfill' ||
+      incomingKind === 'web_snapshot' ||
+      (String(enriched.source || '') === 'web' && incomingKind !== 'visible_only'));
 
   // Full replace only when cover rules allow.
   const allowReplace =
@@ -721,16 +944,25 @@ export async function memoryUpsert({ conversation, messages, replaceMessages = f
     !visibleBlocksLocal &&
     shouldReplaceMessages(existing, enriched);
 
-  // Lower completeness or unstable snapshot: keep existing messages, only refresh metadata.
-  const skipMessageWrite =
-    coverBlocked || consistency === 'changed-during-read' || visibleBlocksLocal;
+  // Web / remote history: never clear-all (merge upsert). Local agent may clear orphans.
+  const allowClear =
+    allowReplace && allowClearAllMessages(enriched, existing);
 
+  // Lower completeness or unstable snapshot: keep existing messages, only refresh metadata.
+  // Exception: web merge / reopen_backfill may still run per-message pickBetter.
+  const skipMessageWrite =
+    (coverBlocked && !allowMergeUpgradeDespiteCover) ||
+    consistency === 'changed-during-read' ||
+    visibleBlocksLocal;
+
+  const writeStarted = Date.now();
   const { conversation: conv, created } = await upsertConversation(enriched);
 
   // Agent jsonl re-imports often shrink after parser dedupe — clear old rows first
   // so orphaned duplicates (null externalId) do not linger beside the new set.
   // Cover rules: partial must not wipe full; main-only / wal-fallback must not clear.
-  if (allowReplace && conv?.id) {
+  // Web Claude/Gemini sync uses replaceMessages but must NOT clear (branch retention).
+  if (allowClear && conv?.id) {
     await clearConversationMessages(conv.id);
   }
 
@@ -742,15 +974,34 @@ export async function memoryUpsert({ conversation, messages, replaceMessages = f
       added: 0,
       updated: 0,
       skippedCover: true,
+      skippedUnchanged: 0,
+      refusedDowngrade: 0,
+      upgraded: 0,
     };
   } else {
     msgOut = await upsertMessages(conv.id, msgs);
   }
 
+  const changed =
+    !skipMessageWrite &&
+    ((msgOut.added || 0) > 0 || (msgOut.updated || 0) > 0 || allowClear);
+  if ((msgOut.skippedUnchanged || 0) > 0) {
+    bumpQualityStat('skipUnchanged', msgOut.skippedUnchanged);
+  }
+  if ((msgOut.refusedDowngrade || 0) > 0) {
+    bumpQualityStat('refuseDowngrade', msgOut.refusedDowngrade);
+  }
+  if ((msgOut.upgraded || 0) > 0) {
+    bumpQualityStat('historyUpgrade', msgOut.upgraded);
+  }
+  bumpQualityStat('writeCount', 1);
+  bumpQualityStat('writeMsTotal', Date.now() - writeStarted);
+
   try {
     if (memoryTextIndex) {
       indexConversationTitle(memoryTextIndex, msgOut.conversation || conv);
-      if ((msgs.length || allowReplace) && !skipMessageWrite) {
+      // Only rebuild message index when rows actually changed.
+      if (changed) {
         await reindexConversationLocal(conv.id);
       }
     }
@@ -763,7 +1014,10 @@ export async function memoryUpsert({ conversation, messages, replaceMessages = f
     added: msgOut.added,
     updated: msgOut.updated,
     skippedCover: !!msgOut.skippedCover,
-    replacedMessages: !!allowReplace,
+    replacedMessages: !!allowClear,
+    mergedMessages: !!(allowReplace && !allowClear),
+    skippedUnchanged: msgOut.skippedUnchanged || 0,
+    refusedDowngrade: msgOut.refusedDowngrade || 0,
   };
 }
 

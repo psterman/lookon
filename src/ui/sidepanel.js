@@ -15,6 +15,13 @@ import {
 } from '../providers/chrome-ai-progress.js';
 import '../shared/md-lite.js';
 const renderMarkdownLite = (...args) => globalThis.LookonMdLite.renderMarkdownLite(...args);
+const renderMarkdownLiteInto = (el, src) => {
+  if (globalThis.LookonMdLite?.renderMarkdownLiteInto) {
+    globalThis.LookonMdLite.renderMarkdownLiteInto(el, src);
+    return;
+  }
+  if (el) el.innerHTML = renderMarkdownLite(src);
+};
 import { contentHash, autoCacheKey } from '../shared/auto-cache.js';
 import {
   AUTO_FOLLOW_KEY,
@@ -246,7 +253,6 @@ import {
   pageTipShouldShow,
   providerVisionMode,
   providerVisionNote,
-  providerFileAcceptHint,
   SCREENSHOT_DEFAULT_QUESTION,
   normalizeFabShortcuts,
   isFabTplId,
@@ -3141,7 +3147,7 @@ function paintPlusFlyoutRight() {
       ? t('plusOpenTabsSub') || '引用已打开网页的正文'
       : plusPane === 'tpls'
         ? t('plusTemplatesSub') || '插入模板提示词'
-        : t('plusAddFilesSub') || '选择文本文件附加到提问（图片/PDF 暂不支持）';
+        : t('plusAddFilesSub') || '附加文本文件（当前不识图）';
   right.appendChild(sub);
 
   if (plusPane === 'files') {
@@ -3169,7 +3175,7 @@ function paintPlusFlyoutRight() {
     hint.className = 'mention-upload-hint';
     hint.textContent =
       t('mentionUploadHint') ||
-      '当前通道多为纯文本：支持 txt/md/json/csv 等读入正文。图片、PDF 等二进制附件暂不支持。';
+      '当前不识图：可附加 txt/md/json/csv 等文本；图片不会发给模型。';
     right.append(btn, input, hint);
     return;
   }
@@ -3653,7 +3659,7 @@ function paintMentionUploadPane(paneEl) {
   hint.className = 'mention-upload-hint';
   hint.textContent =
     t('mentionUploadHint') ||
-    '当前通道多为纯文本：支持 txt/md/json/csv 等读入正文。图片、PDF 等二进制附件暂不支持。';
+    '当前不识图：可附加 txt/md/json/csv 等文本；图片不会发给模型。';
   wrap.append(btn, input, hint);
   paneEl.appendChild(wrap);
 }
@@ -4444,7 +4450,7 @@ function fillMsgBubble(bubble, text, role, streaming) {
   const body = String(text || '');
   bubble.setAttribute('data-raw', body);
   if (role === 'assistant' && body && !bubble.classList.contains('is-thinking')) {
-    bubble.innerHTML = renderMarkdownLite(body);
+    renderMarkdownLiteInto(bubble, body);
   } else {
     bubble.textContent = body;
   }
@@ -5958,7 +5964,7 @@ function applyCatalogPreviewActive(index) {
   const detail = box.querySelector('.catalog-page-detail');
   if (detail && samples[i]) {
     const da = detail.querySelector('.da');
-    if (da) da.innerHTML = renderMarkdownLite(samples[i].a);
+    if (da) renderMarkdownLiteInto(da, samples[i].a);
   }
   const railDots = box.querySelectorAll('.catalog-rail-demo-dot');
   railDots.forEach((dot, n) => {
@@ -6038,7 +6044,8 @@ function paintCatalogPreview() {
     dq.textContent = t('catalogPreviewAiLabel') || 'AI';
     const da = document.createElement('div');
     da.className = 'da md-lite';
-    da.innerHTML = on ? renderMarkdownLite(on.a) : '';
+    if (on) renderMarkdownLiteInto(da, on.a);
+    else da.innerHTML = '';
     detail.append(dq, da);
     bindCatalogPreviewScroll(detail);
     const side = document.createElement('div');
@@ -9121,100 +9128,204 @@ function openCustomLaneEditor(provider) {
     if (adv && !customLanePresetById(def)?.openAdvanced) adv.open = false;
   }
 
-  if (modelPop) modelPop.hidden = true;
-  openSheet(sheetCustomLane);
-  try {
-    (keyEl || nameEl)?.focus();
-  } catch {
-    /* ignore */
-  }
-}
+	  if (modelPop) modelPop.hidden = true;
+	  setCustomLaneStatus('');
+	  openSheet(sheetCustomLane);
+	  try {
+	    (keyEl || nameEl)?.focus();
+	  } catch {
+	    /* ignore */
+	  }
+	}
 
-function closeCustomLaneEditor() {
-  customLaneEdit = null;
-  customLanePresetId = 'manual';
-  closeCustomLanePresetMenu();
-  closeSheet(sheetCustomLane);
-}
+	/** Leave the editor and reopen「通道与模型」. */
+	function closeCustomLaneEditor() {
+	  customLaneEdit = null;
+	  customLanePresetId = 'manual';
+	  closeCustomLanePresetMenu();
+	  setCustomLaneStatus('');
+	  closeSheet(sheetCustomLane);
+	  if (modelPop) modelPop.hidden = false;
+	}
 
-async function ensureCustomLaneHostAccess(baseUrl) {
-  const u = String(baseUrl || '').trim();
-  if (!/^https?:\/\//i.test(u)) return { granted: false, error: 'invalid_url' };
-  try {
-    const origin = new URL(u);
-    const pattern = `${origin.protocol}//${origin.hostname}/*`;
-    if (await chrome.permissions.contains({ origins: [pattern] })) {
-      return { granted: true, already: true, pattern };
-    }
-    const granted = await chrome.permissions.request({ origins: [pattern] });
-    return { granted: !!granted, pattern };
-  } catch {
-    return { granted: false, error: 'invalid_url' };
-  }
-}
+	function backCustomLaneEditor() {
+	  closeCustomLaneEditor();
+	}
 
-async function saveCustomLaneEditor() {
-  const name = String(document.getElementById('customLaneName')?.value || '').trim();
-  const baseUrl = String(document.getElementById('customLaneBaseUrl')?.value || '').trim();
-  const apiKey = String(document.getElementById('customLaneApiKey')?.value || '').trim();
-  const models = readCustomLaneModelsFromDom();
-  if (!name) {
-    toast(t('customLaneNeedName') || '请填写显示名称');
-    return;
-  }
-  if (!baseUrl) {
-    toast(t('customLaneNeedUrl') || '请填写 API 地址');
-    return;
-  }
-  if (!models.length) {
-    toast(t('customLaneNeedModel') || '请至少添加一个模型');
-    return;
-  }
-  const host = await ensureCustomLaneHostAccess(baseUrl);
-  if (!host.granted) {
-    toast(t('customLaneHostDenied') || '需要允许访问该 API 域名');
-    note(t('customLaneHostDeniedNote') || '未授予站点权限，无法调用自定义 API', 'err');
-    return;
-  }
-  if (!customLaneEdit?.id && !apiKey) {
-    toast(t('customLaneNeedKey') || '请填写 API 密钥');
-    try {
-      document.getElementById('customLaneApiKey')?.focus();
-    } catch {
-      /* ignore */
-    }
-    return;
-  }
-  setBusy(true);
-  try {
-    const payload = {
-      label: name,
-      shortLabel: name,
-      baseUrl,
-      models,
-      defaultModel: models[0].id,
-    };
-    if (customLaneEdit?.id) payload.existingId = customLaneEdit.id;
-    else if (customLanePresetId && customLanePresetId !== 'manual') {
-      payload.id = customLanePresetId;
-    }
-    if (apiKey) payload.apiKey = apiKey;
-    const res = await send('custom_provider_upsert', payload);
-    if (!res || !res.ok) throw new Error((res && res.error) || 'save_failed');
-    closeCustomLaneEditor();
-    const savedId = String(res.providerId || payload.existingId || '');
-    if (savedId && models.length > 1) expandedLaneId = savedId;
-    await paintStatus();
-    if (modelPop) modelPop.hidden = false;
-    toast(t('customLaneSaved') || '自定义通道已保存');
-    afterChannelReady(t('customLaneReady') || t('authReady'));
-  } catch (e) {
-    const msg = String((e && e.message) || e);
-    note(t('customLaneSaveFail', { err: msg }) || `保存失败：${msg}`, 'err');
-  } finally {
-    setBusy(false);
-  }
-}
+	/** Inline result on the custom-lane form (ok / err / pending). */
+	function setCustomLaneStatus(text, kind) {
+	  const el = document.getElementById('customLaneStatus');
+	  if (!el) return;
+	  const msg = String(text || '').trim();
+	  if (!msg) {
+	    el.hidden = true;
+	    el.textContent = '';
+	    el.classList.remove('is-ok', 'is-err', 'is-pending');
+	    return;
+	  }
+	  el.hidden = false;
+	  el.textContent = msg;
+	  el.classList.toggle('is-ok', kind === 'ok');
+	  el.classList.toggle('is-err', kind === 'err');
+	  el.classList.toggle('is-pending', kind === 'pending');
+	  try {
+	    el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+	  } catch {
+	    /* ignore */
+	  }
+	}
+
+	function formatCustomLaneProbeError(probe) {
+	  const code = String((probe && probe.error) || 'test_failed');
+	  const detail = String((probe && probe.detail) || '');
+	  let err = detail || code;
+	  if (code === 'api_key_non_ascii' || /ISO-8859-1|non ISO|code point/i.test(err)) {
+	    return (
+	      t('customLaneBadKey') ||
+	      'API 密钥含有非法字符，请只粘贴密钥本身（不要带中文说明）'
+	    );
+	  }
+	  if (code === 'custom_api_key_required') return t('customLaneNeedKey') || '请填写 API 密钥';
+	  if (code === 'custom_base_url_required') return t('customLaneNeedUrl') || '请填写 API 地址';
+	  if (code === 'custom_model_required') return t('customLaneNeedModel') || '请至少添加一个模型';
+	  if (/openai_chat_401|openai_chat_403|\b401\b|\b403\b/i.test(err)) {
+	    return t('customLaneTestAuthFail') || '密钥或权限无效，请检查 API 密钥';
+	  }
+	  if (/openai_chat_404|\b404\b/i.test(err)) {
+	    return t('customLaneTestUrlFail') || '接口地址无效，请检查 API 地址';
+	  }
+	  if (/timeout|Failed to fetch|NetworkError|network/i.test(err)) {
+	    return t('customLaneTestNetFail') || '网络或地址不可达，请检查 API 地址';
+	  }
+	  return t('customLaneTestFail', { err }) || `测试失败：${err}`;
+	}
+
+	async function ensureCustomLaneHostAccess(baseUrl) {
+	  const u = String(baseUrl || '').trim();
+	  if (!/^https?:\/\//i.test(u)) return { granted: false, error: 'invalid_url' };
+	  try {
+	    const origin = new URL(u);
+	    const pattern = `${origin.protocol}//${origin.hostname}/*`;
+	    if (await chrome.permissions.contains({ origins: [pattern] })) {
+	      return { granted: true, already: true, pattern };
+	    }
+	    const granted = await chrome.permissions.request({ origins: [pattern] });
+	    return { granted: !!granted, pattern };
+	  } catch {
+	    return { granted: false, error: 'invalid_url' };
+	  }
+	}
+
+	async function saveCustomLaneEditor() {
+	  const name = String(document.getElementById('customLaneName')?.value || '').trim();
+	  const baseUrl = String(document.getElementById('customLaneBaseUrl')?.value || '').trim();
+	  const apiKey = String(document.getElementById('customLaneApiKey')?.value || '').trim();
+	  const models = readCustomLaneModelsFromDom();
+	  if (!name) {
+	    setCustomLaneStatus(t('customLaneNeedName') || '请填写显示名称', 'err');
+	    return;
+	  }
+	  if (!baseUrl) {
+	    setCustomLaneStatus(t('customLaneNeedUrl') || '请填写 API 地址', 'err');
+	    return;
+	  }
+	  if (!models.length) {
+	    setCustomLaneStatus(t('customLaneNeedModel') || '请至少添加一个模型', 'err');
+	    return;
+	  }
+	  const host = await ensureCustomLaneHostAccess(baseUrl);
+	  if (!host.granted) {
+	    setCustomLaneStatus(
+	      t('customLaneHostDenied') || '需要允许访问该 API 域名',
+	      'err',
+	    );
+	    return;
+	  }
+	  if (!customLaneEdit?.id && !apiKey) {
+	    setCustomLaneStatus(t('customLaneNeedKey') || '请填写 API 密钥', 'err');
+	    try {
+	      document.getElementById('customLaneApiKey')?.focus();
+	    } catch {
+	      /* ignore */
+	    }
+	    return;
+	  }
+	  if (customLaneEdit?.id && !apiKey && !customLaneEdit.hasApiKey) {
+	    setCustomLaneStatus(t('customLaneNeedKey') || '请填写 API 密钥', 'err');
+	    try {
+	      document.getElementById('customLaneApiKey')?.focus();
+	    } catch {
+	      /* ignore */
+	    }
+	    return;
+	  }
+	  setBusy(true);
+	  const saveBtn = document.getElementById('btnCustomLaneSave');
+	  const saveLabel = saveBtn?.textContent || '';
+	  if (saveBtn) {
+	    saveBtn.disabled = true;
+	    saveBtn.textContent = t('customLaneTesting') || '测试中…';
+	  }
+	  setCustomLaneStatus(t('customLaneTesting') || '测试中…', 'pending');
+	  try {
+	    const payload = {
+	      label: name,
+	      shortLabel: name,
+	      baseUrl,
+	      models,
+	      defaultModel: models[0].id,
+	      model: models[0].id,
+	    };
+	    if (customLaneEdit?.id) payload.existingId = customLaneEdit.id;
+	    else if (customLanePresetId && customLanePresetId !== 'manual') {
+	      payload.id = customLanePresetId;
+	    }
+	    if (apiKey) payload.apiKey = apiKey;
+
+	    const probe = await send('custom_provider_test', {
+	      baseUrl,
+	      apiKey,
+	      model: models[0].id,
+	      existingId: customLaneEdit?.id || '',
+	    });
+	    if (!probe || !probe.ok) {
+	      throw Object.assign(new Error(formatCustomLaneProbeError(probe)), {
+	        code: 'custom_test_failed',
+	      });
+	    }
+
+	    const res = await send('custom_provider_upsert', payload);
+	    if (!res || !res.ok) throw new Error((res && res.error) || 'save_failed');
+	    const savedId = String(res.providerId || payload.existingId || '');
+	    if (savedId) {
+	      customLaneEdit = { id: savedId, hasApiKey: true };
+	      if (models.length > 1) expandedLaneId = savedId;
+	    }
+	    // Stay on this form — user clicks 返回 themselves.
+	    await paintStatus();
+	    markOnboarded();
+	    setCustomLaneStatus(
+	      t('customLaneTestOk') || '测试通过，已保存。可点「返回」继续选择通道',
+	      'ok',
+	    );
+	  } catch (e) {
+	    const msg = String((e && e.message) || e);
+	    if (e && e.code === 'custom_test_failed') {
+	      setCustomLaneStatus(msg, 'err');
+	    } else {
+	      setCustomLaneStatus(
+	        t('customLaneSaveFail', { err: msg }) || `保存失败：${msg}`,
+	        'err',
+	      );
+	    }
+	  } finally {
+	    if (saveBtn) {
+	      saveBtn.disabled = false;
+	      saveBtn.textContent = saveLabel || t('customLaneSave') || '测试并保存';
+	    }
+	    setBusy(false);
+	  }
+	}
 
 async function removeCustomLane(providerId) {
   const pid = String(providerId || '');
@@ -9234,34 +9345,20 @@ async function removeCustomLane(providerId) {
   }
 }
 
-function paintLaneAccountActs(s, active) {
-  if (!laneAccountActsEl) return;
-  laneAccountActsEl.innerHTML = '';
-  if (!active || !isCustomLane(active)) {
-    laneAccountActsEl.hidden = true;
-    return;
-  }
-  laneAccountActsEl.hidden = false;
-  const noteEl = document.createElement('p');
-  noteEl.className = 'sheet-note';
-  noteEl.textContent = active.baseUrl
-    ? `${t('customLaneEndpoint') || '端点'}：${active.baseUrl}`
-    : t('customLaneHint') || '';
-  const acts = document.createElement('div');
-  acts.className = 'lane-acts';
-  const edit = document.createElement('button');
-  edit.type = 'button';
-  edit.className = 'ghost';
-  edit.textContent = t('edit') || '编辑';
-  edit.addEventListener('click', () => openCustomLaneEditor(active));
-  const del = document.createElement('button');
-  del.type = 'button';
-  del.className = 'ghost';
-  del.textContent = t('del') || '删除';
-  del.addEventListener('click', () => removeCustomLane(active.id));
-  acts.append(edit, del);
-  laneAccountActsEl.append(noteEl, acts);
-}
+	function paintLaneAccountActs(s, active) {
+	  if (!laneAccountActsEl) return;
+	  laneAccountActsEl.innerHTML = '';
+	  // Edit/delete live on each custom lane row; footer only shows the active endpoint.
+	  if (!active || !isCustomLane(active) || !active.baseUrl) {
+	    laneAccountActsEl.hidden = true;
+	    return;
+	  }
+	  laneAccountActsEl.hidden = false;
+	  const noteEl = document.createElement('p');
+	  noteEl.className = 'sheet-note';
+	  noteEl.textContent = `${t('customLaneEndpoint') || '端点'}：${active.baseUrl}`;
+	  laneAccountActsEl.append(noteEl);
+	}
 
 function paintLanePop(s, opts) {
   s = s || {};
@@ -9312,26 +9409,13 @@ function paintLanePop(s, opts) {
       : p.unsupported || p.deviceUnsupported
         ? t('statusUnsupported')
         : t('statusOff');
-    // WorkBuddy catalog mixes vision + text models; inactive row uses channel-level summary.
-    const modelForHint = on
-      ? cur
-      : p.id === 'workbuddy'
-        ? ''
-        : p.defaultModel || (p.models && p.models[0] && p.models[0].id) || '';
-    const fileHint = providerFileAcceptHint(
-      p.id,
-      {
-        textOnly: t('laneFileTextOnly'),
-        visionModel: t('laneFileVisionModel'),
-        vision: t('laneFileVision'),
-        chromeAi: t('laneFileChromeAi'),
-      },
-      modelForHint
-    );
     const models = Array.isArray(p.models) ? p.models : [];
+    const modelForName = on
+      ? cur
+      : p.defaultModel || (p.models && p.models[0] && p.models[0].id) || '';
     const curModel =
-      on && modelForHint
-        ? models.find((m) => m.id === modelForHint) || models[0]
+      on && modelForName
+        ? models.find((m) => m.id === modelForName) || models[0]
         : null;
     const curModelLabel = curModel ? modelDisplayLabel(curModel) : '';
     // Active multi-model lanes: show which model is selected (not only the channel name).
@@ -9339,18 +9423,14 @@ function paintLanePop(s, opts) {
       on && curModelLabel && models.length > 1
         ? `${shortLabel(p)} · ${curModelLabel}${status}`
         : `${shortLabel(p)}${status}`;
-    const rowHint =
-      on && curModelLabel && models.length > 1
-        ? `${curModelLabel} · ${fileHint}`
-        : fileHint;
     const chevHtml = nestModels
       ? `<span class="lane-chev" data-role="lane-chev" aria-hidden="true">${expanded ? '▾' : '▸'}</span>`
       : '';
     b.innerHTML = `<span class="dot"></span><span class="meta"><span class="name">${providerIconSvg(
       p.id,
       p
-    )}<span>${nameText}</span></span><span class="hint">${rowHint}</span></span>${chevHtml}`;
-    b.title = rowHint;
+    )}<span>${nameText}</span></span></span>${chevHtml}`;
+    b.title = nameText;
     b.addEventListener('click', async (ev) => {
       const chevHit = !!(ev.target && ev.target.closest && ev.target.closest('[data-role="lane-chev"]'));
       if (isCustomLane(p) && !p.ready) {
@@ -9388,7 +9468,35 @@ function paintLanePop(s, opts) {
       // 曾误判「此机不支持」时仍走检测（forceRetry 清缓存），不直接放弃
       if (!p.ready) btnConnect.click();
     });
-    listHost.appendChild(b);
+    // Custom lanes: put 编辑/删除 on this option (not a shared footer).
+    if (isCustomLane(p) && nestModels) {
+      const wrap = document.createElement('div');
+      wrap.className = 'custom-lane-row' + (on ? ' is-on' : '');
+      wrap.appendChild(b);
+      const rowActs = document.createElement('div');
+      rowActs.className = 'custom-lane-row-acts';
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'ghost';
+      edit.textContent = t('edit') || '编辑';
+      edit.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openCustomLaneEditor(p);
+      });
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'ghost';
+      del.textContent = t('del') || '删除';
+      del.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        removeCustomLane(p.id);
+      });
+      rowActs.append(edit, del);
+      wrap.appendChild(rowActs);
+      listHost.appendChild(wrap);
+    } else {
+      listHost.appendChild(b);
+    }
 
     // nest models only when this lane is explicitly expanded (full lane pop only)
     if (nestModels && expanded) {
@@ -9483,18 +9591,8 @@ function paintLanePop(s, opts) {
           mb.type = 'button';
           mb.className = 'check-item is-model' + (m.id === cur ? ' is-on' : '');
           const mLabel = modelDisplayLabel(m);
-          const mHint = providerFileAcceptHint(
-            p.id,
-            {
-              textOnly: t('laneFileTextOnly'),
-              visionModel: t('laneFileVisionModel'),
-              vision: t('laneFileVision'),
-              chromeAi: t('laneFileChromeAi'),
-            },
-            m.id
-          );
-          mb.innerHTML = `<span class="dot"></span><span class="meta"><span class="name">${mLabel}</span><span class="hint">${mHint}</span></span>`;
-          mb.title = mHint;
+          mb.innerHTML = `<span class="dot"></span><span class="meta"><span class="name">${mLabel}</span></span>`;
+          mb.title = mLabel;
           mb.addEventListener('click', async (ev) => {
             ev.stopPropagation();
             await send('set_provider', { providerId: p.id, model: m.id });
@@ -13611,8 +13709,8 @@ bindClick('btnFabTplImportCancel', () => {
 bindClick('btnTplEditClose', () => closeSheet(sheetTplEdit));
 bindClick('btnTplEditCancel', () => closeSheet(sheetTplEdit));
 bindClick('btnTplSave', () => saveTplEditor());
-bindClick('btnCustomLaneClose', () => closeCustomLaneEditor());
-bindClick('btnCustomLaneCancel', () => closeCustomLaneEditor());
+bindClick('btnCustomLaneClose', () => backCustomLaneEditor());
+bindClick('btnCustomLaneCancel', () => backCustomLaneEditor());
 bindClick('btnCustomLaneSave', () => saveCustomLaneEditor());
 bindClick('btnCustomLaneAddModel', () => {
   const cur = readCustomLaneModelsFromDom();

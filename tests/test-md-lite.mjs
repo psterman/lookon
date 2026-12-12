@@ -14,6 +14,9 @@ assert.match(img, /<img class="md-img" src="https:\/\/example\.com\/a\.png"/);
 const math = renderMarkdownLite('energy $E=mc^2$ and\n\n$$\nx^2\n$$');
 assert.match(math, /<span class="md-math"[^>]*>E=mc\^2<\/span>/);
 assert.match(math, /<div class="md-math-block"[^>]*>x\^2<\/div>/);
+assert.equal(typeof globalThis.LookonMdLite.enhanceMath, 'function');
+assert.equal(typeof globalThis.LookonMdLite.renderMarkdownLiteInto, 'function');
+assert.equal(typeof globalThis.LookonMdLite.loadKatex, 'function');
 
 const bold = renderMarkdownLite('**hello** and `code`');
 assert.match(bold, /<strong>hello<\/strong>/);

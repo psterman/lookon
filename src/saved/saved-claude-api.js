@@ -99,13 +99,17 @@ export function claudeDetailToOutlinePrompts(detail) {
     if (question.length < 2) continue;
     let answer = '';
     let answerCreatedAt = 0;
+    let answerMessageId = '';
     for (let j = i + 1; j < lineage.length; j++) {
       const n = lineage[j];
       const role = mapSender(n?.sender);
       if (role === 'user') break;
       if (role === 'assistant') {
         const t = messagePlainText(n);
-        if (t.length > answer.length) answer = t;
+        if (t.length > answer.length) {
+          answer = t;
+          answerMessageId = String(n?.uuid || '').trim();
+        }
         const at = parseRemoteMs(n?.created_at);
         if (at > answerCreatedAt) answerCreatedAt = at;
       }
@@ -115,6 +119,8 @@ export function claudeDetailToOutlinePrompts(detail) {
       question,
       answer,
       messageId: String(m?.uuid || ''),
+      answerMessageId,
+      contentSource: 'api',
       outlineIndex: prompts.length,
       ...(answer ? {} : { pending: true }),
       ...(userCreatedAt ? { userCreatedAt, createdAt: userCreatedAt } : {}),
@@ -134,17 +140,32 @@ export function claudeApiToPayload(detail) {
   const lineage = selectActiveLineage(detail?.chat_messages, detail?.current_leaf_message_uuid);
   const messages = [];
   let turn = 0;
+  let lastUserExt = '';
   for (const m of lineage) {
     const role = mapSender(m?.sender);
     const content = messagePlainText(m);
     if (!role || !content) continue;
     const ext = String(m?.uuid || '').trim();
+    /** @type {string[]} */
+    const legacyExternalIds = [];
+    if (role === 'user' && ext) {
+      legacyExternalIds.push(`${ext}:user`);
+      lastUserExt = ext;
+    } else if (role === 'assistant' && lastUserExt) {
+      // Match page auto-capture that used `${userUuid}:assistant` before answer UUID.
+      legacyExternalIds.push(`${lastUserExt}:assistant`);
+    }
     messages.push({
       role,
       content,
       externalId: ext || undefined,
+      legacyExternalIds,
       turnIndex: turn++,
       createdAt: parseRemoteMs(m?.created_at) || undefined,
+      contentSource: 'api',
+      contentFormat: 'markdown',
+      contentCompleteness: 'complete',
+      complete: true,
     });
   }
   if (!messages.length) return null;
@@ -171,6 +192,9 @@ export function claudeApiToPayload(detail) {
       lastActivityAt: lastActivityAt || undefined,
       remoteUpdatedAt: remoteUpdatedAt || undefined,
       timeSource: 'api',
+      sourceKind: 'remote_history',
+      // Completeness from integrity of lineage fetch, not “API ⇒ full” alone.
+      completeness: 'full',
     },
     messages,
     remoteUpdatedAt,

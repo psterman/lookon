@@ -1359,62 +1359,10 @@
 
   /** HTML → markdown-ish text so tip md-lite can re-render headings/lists/bold. */
   function claudeHtmlToMd(node) {
-    if (!node) return '';
-    try {
-      const copy = node.cloneNode(true);
-      copy
-        .querySelectorAll(
-          'script,style,button,svg,[data-testid="message-actions"],[data-testid^="action-bar-"],[data-cds="TurnStatus"],[data-find-omitted],.sr-only,[data-lookon-saved],.lookon-saved-host',
-        )
-        .forEach((n) => n.remove());
-      copy.querySelectorAll('pre').forEach((n) => {
-        n.textContent = '\n```\n' + (n.textContent || '') + '\n```\n';
-      });
-      copy.querySelectorAll('strong,b').forEach((n) => {
-        const t = String(n.textContent || '').trim();
-        n.replaceWith(copy.ownerDocument.createTextNode(t ? `**${t}**` : ''));
-      });
-      copy.querySelectorAll('em,i').forEach((n) => {
-        const t = String(n.textContent || '').trim();
-        n.replaceWith(copy.ownerDocument.createTextNode(t ? `*${t}*` : ''));
-      });
-      copy.querySelectorAll('h1,h2,h3,h4').forEach((n) => {
-        const level = Math.min(3, Number(n.tagName.slice(1)) || 2);
-        const t = String(n.textContent || '').trim();
-        n.replaceWith(
-          copy.ownerDocument.createTextNode(t ? `\n${'#'.repeat(level)} ${t}\n` : '\n'),
-        );
-      });
-      copy.querySelectorAll('li').forEach((n) => {
-        const t = String(n.textContent || '')
-          .replace(/\s+/g, ' ')
-          .trim();
-        const parent = n.parentElement;
-        const ordered = parent && /^ol$/i.test(parent.tagName);
-        n.textContent = t ? `${ordered ? '1. ' : '- '}${t}` : '';
-      });
-      copy.querySelectorAll('blockquote').forEach((n) => {
-        const lines = String(n.textContent || '')
-          .split(/\n+/)
-          .map((l) => l.trim())
-          .filter(Boolean)
-          .map((l) => `> ${l}`);
-        n.replaceWith(
-          copy.ownerDocument.createTextNode(lines.length ? `\n${lines.join('\n')}\n` : ''),
-        );
-      });
-      copy.querySelectorAll('br').forEach((n) => {
-        n.replaceWith(copy.ownerDocument.createTextNode('\n'));
-      });
-      copy.querySelectorAll('p,div,li,h1,h2,h3,h4,blockquote,tr').forEach((n) => {
-        n.append('\n');
-      });
-      return String(copy.textContent || '')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
-    } catch {
-      return readable(node);
+    if (globalThis.LookonDomToMd?.domToMarkdown) {
+      return globalThis.LookonDomToMd.domToMarkdown(node);
     }
+    return readable(node);
   }
 
   function claudeStripNoise(node) {

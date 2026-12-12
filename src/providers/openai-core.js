@@ -1,13 +1,43 @@
 import { buildPrompt } from './kimi-core.js';
 
+/**
+ * fetch() headers must be ByteString (ISO-8859-1). Pasted keys often include
+ * Chinese labels / fullwidth colons / smart quotes — strip those before Authorization.
+ * @param {unknown} apiKey
+ * @returns {string}
+ */
+export function sanitizeApiKeyForHeader(apiKey) {
+  let key = String(apiKey || '')
+    .replace(/^\uFEFF/, '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .trim();
+  if (!key) return '';
+  // Drop wrapping quotes (ASCII + CJK / smart quotes).
+  key = key.replace(/^["'“”‘’「」『』]+|["'“”‘’「」『』]+$/g, '').trim();
+  // "API Key：sk-..." / "密钥: xxx" → keep the token-looking segment.
+  if (/[^\x00-\xFF]/.test(key) || /[：]/.test(key) || /\s/.test(key)) {
+    const m = key.match(
+      /(?:sk-|pk-|rk-|api-|key-)[A-Za-z0-9._\-/+=]+|(?:Bearer\s+)([A-Za-z0-9._\-/+=]+)/i,
+    );
+    if (m) key = String(m[1] || m[0]).replace(/^Bearer\s+/i, '').trim();
+  }
+  return key;
+}
+
 function shouldSendAuth(apiKey) {
-  const key = String(apiKey || '').trim();
+  const key = sanitizeApiKeyForHeader(apiKey);
   if (!key) return '';
   const low = key.toLowerCase();
   // Pollinations 等用 none/noauth 表示不带 Authorization
   if (low === 'none' || low === 'noauth') return '';
   // Kilo 公共通道约定 Bearer anonymous；省略时部分节点会回 401
   if (low === 'anonymous') return 'anonymous';
+  // Header values must be Latin-1; refuse rather than crash fetch with opaque TypeError.
+  if (/[^\x00-\xFF]/.test(key)) {
+    const err = new Error('api_key_non_ascii');
+    err.code = 'api_key_non_ascii';
+    throw err;
+  }
   return key;
 }
 
@@ -385,6 +415,10 @@ export async function openaiChatOnce({
     },
     extraHeaders && typeof extraHeaders === 'object' ? extraHeaders : {}
   );
+  // Drop any non–Latin-1 values from extraHeaders (same ByteString rule as Authorization).
+  for (const [hk, hv] of Object.entries(headers)) {
+    if (typeof hv === 'string' && /[^\x00-\xFF]/.test(hv)) delete headers[hk];
+  }
   const key = shouldSendAuth(apiKey);
   if (key) headers.Authorization = `Bearer ${key}`;
 

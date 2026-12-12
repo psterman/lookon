@@ -243,22 +243,44 @@ export function parseGeminiTurns(turns) {
     const createdAt = pairToMs(turn[4]) || undefined;
     const userText = turnUserText(turn);
     if (userText) {
+      /** @type {string[]} */
+      const userLegacy = [];
+      if (sid) {
+        // Page auto-capture uses turn.id as native user id (+ legacy `${id}:user`).
+        userLegacy.push(sid, `${sid}:user`);
+      }
       messages.push({
         role: 'user',
         content: userText,
         externalId: sid ? `${sid}:u` : undefined,
+        legacyExternalIds: userLegacy,
         turnIndex: turnIndex++,
         createdAt,
+        contentSource: 'api',
+        contentCompleteness: 'complete',
+        complete: true,
       });
     }
     const { text: asst, rcid } = turnAssistantText(turn, chosen);
     if (asst) {
+      /** @type {string[]} */
+      const asstLegacy = [];
+      if (sid) {
+        // Page auto-capture often stores `${turnId}:assistant` before a real rcid exists.
+        asstLegacy.push(`${sid}:assistant`, `${sid}:a`);
+      }
+      const asstExt = rcid || (sid ? `${sid}:a` : undefined);
       messages.push({
         role: 'assistant',
         content: asst,
-        externalId: rcid || (sid ? `${sid}:a` : undefined),
+        externalId: asstExt,
+        legacyExternalIds: asstLegacy.filter((x) => x && x !== asstExt),
         turnIndex: turnIndex++,
         createdAt,
+        contentSource: 'api',
+        contentFormat: 'markdown',
+        contentCompleteness: 'complete',
+        complete: true,
       });
     }
     if (!userText && !asst) unknownStructure += 1;
@@ -613,6 +635,13 @@ export function geminiRpcToPayload(detail, summary = {}, { accountKey = null } =
 
   const timeSource = messageTimes > 0 ? 'message' : discovered ? 'list' : undefined;
 
+  const stampedMessages = messages.map((m) => ({
+    ...m,
+    contentSource: m.contentSource || 'api',
+    contentFormat: m.contentFormat || 'markdown',
+    contentCompleteness: m.contentCompleteness || 'complete',
+  }));
+
   return {
     conversation: {
       source: 'web',
@@ -627,8 +656,11 @@ export function geminiRpcToPayload(detail, summary = {}, { accountKey = null } =
       // Display alias of discovered — not an import stamp.
       remoteUpdatedAt: discovered,
       timeSource,
+      sourceKind: 'remote_history',
+      // Only after assertBodyIntegrity — evidence-gated, not “API ⇒ full”.
+      completeness: 'full',
     },
-    messages,
+    messages: stampedMessages,
     discoveredRemoteUpdatedAt: discovered,
   };
 }

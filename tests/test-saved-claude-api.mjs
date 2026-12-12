@@ -44,8 +44,12 @@ const fixture = JSON.parse(readFileSync(join(dir, 'fixtures/saved-claude-api.jso
   assert.equal(payload.messages.length, 2);
   assert.equal(payload.messages[0].role, 'user');
   assert.equal(payload.messages[0].content, 'Hello Claude');
+  assert.equal(payload.messages[0].externalId, 'm-u1');
+  assert.ok(payload.messages[0].legacyExternalIds?.includes('m-u1:user'));
   assert.equal(payload.messages[1].role, 'assistant');
   assert.equal(payload.messages[1].content, 'Active branch reply');
+  assert.equal(payload.messages[1].externalId, 'm-a2');
+  assert.ok(payload.messages[1].legacyExternalIds?.includes('m-u1:assistant'));
   assert.doesNotMatch(payload.messages[1].content, /secret/);
   assert.equal(payload.remoteUpdatedAt, '2026-11-30T12:00:00.000000Z');
   assert.equal(payload.conversation.timeSource, 'api');
@@ -61,6 +65,7 @@ const fixture = JSON.parse(readFileSync(join(dir, 'fixtures/saved-claude-api.jso
   assert.equal(prompts[0].question, 'Hello Claude');
   assert.equal(prompts[0].answer, 'Active branch reply');
   assert.equal(prompts[0].messageId, 'm-u1');
+  assert.equal(prompts[0].answerMessageId, 'm-a2');
   assert.equal(prompts[0].outlineIndex, 0);
   assert.doesNotMatch(prompts[0].answer, /secret/);
   assert.equal(claudeDetailToOutlinePrompts({ chat_messages: [] }).length, 0);

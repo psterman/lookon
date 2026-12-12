@@ -617,8 +617,121 @@
     return out.join('') || '<p>' + inlineMd(raw) + '</p>';
   }
 
+  /** @type {Promise<any> | null} */
+  let katexLoad = null;
+
+  function katexAssetUrl(rel) {
+    try {
+      if (typeof chrome !== 'undefined' && chrome.runtime?.getURL) {
+        return chrome.runtime.getURL(`src/vendor/katex/${rel}`);
+      }
+    } catch {
+      /* ignore */
+    }
+    return `src/vendor/katex/${rel}`;
+  }
+
+  function ensureKatexCss() {
+    if (typeof document === 'undefined') return;
+    if (document.getElementById('lookon-katex-css')) return;
+    const link = document.createElement('link');
+    link.id = 'lookon-katex-css';
+    link.rel = 'stylesheet';
+    link.href = katexAssetUrl('katex.min.css');
+    (document.head || document.documentElement).appendChild(link);
+  }
+
+  function loadKatex() {
+    if (typeof globalThis !== 'undefined' && globalThis.katex) {
+      return Promise.resolve(globalThis.katex);
+    }
+    if (katexLoad) return katexLoad;
+    if (typeof document === 'undefined') {
+      return Promise.reject(new Error('no_document'));
+    }
+    ensureKatexCss();
+    katexLoad = new Promise((resolve, reject) => {
+      const existing = document.getElementById('lookon-katex-js');
+      if (existing) {
+        const wait = () => {
+          if (globalThis.katex) resolve(globalThis.katex);
+          else setTimeout(wait, 20);
+        };
+        wait();
+        return;
+      }
+      const script = document.createElement('script');
+      script.id = 'lookon-katex-js';
+      script.src = katexAssetUrl('katex.min.js');
+      script.async = true;
+      script.onload = () => {
+        if (globalThis.katex) resolve(globalThis.katex);
+        else reject(new Error('katex_missing'));
+      };
+      script.onerror = () => reject(new Error('katex_load_failed'));
+      (document.head || document.documentElement).appendChild(script);
+    }).catch((err) => {
+      katexLoad = null;
+      throw err;
+    });
+    return katexLoad;
+  }
+
+  /**
+   * On-demand KaTeX for .md-math / .md-math-block produced by renderMarkdownLite.
+   * No-op when no math nodes; fails soft if KaTeX cannot load.
+   * @param {ParentNode | null | undefined} root
+   * @returns {Promise<number>} rendered node count
+   */
+  async function enhanceMath(root) {
+    if (!root || typeof root.querySelectorAll !== 'function') return 0;
+    const nodes = [...root.querySelectorAll('.md-math, .md-math-block')].filter(
+      (el) => !el.dataset?.mathDone && !el.querySelector?.('.katex'),
+    );
+    if (!nodes.length) return 0;
+    let katex;
+    try {
+      katex = await loadKatex();
+    } catch {
+      return 0;
+    }
+    let n = 0;
+    for (const el of nodes) {
+      const tex = String(el.textContent || '').trim();
+      if (!tex) continue;
+      const displayMode = el.classList?.contains('md-math-block');
+      try {
+        katex.render(tex, el, {
+          displayMode: !!displayMode,
+          throwOnError: false,
+          strict: 'ignore',
+          trust: false,
+        });
+        if (el.dataset) el.dataset.mathDone = '1';
+        n += 1;
+      } catch {
+        /* keep escaped source */
+      }
+    }
+    return n;
+  }
+
+  /**
+   * Render markdown then enhance math in-place on the host element.
+   * @param {Element} el
+   * @param {string} src
+   */
+  function renderMarkdownLiteInto(el, src) {
+    if (!el) return;
+    el.innerHTML = renderMarkdownLite(src);
+    void enhanceMath(el);
+  }
+
   root.LookonMdLite = {
     renderMarkdownLite,
+    renderMarkdownLiteInto,
+    enhanceMath,
+    loadKatex,
     normalizeMarkdownSource,
     tryOverviewToMarkdown,
     formatCueTime,

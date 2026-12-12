@@ -11,6 +11,7 @@ import {
   toRuntimeProvider,
   isCustomProviderReady,
   originPatternFromBaseUrl,
+  normalizeCustomBaseUrl,
 } from './src/providers/custom-providers.js';
 import {
   allowPublicFallback,
@@ -7057,6 +7058,7 @@ const EXTENSION_UI_ONLY_TYPES = new Set([
   'capture_selection_quote',
   'custom_provider_upsert',
   'custom_provider_remove',
+  'custom_provider_test',
 ]);
 
 function isWebContentScriptSender(sender) {
@@ -7250,6 +7252,40 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (type === 'logout') return { id, ...(await logout()) };
       if (type === 'set_provider') {
         return { id, ...(await setActiveProvider(msg.payload?.providerId, msg.payload?.model)) };
+      }
+      if (type === 'custom_provider_test') {
+        await ensureCustomProviders();
+        const payload = msg.payload || {};
+        const baseUrl = normalizeCustomBaseUrl(payload.baseUrl);
+        const model = String(payload.model || payload.defaultModel || '').trim();
+        const existingId = String(payload.existingId || '').trim();
+        let apiKey = String(payload.apiKey || '').trim();
+        if (!apiKey && isCustomProviderId(existingId)) {
+          const prev = customProviderRecords.find((p) => p.id === existingId);
+          apiKey = String(prev?.apiKey || '').trim();
+        }
+        if (!baseUrl) return { id, ok: false, error: 'custom_base_url_required' };
+        if (!model) return { id, ok: false, error: 'custom_model_required' };
+        if (!apiKey) return { id, ok: false, error: 'custom_api_key_required' };
+        try {
+          await openaiChatOnce({
+            baseUrl,
+            apiKey,
+            model,
+            messages: [{ role: 'user', content: 'ping' }],
+            maxTokens: 8,
+            timeoutMs: 20000,
+            stream: false,
+          });
+          return { id, ok: true };
+        } catch (e) {
+          let err = String((e && (e.code || e.message)) || e || 'test_failed');
+          if (/ISO-8859-1|non ISO|code point|api_key_non_ascii/i.test(err)) {
+            err = 'api_key_non_ascii';
+          }
+          const detail = e && e.body ? String(e.body).slice(0, 160) : '';
+          return { id, ok: false, error: err, detail };
+        }
       }
       if (type === 'custom_provider_upsert') {
         await ensureCustomProviders();

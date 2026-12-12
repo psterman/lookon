@@ -10,6 +10,7 @@ import './saved-import-qwen.js';
 import './saved-import-cursor.js';
 import './saved-import-codebuddy.js';
 import './saved-import-marvis.js';
+import './saved-import-chatgpt.js';
 import {
   openMarvisDbFromBlobs,
   iterateMarvisPayloads,
@@ -41,6 +42,13 @@ import {
 } from './orca-wa-sqlite.js';
 import '../shared/md-lite.js';
 const renderMarkdownLite = (...args) => globalThis.LookonMdLite.renderMarkdownLite(...args);
+const renderMarkdownLiteInto = (el, src) => {
+  if (globalThis.LookonMdLite?.renderMarkdownLiteInto) {
+    globalThis.LookonMdLite.renderMarkdownLiteInto(el, src);
+    return;
+  }
+  if (el) el.innerHTML = renderMarkdownLite(src);
+};
 import {
   summarizeSearchOutcome,
   recordSearchQuery,
@@ -2467,6 +2475,133 @@ async function watchGeminiImportProgress() {
   }
 }
 
+const CHATGPT_EXPORT_DONE_KEY = 'lookon_chatgpt_export_done_v1';
+
+async function loadChatgptExportDoneMap() {
+  try {
+    const data = await chrome.storage.local.get(CHATGPT_EXPORT_DONE_KEY);
+    const raw = data?.[CHATGPT_EXPORT_DONE_KEY];
+    return raw && typeof raw === 'object' ? { ...raw } : {};
+  } catch {
+    return {};
+  }
+}
+
+async function saveChatgptExportDoneMap(map) {
+  try {
+    await chrome.storage.local.set({ [CHATGPT_EXPORT_DONE_KEY]: map || {} });
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Official ChatGPT Data Export (conversations.json or ZIP). Chunked + resumable
+ * by conversation externalId; merge upsert (never clear-all web rows).
+ */
+async function importChatgptExportFlow() {
+  const api = globalThis.LookonChatgptImport;
+  if (!api?.parseConversationsJson) {
+    status(tr('failed'), { force: true });
+    return { ok: false, error: 'missing_parser' };
+  }
+  if (importBusy) {
+    status(tr('loading'), { force: true });
+    return { ok: false, error: 'busy' };
+  }
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,.zip,application/json,application/zip';
+  input.multiple = false;
+  const file = await new Promise((resolve) => {
+    input.onchange = () => resolve(input.files?.[0] || null);
+    input.oncancel = () => resolve(null);
+    input.click();
+  });
+  if (!file) return { ok: false, error: 'cancelled' };
+
+  importBusy = true;
+  importChipHidden = false;
+  setImportChip({
+    text: tr('chatgptImportExport') || '导入 ChatGPT 导出',
+    ratio: 0.02,
+    done: false,
+    forceShow: true,
+  });
+  try {
+    let text = '';
+    const name = String(file.name || '').toLowerCase();
+    if (name.endsWith('.zip')) {
+      const buf = await file.arrayBuffer();
+      text = await api.extractConversationsFromZip(buf);
+    } else {
+      text = await file.text();
+    }
+    if (!api.looksLikeConversationsJson(text)) {
+      status(tr('chatgptImportBadFile') || '未识别为 ChatGPT conversations.json', {
+        force: true,
+      });
+      return { ok: false, error: 'bad_file' };
+    }
+    const parsed = api.parseConversationsJson(text);
+    const payloads = parsed.payloads || [];
+    if (!payloads.length) {
+      status(tr('chatgptImportEmpty') || '导出中没有可导入的对话', { force: true });
+      return { ok: false, error: 'empty' };
+    }
+    const doneMap = await loadChatgptExportDoneMap();
+    let added = 0;
+    let updated = 0;
+    let skipped = 0;
+    for (let i = 0; i < payloads.length; i++) {
+      const payload = payloads[i];
+      const id = String(payload?.conversation?.externalId || '').trim();
+      const revision = api.conversationImportRevision(payload);
+      if (id && doneMap[id] === revision) {
+        skipped += 1;
+        continue;
+      }
+      const out = await request('memoryUpsert', {
+        conversation: payload.conversation,
+        messages: payload.messages,
+        // Merge only — never wipe web/native branches already in the library.
+        replaceMessages: false,
+      });
+      if (out?.created) added += 1;
+      else updated += 1;
+      if (id) {
+        doneMap[id] = revision;
+        if ((added + updated) % 5 === 0) await saveChatgptExportDoneMap(doneMap);
+      }
+      const ratio = (i + 1) / payloads.length;
+      setImportChip({
+        text: fillTpl(tr('chatgptImportProgress') || '已导入 {done}/{total}', {
+          done: String(added + updated),
+          total: String(payloads.length),
+        }),
+        ratio,
+        done: false,
+        forceShow: true,
+      });
+      if (i % 3 === 0) await new Promise((r) => setTimeout(r, 0));
+    }
+    await saveChatgptExportDoneMap(doneMap);
+    await refresh({ soft: true }).catch(() => {});
+    const summary = fillTpl(
+      tr('chatgptImportDone') || 'ChatGPT 导出完成：新增 {added}，更新 {updated}，跳过 {skipped}',
+      { added, updated, skipped },
+    );
+    setImportChip({ text: summary, ratio: 1, done: true, forceShow: true });
+    status(summary, { force: true });
+    return { ok: true, added, updated, skipped, total: payloads.length };
+  } catch (err) {
+    status(syncErrorStatus(err) || tr('failed'), { force: true });
+    return { ok: false, error: String(err?.message || err) };
+  } finally {
+    importBusy = false;
+  }
+}
+
 /**
  * Explicit Gemini batchexecute history import.
  * Panel kicks one batch + arms SW chrome.alarms; then only watches progress.
@@ -4139,7 +4274,7 @@ function paintBookmarkDetail(list, record) {
     lab.textContent = tr('context') || '内容';
     const answer = document.createElement('div');
     answer.className = 'saved-answer md-lite';
-    answer.innerHTML = renderMarkdownLite(answerRaw);
+    renderMarkdownLiteInto(answer, answerRaw);
     stage.append(lab, answer);
   }
 
@@ -4898,7 +5033,7 @@ function paintMessageRow(list, msg, conv) {
   bodyWrap.className = 'saved-msg-body-wrap';
   const body = document.createElement('div');
   body.className = 'saved-msg-body md-lite';
-  body.innerHTML = renderMarkdownLite(displayContent || '');
+  renderMarkdownLiteInto(body, displayContent || '');
   bodyWrap.append(body);
 
   const acts = document.createElement('div');
@@ -6227,6 +6362,11 @@ function renderWebActions(row) {
   if (row.family === 'gemini') {
     acts.push(
       `<button type="button" class="saved-sources-btn is-agent" data-agent-gemini-import="1">${escapeHtml(tr('geminiImportHistory') || '导入历史')}</button>`,
+    );
+  }
+  if (row.family === 'chatgpt') {
+    acts.push(
+      `<button type="button" class="saved-sources-btn is-agent" data-agent-chatgpt-export="1">${escapeHtml(tr('chatgptImportExport') || '导入 ChatGPT 导出')}</button>`,
     );
   }
   if (!acts.length) return '';
@@ -13284,6 +13424,13 @@ function bind() {
     if (geminiImport) {
       importGeminiHistory({ resume: true }).catch((err) =>
         status(syncErrorStatus(err), { force: true }),
+      );
+      return;
+    }
+    const chatgptExport = e.target.closest('[data-agent-chatgpt-export]');
+    if (chatgptExport) {
+      importChatgptExportFlow().catch((err) =>
+        status(syncErrorStatus(err) || tr('failed'), { force: true }),
       );
       return;
     }

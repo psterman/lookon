@@ -144,12 +144,12 @@ assert.equal(providerFileAccept('kimi_web').mode, 'vision_model');
 assert.equal(providerFileAccept('workbuddy', 'gemini-2.5-pro').image, true);
 assert.equal(providerFileAccept('workbuddy', 'gemini-2.5-pro').mode, 'vision');
 assert.equal(providerFileAccept('kimi_vision').image, true);
-assert.match(providerFileAcceptHint('kilo'), /不识图/);
-assert.match(providerFileAcceptHint('kimi_web'), /模型可识图/);
+assert.match(providerFileAcceptHint('kilo'), /识图：否/);
+assert.match(providerFileAcceptHint('kimi_web'), /过目暂只发文字/);
 assert.match(providerFileAcceptHint('chrome_ai'), /Nano/);
-assert.match(providerFileAcceptHint('workbuddy', {}, 'gemini-2.5-pro'), /图片/);
-assert.match(providerFileAcceptHint('workbuddy', {}, 'deepseek-v4-flash'), /不识图/);
-assert.match(providerFileAcceptHint('kimi_vision'), /图片/);
+assert.match(providerFileAcceptHint('workbuddy', {}, 'gemini-2.5-pro'), /识图：是/);
+assert.match(providerFileAcceptHint('workbuddy', {}, 'deepseek-v4-flash'), /识图：否/);
+assert.match(providerFileAcceptHint('kimi_vision'), /识图：是/);
 
 const body = buildScreenshotAskText({
   title: 'IT之家',

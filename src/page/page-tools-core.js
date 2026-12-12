@@ -276,21 +276,15 @@ export function providerFileAcceptHint(providerId, labels, modelId) {
   const id = String(providerId || '');
   const mode = providerVisionMode(id, modelId);
   if (id === 'chrome_ai') {
-    return (
-      labels.chromeAi ||
-      '附件：文本 · 本机 Nano 不识图（≠云端 Gemini）/ 不支持 PDF'
-    );
+    return labels.chromeAi || '识图：否（本机 Nano）';
   }
   if (mode === 'vision') {
-    return labels.vision || '附件：文本 + 图片 · PDF 暂不支持';
+    return labels.vision || '识图：是';
   }
   if (mode === 'vision_model') {
-    return (
-      labels.visionModel ||
-      '附件：文本 · 模型可识图（过目暂只发文字）/ 不支持 PDF'
-    );
+    return labels.visionModel || '识图：模型可看，过目暂只发文字';
   }
-  return labels.textOnly || '附件：文本（txt/md/json…）· 不识图 / 不支持 PDF';
+  return labels.textOnly || '识图：否';
 }
 
 /**

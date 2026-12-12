@@ -41,8 +41,9 @@ const SKIP_DIR = new Set([
   'scripts',
   'tests',
   'terminals',
-  'video',
 ]);
+/** Only skip at package root — do not match nested dirs like src/video/. */
+const SKIP_ROOT_DIR = new Set(['video']);
 const SKIP_FILE_RE =
   /^(test-.*\.mjs|\.gitignore|\.DS_Store|Thumbs\.db|.*\.md|package-lock\.json|.*\.db(-wal|-shm)?|ai-plugin-banner\.png|.*\.(7z|zip|rar|gz|tgz|bz2))$/i;
 const LOCALHOST_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i;
@@ -54,6 +55,7 @@ function walk(dir, out = []) {
     // Store zip: skip all dotfiles/dotdirs except chrome.i18n `_locales`.
     if (name.startsWith('.') && name !== '_locales') continue;
     if (SKIP_DIR.has(name)) continue;
+    if (dir === root && SKIP_ROOT_DIR.has(name)) continue;
     const p = join(dir, name);
     const st = statSync(p);
     if (st.isDirectory()) walk(p, out);

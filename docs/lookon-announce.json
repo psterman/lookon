@@ -1,8 +1,8 @@
 {
-  "latest": "0.11.51",
-  "title": "过目 0.11.51",
-  "body": "修复扩展重载/更新后点工具栏侧栏打不开：清掉僵尸壳后再 open；自定义 OpenAI 兼容通道：主流预设、品牌图标、按界面语言切换分组顺序。商店可热更；解压安装请下最新 ZIP。",
-  "highlight": "本版：修复扩展重载/更新后点工具栏侧栏打不开：清掉僵尸壳后再 open",
+  "latest": "0.11.52",
+  "title": "过目 0.11.52",
+  "body": "会话正文保真：同身份择优升级，纯文本可被 Markdown/API 正文补全，不重复不降级；重开对话自然补全：打开过的页可升级旧纯文本；full 会话不再误拦 web merge。商店可热更；解压安装请下最新 ZIP。",
+  "highlight": "本版：会话正文保真：同身份择优升级，纯文本可被 Markdown/API 正文补全，不重复不降级",
   "ctaUrl": "https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh",
   "releaseUrl": "https://github.com/psterman/lookon/releases/latest",
   "badge": ""

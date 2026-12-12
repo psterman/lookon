@@ -454,9 +454,13 @@ const deepseekHtml = readFileSync(join(dir, 'fixtures/saved-deepseek.html'), 'ut
 const dshHtml = readFileSync(join(dir, 'fixtures/saved-dsh.html'), 'utf8');
 {
   const kimiSrc = readFileSync(join(dir, 'src/saved/saved-kimi.js'), 'utf8');
-  assert.match(kimiSrc, /function tableToGfm/);
-  assert.match(kimiSrc, /querySelectorAll\('table'\)/);
-  assert.match(kimiSrc, /\| \$\{cells\.join\(' \| '\)\} \|/);
+  const sharedMdSrc = readFileSync(join(dir, 'src/saved/dom-to-md.js'), 'utf8');
+  const injectSrc = readFileSync(join(dir, 'src/saved/saved-background.js'), 'utf8');
+  assert.match(kimiSrc, /LookonDomToMd\.readable/);
+  assert.match(sharedMdSrc, /function tableToGfm/);
+  assert.match(sharedMdSrc, /querySelectorAll\('table'\)/);
+  assert.match(sharedMdSrc, /\| \$\{cells\.join\(' \| '\)\} \|/);
+  assert.ok(injectSrc.indexOf('src/saved/dom-to-md.js') < injectSrc.indexOf('src/saved/saved-kimi.js'));
   assert.match(deepseekHtml, /<table>/);
   assert.match(deepseekHtml, /网友不快的原因/);
 }

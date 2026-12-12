@@ -100,8 +100,21 @@ export function normalizeCustomProvider(raw, opts = {}) {
       .slice(0, 24) || label;
 
   const baseUrl = normalizeCustomBaseUrl(raw?.baseUrl || raw?.baseURL);
-  let apiKey = String(raw?.apiKey ?? raw?.api_key ?? '').trim();
-  if (!apiKey && opts.keepApiKey) apiKey = String(opts.keepApiKey).trim();
+  let apiKey = String(raw?.apiKey ?? raw?.api_key ?? '')
+    .replace(/^\uFEFF/, '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .trim();
+  if (!apiKey && opts.keepApiKey) {
+    apiKey = String(opts.keepApiKey)
+      .replace(/^\uFEFF/, '')
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .trim();
+  }
+  // Keep only Latin-1 for Authorization header safety (fetch ByteString).
+  if (/[^\x00-\xFF]/.test(apiKey)) {
+    const m = apiKey.match(/(?:sk-|pk-|rk-|api-|key-)[A-Za-z0-9._\-/+=]+/i);
+    apiKey = m ? m[0] : apiKey.replace(/[^\x00-\xFF]+/g, '').trim();
+  }
   apiKey = apiKey.slice(0, 512);
 
   const models = [];

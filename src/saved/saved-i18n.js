@@ -515,6 +515,11 @@
     'agentAddDemoLocalStep2',
     'agentAddDemoLocalStep3',
     'agentAddDemoLocalStep4',
+    'chatgptImportExport',
+    'chatgptImportBadFile',
+    'chatgptImportEmpty',
+    'chatgptImportProgress',
+    'chatgptImportDone',
   ];
   const rows = {
     zh: [
@@ -1032,6 +1037,11 @@
       "粘贴到选择器地址栏",
       "选择文件夹 / 数据文件",
       "同步本机对话",
+      "导入 ChatGPT 导出",
+      "未识别为 ChatGPT conversations.json",
+      "导出中没有可导入的对话",
+      "已导入 {done}/{total}",
+      "ChatGPT 导出完成：新增 {added}，更新 {updated}，跳过 {skipped}",
     ],
     en: [
       "Conversations",
@@ -1548,6 +1558,11 @@
       "Paste into the picker address bar",
       "Choose a folder / data files",
       "Sync local chats",
+      "Import ChatGPT export",
+      "Not a ChatGPT conversations.json",
+      "No conversations found in export",
+      "Imported {done}/{total}",
+      "ChatGPT export done: {added} new, {updated} updated, {skipped} skipped",
     ],
     ja: [
       "会話",
@@ -2064,6 +2079,11 @@
       "選択画面のアドレス欄に貼り付け",
       "フォルダ / データファイルを選択",
       "本機の会話を同期",
+      "ChatGPT エクスポートをインポート",
+      "ChatGPT conversations.json ではありません",
+      "エクスポートに会話がありません",
+      "インポート済み {done}/{total}",
+      "ChatGPT エクスポート完了：新規 {added}、更新 {updated}、スキップ {skipped}",
     ],
     ko: [
       "대화",
@@ -2580,6 +2600,11 @@
       "선택기 주소창에 붙여넣기",
       "폴더 / 데이터 파일 선택",
       "로컬 대화 동기화",
+      "ChatGPT 내보내기 가져오기",
+      "ChatGPT conversations.json이 아닙니다",
+      "내보내기에 대화가 없습니다",
+      "가져옴 {done}/{total}",
+      "ChatGPT 내보내기 완료: 신규 {added}, 업데이트 {updated}, 건너뜀 {skipped}",
     ],
     es: [
       "Conversaciones",
@@ -3096,6 +3121,11 @@
       "Pegar en la barra de dirección",
       "Elegir carpeta / archivos",
       "Sincronizar chats locales",
+      "Importar exportación de ChatGPT",
+      "No es un conversations.json de ChatGPT",
+      "No hay conversaciones en la exportación",
+      "Importado {done}/{total}",
+      "Exportación de ChatGPT lista: {added} nuevas, {updated} actualizadas, {skipped} omitidas",
     ],
     ru: [
       "Диалоги",
@@ -3612,6 +3642,11 @@
       "Вставить в адресную строку",
       "Выбрать папку / файлы",
       "Синхронизировать локальные чаты",
+      "Импорт экспорта ChatGPT",
+      "Это не ChatGPT conversations.json",
+      "В экспорте нет диалогов",
+      "Импортировано {done}/{total}",
+      "Экспорт ChatGPT готов: {added} новых, {updated} обновлено, {skipped} пропущено",
     ],
   };
   globalThis.LookonSavedStrings = Object.fromEntries(

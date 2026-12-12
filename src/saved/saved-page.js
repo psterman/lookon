@@ -1742,6 +1742,8 @@
     'perplexity',
   ]);
   const MEMORY_DEBOUNCE_MS = 800;
+  /** While assistant text is still growing, throttle formal IDB writes. */
+  const MEMORY_STREAMING_THROTTLE_MS = 2500;
   const MEMORY_MIN_INTERVAL_MS = 1500;
   let memoryTimer = 0;
   let memoryObs = null;
@@ -1749,6 +1751,9 @@
   let memoryLastSnapshotHash = '';
   let memoryLastWriteAt = 0;
   let memoryWriteInFlight = false;
+  /** Last streaming fingerprint + when we last flushed a partial snapshot. */
+  let memoryStreamingFp = '';
+  let memoryStreamingFlushAt = 0;
   let memoryAutoEnabled = true;
   let memoryAgentFilter = 'all';
   const MEMORY_AGENT_FILTER_KEY = 'lookon_memory_agent_filter';
@@ -2001,9 +2006,15 @@
     return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
   }
 
+  function fidelityApi() {
+    return globalThis.LookonContentFidelity || null;
+  }
+
   /** Map outline/live candidate rows → memory upsert messages. */
-  function memoryMessagesFromCandidates(list) {
+  function memoryMessagesFromCandidates(list, opts = {}) {
+    const F = fidelityApi();
     const out = [];
+    const defaultSource = opts.contentSource || (opts.fromApi ? 'api' : opts.fromDom ? 'dom' : 'unknown');
     for (const c of list || []) {
       const turnBase = Number.isInteger(c.outlineIndex)
         ? c.outlineIndex
@@ -2027,26 +2038,76 @@
         sourceTimeMs(c?.userCreatedAt ?? c?.createdAt ?? c?.create_time) || candidateDomTimeMs(c) || 0;
       const answerTs =
         sourceTimeMs(c?.answerCreatedAt ?? c?.answerCreateTime ?? c?.answer_create_time) || 0;
+      const rowSource =
+        c.contentSource ||
+        (c.fromApi || c.outlineApi ? 'api' : c.fromDom ? 'dom' : defaultSource);
+      const streaming = !!(c.streaming || c.generating || c.pending);
+      const completeness = streaming
+        ? 'streaming'
+        : c.truncated
+          ? 'partial'
+          : c.contentCompleteness ||
+            (c.fromApi || opts.fromApi || rowSource === 'api' ? 'complete' : 'unknown');
       if (q && q !== '[attachment]') {
+        const userIds = F?.resolveUserExternalId
+          ? F.resolveUserExternalId(c, pairExt)
+          : {
+              externalId: pairExt
+                ? F?.looksLikeNativeMessageId?.(pairExt)
+                  ? pairExt
+                  : `${pairExt}:user`
+                : null,
+              legacyExternalIds:
+                pairExt && F?.looksLikeNativeMessageId?.(pairExt) ? [`${pairExt}:user`] : [],
+            };
         out.push({
           role: 'user',
           content: q,
-          externalId: pairExt ? `${pairExt}:user` : null,
+          externalId: userIds.externalId,
+          legacyExternalIds: userIds.legacyExternalIds || [],
           turnIndex: base,
+          contentSource: rowSource,
+          contentFormat: F?.looksLikeMarkdown?.(q) ? 'markdown' : 'plain',
+          contentCompleteness: completeness === 'streaming' ? 'unknown' : completeness,
+          ...(completeness === 'complete' ? { complete: true } : {}),
           ...(userTs ? { createdAt: userTs } : {}),
         });
       }
-      if (!c.pending) {
+      if (!c.pending || streaming) {
         const a = String(c.text || c.answer || '').trim();
         if (a && a !== q) {
-          const aExt =
-            pairExt || (a ? `t:${memoryExtFingerprint(a)}` : null);
+          const aPack = F?.resolveAssistantExternalId
+            ? F.resolveAssistantExternalId(c, pairExt, { structured: true })
+            : {
+                externalId: c.answerMessageId
+                  ? String(c.answerMessageId)
+                  : pairExt
+                    ? `${pairExt}:assistant`
+                    : a
+                      ? `t:${memoryExtFingerprint(a)}`
+                      : null,
+                legacyExternalIds: pairExt ? [`${pairExt}:assistant`] : [],
+              };
+          const aExt = typeof aPack === 'string' ? aPack : aPack?.externalId;
+          const legacy =
+            typeof aPack === 'object' && aPack
+              ? aPack.legacyExternalIds || []
+              : pairExt && aExt && aExt !== `${pairExt}:assistant`
+                ? [`${pairExt}:assistant`]
+                : [];
           const aCreated = answerTs || userTs || 0;
           out.push({
             role: 'assistant',
             content: a,
-            externalId: aExt ? `${aExt}:assistant` : null,
+            externalId: aExt,
+            legacyExternalIds: legacy,
             turnIndex: base + 1,
+            contentSource: rowSource,
+            contentFormat: F?.looksLikeMarkdown?.(a) ? 'markdown' : 'plain',
+            contentCompleteness: streaming ? 'streaming' : completeness,
+            streaming: streaming || undefined,
+            pending: streaming || undefined,
+            ...(completeness === 'complete' && !streaming ? { complete: true } : {}),
             ...(aCreated ? { createdAt: aCreated } : {}),
           });
         }
@@ -2092,7 +2153,10 @@
                     ? await fetchYuanbaoOutline(adapter)
                     : await fetchPerplexityOutline(adapter);
         if (outline?.length) {
-          messages = memoryMessagesFromCandidates(mergeOutlineWithLive(outline, live));
+          messages = memoryMessagesFromCandidates(mergeOutlineWithLive(outline, live), {
+            fromApi: true,
+            contentSource: 'api',
+          });
         } else if (
           adapter.id === 'dsh' ||
           adapter.id === 'perplexity' ||
@@ -2110,8 +2174,9 @@
             ...c,
             order: i,
             turnIndex: i,
+            fromDom: true,
           }));
-          messages = memoryMessagesFromCandidates(list);
+          messages = memoryMessagesFromCandidates(list, { fromDom: true, contentSource: 'dom' });
         }
       } else {
         // DOM hosts without outline API: grow timelineAccum across scroll/virtualization.
@@ -2126,8 +2191,9 @@
           ...c,
           order: i,
           turnIndex: i,
+          fromDom: true,
         }));
-        messages = memoryMessagesFromCandidates(list);
+        messages = memoryMessagesFromCandidates(list, { fromDom: true, contentSource: 'dom' });
       }
     } catch {
       /* fall back to visible DOM */
@@ -2136,11 +2202,33 @@
       messages = adapter.transcriptMessages();
     }
     if (!messages.length) return;
-    const fingerprint = messages.map((m) => `${m.role}:${m.externalId || ''}:${m.content}`).join('\n');
+    // Include completeness/source so streaming→complete (same body) is not deduped away.
+    const fingerprint = messages
+      .map(
+        (m) =>
+          `${m.role}:${m.externalId || ''}:${m.contentCompleteness || ''}:${m.contentSource || ''}:${m.content}`,
+      )
+      .join('\n');
     const snapshotHash = await simpleSnapHash(fingerprint);
+    const anyStreaming = messages.some(
+      (m) => m.streaming || m.contentCompleteness === 'streaming' || m.pending,
+    );
     if (!force) {
       if (snapshotHash === memoryLastSnapshotHash) return;
-      if (Date.now() - memoryLastWriteAt < MEMORY_MIN_INTERVAL_MS) return;
+      if (anyStreaming) {
+        // Throttle mid-generation writes; still allow a sparse partial flush.
+        if (
+          fingerprint === memoryStreamingFp &&
+          Date.now() - memoryStreamingFlushAt < MEMORY_STREAMING_THROTTLE_MS
+        ) {
+          return;
+        }
+        if (Date.now() - memoryLastWriteAt < MEMORY_STREAMING_THROTTLE_MS) return;
+        memoryStreamingFp = fingerprint;
+        memoryStreamingFlushAt = Date.now();
+      } else if (Date.now() - memoryLastWriteAt < MEMORY_MIN_INTERVAL_MS) {
+        return;
+      }
     }
     if (location.href !== url) return;
     memoryWriteInFlight = true;
@@ -2169,6 +2257,29 @@
             ? 'api'
             : 'message'
           : outlineTimes?.timeSource || undefined;
+      const captureVersion = Date.now();
+      for (const m of messages) {
+        if (m && m.captureVersion == null) m.captureVersion = captureVersion;
+      }
+      if (anyStreaming) {
+        for (const m of messages) {
+          if (m?.role === 'assistant' && !m.contentCompleteness) {
+            m.contentCompleteness = 'streaming';
+            m.streaming = true;
+          }
+        }
+      }
+      try {
+        const F = fidelityApi();
+        if (F?.bumpQualityStat) {
+          const apiN = messages.filter((m) => m.contentSource === 'api').length;
+          const domN = messages.filter((m) => m.contentSource === 'dom').length;
+          if (apiN) F.bumpQualityStat('apiManuscript', apiN);
+          if (domN) F.bumpQualityStat('domFallback', domN);
+        }
+      } catch {
+        /* ignore */
+      }
       const out = await runtimeSend({
         type: 'saved:memoryUpsert',
         force: force || undefined,
@@ -2178,6 +2289,10 @@
           externalId,
           title: document.title || '',
           sourceUrl: url,
+          sourceKind: 'web_snapshot',
+          // Reopen / live page: merge-upgrade existing rows (P2.1); never clear-all.
+          captureIntent: 'reopen_backfill',
+          completeness: 'partial',
           ...(createdAt ? { createdAt } : {}),
           ...(lastActivityAt ? { lastActivityAt } : {}),
           ...(timeSource ? { timeSource } : {}),
@@ -2187,6 +2302,9 @@
       if (out?.ok && !out.skipped) {
         memoryLastSnapshotHash = snapshotHash;
         memoryLastWriteAt = Date.now();
+        if (!anyStreaming) {
+          memoryStreamingFp = '';
+        }
         // Intentionally memoryUpsert only → 会话. 单条收藏 stays manual per-reply.
       }
     } finally {
@@ -2205,6 +2323,18 @@
     return { ok: true, platform: adapter.id };
   }
 
+  function flushMemoryOnLeave() {
+    try {
+      if (!supportsMemoryAuto(adapterFor()) || !memoryAutoEnabled) return;
+      // Best-effort: persist in-flight streaming answer before tab close / hide.
+      memoryLastSnapshotHash = '';
+      memoryStreamingFlushAt = 0;
+      runMemorySnapshot({ force: true }).catch(() => {});
+    } catch {
+      /* ignore */
+    }
+  }
+
   function startMemoryWatch() {
     stopMemoryWatch();
     const adapter = adapterFor();
@@ -2217,6 +2347,14 @@
         try {
           memoryObs = new MutationObserver(() => scheduleMemorySnapshot());
           memoryObs.observe(document.body, { childList: true, subtree: true, characterData: true });
+        } catch {
+          /* ignore */
+        }
+        try {
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') flushMemoryOnLeave();
+          });
+          window.addEventListener('pagehide', flushMemoryOnLeave);
         } catch {
           /* ignore */
         }
@@ -3345,10 +3483,18 @@
       label.className = 'tip-detail-q';
       label.textContent = fill(L.aiSaid || '{name}', { name: agentDisplayName() });
       detail.append(label);
-      const render =
-        globalThis.LookonMdLite && typeof globalThis.LookonMdLite.renderMarkdownLite === 'function'
-          ? globalThis.LookonMdLite.renderMarkdownLite
-          : null;
+      const paintMd = (el, src) => {
+        if (!el) return;
+        if (globalThis.LookonMdLite?.renderMarkdownLiteInto) {
+          globalThis.LookonMdLite.renderMarkdownLiteInto(el, src);
+          return;
+        }
+        if (globalThis.LookonMdLite?.renderMarkdownLite) {
+          el.innerHTML = globalThis.LookonMdLite.renderMarkdownLite(src);
+          return;
+        }
+        el.textContent = src;
+      };
       if (hasThink) {
         const fold = document.createElement('details');
         fold.className = 'tip-think';
@@ -3371,16 +3517,14 @@
         if (headLine && sum.textContent === headLine.slice(0, 48)) {
           thinkRender = thinkBody.slice(headLine.length).replace(/^\n+/, '');
         }
-        if (render) body.innerHTML = render(thinkRender || thinkBody);
-        else body.textContent = thinkRender || thinkBody;
+        paintMd(body, thinkRender || thinkBody);
         fold.append(sum, body);
         detail.append(fold);
       }
       if (hasAnswer) {
         const a = document.createElement('div');
         a.className = 'tip-detail-a md-lite';
-        if (render) a.innerHTML = render(aBody);
-        else a.textContent = aBody;
+        paintMd(a, aBody);
         detail.append(a);
       } else {
         const empty = document.createElement('p');
@@ -4078,13 +4222,28 @@
   function rememberOutlineAnswer(question, answer) {
     const text = String(answer || '').trim();
     if (!text || !outlineCache.prompts?.length) return;
+    const F = fidelityApi();
     for (const p of outlineCache.prompts) {
       if (!p) continue;
       if (
         questionMatches(p.question, question) ||
         normBlob(p.question) === normBlob(question)
       ) {
-        if (text.length > String(p.answer || '').length) p.answer = text.slice(0, 8000);
+        const prev = String(p.answer || '');
+        if (F?.pickBetterContent) {
+          const picked = F.pickBetterContent(
+            prev,
+            text,
+            { contentSource: p.contentSource || 'api', contentCompleteness: 'complete' },
+            { contentSource: 'dom', contentCompleteness: 'unknown' },
+          );
+          p.answer = picked.content;
+          if (picked.contentSource) p.contentSource = picked.contentSource;
+          if (picked.contentCompleteness) p.contentCompleteness = picked.contentCompleteness;
+          if (picked.contentFormat) p.contentFormat = picked.contentFormat;
+        } else {
+          p.answer = text.length > prev.length ? text : prev || text;
+        }
       }
     }
   }
@@ -5198,34 +5357,72 @@
     const matched = win.map((c) => (indexByKey.has(c.key) ? indexByKey.get(c.key) : -1));
     const hasAnchor = matched.some((i) => i >= 0);
 
-    const refresh = (prev, live) => ({
-      ...prev,
-      node: live.node?.isConnected ? live.node : prev.node,
-      questionNode:
-        live.questionNode?.isConnected
-          ? live.questionNode
-          : prev.questionNode?.isConnected
-            ? prev.questionNode
-            : live.questionNode || prev.questionNode || null,
-      text: (!live.pending && live.text) || prev.text,
-      // Prefer the clearer human prompt — live virtual windows often truncate / chrome-pollute.
-      question: preferCatalogQuestion(live.question, prev.question),
-      // Keep the longer stable id (outline UUID > short ds-vl-* remount churn).
-      messageId: (() => {
-        const a = String(live.messageId || '').trim();
-        const b = String(prev.messageId || '').trim();
-        if (a.length >= b.length && a.length >= 6) return a;
-        return b || a || prev.messageId;
-      })(),
-      turnIndex: Number.isFinite(live.turnIndex) ? live.turnIndex : prev.turnIndex,
-      outlineIndex: Number.isFinite(live.outlineIndex) ? live.outlineIndex : prev.outlineIndex,
-      pending: live.pending && prev.pending ? true : live.pending && !prev.text ? true : undefined,
-      userCreatedAt: live.userCreatedAt || prev.userCreatedAt || live.createdAt || prev.createdAt,
-      createdAt: live.createdAt || prev.createdAt || live.userCreatedAt || prev.userCreatedAt,
-      answerCreatedAt: live.answerCreatedAt || prev.answerCreatedAt,
-      scrollHint: undefined,
-      key: prev.key,
-    });
+    const refresh = (prev, live) => {
+      const F = fidelityApi();
+      const liveText = String(live.text || '').trim();
+      const prevText = String(prev.text || '').trim();
+      let pickedText = prevText;
+      let pickedSource = prev.contentSource || live.contentSource || 'unknown';
+      let pickedCompleteness = prev.contentCompleteness;
+      if (live.pending && !liveText) {
+        pickedText = prevText;
+      } else if (F?.pickBetterContent) {
+        const picked = F.pickBetterContent(
+          prevText,
+          liveText,
+          {
+            contentSource: prev.contentSource || 'unknown',
+            contentCompleteness: prev.pending
+              ? 'streaming'
+              : prev.contentCompleteness || 'unknown',
+          },
+          {
+            contentSource: live.contentSource || 'dom',
+            contentCompleteness: live.pending
+              ? 'streaming'
+              : live.contentCompleteness || 'unknown',
+            pending: live.pending,
+          },
+        );
+        pickedText = picked.content;
+        pickedSource = picked.contentSource || pickedSource;
+        pickedCompleteness = picked.contentCompleteness || pickedCompleteness;
+      } else {
+        pickedText = (!live.pending && liveText) || prevText;
+        if (pickedText === liveText) pickedSource = live.contentSource || 'dom';
+      }
+      return {
+        ...prev,
+        node: live.node?.isConnected ? live.node : prev.node,
+        questionNode:
+          live.questionNode?.isConnected
+            ? live.questionNode
+            : prev.questionNode?.isConnected
+              ? prev.questionNode
+              : live.questionNode || prev.questionNode || null,
+        text: pickedText,
+        answerMessageId: live.answerMessageId || prev.answerMessageId,
+        contentSource: pickedSource,
+        contentCompleteness: pickedCompleteness,
+        // Prefer the clearer human prompt — live virtual windows often truncate / chrome-pollute.
+        question: preferCatalogQuestion(live.question, prev.question),
+        // Keep the longer stable id (outline UUID > short ds-vl-* remount churn).
+        messageId: (() => {
+          const a = String(live.messageId || '').trim();
+          const b = String(prev.messageId || '').trim();
+          if (a.length >= b.length && a.length >= 6) return a;
+          return b || a || prev.messageId;
+        })(),
+        turnIndex: Number.isFinite(live.turnIndex) ? live.turnIndex : prev.turnIndex,
+        outlineIndex: Number.isFinite(live.outlineIndex) ? live.outlineIndex : prev.outlineIndex,
+        pending: live.pending && prev.pending ? true : live.pending && !prev.text ? true : undefined,
+        userCreatedAt: live.userCreatedAt || prev.userCreatedAt || live.createdAt || prev.createdAt,
+        createdAt: live.createdAt || prev.createdAt || live.userCreatedAt || prev.userCreatedAt,
+        answerCreatedAt: live.answerCreatedAt || prev.answerCreatedAt,
+        scrollHint: undefined,
+        key: prev.key,
+      };
+    };
 
     if (!hasAnchor) {
       // Unexplored region: place by turn/outline, else after known (newer) or before (older guess).
@@ -5316,14 +5513,15 @@
     return meta.text;
   }
 
-  /** Best assistant reply under a user node, plus create_time when present. */
+  /** Best assistant reply under a user node, plus create_time / answer id when present. */
   function chatgptAnswerMetaForNode(nodeId, mapping) {
     const start = mapping?.[nodeId]?.children;
-    if (!Array.isArray(start)) return { text: '', createTime: 0 };
+    if (!Array.isArray(start)) return { text: '', createTime: 0, answerMessageId: '' };
     const queue = [...start];
     const seen = new Set();
     let best = '';
     let bestCreate = 0;
+    let bestId = '';
     while (queue.length && seen.size < 80) {
       const id = queue.shift();
       if (!id || seen.has(id)) continue;
@@ -5334,12 +5532,13 @@
         if (text.length > best.length) {
           best = text;
           bestCreate = sourceTimeMs(msg.create_time ?? msg.createTime ?? msg.update_time) || 0;
+          bestId = String(msg.id || id || '').trim();
         }
       }
       const children = mapping[id]?.children;
       if (Array.isArray(children)) queue.push(...children);
     }
-    return { text: best, createTime: bestCreate };
+    return { text: best, createTime: bestCreate, answerMessageId: bestId };
   }
 
   async function chatgptAccessToken() {
@@ -5642,13 +5841,17 @@
       if (normBlob(questionRaw).length < 2) continue;
       let answer = '';
       let answerCreatedAt = 0;
+      let answerMessageId = '';
       for (let j = i + 1; j < lineage.length; j++) {
         const n = lineage[j];
         const role = claudeApiMapSender(n?.sender);
         if (role === 'user') break;
         if (role === 'assistant') {
           const t = String(claudeApiMessageText(n) || '').trim();
-          if (t.length > answer.length) answer = t;
+          if (t.length > answer.length) {
+            answer = t;
+            answerMessageId = String(n?.uuid || '').trim();
+          }
           const at = sourceTimeMs(n?.created_at);
           if (at > answerCreatedAt) answerCreatedAt = at;
         }
@@ -5658,8 +5861,12 @@
         question: questionRaw,
         answer,
         messageId: String(m?.uuid || ''),
+        answerMessageId,
+        contentSource: 'api',
+        contentCompleteness: answer ? 'complete' : 'streaming',
+        contentFormat: 'markdown',
         outlineIndex: prompts.length,
-        ...(answer ? {} : { pending: true }),
+        ...(answer ? { complete: true } : { pending: true }),
         ...(userCreatedAt ? { userCreatedAt, createdAt: userCreatedAt } : {}),
         ...(answerCreatedAt ? { answerCreatedAt } : {}),
       });
@@ -5764,12 +5971,12 @@
       const md = blockText(b);
       if (!md) continue;
       if (usage === 'ask_text' || usage.includes('ask_text') || usage.includes('markdown')) {
-        return md.slice(0, 8000);
+        return md;
       }
       if (!fallback || md.length > fallback.length) fallback = md;
     }
-    if (fallback) return fallback.slice(0, 8000);
-    return String(root.answer || root.text || root.final_answer || entry?.answer || '').trim().slice(0, 8000);
+    if (fallback) return fallback;
+    return String(root.answer || root.text || root.final_answer || entry?.answer || '').trim();
   }
 
   function perplexityOutlineFromReact() {
@@ -5879,8 +6086,7 @@
           try {
             answer = String(ansNode.innerText || ansNode.textContent || '')
               .replace(/\s+/g, ' ')
-              .trim()
-              .slice(0, 8000);
+              .trim();
           } catch {
             answer = '';
           }
@@ -5926,8 +6132,9 @@
             const answerCreatedAt = sourceTimeMs(p.answerCreatedAt) || 0;
             return {
               question: perplexityCleanQuery(p.question),
-              answer: String(p.answer || '').slice(0, 8000),
+              answer: String(p.answer || ''),
               messageId: String(p.messageId || `pplx-${i}`),
+              contentSource: 'api',
               outlineIndex: i,
               turnIndex: Number.isFinite(p.turnIndex) ? p.turnIndex : undefined,
               ...(userCreatedAt ? { userCreatedAt, createdAt: userCreatedAt } : {}),
@@ -6057,7 +6264,7 @@
         if (prev) {
           // Fill empty / shorter answers from React/DOM extras.
           if (ans && ans.length > String(prev.answer || '').length) {
-            prev.answer = ans.slice(0, 8000);
+            prev.answer = ans;
           }
           continue;
         }
@@ -6074,7 +6281,7 @@
         if (!q || !ans || ans.length < 2) continue;
         const prev = prompts.find((p) => normBlob(p.question) === q);
         if (prev) {
-          if (ans.length > String(prev.answer || '').length) prev.answer = ans.slice(0, 8000);
+          if (ans.length > String(prev.answer || '').length) prev.answer = ans;
         }
       }
     } catch {
@@ -6424,6 +6631,8 @@
             question: label,
             answer: answerMeta.text,
             messageId: String(msg.id || nodeId),
+            answerMessageId: answerMeta.answerMessageId || '',
+            contentSource: 'api',
             outlineIndex: -1,
             attachmentOnly: question.length < 2 || undefined,
             ...(userCreatedAt ? { userCreatedAt, createdAt: userCreatedAt } : {}),
@@ -6550,7 +6759,60 @@
         return {
           ...hit,
           question,
-          text: (!hit.text || hit.pending) && p.answer ? p.answer : hit.text,
+          ...(() => {
+            const F = fidelityApi();
+            const liveText = String(hit.text || '').trim();
+            const apiText = String(p.answer || '').trim();
+            if ((!liveText || hit.pending) && apiText) {
+              return {
+                text: apiText,
+                contentSource: p.contentSource || 'api',
+                contentCompleteness: p.contentCompleteness || 'complete',
+                contentFormat: p.contentFormat,
+              };
+            }
+            if (!apiText) {
+              return {
+                text: liveText,
+                contentSource: hit.contentSource || 'dom',
+                contentCompleteness: hit.pending
+                  ? 'streaming'
+                  : hit.contentCompleteness || 'unknown',
+              };
+            }
+            if (F?.pickBetterContent) {
+              const picked = F.pickBetterContent(
+                liveText,
+                apiText,
+                {
+                  contentSource: hit.contentSource || 'dom',
+                  contentCompleteness: hit.pending
+                    ? 'streaming'
+                    : hit.contentCompleteness || 'unknown',
+                },
+                {
+                  contentSource: p.contentSource || 'api',
+                  contentCompleteness: p.contentCompleteness || 'complete',
+                  contentFormat: p.contentFormat || 'markdown',
+                  complete: true,
+                },
+              );
+              return {
+                text: picked.content,
+                contentSource: picked.contentSource,
+                contentCompleteness: picked.contentCompleteness,
+                contentFormat: picked.contentFormat,
+              };
+            }
+            // Fallback: prefer non-empty API manuscript over DOM flatten.
+            const useApi = apiText.length >= liveText.length;
+            return {
+              text: useApi ? apiText : liveText,
+              contentSource: useApi
+                ? p.contentSource || 'api'
+                : hit.contentSource || 'dom',
+            };
+          })(),
           thinking: hit.thinking || p.thinking || undefined,
           pending: p.answer ? undefined : hit.pending,
           outlineIndex: p.outlineIndex,
@@ -7436,8 +7698,7 @@
       question,
       text: String(best.innerText || best.textContent || '')
         .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 8000),
+        .trim(),
       node: best,
       questionNode: matchedBubble,
       pending: undefined,
@@ -7494,7 +7755,7 @@
       if (text.length >= 2 && text !== qt) {
         return {
           question: qt || question,
-          text: text.slice(0, 8000),
+          text: text,
           node: ansNode || e,
           questionNode: bubble,
           pending: undefined,
@@ -7763,7 +8024,7 @@
       ) || asst;
     return doubaoSanitizeAnswer(
       String(asstBody?.innerText || asstBody?.textContent || '').trim(),
-    ).slice(0, 8000);
+    );
   }
 
   /**
@@ -8051,7 +8312,7 @@
       questionNode,
       node: asst || questionNode,
       question: best.text.slice(0, 2000),
-      text: asstText.slice(0, 8000),
+      text: asstText,
       pending: asstText.length < 2 ? true : undefined,
     };
   }

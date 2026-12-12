@@ -23,6 +23,13 @@ wa-sqlite (src/vendor/wa-sqlite)
   Copyright 2021–2024 Roy T. Hashimoto
   Used for page-oriented read of large Marvis SQLite databases in the browser.
 
+KaTeX (src/vendor/katex)
+  Origin: https://github.com/KaTeX/KaTeX (dist build 0.16.21)
+  License: MIT
+  Copyright (c) 2013-2020 Khan Academy and other contributors
+  Loaded on demand by md-lite to render inline/block math in the side panel,
+  memory detail, and page tip — only when a message contains math markers.
+
 circle-flags (Spain UI flag SVG adapted into sidepanel LANG_FLAG_SVG.es)
   Origin: https://github.com/HatScripts/circle-flags (flags/es.svg)
   License: MIT

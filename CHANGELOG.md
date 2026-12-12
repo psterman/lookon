@@ -2,6 +2,19 @@
 
 格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本号与 `manifest.json` 对齐。
 
+## [0.11.52] — 2026-12-12
+
+### 修复 / 增强
+
+- 会话正文保真：同身份择优升级，纯文本可被 Markdown/API 正文补全，不重复不降级
+- 重开对话自然补全：打开过的页可升级旧纯文本；full 会话不再误拦 web merge
+- 支持导入 ChatGPT 官方导出（conversations.json / ZIP），可中断续接
+- 页面采集 DOM→Markdown，公式 KaTeX 按需渲染；搜索文本更完整
+
+### 维护
+
+- 版本 `0.11.52`（Chrome / Edge 商店包）
+- 发布脚本：`node scripts/release.mjs`
 ## [0.11.51] — 2026-12-11
 
 ### 修复 / 增强

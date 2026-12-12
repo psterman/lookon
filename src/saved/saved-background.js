@@ -25,6 +25,7 @@ import {
   patchMemoryMessage,
   summarizeMemoryStats,
   ensureMemoryIndex,
+  getQualityStats,
 } from './saved-memory-store.js';
 import { claudeApiToPayload, filterSummariesNeedingFetch } from './saved-claude-api.js';
 import {
@@ -60,6 +61,8 @@ const FILES = [
   'src/saved/saved-core.js',
   'src/saved/saved-i18n.js',
   'src/shared/md-lite.js',
+  'src/saved/content-fidelity.js',
+  'src/saved/dom-to-md.js',
   'src/saved/saved-kimi.js',
   'src/saved/saved-chatgpt.js',
   'src/saved/saved-gemini.js',
@@ -2455,11 +2458,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
                 usage.includes('ask_text') ||
                 usage.includes('markdown')
               ) {
-                return md.slice(0, 8000);
+                return md;
               }
               if (!fallback || md.length > fallback.length) fallback = md;
             }
-            if (fallback) return fallback.slice(0, 8000);
+            if (fallback) return fallback;
             // Non-schematized /rest/thread: entries[].text holds step texts.
             const stepText = (step) => {
               if (typeof step === 'string') return step;
@@ -2482,13 +2485,13 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
                   const parsed = JSON.parse(plain);
                   if (Array.isArray(parsed)) {
                     const joined = parsed.map(stepText).filter((s) => String(s).trim()).join('\n').trim();
-                    if (joined.length >= 2) return joined.slice(0, 8000);
+                    if (joined.length >= 2) return joined;
                   }
                 } catch {
                   /* use raw */
                 }
               }
-              return plain.trim().slice(0, 8000);
+              return plain.trim();
             }
             if (Array.isArray(plain) && plain.length) {
               const joined = plain
@@ -2496,11 +2499,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
                 .filter((s) => String(s).trim())
                 .join('\n')
                 .trim();
-              if (joined) return joined.slice(0, 8000);
+              if (joined) return joined;
             }
             return clean(
               root?.answer || root?.final_answer || entry?.answer || '',
-            ).slice(0, 8000);
+            );
           };
 
           const parseExportMarkdown = (md) => {
@@ -2516,7 +2519,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
               if (q.length >= 2) {
                 out.push({
                   question: q,
-                  answer: answer.slice(0, 8000),
+                  answer: answer,
                   messageId: `pplx-export-${out.length}`,
                   outlineIndex: out.length,
                 });
@@ -2810,7 +2813,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
                           item.markdown ||
                           item._entry?.answer ||
                           '',
-                      ).slice(0, 8000);
+                      );
                       // Assistant / model turns: attach to the previous user prompt.
                       if (
                         (sender === 'assistant' ||
@@ -3130,6 +3133,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         source: result?.source || 'none',
         status: result?.status || 0,
       };
+    }
+    if (msg.type === 'saved:contentFidelityStats') {
+      return { ok: true, stats: getQualityStats() };
     }
     if (msg.type === 'saved:memoryUpsert') {
       if (page) {

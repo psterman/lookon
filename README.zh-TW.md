@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 版本 | `0.11.51` · [Releases](https://github.com/psterman/lookon/releases) |
+| 版本 | `0.11.52` · [Releases](https://github.com/psterman/lookon/releases) |
 | 安裝 | [Chrome 應用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 隱私 | https://www.onetone.app/lookon-privacy.html |
 | 授權 | [Apache-2.0](./LICENSE) |
@@ -42,9 +42,9 @@
   <img src="docs/readme/local-import-banner.png" alt="本機用戶端匯入 · 11 個來源" width="880" />
 </p>
 
-### 近期更新（0.11.43 → 0.11.51）
+### 近期更新（0.11.43 → 0.11.52）
 
-- **0.11.51**：字幕 tip：查看 / 選擇 / 工具分類選單；影片頁目錄綠點/長條對齊側欄；FAB 上翻夾緊；Google 整理 JSON 渲染為章節  
+- **0.11.52**：字幕 tip：查看 / 選擇 / 工具分類選單；影片頁目錄綠點/長條對齊側欄；FAB 上翻夾緊；Google 整理 JSON 渲染為章節  
 - **0.11.43**：懸浮球可貼邊拖動；側欄目錄 tip 有正文且無系統白條；輸入框可點中；串流游標不再 ??；`scripts/release.mjs`  
 
 ### 三步上手

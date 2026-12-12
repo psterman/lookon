@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| バージョン | `0.11.51` · [Releases](https://github.com/psterman/lookon/releases) |
+| バージョン | `0.11.52` · [Releases](https://github.com/psterman/lookon/releases) |
 | インストール | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | プライバシー | https://www.onetone.app/lookon-privacy.html |
 | ライセンス | [Apache-2.0](./LICENSE) |
@@ -42,9 +42,9 @@
   <img src="docs/readme/local-import-banner.png" alt="ローカル取り込み · 11 ソース" width="880" />
 </p>
 
-### 最近の更新（0.11.43 → 0.11.51）
+### 最近の更新（0.11.43 → 0.11.52）
 
-- **0.11.51**：字幕 tip を表示 / 選択 / ツールのメニューに整理；動画レール印をサイドバー railMark に統一；FAB 上開きは下へ反転；Google 要約 JSON を見出し表示  
+- **0.11.52**：字幕 tip を表示 / 選択 / ツールのメニューに整理；動画レール印をサイドバー railMark に統一；FAB 上開きは下へ反転；Google 要約 JSON を見出し表示  
 - **0.11.43**：FAB を端でもドラッグ可能；アウトライン tip に本文・OS 白帯なし；入力欄クリック可；ストリームカーソル修正；`scripts/release.mjs`  
 
 ### 三つの手順

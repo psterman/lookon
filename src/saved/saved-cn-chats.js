@@ -387,7 +387,7 @@
   function deepseekMessageText(msg) {
     if (!msg || typeof msg !== 'object') return '';
     const direct = String(msg.content || msg.text || msg.prompt || '').trim();
-    if (direct) return deepseekCleanPrompt(direct).slice(0, 8000);
+    if (direct) return deepseekCleanPrompt(direct);
     const frags = Array.isArray(msg.fragments)
       ? msg.fragments
       : Array.isArray(msg.response?.fragments)
@@ -401,7 +401,7 @@
       const t = String(f?.content || f?.text || '').trim();
       if (t) parts.push(t);
     }
-    return deepseekCleanPrompt(parts.join('\n')).slice(0, 8000);
+    return deepseekCleanPrompt(parts.join('\n'));
   }
 
   /** THINK / REASONING fragments only — for catalog tip fold. */
@@ -1021,10 +1021,11 @@
           : answerCreatedAt;
       prompts.push({
         question: question.slice(0, 2000),
-        answer: answer.slice(0, 8000),
+        answer: answer,
         // Keep user id for catalog keys; also stash assistant id for DOM remount.
         messageId: m.messageId || answerId || `db-im-${prompts.length}`,
         answerMessageId: answerId || '',
+        contentSource: 'api',
         outlineIndex: prompts.length,
         ...(userCreatedAt ? { userCreatedAt, createdAt: userCreatedAt } : {}),
         ...(ansAt ? { answerCreatedAt: ansAt } : {}),
@@ -1598,7 +1599,7 @@
 
   function yuanbaoAssistantText(conv) {
     const { texts } = yuanbaoBlocksText(conv, { includeThink: false });
-    return texts.join('\n\n').trim().slice(0, 8000);
+    return texts.join('\n\n').trim();
   }
 
   /**
@@ -1659,9 +1660,10 @@
           : answerCreatedAt;
       prompts.push({
         question: question.slice(0, 2000),
-        answer: answer.slice(0, 8000),
+        answer: answer,
         messageId: m.messageId || answerId || `yb-ol-${prompts.length}`,
         answerMessageId: answerId || '',
+        contentSource: 'api',
         outlineIndex: prompts.length,
         ...(userCreatedAt ? { userCreatedAt, createdAt: userCreatedAt } : {}),
         ...(ansAt ? { answerCreatedAt: ansAt } : {}),
