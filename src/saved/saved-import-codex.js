@@ -338,6 +338,36 @@
   }
 
   /**
+   * Explicit Codex / ChatGPT desktop rollout hit — never treat "any chat-ish JSONL"
+   * as Codex (parseCodexJsonl can mint derived: session ids from generic messages).
+   */
+  function looksLikeCodexJsonl(text, fileName = '') {
+    const name = String(fileName || '')
+      .replace(/\\/g, '/')
+      .replace(/^.*\//, '');
+    if (/^rollout-.*\.jsonl(\.zst|\.zstd)?$/i.test(name)) return true;
+    if (/^(history|session_index|transcription-history)\.jsonl(\.zst|\.zstd)?$/i.test(name)) {
+      return false;
+    }
+    const head = String(text || '').slice(0, 6000);
+    if (!head) return false;
+    // Strong structural signals from Codex session / response_item streams.
+    if (/"type"\s*:\s*"session"/.test(head) && /"session_id"\s*:|"sessionId"\s*:/.test(head)) {
+      return true;
+    }
+    if (/"type"\s*:\s*"response_item"/.test(head) && /"payload"\s*:\s*\{/.test(head)) {
+      return true;
+    }
+    if (
+      /"type"\s*:\s*"event_msg"/.test(head) &&
+      (/"session_id"\s*:/.test(head) || /"payload"\s*:\s*\{/.test(head))
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  /**
    * Build memoryUpsert payloads from one or more file texts.
    */
   function buildCodexImportPayloads(files) {
@@ -383,6 +413,7 @@
   const api = {
     parseCodexJsonl,
     buildCodexImportPayloads,
+    looksLikeCodexJsonl,
     extractMessage,
     pickSessionTitle,
     isNoiseUserContent,

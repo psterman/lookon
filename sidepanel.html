@@ -1960,8 +1960,12 @@
         font-size: 10px; font-weight: 650; color: var(--ink);
       }
       .np-demo-panel-hd .np-demo-logo {
-        width: 14px; height: 14px; border-radius: 999px; flex: none;
-        background: linear-gradient(135deg, #22c55e, #15803d);
+        width: 16px; height: 16px; border-radius: 999px; flex: none;
+        overflow: hidden; display: grid; place-items: center;
+        background: transparent;
+      }
+      .np-demo-panel-hd .np-demo-logo svg {
+        width: 16px; height: 16px; display: block;
       }
       .np-demo-panel-hd .grow { flex: 1; min-width: 0; }
       .np-demo-panel-body {
@@ -2023,10 +2027,14 @@
       .np-demo-ask-tools i {
         width: 18px; height: 18px; border-radius: 6px; flex: none;
         background: var(--surface-2); border: 1px solid var(--line);
-        font-style: normal;
+        font-style: normal; display: grid; place-items: center;
       }
       .np-demo-ask-tools i.is-send {
         border-radius: 999px; background: var(--accent); border-color: var(--accent);
+        color: #fff;
+      }
+      .np-demo-ask-tools i.is-send svg {
+        width: 11px; height: 11px; display: block;
       }
       /* idle / end state */
       .np-demo.is-replay .np-demo-url.is-old { opacity: 0; }
@@ -3025,6 +3033,19 @@
       .chat-promo-gh svg { width: 18px; height: 18px; flex-shrink: 0; }
       .pref-page .msg-font-picks { gap: 8px; margin: 0 0 12px; }
       .pref-page .msg-font-picks button { padding: 8px 12px; border-radius: 10px; }
+      .pref-page .msg-font-picks button.appearance-pick {
+        display: inline-flex; align-items: center; gap: 8px; min-width: 96px;
+        justify-content: center;
+      }
+      .appearance-pick .ap-ico {
+        width: 18px; height: 18px; flex: none; display: block;
+      }
+      .appearance-pick[data-appearance="light"] .ap-ico { color: #c9851a; }
+      .appearance-pick[data-appearance="dark"] .ap-ico { color: #6b7fd7; }
+      .appearance-pick.is-on[data-appearance="light"] .ap-ico { color: #a86d0f; }
+      .appearance-pick.is-on[data-appearance="dark"] .ap-ico { color: #8b9cf0; }
+      html[data-theme="dark"] .appearance-pick[data-appearance="light"] .ap-ico { color: #e0a83a; }
+      html[data-theme="dark"] .appearance-pick[data-appearance="dark"] .ap-ico { color: #a8b6ff; }
       .pref-page .msg-font-demo {
         margin-top: 2px; padding: 12px 14px; line-height: 1.6; border-radius: 12px;
       }
@@ -4226,6 +4247,354 @@
       }
       .boost-subs .boost-line { display: flex; align-items: center; gap: 8px; font-weight: 560; }
       .boost-subs small { color: var(--muted); font-size: 11px; line-height: 1.4; }
+      /* Reading-boost demos: step captions + labeled scene nodes. */
+      .boost-demo {
+        margin: 8px 0 0; padding: 0;
+        border: 1px dashed var(--ring); border-radius: 10px; background: var(--surface);
+        overflow: hidden; pointer-events: none; user-select: none;
+      }
+      .boost-demo-cap {
+        position: relative; min-height: 34px; padding: 7px 10px 6px;
+        border-bottom: 1px solid var(--line);
+        background: color-mix(in srgb, var(--card) 70%, var(--surface));
+      }
+      .bd-cap {
+        position: absolute; left: 10px; right: 10px; top: 7px;
+        font-size: 11px; line-height: 1.4; font-weight: 560; color: var(--ink);
+        opacity: 0; transform: translateY(3px);
+      }
+      .bd-cap b {
+        display: inline-block; min-width: 1.1em; margin-right: 4px;
+        color: var(--primary); font-variant-numeric: tabular-nums;
+      }
+      .boost-demo-stage {
+        position: relative; min-height: 88px; padding: 8px 10px 8px; overflow: hidden;
+      }
+      .bd-cursor {
+        position: absolute; width: 14px; height: 18px; z-index: 5;
+        opacity: 0; pointer-events: none;
+        filter: drop-shadow(0 1px 1px rgba(0,0,0,.35));
+        color: #1c1c1e;
+      }
+      html[data-theme="dark"] .bd-cursor { color: #f2f2f7; }
+      .bd-cursor svg { display: block; width: 14px; height: 18px; }
+      .bd-cursor.is-click { filter: drop-shadow(0 1px 1px rgba(0,0,0,.35)) brightness(.92); }
+      .bd-result {
+        display: flex; align-items: flex-start; gap: 6px;
+        margin: 0 10px 10px; padding: 7px 9px; border-radius: 8px;
+        border: 1px solid var(--line); background: var(--card);
+        font-size: 10px; line-height: 1.4; color: var(--muted);
+        opacity: .55; transform: translateY(2px);
+      }
+      .bd-result.is-on {
+        opacity: 1; transform: none;
+        border-color: var(--ring); background: var(--accent-soft); color: var(--ink);
+      }
+      .bd-result .bd-result-mark {
+        flex: none; width: 14px; height: 14px; margin-top: 1px; border-radius: 999px;
+        display: grid; place-items: center; font-size: 9px; font-weight: 700;
+        background: color-mix(in srgb, var(--muted) 18%, transparent); color: var(--muted);
+      }
+      .bd-result.is-on .bd-result-mark {
+        background: var(--primary); color: #fff;
+      }
+      .boost-demo.is-replay .bd-result { opacity: 1; transform: none; border-color: var(--ring); background: var(--accent-soft); color: var(--ink); }
+      .boost-demo.is-replay .bd-result .bd-result-mark { background: var(--primary); color: #fff; }
+      .boost-demo.is-play .bd-result { animation: bd-result-in 5.2s ease 1 both; }
+      .boost-demo.is-play .bd-cursor { animation-duration: 5.2s; animation-timing-function: ease; animation-iteration-count: 1; animation-fill-mode: both; }
+      @keyframes bd-result-in {
+        0%, 62% { opacity: .4; transform: translateY(2px); border-color: var(--line); background: var(--card); color: var(--muted); }
+        74%, 100% { opacity: 1; transform: none; border-color: var(--ring); background: var(--accent-soft); color: var(--ink); }
+      }
+      .bd-tag {
+        display: inline-flex; align-items: center; gap: 3px;
+        padding: 1px 6px; border-radius: 999px; font-size: 9px; font-weight: 650;
+        border: 1px solid var(--line); background: var(--card); color: var(--muted);
+        white-space: nowrap;
+      }
+      .bd-tag.is-hi {
+        border-color: var(--ring); background: var(--accent-soft); color: var(--primary);
+      }
+      .bd-tag.is-warn {
+        border-color: color-mix(in srgb, #c44 40%, var(--line));
+        background: color-mix(in srgb, #c44 12%, var(--card)); color: #b33;
+      }
+      html[data-theme="dark"] .bd-tag.is-warn { color: #f0a0a0; }
+      .boost-demo-chrome {
+        display: flex; align-items: center; gap: 4px; height: 16px; margin: 0 0 6px;
+        color: var(--muted); font-size: 10px;
+      }
+      .boost-demo-chrome i {
+        width: 6px; height: 6px; border-radius: 999px;
+        background: color-mix(in srgb, var(--muted) 40%, transparent);
+      }
+      .boost-demo-chrome .boost-demo-url {
+        flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        opacity: .75;
+      }
+      /* Shared: show step 1 at start; cycle 2/3; end on step 3. */
+      .boost-demo.is-replay .bd-cap.is-3 { opacity: 1; transform: none; }
+      .boost-demo.is-play .bd-cap.is-1 { animation: bd-cap-1 5.2s ease 1 both; }
+      .boost-demo.is-play .bd-cap.is-2 { animation: bd-cap-2 5.2s ease 1 both; }
+      .boost-demo.is-play .bd-cap.is-3 { animation: bd-cap-3 5.2s ease 1 both; }
+      @keyframes bd-cap-1 {
+        0%, 20% { opacity: 1; transform: none; }
+        28%, 100% { opacity: 0; transform: translateY(-3px); }
+      }
+      @keyframes bd-cap-2 {
+        0%, 26% { opacity: 0; transform: translateY(3px); }
+        32%, 56% { opacity: 1; transform: none; }
+        64%, 100% { opacity: 0; transform: translateY(-3px); }
+      }
+      @keyframes bd-cap-3 {
+        0%, 62% { opacity: 0; transform: translateY(3px); }
+        70%, 100% { opacity: 1; transform: none; }
+      }
+      /* —— follow —— */
+      .bd-follow-pages { position: relative; height: 40px; }
+      .bd-follow-page {
+        position: absolute; inset: 0; padding: 6px 8px; border-radius: 8px;
+        border: 1px solid var(--line); background: var(--card);
+        font-size: 11px; line-height: 1.4; color: var(--muted);
+        opacity: 0; transform: translateX(12px);
+        display: flex; flex-direction: column; gap: 4px; justify-content: center;
+      }
+      .bd-follow-page.is-a { opacity: 1; transform: none; }
+      .bd-follow-page .bd-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+      .bd-follow-page .bd-row span {
+        flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        color: var(--ink); font-size: 10px;
+      }
+      .bd-follow-bubble {
+        position: absolute; right: 6px; bottom: 4px; z-index: 2;
+        padding: 2px 8px; border-radius: 999px; font-size: 9px; font-weight: 650;
+        background: var(--accent-soft); color: var(--primary); border: 1px solid var(--ring);
+        opacity: 0; transform: translateY(4px) scale(.96);
+      }
+      .boost-demo.is-replay[data-boost-demo="follow"] .bd-follow-page.is-a {
+        opacity: 0; transform: translateX(-10px);
+      }
+      .boost-demo.is-replay[data-boost-demo="follow"] .bd-follow-page.is-b {
+        opacity: 1; transform: none;
+      }
+      .boost-demo.is-replay[data-boost-demo="follow"] .bd-follow-bubble {
+        opacity: 1; transform: none;
+      }
+      .boost-demo.is-play[data-boost-demo="follow"] .bd-follow-page.is-a {
+        animation: bd-follow-a 5.2s ease 1 both;
+      }
+      .boost-demo.is-play[data-boost-demo="follow"] .bd-follow-page.is-b {
+        animation: bd-follow-b 5.2s ease 1 both;
+      }
+      .boost-demo.is-play[data-boost-demo="follow"] .bd-follow-bubble {
+        animation: bd-follow-bubble 5.2s ease 1 both;
+      }
+      .boost-demo.is-play[data-boost-demo="follow"] .bd-cursor {
+        animation-name: bd-follow-cursor;
+      }
+      .boost-demo.is-replay[data-boost-demo="follow"] .bd-cursor { opacity: 0; }
+      @keyframes bd-follow-a {
+        0%, 30% { opacity: 1; transform: none; }
+        42%, 100% { opacity: 0; transform: translateX(-10px); }
+      }
+      @keyframes bd-follow-b {
+        0%, 30% { opacity: 0; transform: translateX(12px); }
+        42%, 100% { opacity: 1; transform: none; }
+      }
+      @keyframes bd-follow-bubble {
+        0%, 56% { opacity: 0; transform: translateY(4px) scale(.96); }
+        68%, 100% { opacity: 1; transform: none; }
+      }
+      @keyframes bd-follow-cursor {
+        0%, 4% { opacity: 0; left: 18%; top: 42%; transform: scale(1); }
+        10% { opacity: 1; left: 42%; top: 48%; }
+        18% { opacity: 1; left: 58%; top: 52%; transform: scale(1); }
+        22% { opacity: 1; left: 58%; top: 52%; transform: scale(.88); }
+        26% { opacity: 1; left: 58%; top: 52%; transform: scale(1); }
+        38%, 100% { opacity: 0; left: 70%; top: 40%; }
+      }
+      /* —— jina —— */
+      .bd-jina-layout { display: flex; flex-direction: column; gap: 8px; min-height: 52px; }
+      .bd-jina-stub {
+        display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+        font-size: 10px; line-height: 1.4; color: var(--ink);
+      }
+      .bd-jina-stub .bd-jina-text { opacity: 1; }
+      .bd-jina-chip {
+        align-self: flex-start;
+        padding: 2px 8px; border-radius: 999px; font-size: 9px; font-weight: 650;
+        background: color-mix(in srgb, var(--primary) 16%, var(--card));
+        color: var(--primary); border: 1px solid var(--ring);
+        opacity: 0; transform: translateY(-4px);
+      }
+      .bd-jina-full {
+        font-size: 10px; line-height: 1.45; color: var(--ink);
+        padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line);
+        background: var(--card); opacity: 0; transform: translateY(4px);
+      }
+      .boost-demo.is-replay[data-boost-demo="jina"] .bd-jina-stub .bd-jina-text {
+        opacity: .4; text-decoration: line-through;
+      }
+      .boost-demo.is-replay[data-boost-demo="jina"] .bd-jina-chip,
+      .boost-demo.is-replay[data-boost-demo="jina"] .bd-jina-full { opacity: 1; transform: none; }
+      .boost-demo.is-play[data-boost-demo="jina"] .bd-jina-stub .bd-jina-text {
+        animation: bd-jina-stub 5.2s ease 1 both;
+      }
+      .boost-demo.is-play[data-boost-demo="jina"] .bd-jina-chip { animation: bd-jina-chip 5.2s ease 1 both; }
+      .boost-demo.is-play[data-boost-demo="jina"] .bd-jina-full { animation: bd-jina-full 5.2s ease 1 both; }
+      .boost-demo.is-play[data-boost-demo="jina"] .bd-cursor { animation-name: bd-jina-cursor; }
+      .boost-demo.is-replay[data-boost-demo="jina"] .bd-cursor { opacity: 0; }
+      @keyframes bd-jina-stub {
+        0%, 28% { opacity: 1; text-decoration: none; }
+        40%, 100% { opacity: .4; text-decoration: line-through; }
+      }
+      @keyframes bd-jina-chip {
+        0%, 28% { opacity: 0; transform: translateY(-4px); }
+        38%, 100% { opacity: 1; transform: none; }
+      }
+      @keyframes bd-jina-full {
+        0%, 58% { opacity: 0; transform: translateY(4px); }
+        70%, 100% { opacity: 1; transform: none; }
+      }
+      @keyframes bd-jina-cursor {
+        0%, 6% { opacity: 0; left: 12%; top: 28%; transform: scale(1); }
+        12% { opacity: 1; left: 36%; top: 22%; }
+        20% { opacity: 1; left: 48%; top: 24%; transform: scale(.88); }
+        24% { opacity: 1; left: 48%; top: 24%; transform: scale(1); }
+        34% { opacity: 1; left: 22%; top: 48%; }
+        48%, 100% { opacity: 0; left: 28%; top: 62%; }
+      }
+      /* —— bgtab —— */
+      .bd-tabs {
+        display: flex; align-items: flex-end; gap: 4px; height: 24px; margin: 0 0 8px;
+      }
+      .bd-tab {
+        height: 20px; padding: 0 8px; border-radius: 6px 6px 0 0;
+        border: 1px solid var(--line); border-bottom: 0; background: var(--card);
+        font-size: 9px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px;
+      }
+      .bd-tab.is-ghost {
+        opacity: 0; transform: translateY(6px) scale(.96);
+        border-style: dashed; color: var(--primary);
+      }
+      .bd-tab.is-on { color: var(--ink); background: var(--surface); }
+      .bd-bg-body {
+        font-size: 10px; color: var(--ink); line-height: 1.4;
+        display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      }
+      .bd-bg-check {
+        margin-left: auto;
+        width: 16px; height: 16px; border-radius: 999px;
+        background: var(--accent-soft); color: var(--primary);
+        display: grid; place-items: center; font-size: 10px; font-weight: 700;
+        opacity: 0; transform: scale(.7);
+      }
+      .boost-demo.is-replay[data-boost-demo="bgtab"] .bd-tab.is-ghost { opacity: .7; transform: none; }
+      .boost-demo.is-replay[data-boost-demo="bgtab"] .bd-bg-check { opacity: 1; transform: none; }
+      .boost-demo.is-play[data-boost-demo="bgtab"] .bd-tab.is-ghost { animation: bd-bgtab-ghost 5.2s ease 1 both; }
+      .boost-demo.is-play[data-boost-demo="bgtab"] .bd-bg-check { animation: bd-bgtab-check 5.2s ease 1 both; }
+      .boost-demo.is-play[data-boost-demo="bgtab"] .bd-cursor { animation-name: bd-bgtab-cursor; }
+      .boost-demo.is-replay[data-boost-demo="bgtab"] .bd-cursor { opacity: 0; }
+      @keyframes bd-bgtab-ghost {
+        0%, 18% { opacity: 0; transform: translateY(6px) scale(.96); }
+        30%, 62% { opacity: 1; transform: none; }
+        78%, 100% { opacity: .45; transform: translateY(-2px) scale(.98); }
+      }
+      @keyframes bd-bgtab-check {
+        0%, 64% { opacity: 0; transform: scale(.7); }
+        74%, 100% { opacity: 1; transform: none; }
+      }
+      /* Cursor stays on your tab — background work happens without you clicking away. */
+      @keyframes bd-bgtab-cursor {
+        0%, 8% { opacity: 0; left: 18%; top: 58%; transform: scale(1); }
+        14%, 70% { opacity: 1; left: 22%; top: 56%; transform: scale(1); }
+        22% { transform: scale(.9); }
+        26% { transform: scale(1); }
+        78%, 100% { opacity: 0; left: 24%; top: 54%; }
+      }
+      /* —— failover —— */
+      .bd-fail-row {
+        display: flex; align-items: stretch; gap: 8px; min-height: 48px;
+      }
+      .bd-lane {
+        flex: 1; min-width: 0; padding: 7px 8px; border-radius: 8px;
+        border: 1px solid var(--line); background: var(--card);
+        font-size: 11px; font-weight: 650; color: var(--ink);
+        display: flex; flex-direction: column; gap: 4px; justify-content: center;
+      }
+      .bd-lane .bd-lane-name { display: flex; align-items: center; gap: 5px; }
+      .bd-lane small { font-weight: 500; color: var(--muted); font-size: 9px; line-height: 1.3; }
+      .bd-lane.is-kilo { position: relative; }
+      .bd-lane.is-poly { opacity: .4; transform: scale(.98); }
+      .bd-fail-arrow {
+        flex: none; align-self: center; color: var(--muted); font-size: 14px; opacity: .45;
+        font-weight: 700;
+      }
+      .bd-fail-x {
+        margin-left: auto;
+        width: 14px; height: 14px; border-radius: 999px;
+        background: color-mix(in srgb, #c44 22%, var(--card)); color: #c44;
+        display: grid; place-items: center; font-size: 9px; font-weight: 700;
+        opacity: 0; transform: scale(.6);
+      }
+      .boost-demo.is-replay[data-boost-demo="failover"] .bd-lane.is-kilo {
+        opacity: .45; filter: grayscale(.35);
+      }
+      .boost-demo.is-replay[data-boost-demo="failover"] .bd-fail-x { opacity: 1; transform: none; }
+      .boost-demo.is-replay[data-boost-demo="failover"] .bd-lane.is-poly {
+        opacity: 1; transform: none; border-color: var(--ring); background: var(--accent-soft);
+      }
+      .boost-demo.is-replay[data-boost-demo="failover"] .bd-fail-arrow { opacity: 1; color: var(--primary); }
+      .boost-demo.is-play[data-boost-demo="failover"] .bd-lane.is-kilo { animation: bd-fail-kilo 5.2s ease 1 both; }
+      .boost-demo.is-play[data-boost-demo="failover"] .bd-fail-x { animation: bd-fail-x 5.2s ease 1 both; }
+      .boost-demo.is-play[data-boost-demo="failover"] .bd-fail-arrow { animation: bd-fail-arrow 5.2s ease 1 both; }
+      .boost-demo.is-play[data-boost-demo="failover"] .bd-lane.is-poly { animation: bd-fail-poly 5.2s ease 1 both; }
+      .boost-demo.is-play[data-boost-demo="failover"] .bd-cursor { animation-name: bd-fail-cursor; }
+      .boost-demo.is-replay[data-boost-demo="failover"] .bd-cursor { opacity: 0; }
+      @keyframes bd-fail-kilo {
+        0%, 24% { opacity: 1; filter: none; transform: none; }
+        30% { transform: translateX(-2px); }
+        34% { transform: translateX(2px); }
+        38% { transform: none; }
+        48%, 100% { opacity: .45; filter: grayscale(.35); }
+      }
+      @keyframes bd-fail-x {
+        0%, 36% { opacity: 0; transform: scale(.6); }
+        46%, 100% { opacity: 1; transform: none; }
+      }
+      @keyframes bd-fail-arrow {
+        0%, 48% { opacity: .35; color: var(--muted); }
+        60%, 100% { opacity: 1; color: var(--primary); }
+      }
+      @keyframes bd-fail-poly {
+        0%, 54% { opacity: .4; transform: scale(.98); border-color: var(--line); background: var(--card); }
+        68%, 100% { opacity: 1; transform: none; border-color: var(--ring); background: var(--accent-soft); }
+      }
+      @keyframes bd-fail-cursor {
+        0%, 6% { opacity: 0; left: 8%; top: 48%; transform: scale(1); }
+        12% { opacity: 1; left: 22%; top: 42%; }
+        20% { opacity: 1; left: 28%; top: 46%; transform: scale(.88); }
+        24% { opacity: 1; left: 28%; top: 46%; transform: scale(1); }
+        40% { opacity: 1; left: 48%; top: 44%; }
+        58% { opacity: 1; left: 72%; top: 46%; transform: scale(.9); }
+        64% { opacity: 1; left: 72%; top: 46%; transform: scale(1); }
+        78%, 100% { opacity: 0; left: 78%; top: 40%; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boost-demo.is-play .bd-cap,
+        .boost-demo.is-play .bd-cursor,
+        .boost-demo.is-play .bd-result,
+        .boost-demo.is-play .bd-follow-page,
+        .boost-demo.is-play .bd-follow-bubble,
+        .boost-demo.is-play .bd-jina-stub .bd-jina-text,
+        .boost-demo.is-play .bd-jina-chip,
+        .boost-demo.is-play .bd-jina-full,
+        .boost-demo.is-play .bd-tab.is-ghost,
+        .boost-demo.is-play .bd-bg-check,
+        .boost-demo.is-play .bd-lane,
+        .boost-demo.is-play .bd-fail-x,
+        .boost-demo.is-play .bd-fail-arrow { animation: none; }
+      }
       .tpl-menu {
         position: absolute; left: 12px; right: 12px; bottom: 118px;
         z-index: 40; background: var(--card); border: 1px solid var(--line);
@@ -5526,7 +5895,20 @@
                       </div>
                       <div class="np-demo-panel">
                         <div class="np-demo-panel-hd" aria-hidden="true">
-                          <span class="np-demo-logo"></span>
+                          <span class="np-demo-logo" aria-hidden="true">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="16" height="16">
+                              <defs>
+                                <linearGradient id="npDemoLg" x1="28" y1="6" x2="100" y2="122" gradientUnits="userSpaceOnUse">
+                                  <stop stop-color="#22c55e"/><stop offset="1" stop-color="#15803d"/>
+                                </linearGradient>
+                              </defs>
+                              <circle cx="64" cy="64" r="64" fill="url(#npDemoLg)"/>
+                              <circle cx="46" cy="38" r="26" fill="#fff" opacity=".14"/>
+                              <rect x="34" y="14" width="60" height="100" rx="30" ry="30" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+                              <ellipse cx="64" cy="64" rx="22" ry="15" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/>
+                              <circle cx="64" cy="64" r="8.5" fill="#fff"/>
+                            </svg>
+                          </span>
                           <span class="grow" data-i18n="brandName">过目</span>
                         </div>
                         <div class="np-demo-panel-body">
@@ -5548,7 +5930,8 @@
                           <div class="np-demo-ask-box">
                             <div class="np-demo-ask" data-i18n="askPlaceholder">随便问，或引用原文后再问…</div>
                             <div class="np-demo-ask-tools" aria-hidden="true">
-                              <i></i><i></i><span class="grow"></span><i class="is-send"></i>
+                              <i></i><i></i><span class="grow"></span>
+                              <i class="is-send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg></i>
                             </div>
                           </div>
                         </div>
@@ -5572,18 +5955,102 @@
               <label>
                 <span class="boost-line"><input type="checkbox" id="chkAutoFollow" /> <span data-i18n="follow">跟随解读</span></span>
                 <small data-i18n="followTip">何时开：侧栏开着、连着换多篇文章，想自动读完再决定精读。想自己点按钮时关掉</small>
+                <div class="boost-demo is-replay" data-boost-demo="follow" aria-hidden="true">
+                  <div class="boost-demo-cap" aria-hidden="true">
+                    <span class="bd-cap is-1"><b>①</b><span data-i18n="boostDemoFollowCap1">你用鼠标点开下一篇文章（侧栏仍开着）</span></span>
+                    <span class="bd-cap is-2"><b>②</b><span data-i18n="boostDemoFollowCap2">过目立刻自动读取新页正文</span></span>
+                    <span class="bd-cap is-3"><b>③</b><span data-i18n="boostDemoFollowCap3">正文发给当前 AI 通道，侧栏出现解读</span></span>
+                  </div>
+                  <div class="boost-demo-stage">
+                    <div class="boost-demo-chrome" aria-hidden="true"><i></i><i></i><i></i><span class="boost-demo-url" data-i18n="boostDemoFollowUrl">浏览器标签</span></div>
+                    <div class="bd-follow-pages">
+                      <div class="bd-follow-page is-a">
+                        <div class="bd-row"><span class="bd-tag" data-i18n="boostDemoFollowTagOld">上一篇</span><span data-i18n="boostDemoFollowA">已经读过的文章</span></div>
+                      </div>
+                      <div class="bd-follow-page is-b">
+                        <div class="bd-row"><span class="bd-tag is-hi" data-i18n="boostDemoFollowTagNew">新打开</span><span data-i18n="boostDemoFollowB">正在自动读正文…</span></div>
+                      </div>
+                      <div class="bd-follow-bubble" data-i18n="boostDemoFollowSend">→ 发给当前通道</div>
+                    </div>
+                    <span class="bd-cursor" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5.5 3.2 7 19.5l3.6-3.7 3.4 6.4 2.1-1.1-3.5-6.5 5.2-1.1z"/></svg></span>
+                  </div>
+                  <div class="bd-result"><span class="bd-result-mark">✓</span><span data-i18n="boostDemoFollowResult">效果：连着换多篇时不用再点「解读」，侧栏会自动跟上</span></div>
+                </div>
               </label>
               <label>
                 <span class="boost-line"><input type="checkbox" id="chkJinaConsent" /> <span data-i18n="jina">正文抽不全时Jina</span></span>
                 <small data-i18n="jinaTip">何时开：经常出现「正文太短 / 抽不到」。会把链接发给 Jina 帮忙提取公开页</small>
+                <div class="boost-demo is-replay" data-boost-demo="jina" aria-hidden="true">
+                  <div class="boost-demo-cap" aria-hidden="true">
+                    <span class="bd-cap is-1"><b>①</b><span data-i18n="boostDemoJinaCap1">你点解读，但本机只抽到标题</span></span>
+                    <span class="bd-cap is-2"><b>②</b><span data-i18n="boostDemoJinaCap2">过目把链接交给 Jina 再提取公开页</span></span>
+                    <span class="bd-cap is-3"><b>③</b><span data-i18n="boostDemoJinaCap3">完整段落回来，解读才能继续</span></span>
+                  </div>
+                  <div class="boost-demo-stage">
+                    <div class="bd-jina-layout">
+                      <div class="bd-jina-stub">
+                        <span class="bd-tag is-warn" data-i18n="boostDemoJinaTagFail">抽不全</span>
+                        <span class="bd-jina-text" data-i18n="boostDemoJinaStub">只有标题 · 正文几乎为空</span>
+                      </div>
+                      <div class="bd-jina-chip" data-i18n="boostDemoJinaTagHelp">Jina 帮忙提取</div>
+                      <div class="bd-jina-full">
+                        <span class="bd-tag is-hi" data-i18n="boostDemoJinaTagOk">完整正文</span>
+                        <span data-i18n="boostDemoJinaFull"> 公开页段落回来了，可以发给 AI。</span>
+                      </div>
+                    </div>
+                    <span class="bd-cursor" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5.5 3.2 7 19.5l3.6-3.7 3.4 6.4 2.1-1.1-3.5-6.5 5.2-1.1z"/></svg></span>
+                  </div>
+                  <div class="bd-result"><span class="bd-result-mark">✓</span><span data-i18n="boostDemoJinaResult">效果：遇到「正文太短」时多一次公开页提取，少卡在半截</span></div>
+                </div>
               </label>
               <label>
                 <span class="boost-line"><input type="checkbox" id="chkBgTabExtract" /> <span data-i18n="bgTab">后台打开原文再抽</span></span>
                 <small data-i18n="bgTabTip">何时开：上面办法仍失败的现代网站。标签栏可能闪一下，读完即关</small>
+                <div class="boost-demo is-replay" data-boost-demo="bgtab" aria-hidden="true">
+                  <div class="boost-demo-cap" aria-hidden="true">
+                    <span class="bd-cap is-1"><b>①</b><span data-i18n="boostDemoBgCap1">你仍停在当前页（鼠标不必跳走）</span></span>
+                    <span class="bd-cap is-2"><b>②</b><span data-i18n="boostDemoBgCap2">过目后台悄悄打开原文标签读取</span></span>
+                    <span class="bd-cap is-3"><b>③</b><span data-i18n="boostDemoBgCap3">读完即关；你只看到标签栏闪一下</span></span>
+                  </div>
+                  <div class="boost-demo-stage">
+                    <div class="bd-tabs" aria-hidden="true">
+                      <span class="bd-tab is-on"><span class="bd-tag" data-i18n="boostDemoBgStay">你停留的页</span></span>
+                      <span class="bd-tab is-ghost"><span class="bd-tag is-hi" data-i18n="boostDemoBgGhost">后台原文</span></span>
+                    </div>
+                    <div class="bd-bg-body">
+                      <span data-i18n="boostDemoBgBody">不打断你浏览，后台抽完就关</span>
+                      <span class="bd-bg-check" aria-hidden="true">✓</span>
+                    </div>
+                    <span class="bd-cursor" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5.5 3.2 7 19.5l3.6-3.7 3.4 6.4 2.1-1.1-3.5-6.5 5.2-1.1z"/></svg></span>
+                  </div>
+                  <div class="bd-result"><span class="bd-result-mark">✓</span><span data-i18n="boostDemoBgResult">效果：难抽的现代站也能补正文，你不用手动新开标签</span></div>
+                </div>
               </label>
               <label>
                 <span class="boost-line"><input type="checkbox" id="chkPublicFailover" /> <span data-i18n="failover">公共通道自动备用</span></span>
                 <small data-i18n="failoverTip">何时开：常用 Kilo 且偶发失败。启用后 Kilo 失败时会把本次正文/提示串行改发 Pollinations</small>
+                <div class="boost-demo is-replay" data-boost-demo="failover" aria-hidden="true">
+                  <div class="boost-demo-cap" aria-hidden="true">
+                    <span class="bd-cap is-1"><b>①</b><span data-i18n="boostDemoFailCap1">你点发送，先走当前的 Kilo</span></span>
+                    <span class="bd-cap is-2"><b>②</b><span data-i18n="boostDemoFailCap2">Kilo 失败或超时</span></span>
+                    <span class="bd-cap is-3"><b>③</b><span data-i18n="boostDemoFailCap3">同一段内容自动改发 Pollinations</span></span>
+                  </div>
+                  <div class="boost-demo-stage">
+                    <div class="bd-fail-row">
+                      <div class="bd-lane is-kilo">
+                        <div class="bd-lane-name">Kilo <span class="bd-fail-x" aria-hidden="true">×</span></div>
+                        <small data-i18n="boostDemoFailPrimary">你正在用的通道</small>
+                      </div>
+                      <div class="bd-fail-arrow" aria-hidden="true">→</div>
+                      <div class="bd-lane is-poly">
+                        <div class="bd-lane-name">Pollinations</div>
+                        <small data-i18n="boostDemoFailBackup">公共备用通道接上</small>
+                      </div>
+                    </div>
+                    <span class="bd-cursor" aria-hidden="true"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M5.5 3.2 7 19.5l3.6-3.7 3.4 6.4 2.1-1.1-3.5-6.5 5.2-1.1z"/></svg></span>
+                  </div>
+                  <div class="bd-result"><span class="bd-result-mark">✓</span><span data-i18n="boostDemoFailResult">效果：Kilo 偶发挂掉时，本次请求还能自动换备用通道续上</span></div>
+                </div>
               </label>
             </div>
           </div>
@@ -5658,8 +6125,20 @@
                   <div class="pref-label" data-i18n="appearanceTitle">外观</div>
                   <p class="pref-hint" data-i18n="appearanceHint">切换浅色或暗色主题，弹窗与卡片同步适配</p>
                   <div class="msg-font-picks" id="appearancePrefs">
-                    <button type="button" data-appearance="light" data-i18n="appearanceLight">ǳɫ</button>
-                    <button type="button" data-appearance="dark" data-i18n="appearanceDark">暗色</button>
+                    <button type="button" class="appearance-pick" data-appearance="light" aria-label="浅色" data-i18n-aria="appearanceLight">
+                      <svg class="ap-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="4"/>
+                        <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.05 5.05l1.55 1.55M17.4 17.4l1.55 1.55M18.95 5.05l-1.55 1.55M6.6 17.4l-1.55 1.55"/>
+                      </svg>
+                      <span data-i18n="appearanceLight">浅色</span>
+                    </button>
+                    <button type="button" class="appearance-pick" data-appearance="dark" aria-label="暗色" data-i18n-aria="appearanceDark">
+                      <svg class="ap-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M20.2 14.2A7.6 7.6 0 0 1 9.8 3.8 8.2 8.2 0 1 0 20.2 14.2z"/>
+                        <path d="M15.2 5.2l.35 1.05L16.6 6.6l-1.05.35-.35 1.05-.35-1.05L13.8 6.6l1.05-.35z" fill="currentColor" stroke="none"/>
+                      </svg>
+                      <span data-i18n="appearanceDark">暗色</span>
+                    </button>
                   </div>
                 </div>
               </section>
@@ -6052,6 +6531,37 @@
                     </div>
                   </div>
                 </div>
+                <div class="saved-source-picker" id="savedCustomConfirm" hidden>
+                  <div class="saved-source-picker-sheet" role="dialog" aria-modal="true" aria-labelledby="savedCustomConfirmTitle">
+                    <header class="saved-manage-nav">
+                      <button type="button" class="saved-manage-done" id="btnCustomConfirmBack">返回</button>
+                      <h3 id="savedCustomConfirmTitle">确认会话格式</h3>
+                      <span class="saved-manage-nav-spacer"></span>
+                    </header>
+                    <div class="saved-manage-body">
+                      <p class="saved-manage-foot" id="savedCustomConfirmLead">选择要导入的格式组；未选中的文件将跳过。</p>
+                      <p class="saved-manage-section" id="savedCustomConfirmPlan" hidden></p>
+                      <div class="saved-manage-group" id="savedCustomConfirmGroups" role="listbox"></div>
+                      <p class="saved-manage-foot" id="savedCustomConfirmNotes" hidden></p>
+                      <div class="saved-manage-group custom-confirm-actions" style="margin-top:16px">
+                        <button type="button" class="saved-manage-row" id="btnCustomConfirmImport">
+                          <span class="saved-manage-text">
+                            <strong id="lblCustomConfirmImport">按此计划导入</strong>
+                            <small id="lblCustomConfirmImportSub"></small>
+                          </span>
+                          <span class="saved-manage-chev" aria-hidden="true">›</span>
+                        </button>
+                        <button type="button" class="saved-manage-row" id="btnCustomConfirmDraft">
+                          <span class="saved-manage-text">
+                            <strong id="lblCustomConfirmDraft">保存为草稿</strong>
+                            <small id="lblCustomConfirmDraftSub">稍后再确认格式</small>
+                          </span>
+                          <span class="saved-manage-chev" aria-hidden="true">›</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
                 <div class="saved-source-picker" id="savedConnectGuide" hidden>
                   <div class="saved-source-picker-sheet" role="dialog" aria-modal="true" aria-labelledby="savedConnectGuideTitle">
                     <header class="saved-manage-nav">
@@ -6088,16 +6598,6 @@
                     </div>
                   </div>
                 </div>
-              </section>
-              <section class="pref-group prefs-memory-web">
-                <h4 class="pref-group-title" id="lblManageWeb" data-i18n="prefMemoryWebTitle">网页会话</h4>
-                <label class="pref-toggle" for="chkMemoryAutoWeb">
-                  <input type="checkbox" id="chkMemoryAutoWeb" checked />
-                  <span class="pref-toggle-body">
-                    <span class="pref-toggle-title" id="lblMemoryAutoWeb" data-i18n="autoWebMemory">自动开启</span>
-                    <span class="pref-hint" id="lblMemoryAutoWebSub" data-i18n="autoWebMemorySub">浏览支持的对话页时，DOM 自动抓取当前会话写入「会话」；不会写入「收藏」。</span>
-                  </span>
-                </label>
               </section>
               <p class="saved-manage-status" id="savedManageStatus" role="status" aria-live="polite"></p>
             </div>

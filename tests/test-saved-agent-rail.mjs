@@ -316,7 +316,8 @@ assert.match(html, /id="btnTranscriptManage"/);
 assert.match(html, /id="prefsMemoryHub"/);
 assert.match(html, /id="savedSourcesList"/);
 assert.match(html, /data-pref-page="memory"/);
-assert.match(html, /data-i18n="autoWebMemory"/);
+assert.match(html, /data-i18n="autoWebMemorySub"/);
+assert.doesNotMatch(html, /id="chkMemoryAutoWeb"/);
 // 「添加 AI」is inline on the outer manage page; SourcePicker is manual/custom only.
 assert.match(panel, /function scrollToAddAgents/);
 assert.match(panel, /savedAgentAddInline|lblAgentAdd/);
@@ -329,8 +330,10 @@ assert.doesNotMatch(
   /getElementById\('btnSourcesAdd'\)[\s\S]{0,280}?openSourcePicker\(\)/,
 );
 assert.match(html, /id="savedSourcesToolbar"[^>]*hidden/);
-assert.match(panel, /data-open-source-picker/);
-assert.match(panel, /saved-agent-manual-link/);
+// Local add is themed inline: smart detect + JSONL folders + databases (no footer link).
+assert.match(panel, /data-smart-custom-import/);
+assert.match(panel, /splitLocalCatalogByTheme|agentThemeLocalJsonl|agentThemeLocalDb/);
+assert.doesNotMatch(panel, /saved-agent-manual-link/);
 assert.match(panel, /savedSourcePickerTitle[\s\S]*?sourcesAddTitle/);
 assert.match(panel, /same path as catalog|scroll to catalog|manual\/custom only|inline on the outer/i);
 assert.match(panel, /action === 'add'/);

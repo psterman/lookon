@@ -492,6 +492,8 @@ if (playwright?.chromium) {
       // Load kimi first — cn-chats reuses LookonSavedAdapters.readable (GFM tables).
       const kimiSrc = readFileSync(join(dir, 'src/saved/saved-kimi.js'), 'utf8');
       await page.setContent(deepseekHtml, { waitUntil: 'domcontentloaded' });
+      // Match production injection order: Kimi delegates tables to the shared reader.
+      await page.addScriptTag({ content: readFileSync(join(dir, 'src/saved/dom-to-md.js'), 'utf8') });
       await page.addScriptTag({ content: kimiSrc });
       await page.addScriptTag({ content: src });
       const ds = await page.evaluate(() => {
@@ -537,8 +539,11 @@ if (playwright?.chromium) {
       });
       assert.equal(dsh.n, 4, JSON.stringify(dsh));
       assert.equal(dsh.ids[0], 'user-node-1');
+      // Multi assistant-step seats must keep the opening sentence, not only the last block.
+      assert.match(dsh.texts[0], /DeepSeek Harness opening line/);
       assert.match(dsh.texts[0], /Hello WORLD 123/);
-      assert.match(dsh.qs[0], /DSH harness keywords/);
+      // First local-harness kickoff is often turn-trigger + bare URL.
+      assert.match(dsh.qs[0], /http:\/\/127\.0\.0\.1:3080\//);
       assert.equal(dsh.pending[2], true);
       assert.match(dsh.qs[2], /Pending only question 999/);
       assert.equal(dsh.texts[2], '');
@@ -553,6 +558,70 @@ if (playwright?.chromium) {
       assert.equal(dsh.supports, true);
       assert.equal(dsh.convIdUrl, 'abc-xyz');
       assert.match(String(dsh.convIdBare || ''), /^dsh-dom:[0-9a-f]{8}$/);
+      assert.match(src, /turn-trigger/);
+      assert.match(src, /dshTriggerHasPrompt/);
+      assert.match(src, /outlineSlot/);
+      assert.match(src, /dshMaxTurnSeen|Monotonic maxTurn/);
+      assert.match(src, /dshStickyDomId|dshResetStickyIdentity/);
+
+      const loadedEarlier = await page.evaluate(async () => {
+        const flow = document.querySelector('[data-chat-flow=""]');
+        const control = document.createElement('div');
+        const button = document.createElement('button');
+        button.textContent = '加载更早';
+        control.append(button);
+        flow.before(control);
+        button.onclick = () => {
+          button.disabled = true;
+          setTimeout(() => {
+            const older = document.createElement('div');
+            older.setAttribute('data-chat-node-key', 'earlier-page-marker');
+            flow.prepend(older);
+          }, 220);
+        };
+        const loaded = await LookonSavedAdapters.dsh.loadEarlierHistory();
+        control.remove();
+        flow.querySelector('[data-chat-node-key="earlier-page-marker"]')?.remove();
+        return loaded;
+      });
+      assert.equal(loadedEarlier, true, 'wait for the host to prepend an earlier history page');
+
+      // Virtualized window only mounts turns 23/24/25/27 — catalog must pad 0…27.
+      const sparse = await page.evaluate(() => {
+        // Detach the dense fixture column so scope picks the sparse window.
+        document.querySelectorAll('[data-chat-flow]').forEach((n) => {
+          if (n.id !== 'dsh-virtual-window') n.remove();
+        });
+        const win = document.getElementById('dsh-virtual-window');
+        if (win) win.removeAttribute('hidden');
+        const a = LookonSavedAdapters.dsh;
+        const list = a.candidates();
+        return {
+          n: list.length,
+          turns: list.map((c) => c.turnIndex),
+          slots: list.filter((c) => c.outlineSlot).length,
+          liveQs: list.filter((c) => !c.outlineSlot).map((c) => c.question || ''),
+          liveTurns: list.filter((c) => !c.outlineSlot).map((c) => c.turnIndex),
+          platforms: [...new Set(list.map((c) => c.platform))],
+        };
+      });
+      assert.equal(sparse.n, 28, JSON.stringify(sparse));
+      // Missing 0–22 and 26 → 24 ghosts; mounted 23/24/25/27 → 4 live.
+      assert.equal(sparse.slots, 24, JSON.stringify(sparse));
+      assert.deepEqual(sparse.liveTurns, [23, 24, 25, 27]);
+      assert.deepEqual(sparse.turns.slice(0, 3), [0, 1, 2]);
+      assert.equal(sparse.turns[27], 27);
+      assert.ok(sparse.liveQs.some((q) => /继续123/.test(q)));
+      assert.ok(sparse.liveQs.some((q) => /开源/.test(q)));
+      assert.equal(sparse.platforms.join(','), 'dsh');
+      assert.match(
+        readFileSync(join(dir, 'src/saved/saved-page.js'), 'utf8'),
+        /dshGrowHistory/,
+      );
+      assert.match(
+        readFileSync(join(dir, 'src/saved/saved-page.js'), 'utf8'),
+        /mergeMountedWindow\(timelineAccum/,
+      );
     } finally {
       await browser.close();
     }

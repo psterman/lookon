@@ -79,15 +79,19 @@ const MIRROR_KEY = 'lookon_saved_mirror';
 const CHANGED_KEY = 'lookon_saved_changed';
 /** Slim conversation list for cache-first 收藏 open (no messages). */
 const MEMORY_MIRROR_KEY = 'lookon_memory_list_mirror';
-/** Web DOM memory auto-ingest (ChatGPT). Default on; bookmarks unaffected when off. */
+/** Web DOM memory auto-ingest. Always on (no user toggle); bookmarks unaffected. */
 const AUTO_WEB_KEY = 'lookon_memory_auto_web';
 const MEMORY_AGENT_FILTER_KEY = 'lookon_memory_agent_filter';
 const MEMORY_OPEN_MANAGE_KEY = 'lookon_memory_open_manage';
 let memoryMirrorTimer = 0;
 
-async function isAutoWebMemoryEnabled() {
-  const data = await chrome.storage.local.get(AUTO_WEB_KEY).catch(() => ({}));
-  return data?.[AUTO_WEB_KEY] !== false;
+function isAutoWebMemoryEnabled() {
+  return true;
+}
+
+/** Clear any legacy off preference so content scripts stay always-on. */
+async function ensureAutoWebMemoryOn() {
+  await chrome.storage.local.set({ [AUTO_WEB_KEY]: true }).catch(() => {});
 }
 
 async function isSavedEnabled() {
@@ -2027,6 +2031,7 @@ async function bootSaved() {
   await scrubChatHosts().catch(() => {});
   await registerChatgptContrast().catch(() => {});
   await ensureDefaultEnabled();
+  await ensureAutoWebMemoryOn();
   const tabs = await chrome.tabs.query({ url: CHAT_TAB_URLS }).catch(() => []);
   for (const tab of tabs || []) {
     if (tab?.id == null) continue;
@@ -3139,9 +3144,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     }
     if (msg.type === 'saved:memoryUpsert') {
       if (page) {
-        const enabled = await isAutoWebMemoryEnabled();
-        // Explicit panel「立即同步」may force a snapshot even when auto-web is off.
-        if (!enabled && !msg.force) return { skipped: true, reason: 'auto_off' };
+        // Web DOM → sessions is always on; `force` kept for panel sync callers.
+        if (!isAutoWebMemoryEnabled() && !msg.force) return { skipped: true, reason: 'auto_off' };
         // Page may upsert web DOM snapshots for any supported chat host.
         const conv = { ...(msg.conversation || {}) };
         conv.source = 'web';
@@ -3263,13 +3267,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       };
     }
     if (msg.type === 'saved:memoryAutoStatus') {
-      const enabled = await isAutoWebMemoryEnabled();
-      return { enabled };
+      return { enabled: true };
     }
     if (msg.type === 'saved:memoryAutoSet') {
-      const enabled = msg.enabled !== false;
-      await chrome.storage.local.set({ [AUTO_WEB_KEY]: enabled });
-      return { enabled };
+      // Preference removed: web DOM → sessions is always on.
+      await ensureAutoWebMemoryOn();
+      return { enabled: true };
     }
     if (msg.type === 'saved:save') {
       const raw = { ...(msg.record || {}) };
@@ -3385,13 +3388,13 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return {};
     }
     if (msg.type === 'saved:status') {
-      const data = await chrome.storage.local.get([ENABLED_KEY, MIRROR_KEY, AUTO_WEB_KEY]);
+      const data = await chrome.storage.local.get([ENABLED_KEY, MIRROR_KEY]);
       const n = Array.isArray(data[MIRROR_KEY]?.records) ? data[MIRROR_KEY].records.length : 0;
       return {
         enabled: data[ENABLED_KEY] !== false,
         mirrorCount: n,
         mirrorAt: data[MIRROR_KEY]?.at || 0,
-        autoWebMemory: data[AUTO_WEB_KEY] !== false,
+        autoWebMemory: true,
       };
     }
     if (msg.type === 'saved:enable') {

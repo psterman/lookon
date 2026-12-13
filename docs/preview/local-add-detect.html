@@ -1,0 +1,615 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>预览 · 本地同步 · 动画 + 探测按钮</title>
+  <style>
+    :root {
+      --bg: #f4f5f7;
+      --card: #ffffff;
+      --ink: #1c1f26;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --primary: #16a34a;
+      --local: #f97316;
+      --ring: color-mix(in srgb, var(--local) 55%, #fff);
+      --font: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font);
+      color: var(--ink);
+      background:
+        radial-gradient(900px 420px at 10% -10%, color-mix(in srgb, var(--local) 14%, transparent), transparent 60%),
+        radial-gradient(700px 360px at 100% 0%, color-mix(in srgb, var(--primary) 10%, transparent), transparent 55%),
+        var(--bg);
+    }
+    .frame {
+      width: min(420px, 100%);
+      margin: 24px auto;
+      padding: 0 12px 40px;
+    }
+    .note {
+      margin: 0 0 12px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .note code {
+      font-size: 11px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--ink) 6%, var(--card));
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: 0 10px 30px color-mix(in srgb, #0f172a 6%, transparent);
+      overflow: hidden;
+    }
+    .panel-head {
+      padding: 14px 14px 10px;
+      border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+    }
+    .panel-head h1 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 750;
+      letter-spacing: -0.02em;
+    }
+    .panel-body { padding: 12px; }
+
+    .demo-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 10px;
+      padding: 4px;
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--muted) 8%, var(--card));
+      border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+    }
+    .demo-tab {
+      border: 0;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 650;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .demo-tab.is-local.is-on {
+      background: color-mix(in srgb, var(--local) 14%, var(--card));
+      color: #c2410c;
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--local) 28%, transparent);
+    }
+    .demo-tab.is-web { opacity: 0.55; cursor: default; }
+
+    .lane {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid color-mix(in srgb, var(--local) 22%, var(--line));
+      background: var(--card);
+    }
+
+    /* —— reel (restored) —— */
+    .reel {
+      --reel-scene: 4;
+      --reel-hold: 3.2s;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .reel-stage {
+      position: relative;
+      min-height: 88px;
+      overflow: hidden;
+      border-radius: 10px;
+      border: 1px solid color-mix(in srgb, var(--local) 22%, var(--line));
+      background: color-mix(in srgb, var(--local) 6%, var(--card));
+    }
+    .reel-slide {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 12px;
+      opacity: 0;
+      transform: translateX(12px);
+      animation: reel calc(var(--reel-scene) * var(--reel-hold)) cubic-bezier(0.16, 1, 0.3, 1) infinite;
+      animation-delay: calc(var(--scene) * var(--reel-hold));
+    }
+    .reel-visual {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 36px;
+      width: 100%;
+    }
+    .reel-label {
+      margin: 0;
+      font-size: 10.5px;
+      line-height: 1.35;
+      color: var(--muted);
+      text-align: center;
+    }
+    .reel-dots {
+      display: flex;
+      justify-content: center;
+      gap: 5px;
+    }
+    .reel-dots i {
+      width: 5px;
+      height: 5px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--local) 28%, var(--line));
+      animation: reel-dot calc(var(--reel-scene) * var(--reel-hold)) linear infinite;
+      animation-delay: calc(var(--scene) * var(--reel-hold));
+    }
+    .path-chip {
+      max-width: 9em;
+      padding: 3px 7px;
+      border-radius: 6px;
+      border: 1px dashed color-mix(in srgb, var(--local) 40%, var(--line));
+      font-size: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: #9a3412;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .copied {
+      font-size: 10px;
+      font-weight: 700;
+      color: #c2410c;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--local) 16%, var(--card));
+      animation: copied 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+    }
+    .node {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      flex: none;
+      background: color-mix(in srgb, var(--ink) 8%, var(--card));
+      border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+    }
+    .node.is-clip {
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--local) 18%, var(--card));
+      border-color: color-mix(in srgb, var(--local) 35%, var(--line));
+    }
+    .node.is-folder {
+      clip-path: polygon(0 6px, 8px 6px, 11px 0, 100% 0, 100% 100%, 0 100%);
+      background: color-mix(in srgb, var(--local) 22%, var(--card));
+      border: 0;
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--local) 35%, var(--line));
+    }
+    .node.is-db {
+      border-radius: 999px / 8px;
+      background: color-mix(in srgb, var(--local) 16%, var(--card));
+      border-color: color-mix(in srgb, var(--local) 35%, var(--line));
+    }
+    .node.is-lookon {
+      border-radius: 999px;
+      border: 0;
+      background: transparent;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+    }
+    .node.is-lookon svg { width: 100%; height: 100%; display: block; }
+    .picker {
+      width: min(220px, 100%);
+      padding: 8px;
+      border-radius: 8px;
+      border: 1px solid color-mix(in srgb, var(--local) 28%, var(--line));
+      background: color-mix(in srgb, var(--local) 5%, var(--card));
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .picker-bar {
+      height: 10px;
+      border-radius: 4px;
+      background: color-mix(in srgb, var(--local) 12%, var(--card));
+      border: 1px solid color-mix(in srgb, var(--local) 22%, var(--line));
+      position: relative;
+      overflow: hidden;
+    }
+    .picker-bar i {
+      position: absolute;
+      left: 4px;
+      top: 2px;
+      bottom: 2px;
+      width: 0;
+      border-radius: 2px;
+      background: color-mix(in srgb, var(--local) 45%, #fdba74);
+      animation: paste-fill 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+    }
+    .paste-caret {
+      width: 1.5px;
+      height: 10px;
+      margin: -14px 0 0 8px;
+      background: #c2410c;
+      animation: caret 1s step-end infinite;
+    }
+    .file-row {
+      height: 7px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--ink) 10%, var(--card));
+    }
+    .file-row.is-on {
+      background: color-mix(in srgb, var(--local) 45%, var(--card));
+      width: 78%;
+    }
+    .flow {
+      flex: 1 1 auto;
+      height: 2px;
+      min-width: 18px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--line) 80%, transparent);
+      position: relative;
+      overflow: hidden;
+      color: var(--local);
+    }
+    .flow::after {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 45%;
+      border-radius: inherit;
+      background: currentColor;
+      opacity: 0.85;
+      animation: flow 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+    }
+    .cap {
+      margin: 0;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--ink);
+      font-weight: 550;
+    }
+
+    /* —— smart detect (beautified) —— */
+    .detect {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 2px;
+    }
+    .detect-lead {
+      margin: 0;
+    }
+    .detect-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .detect-btn {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 10px;
+      width: 100%;
+      min-height: 104px;
+      padding: 12px;
+      border: 1px solid color-mix(in srgb, var(--local) 30%, var(--line));
+      border-radius: 12px;
+      background:
+        linear-gradient(180deg, color-mix(in srgb, var(--local) 8%, var(--card)), var(--card));
+      box-shadow:
+        0 1px 0 color-mix(in srgb, #fff 70%, transparent) inset,
+        0 4px 12px color-mix(in srgb, var(--local) 8%, transparent);
+      text-align: left;
+      font: inherit;
+      color: var(--ink);
+      cursor: pointer;
+      transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), border-color 140ms ease, box-shadow 140ms ease;
+    }
+    .detect-btn:hover {
+      border-color: color-mix(in srgb, var(--local) 52%, var(--line));
+      box-shadow:
+        0 1px 0 color-mix(in srgb, #fff 70%, transparent) inset,
+        0 8px 16px color-mix(in srgb, var(--local) 14%, transparent);
+      transform: translateY(-1px);
+    }
+    .detect-btn:active {
+      transform: scale(0.985);
+    }
+    .detect-ico {
+      position: relative;
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      flex: none;
+      display: grid;
+      place-items: center;
+      background: color-mix(in srgb, var(--local) 14%, var(--card));
+      border: 1px solid color-mix(in srgb, var(--local) 28%, var(--line));
+      color: #c2410c;
+      overflow: hidden;
+    }
+    .detect-ico.is-folder {
+      background: color-mix(in srgb, var(--local) 12%, var(--card));
+    }
+    .detect-ico svg { width: 18px; height: 18px; display: block; }
+    .detect-ico:not(.is-folder)::after {
+      content: "";
+      position: absolute;
+      left: 6px;
+      right: 6px;
+      height: 2px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--local) 70%, #fff);
+      top: 7px;
+      opacity: 0.55;
+      animation: scan 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+    }
+    .detect-copy { min-width: 0; width: 100%; }
+    .detect-copy strong {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 750;
+      letter-spacing: -0.015em;
+      line-height: 1.3;
+    }
+    .detect-copy small {
+      display: block;
+      margin-top: 4px;
+      font-size: 10.5px;
+      line-height: 1.4;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    @media (max-width: 360px) {
+      .detect-pair { grid-template-columns: 1fr; }
+      .detect-btn { min-height: 0; flex-direction: row; align-items: center; gap: 10px; }
+    }
+
+    .group {
+      margin: 8px 0 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 10px 8px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      text-align: left;
+      font: inherit;
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .row:hover { background: color-mix(in srgb, var(--muted) 8%, var(--card)); }
+    .row-ico {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--muted) 10%, var(--card));
+      border: 1px solid var(--line);
+      flex: none;
+    }
+    .row strong { display: block; font-size: 13px; }
+    .badge {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      color: #c2410c;
+      background: color-mix(in srgb, var(--local) 14%, var(--card));
+      border: 1px solid color-mix(in srgb, var(--local) 25%, var(--line));
+      vertical-align: 1px;
+    }
+    .row small { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+
+    @keyframes reel {
+      0%, 2% { opacity: 0; transform: translateX(14px); }
+      8%, 22% { opacity: 1; transform: translateX(0); }
+      28%, 100% { opacity: 0; transform: translateX(-12px); }
+    }
+    @keyframes reel-dot {
+      0%, 7% { transform: scale(1); background: color-mix(in srgb, var(--local) 28%, var(--line)); }
+      8%, 22% { transform: scale(1.35); background: var(--local); }
+      28%, 100% { transform: scale(1); background: color-mix(in srgb, var(--local) 28%, var(--line)); }
+    }
+    @keyframes copied {
+      0%, 12% { opacity: 0; transform: translateY(4px); }
+      22%, 70% { opacity: 1; transform: none; }
+      100% { opacity: 0.4; }
+    }
+    @keyframes paste-fill {
+      0%, 18% { width: 0; }
+      40%, 75% { width: 72%; }
+      100% { width: 72%; opacity: 0.7; }
+    }
+    @keyframes caret { 50% { opacity: 0; } }
+    @keyframes flow {
+      0% { transform: translateX(-20%); opacity: 0; }
+      18% { opacity: 1; }
+      70% { opacity: 1; }
+      100% { transform: translateX(180%); opacity: 0; }
+    }
+    @keyframes scan {
+      0% { top: 8px; opacity: 0; }
+      20% { opacity: 0.7; }
+      80% { opacity: 0.55; }
+      100% { top: 28px; opacity: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .reel-slide, .reel-dots i, .copied, .picker-bar i, .paste-caret, .flow::after, .detect-ico::after {
+        animation: none !important;
+      }
+      .reel-slide { position: relative; opacity: 1; transform: none; }
+      .reel-slide + .reel-slide { display: none; }
+      .reel-stage { min-height: 0; }
+      .flow::after { width: 100%; opacity: 0.35; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="note">预览 · 动画 → 预设产品 → 尾部自定义。打开：<code>docs/preview/local-add-detect.html</code></p>
+    <div class="panel" id="sheetPrefs">
+      <div class="panel-head"><h1>添加 AI</h1></div>
+      <div class="panel-body">
+        <div class="demo-switch" role="tablist" aria-label="两种同步方式">
+          <button type="button" class="demo-tab is-local is-on" aria-selected="true">本地同步</button>
+          <button type="button" class="demo-tab is-web" aria-selected="false" tabindex="-1">网络自动同步</button>
+        </div>
+
+        <div class="lane is-local">
+          <!-- restored local reel -->
+          <div class="reel" aria-hidden="true">
+            <div class="reel-stage">
+              <div class="reel-slide" style="--scene:0">
+                <div class="reel-visual">
+                  <span class="node is-clip is-lg"></span>
+                  <span class="path-chip">%APPDATA%\…</span>
+                  <span class="copied">已复制</span>
+                </div>
+                <p class="reel-label">路径已放入剪贴板</p>
+              </div>
+              <div class="reel-slide" style="--scene:1">
+                <div class="reel-visual">
+                  <div class="picker">
+                    <span class="picker-bar"><i></i></span>
+                    <span class="paste-caret"></span>
+                  </div>
+                </div>
+                <p class="reel-label">粘贴到选择器地址栏</p>
+              </div>
+              <div class="reel-slide" style="--scene:2">
+                <div class="reel-visual">
+                  <div class="picker" style="flex-direction:row;align-items:center;gap:8px">
+                    <span class="node is-folder is-lg"></span>
+                    <span style="flex:1;display:flex;flex-direction:column;gap:5px">
+                      <span class="file-row is-on"></span>
+                      <span class="file-row"></span>
+                    </span>
+                  </div>
+                </div>
+                <p class="reel-label">选择文件夹 / 数据文件</p>
+              </div>
+              <div class="reel-slide" style="--scene:3">
+                <div class="reel-visual">
+                  <span class="node is-db is-lg"></span>
+                  <span class="flow"></span>
+                  <span class="node is-lookon is-lg">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="lookonMark" x1="28" y1="6" x2="100" y2="122" gradientUnits="userSpaceOnUse">
+                          <stop stop-color="#22c55e"/><stop offset="1" stop-color="#15803d"/>
+                        </linearGradient>
+                      </defs>
+                      <circle cx="64" cy="64" r="64" fill="url(#lookonMark)"/>
+                      <circle cx="46" cy="38" r="26" fill="#fff" opacity=".14"/>
+                      <rect x="34" y="14" width="60" height="100" rx="30" ry="30" fill="none" stroke="#fff" stroke-width="10"/>
+                      <ellipse cx="64" cy="64" rx="22" ry="15" fill="none" stroke="#fff" stroke-width="9"/>
+                      <circle cx="64" cy="64" r="8.5" fill="#fff"/>
+                    </svg>
+                  </span>
+                </div>
+                <p class="reel-label">同步本机对话</p>
+              </div>
+            </div>
+            <div class="reel-dots" aria-hidden="true">
+              <i style="--scene:0"></i><i style="--scene:1"></i><i style="--scene:2"></i><i style="--scene:3"></i>
+            </div>
+          </div>
+
+          <p class="cap">先选下方预设产品，按引导连接本机数据</p>
+
+          <p class="group">本机会话目录</p>
+          <button type="button" class="row">
+            <span class="row-ico" aria-hidden="true"></span>
+            <span>
+              <strong>Claude Code <span class="badge">本地同步</span></strong>
+              <small>~/.claude/projects</small>
+            </span>
+          </button>
+          <button type="button" class="row">
+            <span class="row-ico" aria-hidden="true"></span>
+            <span>
+              <strong>Codex <span class="badge">本地同步</span></strong>
+              <small>~/.codex/sessions</small>
+            </span>
+          </button>
+
+          <p class="group">本机数据库</p>
+          <button type="button" class="row">
+            <span class="row-ico" aria-hidden="true"></span>
+            <span>
+              <strong>Cursor Agent <span class="badge">本地同步</span></strong>
+              <small>多选 state.vscdb + WAL</small>
+            </span>
+          </button>
+          <button type="button" class="row">
+            <span class="row-ico" aria-hidden="true"></span>
+            <span>
+              <strong>Marvis <span class="badge">本地同步</span></strong>
+              <small>多选 data.db + data.db-wal</small>
+            </span>
+          </button>
+
+          <!-- 尾部：自定义添加（非默认路径） -->
+          <section class="detect" aria-label="添加其他对话数据">
+            <p class="cap detect-lead">
+              自定义添加其他对话数据：选 JSONL 文件或目录 → 自动识别格式 → 确认后再导入
+            </p>
+            <div class="detect-pair" role="group" aria-label="选择导入方式">
+              <button type="button" class="detect-btn">
+                <span class="detect-ico" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>
+                    <path d="M14 3v5h5"/>
+                    <path d="M8 13h5M8 17h8"/>
+                  </svg>
+                </span>
+                <span class="detect-copy">
+                  <strong>选择 JSONL 文件</strong>
+                  <small>一次性导入并识别格式</small>
+                </span>
+              </button>
+              <button type="button" class="detect-btn">
+                <span class="detect-ico is-folder" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 7h6l2 2h10v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
+                  </svg>
+                </span>
+                <span class="detect-copy">
+                  <strong>选择会话目录</strong>
+                  <small>长期同步 JSONL 目录</small>
+                </span>
+              </button>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -69,6 +69,8 @@ import {
   customLaneGroupsForLang,
   customLaneDefaultPresetId,
   customLanePresetById,
+  customLanePresetLabel,
+  customLaneModelLabel,
   matchCustomLanePreset,
   resolvePresetForLaneId,
 } from '../providers/custom-lane-presets.js';
@@ -1410,6 +1412,64 @@ const catalogDemoCtrl = (() => {
   };
 })();
 
+/** 阅读增强四卡片：进页后同时循环播放（鼠标动作 + 效果条）。 */
+const boostDemoCtrl = (() => {
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let timers = [];
+  let running = false;
+
+  function demos() {
+    return document.querySelectorAll('#boostSubs .boost-demo[data-boost-demo]');
+  }
+  function clearTimers() {
+    timers.forEach((id) => clearTimeout(id));
+    timers = [];
+  }
+  function later(ms, fn) {
+    timers.push(setTimeout(fn, ms));
+  }
+  function settleReplay() {
+    demos().forEach((demo) => {
+      demo.setAttribute('aria-hidden', 'false');
+      demo.classList.remove('is-play');
+      demo.classList.add('is-replay');
+    });
+  }
+  function pulse() {
+    if (!running) return;
+    clearTimers();
+    const nodes = demos();
+    if (!nodes.length) {
+      later(800, pulse);
+      return;
+    }
+    if (reduce.matches) {
+      settleReplay();
+      return;
+    }
+    nodes.forEach((demo) => {
+      demo.setAttribute('aria-hidden', 'false');
+      demo.classList.remove('is-replay', 'is-play');
+      void demo.offsetWidth;
+      demo.classList.add('is-play');
+    });
+    // CSS cycle is 5.2s; leave a short beat before restarting.
+    later(5600, pulse);
+  }
+  return {
+    start() {
+      if (running) return;
+      running = true;
+      pulse();
+    },
+    stop() {
+      running = false;
+      clearTimers();
+      settleReplay();
+    },
+  };
+})();
+
 function syncPagePrefsDemos() {
   const prefsOpen = sheetPrefs && !sheetPrefs.hidden;
   if (prefsOpen && prefsPage === 'fab') pageFabDemoCtrl.start();
@@ -1418,6 +1478,8 @@ function syncPagePrefsDemos() {
   else selBarDemoCtrl.stop();
   if (prefsOpen && prefsPage === 'catalog') catalogDemoCtrl.start();
   else catalogDemoCtrl.stop();
+  if (prefsOpen && prefsPage === 'boost') boostDemoCtrl.start();
+  else boostDemoCtrl.stop();
 }
 if (sheetPrefs) {
   new MutationObserver(syncPagePrefsDemos).observe(sheetPrefs, {
@@ -2421,15 +2483,6 @@ function setPrefsPage(id) {
 }
 
 async function syncPrefsMemoryPage() {
-  const chk = document.getElementById('chkMemoryAutoWeb');
-  if (chk) {
-    try {
-      const data = await chrome.storage.local.get('lookon_memory_auto_web');
-      chk.checked = data?.lookon_memory_auto_web !== false;
-    } catch {
-      chk.checked = true;
-    }
-  }
   try {
     globalThis.LookonSavedPanel?.paintLabels?.();
     await globalThis.LookonSavedPanel?.refreshMemorySourcesUi?.();
@@ -8448,6 +8501,7 @@ function playNewPageDemoOnce() {
   }, 4000);
 }
 
+
 function openPrefsSheet() {
   const row = document.getElementById('sendKeyPrefs');
   if (row) {
@@ -8926,7 +8980,7 @@ function paintCustomLanePresetTrigger(selectedId) {
   const text =
     cur === 'manual' || !preset
       ? t('customLanePresetManual') || '手动填写（中转站 / 自建）'
-      : preset.label;
+      : customLanePresetLabel(preset, getUiLang());
   if (ico) ico.innerHTML = customLanePresetIconHtml(cur === 'manual' || !preset ? 'manual' : cur);
   if (label) label.textContent = text;
 }
@@ -8954,6 +9008,7 @@ function paintCustomLanePresetSelect(selectedId) {
   if (!menu) return;
   menu.innerHTML = '';
   const groups = customLaneGroupsForLang(getUiLang());
+  const uiLang = getUiLang();
   groups.forEach((g) => {
     const list = CUSTOM_LANE_PRESETS.filter((p) => p.group === g.id);
     if (!list.length) return;
@@ -8961,7 +9016,12 @@ function paintCustomLanePresetSelect(selectedId) {
     sec.className = 'custom-lane-preset-sec';
     sec.textContent = t(`customLaneGroup_${g.id}`) || g.label;
     menu.appendChild(sec);
-    list.forEach((p) => appendCustomLanePresetOpt(menu, { id: p.id, label: p.label }));
+    list.forEach((p) =>
+      appendCustomLanePresetOpt(menu, {
+        id: p.id,
+        label: customLanePresetLabel(p, uiLang),
+      }),
+    );
   });
   // Orphans (missing group) still listed
   const known = new Set(groups.map((g) => g.id));
@@ -8971,7 +9031,12 @@ function paintCustomLanePresetSelect(selectedId) {
     sec.className = 'custom-lane-preset-sec';
     sec.textContent = t('customLaneGroupOther') || '其他';
     menu.appendChild(sec);
-    orphans.forEach((p) => appendCustomLanePresetOpt(menu, { id: p.id, label: p.label }));
+    orphans.forEach((p) =>
+      appendCustomLanePresetOpt(menu, {
+        id: p.id,
+        label: customLanePresetLabel(p, uiLang),
+      }),
+    );
   }
   const customSec = document.createElement('p');
   customSec.className = 'custom-lane-preset-sec';
@@ -9015,9 +9080,13 @@ function applyCustomLanePreset(presetId, { focusKey = true } = {}) {
     }
     return;
   }
-  if (nameEl) nameEl.value = preset.label;
+  const uiLang = getUiLang();
+  if (nameEl) nameEl.value = customLanePresetLabel(preset, uiLang);
   if (urlEl) urlEl.value = preset.baseUrl;
-  const models = (preset.models || []).map((m) => ({ id: m.id, label: m.label }));
+  const models = (preset.models || []).map((m) => ({
+    id: m.id,
+    label: customLaneModelLabel(m, uiLang),
+  }));
   // Put defaultModel first
   const def = String(preset.defaultModel || '').trim();
   if (def && models.length) {
@@ -10916,8 +10985,12 @@ function openPrivacyFallbackSheet(payload) {
       return;
     }
     const tr = privacyTr();
-    const fromLabel = defaultProviderLabel(payload.requestedProviderId);
-    const toLabel = defaultProviderLabel(payload.fallbackProviderId);
+    const fromLabel =
+      shortLabel({ id: payload.requestedProviderId }) ||
+      defaultProviderLabel(payload.requestedProviderId);
+    const toLabel =
+      shortLabel({ id: payload.fallbackProviderId }) ||
+      defaultProviderLabel(payload.fallbackProviderId);
     const body = document.getElementById('privacyFallbackBody');
     if (body) {
       body.textContent = tr('privacyFallbackBody', { from: fromLabel, to: toLabel });
@@ -11125,10 +11198,10 @@ async function ask(question, opts) {
 
   // Privacy gate must run before setBusy, session persistence and network dispatch.
   const requestedProviderId = String((providerEl && providerEl.value) || '').trim();
-  const providerLabel =
-    (lastStatus?.providers || []).find((p) => p.id === requestedProviderId)?.shortLabel ||
-    (lastStatus?.providers || []).find((p) => p.id === requestedProviderId)?.label ||
-    defaultProviderLabel(requestedProviderId);
+  const providerRow =
+    (lastStatus?.providers || []).find((p) => p.id === requestedProviderId) ||
+    { id: requestedProviderId };
+  const providerLabel = shortLabel(providerRow) || defaultProviderLabel(requestedProviderId);
   const storageBadge = resolveStorageBadge({
     vaultSyncStatus: opts.vaultSyncStatus,
     vaultSyncProbeFailed: !!opts.vaultSyncProbeFailed,
@@ -11197,10 +11270,8 @@ async function ask(question, opts) {
 
   const rebuildPrivacyForProvider = (providerId, extra = {}) => {
     const id = String(providerId || '').trim();
-    const label =
-      (lastStatus?.providers || []).find((p) => p.id === id)?.shortLabel ||
-      (lastStatus?.providers || []).find((p) => p.id === id)?.label ||
-      defaultProviderLabel(id);
+    const row = (lastStatus?.providers || []).find((p) => p.id === id) || { id };
+    const label = shortLabel(row) || defaultProviderLabel(id);
     return buildRequestPrivacy({
       providerId: id,
       requestedProviderId: extra.requestedProviderId || requestedProviderId,

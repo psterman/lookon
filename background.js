@@ -6316,6 +6316,69 @@ try {
   /* ignore */
 }
 
+/** Catalog long-jump finished while the user was on another tab/window. */
+const jumpNotifyTabById = new Map();
+
+async function notifyJumpLanded(payload, sender) {
+  if (!chrome.notifications?.create) return { ok: false, error: 'no_notifications' };
+  const tab = sender && sender.tab;
+  const tabId = tab && tab.id != null ? tab.id : null;
+  const title = String((payload && payload.title) || '过目 · 跳转完成').slice(0, 64);
+  const message = String((payload && payload.message) || '已跳到目标对话').slice(0, 180);
+  const nid = `lookon-jump-${tabId != null ? tabId : Date.now()}`;
+  try {
+    await chrome.notifications.clear(nid);
+  } catch {
+    /* ignore */
+  }
+  try {
+    await chrome.notifications.create(nid, {
+      type: 'basic',
+      iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+      title,
+      message,
+      priority: 2,
+      requireInteraction: false,
+    });
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e || 'notify_failed') };
+  }
+  if (tabId != null) {
+    jumpNotifyTabById.set(nid, {
+      tabId,
+      windowId: tab.windowId != null ? tab.windowId : null,
+    });
+  }
+  return { ok: true, id: nid };
+}
+
+try {
+  if (chrome.notifications?.onClicked) {
+    chrome.notifications.onClicked.addListener((nid) => {
+      const hit = jumpNotifyTabById.get(nid);
+      jumpNotifyTabById.delete(nid);
+      try {
+        chrome.notifications.clear(nid);
+      } catch {
+        /* ignore */
+      }
+      if (!hit || hit.tabId == null) return;
+      (async () => {
+        try {
+          if (hit.windowId != null) {
+            await chrome.windows.update(hit.windowId, { focused: true });
+          }
+          await chrome.tabs.update(hit.tabId, { active: true });
+        } catch {
+          /* tab closed */
+        }
+      })();
+    });
+  }
+} catch {
+  /* ignore */
+}
+
 /** 预热缓存：抽文时可并行 warm，解读时直接开流 */
 const kimiSession = {
   refreshToken: '',
@@ -7886,6 +7949,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           return { id, ...(await setClipPrefs(msg.payload)) };
         }
         return { id, ok: true, prefs: await getClipPrefs() };
+      }
+      if (type === 'jump_landed_notify') {
+        return { id, ...(await notifyJumpLanded(msg.payload || {}, sender)) };
       }
       return { id, ok: false, error: 'unknown_type' };
     } catch (e) {

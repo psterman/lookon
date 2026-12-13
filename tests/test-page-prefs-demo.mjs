@@ -37,10 +37,13 @@ assert.match(html, /\.pfab-menu\s*\{[\s\S]*?background:\s*rgba\(24,29,24/);
 
 assert.match(js, /selBarDemoCtrl/);
 assert.match(js, /pageFabDemoCtrl/);
+assert.match(js, /boostDemoCtrl/);
 assert.match(js, /syncPagePrefsDemos/);
+assert.match(js, /prefsPage === 'boost'\) boostDemoCtrl\.start/);
 assert.match(js, /setEdge/);
-assert.match(js, /ballPoint/);
+assert.match(js, /placeCursorOn/);
 assert.doesNotMatch(js, /playSelBarDemoOnce/);
+assert.doesNotMatch(js, /playBoostDemosOnce/);
 
 const toggle = js.match(
   /chkSelectionBar\.addEventListener\('change'[\s\S]*?\n\}\);/,

@@ -80,8 +80,10 @@ assert.ok(
   'tip-acts mount under left AI answer pane',
 );
 assert.ok(
-  /tip-detail > \.tip-acts/.test(page),
-  'answer-pane tip-acts have sticky styles',
+  /tip-detail > \.tip-acts/.test(page) &&
+    page.includes('tip-detail-scroll') &&
+    /tip-detail > \.tip-acts[\s\S]*?position:\s*static/.test(page),
+  'answer-pane tip-acts sit in a solid footer under the scroll body',
 );
 assert.ok(
   /tip-row-a['"]\)\?\.remove|tip-row-a \{ display: none/.test(page),
@@ -164,6 +166,21 @@ assert.ok(
   'jump shows hands-off hint so users do not move the mouse',
 );
 assert.ok(
+  page.includes('load-pct') &&
+    page.includes('load-bar') &&
+    /setLoading\(true,\s*labels\(\)\.jumping/.test(page) &&
+    /has-pct/.test(page) &&
+    page.includes('tip-jump-banner-pct') &&
+    /catalogIsOpen\(\)/.test(page),
+  'jump progress uses tip banner when catalog open; corner chip stays horizontal',
+);
+assert.ok(
+  /scrubTip\.classList\.remove\('is-on'\)/.test(page) &&
+    /railQuestionPreview\(railRows\[i\]/.test(page) &&
+    !/handsOffHint\} · \$\{pctLabel\}% ·/.test(page),
+  'jump UI does not triple-repeat hands-off / percent / turn',
+);
+assert.ok(
   page.includes('function isDoubaoErrorShellText') &&
     page.includes('function finishJumpAnswerHydrate') &&
     /出了点问题/.test(page),
@@ -179,8 +196,63 @@ assert.ok(
   'jump progress fromIndex is captured before focusing the target row',
 );
 assert.ok(
-  !/Math\.min\(0\.92/.test(page) && /Math\.min\(0\.99/.test(page),
-  'jump progress is not hard-capped at 92%',
+  /softMax|0\.94/.test(page) && !/Math\.min\(0\.99,\s*ratio\)/.test(page),
+  'jump progress uses a soft in-flight ceiling instead of parking at 99%',
+);
+assert.ok(
+  /byOrder = 0\.04|Math\.max\(ratio,\s*0\.86\)/.test(page) &&
+    !/Math\.max\(ratio,\s*0\.97\)/.test(page),
+  'Doubao grow progress stays linear and does not slam to 97% in-window',
+);
+assert.ok(
+  page.includes('toast-check') &&
+    !/\.toast\.is-landed\s*\{\s*background:\s*#235f38/.test(page),
+  'landed toast uses soft check chip instead of solid green slab',
+);
+assert.ok(
+  page.includes('jump_landed_notify') &&
+    page.includes('pageLooksAway') &&
+    page.includes('notifyJumpLandedOs'),
+  'long jump can OS-notify when the user leaves the tab',
+);
+assert.ok(
+  page.includes('sampleLum') &&
+    /saturate\(110%\)/.test(page) &&
+    page.includes(':host(.is-dark) .tip-body'),
+  'tip theme resists host-page tint and supports dark chat hosts',
+);
+assert.ok(
+  page.includes(':host(.is-dark) .tip-detail-a.md-lite code') &&
+    page.includes(':host(.is-dark) .tip-detail-a.md-lite pre') &&
+    page.includes(':host(.is-dark) .tip-think') &&
+    page.includes(':host(.is-dark) .tip-acts button.primary') &&
+    /overflow-wrap:\s*anywhere/.test(page) &&
+    page.includes('tip-detail-scroll'),
+  'dark tip restyles md-lite / think / acts and keeps reply text inside the pane',
+);
+assert.ok(
+  page.includes('--lo-g:') &&
+    page.includes(':host(.is-dark)') &&
+    /tip-scrub-track[\s\S]*?margin:\s*0 10px/.test(page) &&
+    /scrubTrack\.append\([\s\S]*?scrubTip/.test(page) &&
+    page.includes("classList?.contains('is-dark')"),
+  'dark tip unifies accent green, insets scrub thumb, and darkens jump marker',
+);
+assert.ok(
+  page.includes('function timelineSessionKey') &&
+    page.includes('function railIdentityShift') &&
+    page.includes('function forceRailSessionReset') &&
+    /bootRail\(\{\s*force:\s*true\s*\}\)/.test(page),
+  'SPA session switch resets timeline even when pathname stays the same',
+);
+assert.ok(
+  /:host\(\.is-dark\) \.tip-row\.is-on[\s\S]*?rgba\(120,120,128/.test(page) &&
+    /:host\(\.is-dark\) \.toast[\s\S]*?rgba\(44,44,46/.test(page),
+  'dark directory highlight is neutral wash; toast follows after light toast rules',
+);
+assert.ok(
+  page.includes('tabAway') && /pinTop\(180 \+ burst/.test(page),
+  'background-tab early jumps burst-pin instead of long per-round sleeps',
 );
 assert.ok(
   page.includes('function doubaoSiblingIsAssistant'),
@@ -244,7 +316,10 @@ assert.ok(page.includes('saveCandidate'), 'row bookmark saves one reply');
 assert.ok(!page.includes('tip-tabs'), 'no AI目录/常用命令 tabs');
 assert.ok(page.includes("runtimeFab('summarize')"), 'commands live on tip-acts');
 assert.ok(page.includes('bindLightScroll'), 'light scrollbars share one helper');
-assert.ok(page.includes('.tip-detail.is-scrolling'), 'detail pane uses scroll-reveal scrollbar');
+assert.ok(
+  page.includes('.tip-detail-scroll.is-scrolling'),
+  'detail pane uses scroll-reveal scrollbar',
+);
 assert.ok(
   page.includes("row.removeAttribute('title')") || !/row\.title\s*=/.test(page),
   'catalog rows must not set native title tooltips',
@@ -384,5 +459,47 @@ assert.equal(
   'https://github.com/foo/bar please review this PR carefully',
 );
 assert.equal(catalogQuestionTitle('x'.repeat(250)), `${'x'.repeat(240)}…`);
+
+// DSH virtual windows: empty-question ghosts must resolve by turnIndex and refresh titles.
+assert.ok(
+  /DSH outlineSlot ghosts have turnIndex|x\.turnIndex === c\.turnIndex/.test(page),
+  'resolveLiveCandidate matches DSH remounts by turnIndex when question is empty',
+);
+assert.ok(
+  page.includes('function refreshCatalogRowBodies') && page.includes('function refreshCatalogRowAt'),
+  'catalog titles refresh after soft-hydrate / grow fill',
+);
+assert.ok(
+  /Clear ghost only when a real prompt lands|outlineSlot: \(\(\) => \{[\s\S]*?String\(q \|\| ''\)\.trim\(\)/.test(
+    page,
+  ),
+  'outlineSlot clears on question, not answer-only (avoids rail shrink)',
+);
+assert.ok(
+  /tip\.question \|\| Number\.isFinite\(tip\.turnIndex\)/.test(page),
+  'jump hydrate runs for DSH turnIndex-only ghosts',
+);
+assert.ok(
+  /Never force-shrink|do not assign the short `rows` into timelineAccum/.test(page),
+  'dsh grow must not shrink a fuller hydrated timeline',
+);
+assert.ok(
+  /stickPx|Hysteresis: stick to current tip/.test(page),
+  'catalog follow uses hysteresis so last two turns do not thrash',
+);
+assert.ok(
+  /lastCentered|steal focus from N−1/.test(page),
+  'end-snap only when last row is centered (not mere scrollTop near max)',
+);
+assert.ok(
+  page.includes('function fetchDshOutlineByLiveOverlap') &&
+    page.includes('function memoryMessagesToOutlinePrompts'),
+  'DSH outline can match imported sessions by live question overlap (not only dsh-dom id)',
+);
+assert.ok(
+  page.includes('function dshRevealTurn') &&
+    /dshRevealTurn\(tip\.turnIndex/.test(page),
+  'DSH jump remounts empty ghosts by turnIndex via dshRevealTurn',
+);
 
 console.log('saved catalog peek: ok');

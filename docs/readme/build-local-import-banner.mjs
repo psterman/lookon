@@ -54,6 +54,8 @@ rendered = rendered.replace('</head>', `<style>
 .feature,.feature:first-child,.feature:nth-child(2){background:rgba(255,255,255,.85);border-color:#d2efdc;box-shadow:0 8px 24px rgba(18,121,58,.05)}.feature h2{color:#173824}.feature p{color:#64816d}.feature-icon{background:#20b65b}.agent{color:#476750}.agent-icon{background:#fff;border:1px solid #daf1e1}.foot{color:#6d9c7b}
 </style></head>`);
 const outDir = join(root, 'docs/readme');
+// Keep the 1440×900 layout and scale it uniformly to the README asset size.
+rendered = rendered.replace('</head>', '<style>html,body{width:1280px;height:800px}.hero{transform:scale(0.8888888889);transform-origin:top left}</style></head>');
 mkdirSync(outDir, { recursive: true });
 const outHtml = join(outDir, 'local-import-banner.html');
 writeFileSync(outHtml, rendered, 'utf8');

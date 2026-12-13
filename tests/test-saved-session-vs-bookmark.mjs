@@ -39,11 +39,12 @@ assert.doesNotMatch(
 assert.doesNotMatch(page, /type: 'saved:saveBatch'/);
 assert.match(page, /saveCandidate|type: 'saved:save'/);
 
-assert.match(i18n, /autoWebMemory/);
 assert.match(i18n, /autoWebMemorySub/);
 assert.match(i18n, /memorySessions/);
 assert.match(i18n, /memoryBookmarks/);
-assert.match(html, /lblMemoryAutoWebSub|autoWebMemorySub/);
+// P-DOM: manage page no longer surfaces the「网页 DOM → 会话」card.
+assert.doesNotMatch(html, /prefs-memory-web|lblMemoryAutoWebSub|lblManageWeb/);
+assert.doesNotMatch(html, /id="chkMemoryAutoWeb"/);
 assert.match(html, /btnSavedModeMemory/);
 assert.match(html, /btnSavedModeBookmarks/);
 

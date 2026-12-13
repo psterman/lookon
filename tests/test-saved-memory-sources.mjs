@@ -21,11 +21,11 @@ assert.equal(defaultSourceId('codex'), 'source-codex');
 assert.ok(defaultSourceId('custom').startsWith('source-custom-'));
 assert.equal(getSourceAdapter('workbuddy')?.pathHintDisplay, '~/.workbuddy/projects');
 assert.equal(BUILTIN_SOURCE_TYPES.length, 11);
-// All builtins + custom are offered in 添加 AI (custom listed first).
-assert.equal(listAddableAdapters().length, 12);
+// Built-ins only — custom schemes use a separate picker section (方案 C).
+assert.equal(listAddableAdapters().length, 11);
 assert.ok(BUILTIN_SOURCE_TYPES.includes('orca'));
 assert.ok(listAddableAdapters().some((a) => a.id === 'orca'));
-assert.equal(listAddableAdapters()[0]?.id, 'custom');
+assert.ok(!listAddableAdapters().some((a) => a.id === 'custom'));
 assert.ok(listAddableAdapters().some((a) => a.id === 'cursor'));
 assert.ok(listAddableAdapters().some((a) => a.id === 'codebuddy'));
 assert.ok(listAddableAdapters().some((a) => a.id === 'claude'));

@@ -61,7 +61,7 @@ import {
   BUILTIN_SOURCE_TYPES,
   defaultSourceId,
   getSourceAdapter,
-  listAddableAdapters,
+  listBuiltinAddableAdapters,
 } from './saved-source-adapters.js';
 import {
   loadMemorySources,
@@ -75,6 +75,22 @@ import {
   normalizeSource,
   isRetiredSourceType,
 } from './saved-memory-sources.js';
+import {
+  detectCustomSessionFiles,
+  buildImportFilePlan,
+  reconcileImportFilePlan,
+  suggestCustomSchemeName,
+  PARSER_META,
+} from './saved-custom-detect.js';
+import {
+  loadCustomSchemes,
+  ensureCustomSchemesMigrated,
+  upsertCustomScheme,
+  patchCustomSchemeDisplay,
+  customStampKey as schemeStampKey,
+  platformsForCustomStampKey,
+  familyFromPlatform,
+} from './saved-custom-schemes.js';
 import {
   WEB_AGENT_REGISTRY,
   LOCAL_CONNECT_RETIRED,
@@ -261,6 +277,8 @@ let codexSource = {};
 let codexAwaitingGesture = false;
 /** @type {import('./saved-memory-sources.js').MemorySource[]} */
 let memorySources = [];
+/** @type {import('./saved-custom-schemes.js').CustomSessionScheme[]} */
+let customSchemes = [];
 /** Source id whose overflow menu is open. */
 let activeSourceMenuId = '';
 /** @type {Record<string, object>} */
@@ -872,13 +890,11 @@ function paintLabels() {
   setText('lblSrcActFiles', tr('sourcesImportFiles'));
   setText('lblSrcActRename', tr('sourcesRename'));
   setText('lblSrcActDisconnect', tr('sourcesDisconnect'));
-  setText('lblManageWeb', tr('manageSectionWebChat'));
+  // P-DOM: 「网页 DOM → 会话」manage card removed from this page.
   setText('lblManageData', tr('manageSectionData'));
   setText('btnCodexReauthBanner', tr('codexReauthBanner'));
   setText('btnClaudeSyncBanner', tr('claudeSyncBanner') || tr('sourcesSyncNow'));
   setText('btnGeminiImportBanner', tr('geminiImportBanner') || tr('geminiImportHistory') || '导入 Gemini 历史');
-  setText('lblMemoryAutoWeb', tr('autoWebMemory'));
-  setText('lblMemoryAutoWebSub', tr('autoWebMemorySub'));
   setText('lblMemoryClearAll', tr('clearAllMemory'));
   {
     const setIco = (id, label) => {
@@ -910,8 +926,6 @@ function paintLabels() {
   paintMemoryStats().catch(() => {});
   const clearBtnRow = document.getElementById('btnMemoryClearAll');
   if (clearBtnRow) clearBtnRow.hidden = !conversations.length;
-  const chk = document.getElementById('chkMemoryAutoWeb');
-  if (chk) chk.checked = autoWebMemory;
   const manualRow = document.getElementById('savedSourcesManual');
   if (manualRow) manualRow.hidden = typeof showDirectoryPicker === 'function';
   // Entry affordance: always full "会话记忆" for title / aria (icon-only button).
@@ -6077,7 +6091,7 @@ async function refresh({ soft = false } = {}) {
     ]);
     if (version !== renderVersion) return;
     conversations = listOut.conversations || [];
-    if (typeof st.autoWebMemory === 'boolean') autoWebMemory = st.autoWebMemory;
+    autoWebMemory = true;
     if (openConversationId && !conversations.some((c) => c.id === openConversationId)) {
       openConversationId = null;
       conversationMessages = [];
@@ -6342,7 +6356,7 @@ function localSyncStateLabel(state) {
   if (state === 'done') return tr('agentSyncUpToDate') || '已同步';
   if (state === 'syncing') return tr('codexStatusSyncing') || '同步中…';
   if (state === 'error') return tr('agentSyncFailed') || '同步错误';
-  return '未同步';
+  return tr('agentSyncPending') || '未同步';
 }
 
 function renderLocalSyncState(src) {
@@ -6612,7 +6626,11 @@ function renderMineAgents(mine) {
   </div>`;
 }
 
-function renderCatalogGroups(catalog) {
+/**
+ * @param {object[]} catalog
+ * @param {{ hideHeaders?: boolean }} [opts] hideHeaders when parent tab/lane already labels the kind
+ */
+function renderCatalogGroups(catalog, { hideHeaders = false } = {}) {
   if (!catalog.length) {
     return `<div class="saved-source-card is-empty">${escapeHtml(
       tr('agentAddEmpty') || '可添加的 AI 都在「我的 Agent」里了',
@@ -6622,11 +6640,13 @@ function renderCatalogGroups(catalog) {
   const local = catalog.filter((row) => catalogSyncBadge(row).kind !== 'web');
   const chunks = [];
   if (web.length) {
-    chunks.push(
-      `<p class="saved-agent-catalog-group" id="lblAgentCatalogWeb">${escapeHtml(
-        tr('agentCatalogGroupWeb') || tr('agentCatalogBadgeWeb') || '网络自动同步',
-      )}</p>`,
-    );
+    if (!hideHeaders) {
+      chunks.push(
+        `<p class="saved-agent-catalog-group" id="lblAgentCatalogWeb">${escapeHtml(
+          tr('agentCatalogGroupWeb') || tr('agentCatalogBadgeWeb') || '网络自动同步',
+        )}</p>`,
+      );
+    }
     chunks.push(
       `<div class="saved-manage-group saved-agent-catalog-list" role="list">${web
         .map(renderAgentCard)
@@ -6634,11 +6654,13 @@ function renderCatalogGroups(catalog) {
     );
   }
   if (local.length) {
-    chunks.push(
-      `<p class="saved-agent-catalog-group" id="lblAgentCatalogLocal">${escapeHtml(
-        tr('agentCatalogGroupLocal') || tr('agentCatalogBadgeLocal') || '本地同步',
-      )}</p>`,
-    );
+    if (!hideHeaders) {
+      chunks.push(
+        `<p class="saved-agent-catalog-group" id="lblAgentCatalogLocal">${escapeHtml(
+          tr('agentCatalogGroupLocal') || tr('agentCatalogBadgeLocal') || '本地同步',
+        )}</p>`,
+      );
+    }
     chunks.push(
       `<div class="saved-manage-group saved-agent-catalog-list" role="list">${local
         .map(renderAgentCard)
@@ -6646,6 +6668,20 @@ function renderCatalogGroups(catalog) {
     );
   }
   return chunks.join('');
+}
+
+/** Brand mark for agent-add demos — keep in sync with icons/logo.svg. */
+function lookonMarkSvg(gradId) {
+  const id = String(gradId || 'lookonMark').replace(/[^\w-]/g, '') || 'lookonMark';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="100%" height="100%" aria-hidden="true">
+    <defs><linearGradient id="${id}" x1="28" y1="6" x2="100" y2="122" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#22c55e"/><stop offset="1" stop-color="#15803d"/></linearGradient></defs>
+    <circle cx="64" cy="64" r="64" fill="url(#${id})"/>
+    <circle cx="46" cy="38" r="26" fill="#fff" opacity=".14"/>
+    <rect x="34" y="14" width="60" height="100" rx="30" ry="30" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse cx="64" cy="64" rx="22" ry="15" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"/>
+    <circle cx="64" cy="64" r="8.5" fill="#fff"/>
+  </svg>`;
 }
 
 /** Local import demo: 4-scene reel (clipboard → paste → pick → sync). */
@@ -6680,7 +6716,7 @@ function renderLocalImportReel({ compact = false } = {}) {
       label: tr('agentAddDemoLocalStep4') || '同步本机对话',
       body: `<span class="saved-agent-demo-node is-db is-lg"></span>
         <span class="saved-agent-demo-flow is-local"></span>
-        <span class="saved-agent-demo-node is-lookon is-lg"></span>`,
+        <span class="saved-agent-demo-node is-lookon is-lg">${lookonMarkSvg('savedDemoLocalLg')}</span>`,
     },
   ];
   return `<div class="saved-agent-demo-reel${compact ? ' is-compact' : ''}" aria-hidden="true">
@@ -6714,24 +6750,83 @@ function renderAgentAddDemo({ showWeb = true, showLocal = true, webCatalog = [],
   const webCap =
     tr('agentAddDemoWebCap') || '在 AI 网页对话页自动同步对话数据';
   const localTitle = tr('agentAddDemoLocalTitle') || '本地同步';
-  const localCap =
-    tr('agentAddDemoLocalCap') || '路径已复制，粘贴地址栏后选择文件夹/数据文件';
   const webSteps = [
     tr('agentAddDemoWebStep1') || '打开 AI 对话网页',
     tr('agentAddDemoWebStep2') || '浏览时自动抓取对话',
     tr('agentAddDemoWebStep3') || '写入会话库',
   ];
   const initial = localOn ? 'local' : 'web';
-  const switcher =
-    webOn && localOn
-      ? `<div class="saved-agent-demo-switch" role="tablist" aria-label="${escapeHtml(title)}">
+  const dualTabs = webOn && localOn;
+  const switcher = dualTabs
+    ? `<div class="saved-agent-demo-switch" role="tablist" aria-label="${escapeHtml(title)}">
         <button type="button" class="saved-agent-demo-tab is-local${initial === 'local' ? ' is-on' : ''}" role="tab" aria-selected="${initial === 'local' ? 'true' : 'false'}" data-demo-tab="local">${escapeHtml(localTitle)}</button>
         <button type="button" class="saved-agent-demo-tab is-web${initial === 'web' ? ' is-on' : ''}" role="tab" aria-selected="${initial === 'web' ? 'true' : 'false'}" data-demo-tab="web">${escapeHtml(webTitle)}</button>
       </div>`
-      : '';
+    : '';
+  // When tabs already name the mode, skip repeating the same badge inside the lane.
+  const webLaneBadge = dualTabs
+    ? ''
+    : `<span class="saved-agent-badge is-web">${escapeHtml(webTitle)}</span>`;
+  const localLaneBadge = dualTabs
+    ? ''
+    : `<span class="saved-agent-badge is-local">${escapeHtml(localTitle)}</span>`;
+
+  const localCap =
+    tr('agentAddDemoLocalCap') || '先选下方预设产品，按引导连接本机数据';
+  const { jsonl: localJsonl, db: localDb } = splitLocalCatalogByTheme(localCatalog);
+  const localThemes = [];
+  // Default path: preset products only.
+  if (localJsonl.length) {
+    localThemes.push(
+      `<p class="saved-agent-catalog-group">${escapeHtml(tr('agentThemeLocalJsonl') || '本机会话目录')}</p>`,
+    );
+    localThemes.push(
+      `<div class="saved-manage-group saved-agent-catalog-list" role="list">${localJsonl
+        .map(renderAgentCard)
+        .join('')}</div>`,
+    );
+  }
+  if (localDb.length) {
+    localThemes.push(
+      `<p class="saved-agent-catalog-group">${escapeHtml(tr('agentThemeLocalDb') || '本机数据库')}</p>`,
+    );
+    localThemes.push(
+      `<div class="saved-manage-group saved-agent-catalog-list" role="list">${localDb
+        .map(renderAgentCard)
+        .join('')}</div>`,
+    );
+  }
+  // Tail: custom add (optional, not the default path).
+  localThemes.push(`<section class="saved-smart-detect" aria-label="${escapeHtml(tr('customSmartDetectTitle') || '添加其他对话数据')}">
+        <p class="saved-smart-detect-lead">${escapeHtml(
+          tr('customSmartDetectHint') ||
+            '自定义添加其他对话数据：选 JSONL 文件或目录 → 自动识别格式 → 确认后再导入',
+        )}</p>
+        <div class="saved-smart-detect-pair" role="group" aria-label="${escapeHtml(tr('customSmartDetectTitle') || '选择导入方式')}">
+          <button type="button" class="saved-smart-detect-btn" data-smart-custom-import="files">
+            <span class="saved-smart-detect-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M8 13h5M8 17h8"/></svg>
+            </span>
+            <span class="saved-smart-detect-copy">
+              <strong>${escapeHtml(tr('customSmartDetectFiles') || '选择 JSONL 文件')}</strong>
+              <small>${escapeHtml(tr('customSmartDetectFilesSub') || '一次性导入并识别格式')}</small>
+            </span>
+          </button>
+          <button type="button" class="saved-smart-detect-btn" data-smart-custom-import="dir">
+            <span class="saved-smart-detect-ico is-folder" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h6l2 2h10v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
+            </span>
+            <span class="saved-smart-detect-copy">
+              <strong>${escapeHtml(tr('customSmartDetectDir') || '选择会话目录')}</strong>
+              <small>${escapeHtml(tr('customSmartDetectDirSub') || '长期同步 JSONL 目录')}</small>
+            </span>
+          </button>
+        </div>
+      </section>`);
+
   const webLane = webOn
     ? `<div class="saved-agent-demo-lane is-web${initial === 'web' ? ' is-on' : ''}" data-demo-lane="web"${initial === 'web' ? '' : ' hidden'}>
-        <span class="saved-agent-badge is-web">${escapeHtml(webTitle)}</span>
+        ${webLaneBadge}
         <div class="saved-agent-demo-scene is-web" aria-hidden="true">
           <div class="saved-agent-demo-browser">
             <span class="saved-agent-demo-browser-bar"></span>
@@ -6740,35 +6835,48 @@ function renderAgentAddDemo({ showWeb = true, showLocal = true, webCatalog = [],
             <span class="saved-agent-demo-bubble is-q is-late"></span>
           </div>
           <span class="saved-agent-demo-flow is-web"></span>
-          <span class="saved-agent-demo-node is-lookon"></span>
+          <span class="saved-agent-demo-node is-lookon">${lookonMarkSvg('savedDemoWeb')}</span>
         </div>
         <ol class="saved-agent-demo-steps">
           ${webSteps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}
         </ol>
         <p class="saved-agent-demo-cap">${escapeHtml(webCap)}</p>
         <div class="saved-agent-demo-agents" data-demo-agents="web">
-          ${renderCatalogGroups(webCatalog)}
+          ${renderCatalogGroups(webCatalog, { hideHeaders: true })}
         </div>
       </div>`
     : '';
   const localLane = localOn
     ? `<div class="saved-agent-demo-lane is-local${initial === 'local' ? ' is-on' : ''}" data-demo-lane="local"${initial === 'local' ? '' : ' hidden'}>
-        <span class="saved-agent-badge is-local">${escapeHtml(localTitle)}</span>
+        ${localLaneBadge}
         ${renderLocalImportReel()}
         <p class="saved-agent-demo-cap">${escapeHtml(localCap)}</p>
         <div class="saved-agent-demo-agents" data-demo-agents="local">
-          ${renderCatalogGroups(localCatalog)}
+          ${localThemes.join('')}
         </div>
       </div>`
     : '';
   return `<section class="saved-agent-demo" data-demo-kind="${escapeHtml(initial)}" aria-label="${escapeHtml(title)}">
-    <p class="saved-agent-demo-title">${escapeHtml(title)}</p>
-    ${switcher}
+    ${switcher || `<p class="saved-agent-demo-title">${escapeHtml(title)}</p>`}
     <div class="saved-agent-demo-lanes is-separate">
       ${localLane}
       ${webLane}
     </div>
   </section>`;
+}
+
+/** Split local catalog into JSONL-folder vs AppData/SQLite themes. */
+function splitLocalCatalogByTheme(localCatalog) {
+  const jsonl = [];
+  const db = [];
+  for (const row of localCatalog || []) {
+    const type =
+      sourceTypeForFamily(row?.family) || localTypesForFamily(row?.family)[0] || '';
+    const adapter = type ? getSourceAdapter(type) : null;
+    if (adapter?.connectGuide?.mode === 'files') db.push(row);
+    else jsonl.push(row);
+  }
+  return { jsonl, db };
 }
 
 function renderAgentAddConfirmDemo(kind) {
@@ -6784,7 +6892,7 @@ function renderAgentAddConfirmDemo(kind) {
       <span class="saved-agent-demo-bubble is-a"></span>
     </div>
     <span class="saved-agent-demo-flow is-web"></span>
-    <span class="saved-agent-demo-node is-lookon"></span>
+    <span class="saved-agent-demo-node is-lookon">${lookonMarkSvg('savedDemoConfirm')}</span>
   </div>`;
 }
 
@@ -6850,12 +6958,6 @@ function paintSourcesCenter() {
     );
   }
   chunks.push(`</div>`);
-  // Manual / custom import stays secondary — not a parallel「添加 AI」path.
-  chunks.push(
-    `<button type="button" class="saved-agent-manual-link" data-open-source-picker="1">${escapeHtml(
-      tr('sourcesAddTitle') || '手动导入 / 自定义',
-    )}</button>`,
-  );
   listEl.innerHTML = chunks.join('');
   closeAgentAddSheet();
 }
@@ -6917,6 +7019,15 @@ async function refreshMemorySourcesUi() {
     memorySources = await loadMemorySources();
   } catch {
     memorySources = memorySources || [];
+  }
+  try {
+    customSchemes = await ensureCustomSchemesMigrated();
+  } catch {
+    try {
+      customSchemes = await loadCustomSchemes();
+    } catch {
+      customSchemes = customSchemes || [];
+    }
   }
   try {
     webAgentRuntime = await loadWebAgentRuntime();
@@ -6995,28 +7106,60 @@ function openSourcePicker() {
   const host = document.getElementById('savedSourcePicker');
   const list = document.getElementById('savedSourcePickerList');
   if (!host || !list) return;
-  const rows = listAddableAdapters()
-    .map((adapter) => {
-      const existing = adapter.multi ? null : findSourceByType(memorySources, adapter.id);
-      const linked = !!(existing?.displayName);
-      const sub = linked
-        ? fillTpl(tr('sourcesAlreadyLinked'), { name: existing.displayName })
-        : tr(adapter.detectBlurbKey);
-      const label =
-        adapter.id === 'custom'
-          ? tr('customSetupTitle') || tr('customAgentCustom') || adapter.label
-          : adapter.label;
-      return `<button type="button" class="saved-manage-row" data-add-type="${adapter.id}">
-        <span class="saved-manage-ico" aria-hidden="true">${providerIconHtml(adapter.icon || adapter.id)}</span>
+  const customRows = (customSchemes || [])
+    .filter((s) => s.status !== 'draft' || s.displayName || s.parserId || s.name)
+    .map((scheme) => {
+      const iconId = scheme.icon?.presetId || scheme.platform || 'codex';
+      const sub =
+        scheme.status === 'needs_parser_confirm'
+          ? tr('customSchemeNeedParser') || '请确认会话格式后再同步'
+          : scheme.displayName
+            ? fillTpl(tr('sourcesAlreadyLinked') || '已关联 {name}', { name: scheme.displayName })
+            : scheme.parserId
+              ? PARSER_META[scheme.parserId]?.label || scheme.parserId
+              : tr('customSchemeDraftSub') || '草稿 · 尚未导入';
+      return `<button type="button" class="saved-manage-row" data-scheme-id="${escapeHtml(scheme.id)}">
+        <span class="saved-manage-ico" aria-hidden="true">${providerIconHtml(iconId)}</span>
         <span class="saved-manage-text">
-          <strong>${escapeHtml(label)}</strong>
+          <strong>${escapeHtml(scheme.name)}</strong>
           <small>${escapeHtml(sub)}</small>
         </span>
         <span class="saved-manage-chev" aria-hidden="true">›</span>
       </button>`;
     })
     .join('');
-  list.innerHTML = rows;
+  const builtinRows = listBuiltinAddableAdapters()
+    .map((adapter) => {
+      const existing = findSourceByType(memorySources, adapter.id);
+      const linked = !!(existing?.displayName);
+      const sub = linked
+        ? fillTpl(tr('sourcesAlreadyLinked'), { name: existing.displayName })
+        : tr(adapter.detectBlurbKey);
+      return `<button type="button" class="saved-manage-row" data-add-type="${adapter.id}">
+        <span class="saved-manage-ico" aria-hidden="true">${providerIconHtml(adapter.icon || adapter.id)}</span>
+        <span class="saved-manage-text">
+          <strong>${escapeHtml(adapter.label)}</strong>
+          <small>${escapeHtml(sub)}</small>
+        </span>
+        <span class="saved-manage-chev" aria-hidden="true">›</span>
+      </button>`;
+    })
+    .join('');
+  list.innerHTML = [
+    `<p class="saved-manage-section">${escapeHtml(tr('customSchemesSection') || '我的自定义方案')}</p>`,
+    customRows ||
+      `<p class="saved-manage-foot">${escapeHtml(tr('customSchemesEmpty') || '尚未添加自定义方案')}</p>`,
+    `<button type="button" class="saved-manage-row" data-add-custom-scheme="1">
+      <span class="saved-manage-ico" aria-hidden="true">${providerIconHtml('codex')}</span>
+      <span class="saved-manage-text">
+        <strong>${escapeHtml(tr('customSchemeAdd') || '添加自定义对话数据')}</strong>
+        <small>${escapeHtml(tr('customSchemeAddSub') || '先选 JSONL 目录或文件，再确认名称与格式')}</small>
+      </span>
+      <span class="saved-manage-chev" aria-hidden="true">›</span>
+    </button>`,
+    `<p class="saved-manage-section">${escapeHtml(tr('builtinSourcesSection') || '已支持的产品')}</p>`,
+    builtinRows,
+  ].join('');
   host.hidden = false;
 }
 
@@ -8435,6 +8578,8 @@ function platformsForStampKey(stampKey) {
   if (stampKey === AUTO_ORCA_JSONL_AT_KEY) return ['orca'];
   if (stampKey === AUTO_CODEBUDDY_JSONL_AT_KEY) return ['codebuddy'];
   if (stampKey === AUTO_MARVIS_JSONL_AT_KEY) return ['marvis'];
+  const customPlats = platformsForCustomStampKey(stampKey, customSchemes);
+  if (customPlats?.length) return customPlats;
   return null;
 }
 
@@ -12775,7 +12920,7 @@ async function clearCustomDirHandle(source) {
 }
 
 function customStampKey(sourceId) {
-  return `lookon_memory_auto_${String(sourceId || '').replace(/[^a-z0-9_-]/gi, '_')}_at`;
+  return schemeStampKey(sourceId || 'custom');
 }
 
 function wrapPayloadsWithPlatform(buildPayloads, platformOverride) {
@@ -12792,52 +12937,521 @@ function wrapPayloadsWithPlatform(buildPayloads, platformOverride) {
   };
 }
 
-async function importCustomFiles(fileList, source, { quiet = false } = {}) {
-  const files = [...(fileList || [])];
-  if (!files.length) return;
-  const platformOverride = String(source?.platform || '').trim();
-  // Prefer detector order: workbuddy → dsh → minimax → codex fallback.
-  const sample = files[0];
-  let text = '';
+/** Resolve build*ImportPayloads for a fixed parserId — no re-detect / no Codex fallback. */
+function buildPayloadsForParserId(parserId) {
+  const id = String(parserId || '');
+  const map = {
+    marvis: () => globalThis.LookonMarvisImport?.buildMarvisImportPayloads,
+    cursor: () => globalThis.LookonCursorImport?.buildCursorImportPayloads,
+    claude: () => globalThis.LookonClaudeImport?.buildClaudeImportPayloads,
+    codebuddy: () => globalThis.LookonCodebuddyImport?.buildCodebuddyImportPayloads,
+    workbuddy: () => globalThis.LookonWorkbuddyImport?.buildWorkbuddyImportPayloads,
+    dsh: () => globalThis.LookonDshImport?.buildDshImportPayloads,
+    minimax: () => globalThis.LookonMinimaxImport?.buildMinimaxImportPayloads,
+    qwen: () => globalThis.LookonQwenImport?.buildQwenImportPayloads,
+    codex: () => globalThis.LookonCodexImport?.buildCodexImportPayloads,
+  };
+  const fn = map[id]?.();
+  return typeof fn === 'function' ? (rows) => fn(rows) : null;
+}
+
+async function readFileTextForDetect(file) {
+  const name = file?.name || file?.handle?.name || '';
   try {
-    if (typeof sample.readText === 'function') text = await sample.readText();
-    else if (sample instanceof Blob) text = await readSessionFileText(sample, sample.name);
+    let text = '';
+    if (typeof file.readText === 'function') text = await file.readText();
+    else if (file instanceof Blob || typeof file?.arrayBuffer === 'function') {
+      text = await readSessionFileText(file, name);
+    } else if (typeof file?.text === 'function') text = await file.text();
+    else text = String(file?.text || '');
+    // Bound detect sample — full import re-reads later.
+    if (text.length > 48_000) text = text.slice(0, 48_000);
+    return text;
   } catch {
-    text = '';
+    return '';
   }
-  const name = sample?.name || '';
-  const stampKey = customStampKey(source?.id || 'custom');
-  let buildPayloads = null;
-  if (globalThis.LookonMarvisImport?.looksLikeMarvisJsonl?.(text, name)) {
-    buildPayloads = (rows) => globalThis.LookonMarvisImport.buildMarvisImportPayloads(rows);
-  } else if (globalThis.LookonCursorImport?.looksLikeCursorJsonl?.(text, name)) {
-    buildPayloads = (rows) => globalThis.LookonCursorImport.buildCursorImportPayloads(rows);
-  } else if (globalThis.LookonClaudeImport?.looksLikeClaudeJsonl?.(text, name)) {
-    buildPayloads = (rows) => globalThis.LookonClaudeImport.buildClaudeImportPayloads(rows);
-  } else if (globalThis.LookonCodebuddyImport?.looksLikeCodebuddyJsonl?.(text, name)) {
-    buildPayloads = (rows) => globalThis.LookonCodebuddyImport.buildCodebuddyImportPayloads(rows);
-  } else if (globalThis.LookonWorkbuddyImport?.looksLikeWorkbuddyJsonl?.(text, name)) {
-    buildPayloads = (rows) => globalThis.LookonWorkbuddyImport.buildWorkbuddyImportPayloads(rows);
-  } else if (globalThis.LookonDshImport?.looksLikeDshJsonl?.(text, name)) {
-    buildPayloads = (rows) => globalThis.LookonDshImport.buildDshImportPayloads(rows);
-  } else if (globalThis.LookonMinimaxImport?.looksLikeMinimaxJsonl?.(text, name)) {
-    buildPayloads = (rows) => globalThis.LookonMinimaxImport.buildMinimaxImportPayloads(rows);
-  } else if (globalThis.LookonCodexImport?.buildCodexImportPayloads) {
-    buildPayloads = (rows) => globalThis.LookonCodexImport.buildCodexImportPayloads(rows);
+}
+
+/**
+ * Pending detect→confirm handoff. Keeps File refs after <input> clears.
+ * @type {null | {
+ *   source: object,
+ *   fileByKey: Map<string, object>,
+ *   files: object[],
+ *   detection: object,
+ *   selectedParserId: string,
+ *   quiet: boolean,
+ *   resolve: (value: object|null) => void,
+ * }}
+ */
+let pendingCustomConfirm = null;
+
+function closeCustomConfirm({ cancel = false } = {}) {
+  const host = document.getElementById('savedCustomConfirm');
+  if (host) host.hidden = true;
+  const pending = pendingCustomConfirm;
+  pendingCustomConfirm = null;
+  if (cancel && pending?.resolve) {
+    pending.resolve({
+      cancelled: true,
+      sessions: 0,
+      added: 0,
+      updated: 0,
+      failedFiles: 0,
+      scannedFiles: pending.files?.length || 0,
+      skippedUnchanged: 0,
+      plannedImport: 0,
+      plannedSkip: pending.files?.length || 0,
+      detection: pending.detection,
+    });
   }
+}
+
+function paintCustomConfirm() {
+  const pending = pendingCustomConfirm;
+  if (!pending) return;
+  const { detection, selectedParserId } = pending;
+  const groups = detection?.groups || [];
+  const unknownOnly = !groups.length;
+
+  setText('savedCustomConfirmTitle', tr('customConfirmTitle') || '确认会话格式');
+  const leadEl = document.getElementById('savedCustomConfirmLead');
+  if (leadEl) {
+    leadEl.textContent = unknownOnly
+      ? tr('customConfirmLeadUnknown') ||
+        '未能识别 JSONL 会话格式。可保存为草稿，稍后再确认；或返回重新选择文件。'
+      : groups.length > 1
+        ? tr('customConfirmLeadMulti') || '检测到多种会话格式。请选择一组导入；其余文件将跳过。'
+        : tr('customConfirmLead') || '确认要导入的格式；未匹配的文件将跳过。';
+  }
+
+  const planEl = document.getElementById('savedCustomConfirmPlan');
+  const groupsEl = document.getElementById('savedCustomConfirmGroups');
+  const notesEl = document.getElementById('savedCustomConfirmNotes');
+  const importBtn = document.getElementById('btnCustomConfirmImport');
+  const importSub = document.getElementById('lblCustomConfirmImportSub');
+
+  setText('lblCustomConfirmImport', tr('customConfirmImport') || '按此计划导入');
+  setText('lblCustomConfirmDraft', tr('customConfirmDraft') || '保存为草稿');
+  setText('lblCustomConfirmDraftSub', tr('customConfirmDraftSub') || '稍后再确认格式');
+
+  if (groupsEl) {
+    if (unknownOnly) {
+      groupsEl.innerHTML = '';
+    } else {
+      groupsEl.innerHTML = groups
+        .map((g) => {
+          const on = g.parserId === selectedParserId;
+          const plan = buildImportFilePlan(detection, g.parserId);
+          const sub = fillTpl(tr('customImportPlan') || '计划导入 {n} 个文件，跳过 {m} 个文件', {
+            n: plan.plannedImport,
+            m: plan.plannedSkip,
+          });
+          return `<button type="button" class="saved-manage-row${on ? ' is-on' : ''}" data-confirm-parser="${escapeHtml(g.parserId)}" role="option" aria-selected="${on}">
+            <span class="saved-manage-ico" aria-hidden="true">${providerIconHtml(g.platform || g.parserId)}</span>
+            <span class="saved-manage-text">
+              <strong>${escapeHtml(g.label || g.parserId)}</strong>
+              <small>${escapeHtml(sub)} · ${escapeHtml(String(g.count))} ${escapeHtml(tr('customConfirmFiles') || '个文件')}</small>
+            </span>
+            <span class="saved-manage-chev" aria-hidden="true">${on ? '✓' : ''}</span>
+          </button>`;
+        })
+        .join('');
+    }
+  }
+
+  if (unknownOnly) {
+    if (planEl) {
+      planEl.hidden = false;
+      planEl.textContent =
+        tr('customFormatUnknown') ||
+        '未能识别 JSONL 会话格式。可保存为草稿，或重新选择 .jsonl 文件';
+    }
+    if (importBtn) importBtn.hidden = true;
+    if (importSub) importSub.textContent = '';
+  } else {
+    const plan = buildImportFilePlan(detection, selectedParserId);
+    if (planEl) {
+      planEl.hidden = false;
+      planEl.textContent = fillTpl(tr('customImportPlan') || '计划导入 {n} 个文件，跳过 {m} 个文件', {
+        n: plan.plannedImport,
+        m: plan.plannedSkip,
+      });
+    }
+    if (importBtn) importBtn.hidden = false;
+    if (importSub) {
+      importSub.textContent = fillTpl(tr('customImportPlan') || '计划导入 {n} 个文件，跳过 {m} 个文件', {
+        n: plan.plannedImport,
+        m: plan.plannedSkip,
+      });
+    }
+  }
+
+  const notes = [];
+  if (detection?.truncated) {
+    notes.push(
+      fillTpl(tr('customConfirmTruncated') || '仅扫描前 {n} 个文件', {
+        n: detection.scannedFiles,
+      }),
+    );
+  }
+  if ((detection?.conflicts || []).length) {
+    notes.push(
+      fillTpl(tr('customConfirmConflicts') || '{n} 个文件同时匹配多种格式，将按所选组导入', {
+        n: detection.conflicts.length,
+      }),
+    );
+  }
+  if ((detection?.sqlite || []).length && groups.length) {
+    notes.push(tr('customConfirmSqliteMixed') || '同批中的数据库文件已跳过，请用「已支持的产品」入口');
+  }
+  if ((detection?.unknown || []).length && groups.length) {
+    notes.push(
+      fillTpl(tr('customConfirmUnknownSkip') || '{n} 个未能识别的文件将跳过', {
+        n: detection.unknown.length,
+      }),
+    );
+  }
+  if (notesEl) {
+    if (notes.length) {
+      notesEl.hidden = false;
+      notesEl.textContent = notes.join(' · ');
+    } else {
+      notesEl.hidden = true;
+      notesEl.textContent = '';
+    }
+  }
+}
+
+/**
+ * Interactive confirm: pick format group or save draft. Resolves when done.
+ * @returns {Promise<object|null>}
+ */
+function openCustomConfirm(ctx) {
+  closeCustomSetup();
+  closeSourcePicker();
+  return new Promise((resolve) => {
+    if (pendingCustomConfirm?.resolve) {
+      pendingCustomConfirm.resolve({ cancelled: true });
+    }
+    const groups = ctx.detection?.groups || [];
+    let selectedParserId = String(ctx.selectedParserId || '').trim();
+    if (!selectedParserId || !groups.some((g) => g.parserId === selectedParserId)) {
+      selectedParserId = groups[0]?.parserId || '';
+    }
+    pendingCustomConfirm = {
+      ...ctx,
+      selectedParserId,
+      resolve,
+    };
+    paintCustomConfirm();
+    const host = document.getElementById('savedCustomConfirm');
+    if (host) host.hidden = false;
+    else {
+      pendingCustomConfirm = null;
+      resolve(null);
+    }
+  });
+}
+
+async function savePendingCustomDraft() {
+  const pending = pendingCustomConfirm;
+  if (!pending) return null;
+  const { source, detection, resolve } = pending;
+  pendingCustomConfirm = null;
+  const host = document.getElementById('savedCustomConfirm');
+  if (host) host.hidden = true;
+
+  if (source?.id) {
+    try {
+      customSchemes = await patchCustomSchemeDisplay(source.id, {
+        status: 'needs_parser_confirm',
+        parserId: null,
+      });
+      memorySources = await patchMemorySource(source.id, {
+        status: 'disconnected',
+      });
+    } catch {
+      /* ignore */
+    }
+  }
+  status(tr('customConfirmDraftDone') || '已保存为草稿，可稍后在「我的自定义方案」中确认格式', {
+    force: true,
+  });
+  await refreshMemorySourcesUi().catch(() => {});
+  const out = {
+    drafted: true,
+    needsParserConfirm: true,
+    sessions: 0,
+    added: 0,
+    updated: 0,
+    failedFiles: 0,
+    scannedFiles: pending.files?.length || 0,
+    skippedUnchanged: 0,
+    plannedImport: 0,
+    plannedSkip: pending.files?.length || 0,
+    detection,
+  };
+  resolve(out);
+  return out;
+}
+
+async function confirmPendingCustomImport() {
+  const pending = pendingCustomConfirm;
+  if (!pending?.selectedParserId) return null;
+  const { source, fileByKey, files, detection, selectedParserId, quiet, resolve } = pending;
+  pendingCustomConfirm = null;
+  const host = document.getElementById('savedCustomConfirm');
+  if (host) host.hidden = true;
+
+  const result = await runCustomImportWithParser({
+    source,
+    fileByKey,
+    files,
+    detection,
+    parserId: selectedParserId,
+    quiet,
+  });
+  resolve(result);
+  return result;
+}
+
+/**
+ * Import only plan.import for a fixed parserId (no re-detect / no Codex fallback).
+ */
+async function runCustomImportWithParser({
+  source,
+  fileByKey,
+  files,
+  detection,
+  parserId,
+  quiet = false,
+}) {
+  const plan = buildImportFilePlan(detection, parserId);
+  const buildPayloads = buildPayloadsForParserId(parserId);
   if (!buildPayloads) {
-    if (!quiet) status(tr('failed'));
-    return;
+    if (!quiet) status(tr('failed'), { force: true });
+    return null;
   }
-  const result = await importAgentJsonlFiles(files, {
+
+  const platformOverride =
+    String(source?.platform || '').trim() && source.platform !== 'custom'
+      ? source.platform
+      : PARSER_META[parserId]?.platform || parserId;
+  const stampKey = customStampKey(source?.id || 'custom');
+  const toImport = plan.import.map((row) => fileByKey.get(row.fileKey)).filter(Boolean);
+
+  if (!quiet) {
+    status(
+      fillTpl(tr('customImportPlan') || '计划导入 {n} 个文件，跳过 {m} 个文件', {
+        n: plan.plannedImport,
+        m: plan.plannedSkip,
+      }),
+      { force: true },
+    );
+  }
+
+  if (!toImport.length) {
+    return {
+      sessions: 0,
+      added: 0,
+      updated: 0,
+      failedFiles: 0,
+      scannedFiles: files.length,
+      skippedUnchanged: 0,
+      plannedImport: 0,
+      plannedSkip: plan.plannedSkip,
+      detection,
+      plan,
+      parserId,
+    };
+  }
+
+  const result = await importAgentJsonlFiles(toImport, {
     quiet,
     buildPayloads: wrapPayloadsWithPlatform(buildPayloads, platformOverride),
     stampKey,
     platformOverride,
   });
-  const fam = familyForCustomSource(source);
+
+  const fileStats = {
+    filesSucceeded: Math.max(
+      0,
+      (result?.scannedFiles || toImport.length) -
+        (result?.failedFiles || 0) -
+        (result?.skippedUnchanged || 0),
+    ),
+    filesUnchanged: result?.skippedUnchanged || 0,
+    filesFailed: result?.failedFiles || 0,
+  };
+  if ((result?.skippedUnchanged || 0) >= toImport.length && !(result?.failedFiles || 0)) {
+    fileStats.filesSucceeded = 0;
+    fileStats.filesUnchanged = toImport.length;
+    fileStats.filesFailed = 0;
+  } else if ((result?.added || 0) + (result?.updated || 0) > 0 || (result?.sessions || 0) > 0) {
+    fileStats.filesSucceeded = Math.max(
+      0,
+      toImport.length - fileStats.filesUnchanged - fileStats.filesFailed,
+    );
+  }
+  const recon = reconcileImportFilePlan(plan, fileStats);
+
+  if (source?.id && parserId) {
+    try {
+      const scheme = customSchemes.find((s) => s.id === source.id);
+      const plat =
+        String(source?.platform || '').trim() && source.platform !== 'custom'
+          ? source.platform
+          : PARSER_META[parserId]?.platform || parserId;
+      if (scheme) {
+        const patch = { status: 'connected', parserId };
+        if (!scheme.platform || scheme.platform === 'custom') {
+          patch.platform = plat;
+          patch.family = PARSER_META[parserId]?.family || familyFromPlatform(plat);
+        }
+        customSchemes = await patchCustomSchemeDisplay(source.id, patch);
+      }
+      if (source.platform === 'custom' || !source.platform) {
+        memorySources = await patchMemorySource(source.id, {
+          platform: plat,
+          status: 'connected',
+          lastSyncAt: Date.now(),
+        });
+        source.platform = plat;
+      } else {
+        memorySources = await patchMemorySource(source.id, {
+          status: 'connected',
+          lastSyncAt: Date.now(),
+        });
+      }
+      source.parserId = parserId;
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const fam =
+    familyFromPlatform(platformOverride) ||
+    familyForCustomSource(source) ||
+    PARSER_META[parserId]?.family;
   if (fam) await markAgentVisited(fam).catch(() => {});
-  return result;
+
+  return {
+    ...result,
+    plannedImport: plan.plannedImport,
+    plannedSkip: plan.plannedSkip,
+    filesSucceeded: fileStats.filesSucceeded,
+    filesUnchanged: fileStats.filesUnchanged,
+    filesFailed: fileStats.filesFailed,
+    planReconcileOk: recon.ok,
+    detection,
+    plan,
+    parserId,
+  };
+}
+
+/**
+ * Detect → confirm format group (interactive) → import only plan.import.
+ * Quiet / frozen parserId skips the confirm sheet (后续同步).
+ * @param {object[]} fileList
+ * @param {object} source memory source or scheme-like { id, platform, parserId }
+ */
+async function importCustomFiles(fileList, source, { quiet = false, parserId: forcedParserId = '' } = {}) {
+  const files = [...(fileList || [])];
+  if (!files.length) return;
+
+  const detectRows = [];
+  const fileByKey = new Map();
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    const name = file.name || file.handle?.name || `file-${i}.jsonl`;
+    const fileKey = jsonlFileKey(file) || name || `anon-${i}`;
+    const text = await readFileTextForDetect(file);
+    detectRows.push({ fileKey, name, text });
+    fileByKey.set(fileKey, file);
+  }
+
+  const detection = detectCustomSessionFiles(detectRows);
+  if (detection.sqlite.length && !detection.groups.length) {
+    const hint = detection.sqlite[0]?.sqlite?.hintProduct || '';
+    if (!quiet) {
+      status(
+        hint
+          ? fillTpl(tr('customSqliteRedirect') || '检测到数据库文件，请使用内置「{name}」入口', {
+              name: SOURCE_ADAPTERS[hint]?.label || hint,
+            })
+          : tr('customSqliteRedirectGeneric') ||
+              '检测到 SQLite 数据库，请从「已支持的产品」选择对应入口（需主库 + WAL）',
+        { force: true },
+      );
+    }
+    return {
+      sessions: 0,
+      added: 0,
+      updated: 0,
+      failedFiles: 0,
+      scannedFiles: files.length,
+      skippedUnchanged: 0,
+      plannedImport: 0,
+      plannedSkip: files.length,
+      detection,
+    };
+  }
+
+  const schemeHint = source?.id ? customSchemes.find((s) => s.id === source.id) : null;
+  const frozenParser = String(
+    forcedParserId || source?.parserId || schemeHint?.parserId || '',
+  ).trim();
+  const frozenOk = !!(frozenParser && detection.groups.some((g) => g.parserId === frozenParser));
+  // 仅 quiet 自动同步，或方案已确认连接且 parser 仍命中时跳过确认 UI。
+  const alreadyConfirmed = !!(
+    schemeHint?.parserId &&
+    schemeHint.status === 'connected' &&
+    frozenOk
+  );
+  const skipConfirm = quiet || alreadyConfirmed;
+
+  if (!skipConfirm) {
+    return openCustomConfirm({
+      source,
+      fileByKey,
+      files,
+      detection,
+      selectedParserId: frozenParser || detection.groups[0]?.parserId || '',
+      quiet,
+    });
+  }
+
+  if (!frozenOk) {
+    if (!quiet) {
+      status(
+        tr('customFormatUnknown') ||
+          '未能识别 JSONL 会话格式。可保存为草稿，或重新选择 .jsonl 文件',
+        { force: true },
+      );
+    }
+    return {
+      sessions: 0,
+      added: 0,
+      updated: 0,
+      failedFiles: 0,
+      scannedFiles: files.length,
+      skippedUnchanged: 0,
+      plannedImport: 0,
+      plannedSkip: files.length,
+      detection,
+      needsParserConfirm: true,
+    };
+  }
+
+  return runCustomImportWithParser({
+    source,
+    fileByKey,
+    files,
+    detection,
+    parserId: frozenParser,
+    quiet,
+  });
 }
 
 async function importCustomFromDirectory(dirHandle, source, { quiet = false } = {}) {
@@ -13001,17 +13615,36 @@ async function addCustomSourceFromSetup({ mode = 'dir' } = {}) {
   if (mode === 'files') {
     closeCustomSetup();
     const id = defaultSourceId('custom');
+    const name =
+      draft.name ||
+      suggestCustomSchemeName({
+        parserLabel: draft.platform === 'custom' ? '' : draft.binding?.label,
+        existingNames: customSchemes.map((s) => s.name),
+      });
     const source = normalizeSource({
       id,
       type: 'custom',
-      name: draft.name,
-      platform: draft.platform,
+      name,
+      platform: draft.platform === 'custom' ? 'custom' : draft.platform,
       icon: draft.icon,
       status: 'disconnected',
       autoSync: false,
     });
-    // Remember binding for this one-shot import without requiring a folder.
     memorySources = await upsertMemorySource(source);
+    const knownParser = PARSER_META[draft.platform] ? draft.platform : null;
+    customSchemes = await upsertCustomScheme({
+      id,
+      name,
+      icon: { kind: 'preset', presetId: draft.icon || 'codex' },
+      parserId: knownParser,
+      platform: draft.platform === 'custom' ? 'custom' : draft.platform,
+      family: draft.family || familyFromPlatform(draft.platform),
+      pickMode: 'files',
+      handleKey: `custom-${id}`,
+      status: 'draft',
+      autoSync: false,
+    });
+    source.parserId = knownParser;
     paintSourcesCenter();
     const input = document.getElementById('savedCustomFiles');
     if (input) {
@@ -13030,8 +13663,6 @@ async function addCustomSourceFromSetup({ mode = 'dir' } = {}) {
     return;
   }
   try {
-    // Keep setup sheet open until the pick succeeds — otherwise cancel/reject
-    // looks like「添加了没有反应」.
     status(tr('customSetupDir') || tr('loading'), { force: true });
     const handle = await showDirectoryPicker({
       id: SOURCE_ADAPTERS.custom.pickerId,
@@ -13054,25 +13685,56 @@ async function addCustomSourceFromSetup({ mode = 'dir' } = {}) {
     }
     closeCustomSetup();
     const id = defaultSourceId('custom');
+    const name =
+      draft.name ||
+      suggestCustomSchemeName({
+        folderName: handle.name,
+        parserLabel: draft.platform === 'custom' ? '' : draft.binding?.label,
+        existingNames: customSchemes.map((s) => s.name),
+      });
+    const platform = draft.platform === 'custom' ? 'custom' : draft.platform;
     const source = normalizeSource({
       id,
       type: 'custom',
-      name: draft.name || handle.name || SOURCE_ADAPTERS.custom.defaultName,
+      name,
       displayName: handle.name || '',
       rootPath: handle.name || '',
       handleKey: `custom-${id}`,
       status: 'connected',
       autoSync: true,
-      platform: draft.platform,
+      platform,
       icon: draft.icon,
     });
     await saveCustomDirHandle(source, handle);
     memorySources = await upsertMemorySource(source);
-    await pinAgent(draft.family).catch(() => {});
+    const knownParser = PARSER_META[platform] ? platform : null;
+    customSchemes = await upsertCustomScheme({
+      id,
+      name,
+      icon: { kind: 'preset', presetId: draft.icon || platform || 'codex' },
+      parserId: knownParser,
+      platform,
+      family: draft.family || familyFromPlatform(platform),
+      pickMode: 'directory',
+      handleKey: source.handleKey,
+      rootPath: source.rootPath,
+      displayName: source.displayName,
+      status: 'draft',
+      autoSync: true,
+    });
+    source.parserId = knownParser;
+    await pinAgent(draft.family || familyFromPlatform(platform)).catch(() => {});
     pinnedAgents = await loadPinnedAgents().catch(() => pinnedAgents);
     paintSourcesCenter();
-    await importCustomFromDirectory(handle, source, { quiet: false });
-    await markAgentVisited(draft.family).catch(() => {});
+    const importResult = await importCustomFromDirectory(handle, source, { quiet: false });
+    // Confirm UI / import path already patches scheme; refresh regardless of cancel/draft.
+    if (importResult && !importResult.cancelled && !importResult.drafted) {
+      await markAgentVisited(
+        draft.family ||
+          familyFromPlatform(importResult.parserId || platform) ||
+          familyFromPlatform(platform),
+      ).catch(() => {});
+    }
     await refreshMemorySourcesUi();
   } catch (err) {
     if (err?.name === 'AbortError') {
@@ -13085,6 +13747,17 @@ async function addCustomSourceFromSetup({ mode = 'dir' } = {}) {
 
 async function addCustomSource() {
   openCustomSetup();
+}
+
+/** Smart-first custom import from「添加 AI · 本地同步」: pick data → detect → confirm. */
+async function startSmartCustomImport(mode = 'files') {
+  closeSourcePicker();
+  closeConnectGuide();
+  closeCustomSetup();
+  closeCustomConfirm({ cancel: false });
+  customSetupDraft = { agentId: 'custom', icon: 'codex', name: '' };
+  status(tr('customSmartDetectHint') || '选择数据后将自动识别会话格式', { force: true });
+  await addCustomSourceFromSetup({ mode: mode === 'dir' ? 'dir' : 'files' });
 }
 
 /**
@@ -13290,6 +13963,26 @@ function bind() {
     closeCustomSetup();
     openSourcePicker();
   });
+  document.getElementById('btnCustomConfirmBack')?.addEventListener('click', () => {
+    closeCustomConfirm({ cancel: true });
+    openSourcePicker();
+  });
+  document.getElementById('savedCustomConfirmGroups')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-confirm-parser]');
+    if (!btn || !pendingCustomConfirm) return;
+    pendingCustomConfirm.selectedParserId = btn.getAttribute('data-confirm-parser') || '';
+    paintCustomConfirm();
+  });
+  document.getElementById('btnCustomConfirmImport')?.addEventListener('click', () => {
+    confirmPendingCustomImport().catch(() => {
+      status(tr('failed'), { force: true });
+    });
+  });
+  document.getElementById('btnCustomConfirmDraft')?.addEventListener('click', () => {
+    savePendingCustomDraft().catch(() => {
+      status(tr('failed'), { force: true });
+    });
+  });
   document.getElementById('btnConnectGuideBack')?.addEventListener('click', () => {
     closeConnectGuide();
   });
@@ -13335,6 +14028,46 @@ function bind() {
     addCustomSourceFromSetup({ mode: 'files' });
   });
   document.getElementById('savedSourcePickerList')?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-add-custom-scheme]')) {
+      closeSourcePicker();
+      addCustomSource();
+      return;
+    }
+    const schemeBtn = e.target.closest('[data-scheme-id]');
+    if (schemeBtn) {
+      const sid = schemeBtn.getAttribute('data-scheme-id');
+      const scheme = customSchemes.find((s) => s.id === sid);
+      if (!scheme) return;
+      closeSourcePicker();
+      if (scheme.pickMode === 'directory' || scheme.displayName || scheme.handleKey) {
+        const source =
+          memorySources.find((s) => s.id === scheme.id) ||
+          normalizeSource({
+            id: scheme.id,
+            type: 'custom',
+            name: scheme.name,
+            platform: scheme.platform,
+            icon: scheme.icon?.presetId || scheme.platform,
+            displayName: scheme.displayName,
+            rootPath: scheme.rootPath,
+            handleKey: scheme.handleKey,
+            status: scheme.status === 'connected' ? 'connected' : 'disconnected',
+            autoSync: scheme.autoSync,
+            parserId: scheme.parserId,
+          });
+        // Attach parserId for import path (normalizeSource may drop unknown fields).
+        source.parserId = scheme.parserId;
+        importCustomDirectoryFlow(source, { forcePick: false, quiet: false }).catch(() => {});
+      } else {
+        customSetupDraft = {
+          agentId: scheme.platform === 'custom' ? 'custom' : scheme.platform || 'custom',
+          icon: scheme.icon?.presetId || 'codex',
+          name: scheme.name || '',
+        };
+        openCustomSetup();
+      }
+      return;
+    }
     const btn = e.target.closest('[data-add-type]');
     if (!btn) return;
     addSourceOfType(btn.getAttribute('data-add-type'));
@@ -13380,6 +14113,14 @@ function bind() {
     }
     if (e.target.closest('[data-open-source-picker]')) {
       openSourcePicker();
+      return;
+    }
+    const smart = e.target.closest('[data-smart-custom-import]');
+    if (smart) {
+      const mode = smart.getAttribute('data-smart-custom-import') === 'dir' ? 'dir' : 'files';
+      startSmartCustomImport(mode).catch((err) =>
+        status(syncErrorStatus(err) || tr('failed'), { force: true }),
+      );
       return;
     }
     const more = e.target.closest('[data-source-menu]');
@@ -13546,25 +14287,35 @@ function bind() {
   document.getElementById('savedCustomFiles')?.addEventListener('change', (e) => {
     const input = e.target;
     const sid = input.dataset.customSourceId || '';
+    const scheme = sid ? customSchemes.find((s) => s.id === sid) : null;
     const custom =
       (sid && memorySources.find((s) => s.id === sid)) ||
+      (scheme &&
+        normalizeSource({
+          id: scheme.id,
+          type: 'custom',
+          name: scheme.name,
+          platform: scheme.platform,
+          icon: scheme.icon?.presetId || scheme.platform,
+          status: 'disconnected',
+          autoSync: false,
+        })) ||
       memorySources.find((s) => s.type === 'custom' && s.platform) ||
       normalizeSource({ type: 'custom', platform: 'custom', icon: 'codex' });
-    importCustomFiles(input.files, custom).finally(() => {
-      input.value = '';
-      delete input.dataset.customSourceId;
-    });
-  });
-  document.getElementById('chkMemoryAutoWeb')?.addEventListener('change', async (e) => {
-    const enabled = !!e.target.checked;
-    try {
-      const out = await request('memoryAutoSet', { enabled });
-      autoWebMemory = out.enabled !== false;
-      status(autoWebMemory ? tr('autoWebOn') : tr('autoWebOff'));
-    } catch {
-      e.target.checked = autoWebMemory;
-      status(tr('failed'));
-    }
+    if (scheme?.parserId) custom.parserId = scheme.parserId;
+    else if (PARSER_META[custom.platform]) custom.parserId = custom.platform;
+    importCustomFiles(input.files, custom)
+      .then(async (result) => {
+        if (result?.cancelled || result?.drafted) {
+          await refreshMemorySourcesUi().catch(() => {});
+          return;
+        }
+        await refreshMemorySourcesUi().catch(() => {});
+      })
+      .finally(() => {
+        input.value = '';
+        delete input.dataset.customSourceId;
+      });
   });
   document.getElementById('btnMemoryClearAll')?.addEventListener('click', async () => {
     if (!window.confirm(tr('confirmClearMemory'))) return;
@@ -13893,6 +14644,10 @@ panel?.addEventListener('keydown', (e) => {
   }
   if (!document.getElementById('savedConnectGuide')?.hidden) {
     closeConnectGuide();
+    return;
+  }
+  if (!document.getElementById('savedCustomConfirm')?.hidden) {
+    closeCustomConfirm({ cancel: true });
     return;
   }
   if (!document.getElementById('savedCustomSetup')?.hidden) {

@@ -131,7 +131,9 @@ const fixture = JSON.parse(readFileSync(join(dir, 'fixtures/saved-claude-api.jso
   {
     const i18nSaved = readFileSync(join(dir, 'src/saved/saved-i18n.js'), 'utf8');
     assert.match(i18nSaved, /agentSyncUpToDate/);
+    assert.match(i18nSaved, /agentSyncPending/);
     assert.match(i18nSaved, /已是最新，无需更新/);
+    assert.match(panel, /tr\('agentSyncPending'\)/);
   }
 }
 

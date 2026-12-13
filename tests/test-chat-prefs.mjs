@@ -134,6 +134,26 @@ assert.ok(capped.some((x) => x.id === 'f' && !x.pinned));
   assert.match(html, /stream-fx-type/);
   assert.match(html, /id="autoQuoteDemo"[\s\S]*aq-demo-panel/);
   assert.match(html, /id="newPageDemo"[\s\S]*np-demo-urlbar[\s\S]*np-demo-panel[\s\S]*np-demo-tip/);
+  // New-page demo brand mark is the real Lookon SVG (not a CSS green disc).
+  assert.match(html, /class="np-demo-logo"[\s\S]*?<svg[\s\S]*?#22c55e[\s\S]*?<\/svg>/);
+  // Appearance picks: distinct sun / moon icons (not text-only).
+  assert.match(html, /class="appearance-pick"[\s\S]*data-appearance="light"[\s\S]*ap-ico/);
+  assert.match(html, /class="appearance-pick"[\s\S]*data-appearance="dark"[\s\S]*ap-ico/);
+  // Reading-boost cards: demos with step captions, cursor, result strip, loop ctrl.
+  assert.match(html, /data-boost-demo="follow"[\s\S]*boost-demo-cap[\s\S]*boostDemoFollowCap1/);
+  assert.match(html, /data-boost-demo="follow"[\s\S]*bd-cursor[\s\S]*boostDemoFollowResult/);
+  assert.match(html, /data-boost-demo="jina"[\s\S]*boostDemoJinaCap2[\s\S]*boostDemoJinaResult/);
+  assert.match(html, /data-boost-demo="bgtab"[\s\S]*boostDemoBgCap3[\s\S]*boostDemoBgResult/);
+  assert.match(html, /data-boost-demo="failover"[\s\S]*boostDemoFailCap3[\s\S]*boostDemoFailResult/);
+  assert.match(html, /bd-tag is-hi|class="bd-tag is-hi"/);
+  assert.match(html, /class="bd-cursor"/);
+  assert.match(html, /class="bd-result"/);
+  {
+    const js = fs.readFileSync(new URL('../src/ui/sidepanel.js', import.meta.url), 'utf8');
+    assert.match(js, /const boostDemoCtrl/);
+    assert.match(js, /prefsPage === 'boost'\) boostDemoCtrl\.start/);
+    assert.doesNotMatch(js, /function playBoostDemosOnce/);
+  }
   // page tip card: opaque theme fill (demo + live), never hardcode dark green
   assert.match(html, /\.page-tip\s*\{[^}]*background:\s*var\(--card\)/s);
   assert.match(html, /\.np-demo-tip\s*\{[^}]*background:\s*var\(--card\)/s);

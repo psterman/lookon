@@ -1,8 +1,8 @@
 {
-  "latest": "0.11.52",
-  "title": "过目 0.11.52",
-  "body": "会话正文保真：同身份择优升级，纯文本可被 Markdown/API 正文补全，不重复不降级；重开对话自然补全：打开过的页可升级旧纯文本；full 会话不再误拦 web merge。商店可热更；解压安装请下最新 ZIP。",
-  "highlight": "本版：会话正文保真：同身份择优升级，纯文本可被 Markdown/API 正文补全，不重复不降级",
+  "latest": "0.11.53",
+  "title": "过目 0.11.53",
+  "body": "自定义会话方案：选 JSONL → 自动识别格式 → 确认后再导入；未知格式可存草稿；本地同步添加页：默认预设产品，尾部提供自定义文件/目录识别。商店可热更；解压安装请下最新 ZIP。",
+  "highlight": "本版：自定义会话方案：选 JSONL → 自动识别格式 → 确认后再导入；未知格式可存草稿",
   "ctaUrl": "https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh",
   "releaseUrl": "https://github.com/psterman/lookon/releases/latest",
   "badge": ""

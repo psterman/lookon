@@ -247,4 +247,63 @@ if (t('tplAddChip') !== 'テンプレートを追加' || t('busyAsk').includes('
   process.exit(1);
 }
 
+// Reading-boost card demos must be localized (not EN drip) for every UI lang.
+{
+  const demoKeys = [
+    'boostDemoFollowCap1',
+    'boostDemoFollowResult',
+    'boostDemoJinaCap3',
+    'boostDemoJinaResult',
+    'boostDemoBgCap1',
+    'boostDemoBgResult',
+    'boostDemoFailCap1',
+    'boostDemoFailResult',
+  ];
+  setUiLang('en');
+  const en = Object.fromEntries(demoKeys.map((k) => [k, t(k)]));
+  for (const L of UI_LANGS) {
+    if (L.id === 'en') continue;
+    setUiLang(L.id);
+    for (const k of demoKeys) {
+      const v = t(k);
+      if (!v || v === k || v === en[k]) {
+        console.error('fail boostDemo i18n', L.id, k, v);
+        process.exit(1);
+      }
+    }
+  }
+}
+
+// Settings promo / privacy clear / default home / catalog rail — no EN drip.
+{
+  const keys = [
+    'chatPromoDocs',
+    'chatPromoFeatureBtn',
+    'chatPromoGithub',
+    'prefGroupPrivacy',
+    'privacyAckClearTitle',
+    'privacyAckClearBtn',
+    'reopenPageTitle',
+    'reopenPageNone',
+    'reopenPageMemory',
+    'catalogRailPos',
+    'catalogRailPosTop',
+    'catalogRailPosMid',
+    'catalogRailPosBottom',
+  ];
+  setUiLang('en');
+  const en = Object.fromEntries(keys.map((k) => [k, t(k)]));
+  for (const L of UI_LANGS) {
+    if (L.id === 'en') continue;
+    setUiLang(L.id);
+    for (const k of keys) {
+      const v = t(k);
+      if (!v || v === k || v === en[k]) {
+        console.error('fail prefs surface i18n', L.id, k, v);
+        process.exit(1);
+      }
+    }
+  }
+}
+
 console.log('ok i18n');

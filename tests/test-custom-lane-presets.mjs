@@ -6,6 +6,8 @@ import {
   CUSTOM_LANE_DEFAULT_PRESET_ID,
   CUSTOM_LANE_AGENT_ICON,
   customLanePresetById,
+  customLanePresetLabel,
+  customLaneModelLabel,
   customLaneGroupsForLang,
   customLaneDefaultPresetId,
   matchCustomLanePreset,
@@ -108,6 +110,24 @@ assert.equal(
 assert.equal(matchCustomLanePreset('https://api.z.ai/api/coding/paas/v4')?.id, 'zai');
 assert.equal(matchCustomLanePreset('https://api.qnaigc.com/v1')?.id, 'qiniu');
 assert.equal(matchCustomLanePreset('https://api.deepinfra.com/v1/openai')?.id, 'deepinfra');
+
+// Localized preset labels: zh keeps Chinese; other langs use labelIntl (no Han).
+assert.equal(customLanePresetLabel(customLanePresetById('dashscope'), 'zh'), '通义千问 DashScope');
+assert.equal(customLanePresetLabel(customLanePresetById('dashscope'), 'ru'), 'Qwen / DashScope');
+assert.equal(
+  customLanePresetLabel(customLanePresetById('anthropic'), 'en'),
+  'Anthropic Claude (OpenAI-compatible)',
+);
+assert.ok(!/[\u4e00-\u9fff]/.test(customLanePresetLabel(customLanePresetById('zhipu'), 'ru')));
+assert.ok(!/[\u4e00-\u9fff]/.test(customLanePresetLabel(customLanePresetById('siliconflow'), 'es')));
+assert.equal(
+  customLaneModelLabel(customLanePresetById('azure-openai').models[0], 'en'),
+  'Deployment name (e.g. gpt-4o-mini)',
+);
+assert.match(
+  customLaneModelLabel(customLanePresetById('azure-openai').models[0], 'zh'),
+  /部署名/,
+);
 
 // Group order in catalog: intl block before cn before fast (by first occurrence)
 const iOpenai = CUSTOM_LANE_PRESETS.findIndex((p) => p.id === 'openai');

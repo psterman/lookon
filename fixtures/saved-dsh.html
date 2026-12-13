@@ -15,14 +15,28 @@
     }
   </style>
   <main>
+    <!-- Nested empty flow shell — must not win over the real conversation column. -->
+    <div data-chat-flow="shell" data-slot="conversation.chat.flow"></div>
     <div data-chat-flow="">
+      <!-- First prompt as turn-trigger (local harness often uses this for URL / kickoff). -->
       <div
-        data-chat-flow-kind="user"
+        data-chat-flow-kind="turn-trigger"
         data-chat-turn="0"
         data-chat-node-key="user-node-1"
         data-chat-anchor-key="user-node-1"
       >
-        <div data-message-bubble="">How do DSH harness keywords 123 work?</div>
+        <div data-message-bubble="">http://127.0.0.1:3080/</div>
+      </div>
+      <div
+        data-chat-flow-kind="assistant-step"
+        data-chat-turn="0"
+        data-chat-node-key="asst-node-1a"
+        data-chat-anchor-key="asst-node-1a"
+        data-chat-group-part="response"
+      >
+        <div data-text-interaction-source="">
+          <div class="markdown"><p>DeepSeek Harness opening line.</p></div>
+        </div>
       </div>
       <div
         data-chat-flow-kind="assistant-step"
@@ -116,6 +130,74 @@
       </aside>
       <div data-chat-flow-kind="turn-process" data-chat-turn="0" data-chat-node-key="proc-0">
         process fold chrome
+      </div>
+    </div>
+
+    <!-- Sparse virtual window only (turns 23–27) — pad must invent 0…27 catalog slots. -->
+    <div id="dsh-virtual-window" hidden data-chat-flow="">
+      <div
+        data-chat-flow-kind="user"
+        data-chat-turn="23"
+        data-chat-node-key="vw-user-23"
+      >
+        <div data-message-bubble="">继续123</div>
+      </div>
+      <div
+        data-chat-flow-kind="assistant-step"
+        data-chat-turn="23"
+        data-chat-node-key="vw-asst-23"
+      >
+        <div data-text-interaction-source="">
+          <div class="markdown"><p>Reply for turn 23</p></div>
+        </div>
+      </div>
+      <div
+        data-chat-flow-kind="user"
+        data-chat-turn="24"
+        data-chat-node-key="vw-user-24"
+      >
+        <div data-message-bubble="">这些工作台能够开源吗?</div>
+      </div>
+      <div
+        data-chat-flow-kind="assistant-step"
+        data-chat-turn="24"
+        data-chat-node-key="vw-asst-24"
+      >
+        <div data-text-interaction-source="">
+          <div class="markdown"><p>Reply for turn 24</p></div>
+        </div>
+      </div>
+      <div
+        data-chat-flow-kind="user"
+        data-chat-turn="25"
+        data-chat-node-key="vw-user-25"
+      >
+        <div data-message-bubble="">http://localhost:3045/#project/current</div>
+      </div>
+      <div
+        data-chat-flow-kind="assistant-step"
+        data-chat-turn="25"
+        data-chat-node-key="vw-asst-25"
+      >
+        <div data-text-interaction-source="">
+          <div class="markdown"><p>Reply for turn 25</p></div>
+        </div>
+      </div>
+      <div
+        data-chat-flow-kind="user"
+        data-chat-turn="27"
+        data-chat-node-key="vw-user-27"
+      >
+        <div data-message-bubble="">继续</div>
+      </div>
+      <div
+        data-chat-flow-kind="assistant-step"
+        data-chat-turn="27"
+        data-chat-node-key="vw-asst-27"
+      >
+        <div data-text-interaction-source="">
+          <div class="markdown"><p>Reply for turn 27</p></div>
+        </div>
       </div>
     </div>
   </main>

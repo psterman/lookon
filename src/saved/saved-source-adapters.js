@@ -263,12 +263,19 @@ export function getSourceAdapter(type) {
   return SOURCE_ADAPTERS[String(type || '')] || null;
 }
 
-export function listAddableAdapters() {
-  // Custom first — otherwise it sits under a long list of built-ins and feels buried.
-  return ['custom', ...BUILTIN_SOURCE_TYPES]
-    .filter((id) => !RETIRED_ADDABLE_SOURCE_TYPES.has(id))
+/** Built-in products only — custom schemes live in a separate picker section. */
+export function listBuiltinAddableAdapters() {
+  return BUILTIN_SOURCE_TYPES.filter((id) => !RETIRED_ADDABLE_SOURCE_TYPES.has(id))
     .map((id) => SOURCE_ADAPTERS[id])
     .filter(Boolean);
+}
+
+/**
+ * @deprecated Prefer listBuiltinAddableAdapters + custom schemes section.
+ * Kept for older callers; no longer includes `custom`.
+ */
+export function listAddableAdapters() {
+  return listBuiltinAddableAdapters();
 }
 
 export function defaultSourceId(type, suffix = '') {
@@ -285,6 +292,7 @@ const api = {
   RETIRED_ADDABLE_SOURCE_TYPES,
   getSourceAdapter,
   listAddableAdapters,
+  listBuiltinAddableAdapters,
   defaultSourceId,
 };
 

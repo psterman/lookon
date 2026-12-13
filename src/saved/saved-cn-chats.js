@@ -274,6 +274,28 @@
     return (h >>> 0).toString(16).padStart(8, '0');
   }
 
+  // Sticky across virtual-window remounts — earliest-mounted turn flips mid-scroll and
+  // used to change conversationId → timeline session reset → wipe hydrated catalog titles.
+  let dshStickyDomId = '';
+  let dshStickyDomPath = '';
+  let dshMaxTurnSeen = -1;
+  let dshMaxTurnPath = '';
+
+  function dshPagePath() {
+    try {
+      return `${location.pathname || ''}${location.search || ''}`;
+    } catch {
+      return '';
+    }
+  }
+
+  function dshResetStickyIdentity() {
+    dshStickyDomId = '';
+    dshStickyDomPath = '';
+    dshMaxTurnSeen = -1;
+    dshMaxTurnPath = '';
+  }
+
   /**
    * DSH local UI often stays on http://127.0.0.1:3080/ with no session in the URL.
    * Fall back to DOM markers, then a stable hash of the first user turn so
@@ -281,12 +303,15 @@
    */
   function dshConversationId(url, doc = typeof document !== 'undefined' ? document : null) {
     const fromUrl = localConversationId(url);
-    if (fromUrl) return fromUrl;
+    if (fromUrl) {
+      dshResetStickyIdentity();
+      return fromUrl;
+    }
     try {
       const root = doc;
       if (root?.querySelector) {
         const marked = root.querySelector(
-          '[data-session-id],[data-conversation-id],[data-chat-id],[data-thread-id],[data-dsh-session-id]',
+          '[data-session-id],[data-conversation-id],[data-chat-id],[data-thread-id],[data-dsh-session-id],[data-chat-session-id]',
         );
         if (marked) {
           for (const attr of [
@@ -295,20 +320,58 @@
             'data-chat-id',
             'data-thread-id',
             'data-dsh-session-id',
+            'data-chat-session-id',
           ]) {
             const v = String(marked.getAttribute(attr) || '').trim();
-            if (v && v.length >= 4) return v;
+            if (v && v.length >= 4) {
+              dshResetStickyIdentity();
+              return v;
+            }
           }
+        }
+        const path = dshPagePath();
+        // Keep the first dsh-dom id for this path — virtual windows remount different
+        // "earliest" turns and must not rehash mid grow/scroll.
+        if (dshStickyDomId && dshStickyDomPath === path) return dshStickyDomId;
+        // Prefer the earliest turn's node key (stable while that turn stays mounted).
+        // Avoid hashing whatever user bubble is currently first in a virtual window —
+        // that flipped conversationId mid-scroll and froze the catalog on the wrong chat.
+        let bestTurn = Infinity;
+        let bestKey = '';
+        root
+          .querySelectorAll?.(
+            '[data-chat-flow-kind="user"][data-chat-node-key], [data-chat-flow-kind="turn-trigger"][data-chat-node-key], [data-chat-flow-kind="steering"][data-chat-node-key]',
+          )
+          ?.forEach((n) => {
+            if (n.closest?.('aside,[role="complementary"],[data-context-injection-body]')) return;
+            const turnRaw = n.getAttribute('data-chat-turn');
+            const turn = turnRaw != null && turnRaw !== '' ? Number(turnRaw) : NaN;
+            const key = String(n.getAttribute('data-chat-node-key') || '').trim();
+            if (!key || key.length < 4) return;
+            const rank = Number.isFinite(turn) ? turn : 1e9;
+            if (rank < bestTurn || (rank === bestTurn && key < bestKey)) {
+              bestTurn = rank;
+              bestKey = key;
+            }
+          });
+        if (bestKey) {
+          dshStickyDomId = `dsh-dom:${simpleIdHash(`${bestTurn}:${bestKey}`)}`;
+          dshStickyDomPath = path;
+          return dshStickyDomId;
         }
         const firstUser =
           root.querySelector(
-            '[data-chat-flow-kind="user"] [data-message-bubble], [data-chat-flow-kind="user"], [data-chat-flow-kind="steering"] [data-message-bubble]',
+            '[data-chat-flow-kind="user"] [data-message-bubble], [data-chat-flow-kind="turn-trigger"] [data-message-bubble], [data-chat-flow-kind="user"], [data-chat-flow-kind="turn-trigger"], [data-chat-flow-kind="steering"] [data-message-bubble]',
           ) || null;
         const q = String(firstUser?.innerText || firstUser?.textContent || '')
           .replace(/\s+/g, ' ')
           .trim()
           .slice(0, 240);
-        if (q.length >= 2) return `dsh-dom:${simpleIdHash(q)}`;
+        if (q.length >= 2) {
+          dshStickyDomId = `dsh-dom:${simpleIdHash(q)}`;
+          dshStickyDomPath = path;
+          return dshStickyDomId;
+        }
       }
     } catch {
       /* ignore */
@@ -1712,9 +1775,34 @@
     const flows = Array.from(
       doc.querySelectorAll('[data-chat-flow], [data-slot="conversation.chat.flow"]'),
     );
-    // Prefer the column that actually hosts turn seats (not a nested empty flow shell).
-    const withSeats = flows.find((n) => n.querySelector?.('[data-chat-flow-kind]'));
-    return withSeats || flows[0] || doc.querySelector('main, [role="main"]') || doc;
+    // Prefer the richest seat column (nested empty shells used to win via find()).
+    let best = null;
+    let bestN = -1;
+    for (const n of flows) {
+      const c = n.querySelectorAll?.('[data-chat-flow-kind]')?.length || 0;
+      if (c > bestN) {
+        bestN = c;
+        best = n;
+      }
+    }
+    return best || flows[0] || doc.querySelector('main, [role="main"]') || doc;
+  }
+
+  /** True when a turn-trigger seat still carries a human-visible prompt bubble. */
+  function dshTriggerHasPrompt(node) {
+    if (!node) return false;
+    try {
+      const bubble =
+        node.querySelector?.(
+          '[data-message-bubble], [data-text-interaction-source], [data-user-message-bubble]',
+        ) || null;
+      const raw = String((bubble || node).innerText || (bubble || node).textContent || '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      return raw.length >= 2;
+    } catch {
+      return false;
+    }
   }
 
   function dshSeatExcluded(node) {
@@ -1740,11 +1828,12 @@
         kind === 'turn-process' ||
         kind === 'system-prompt' ||
         kind === 'compaction' ||
-        kind === 'tool-call' ||
-        kind === 'turn-trigger'
+        kind === 'tool-call'
       ) {
         return true;
       }
+      // turn-trigger is often the first user prompt on local harness — keep when it has text.
+      if (kind === 'turn-trigger') return !dshTriggerHasPrompt(node);
       if (node.hasAttribute?.('data-turn-process-hidden')) return true;
       // Skip reasoning-only half of a grouped assistant seat.
       if (kind === 'assistant-step' && node.getAttribute('data-chat-group-part') === 'reasoning') {
@@ -1759,9 +1848,10 @@
   function dshSeatText(node, kind) {
     if (!node) return '';
     try {
-      if (kind === 'user' || kind === 'steering') {
+      if (kind === 'user' || kind === 'steering' || kind === 'turn-trigger') {
         const bubble =
           node.querySelector?.('[data-message-bubble]') ||
+          node.querySelector?.('[data-user-message-bubble]') ||
           node.querySelector?.('[data-text-interaction-source]');
         return readable(bubble || node);
       }
@@ -1773,6 +1863,10 @@
     } catch {
       return '';
     }
+  }
+
+  function dshIsUserishKind(kind) {
+    return kind === 'user' || kind === 'steering' || kind === 'turn-trigger';
   }
 
   /** Readable text from a possibly-hidden process body (folded「已完成，用时」). */
@@ -1879,7 +1973,7 @@
           }
           const kind = String(cur.getAttribute?.('data-chat-flow-kind') || '');
           if (kind === 'turn-process') push(dshNodePlain(cur));
-          if (kind === 'user' || kind === 'steering') break;
+          if (dshIsUserishKind(kind)) break;
         }
       }
     } catch {
@@ -1899,49 +1993,111 @@
 
     const byTurn = new Map();
     const orphanUsers = [];
-    seats.forEach((node, i) => {
+    const seatMeta = (node, i) => {
       const kind = String(node.getAttribute('data-chat-flow-kind') || '');
-      const turnRaw = node.getAttribute('data-chat-turn');
-      const turn = turnRaw != null && turnRaw !== '' ? Number(turnRaw) : NaN;
       const key = String(
         node.getAttribute('data-chat-node-key') ||
           node.getAttribute('data-chat-anchor-key') ||
           node.getAttribute('data-chat-flow-key') ||
           '',
       ).trim();
+      return { node, kind, key, i };
+    };
+    seats.forEach((node, i) => {
+      const meta = seatMeta(node, i);
+      const turnRaw = node.getAttribute('data-chat-turn');
+      const turn = turnRaw != null && turnRaw !== '' ? Number(turnRaw) : NaN;
       if (Number.isFinite(turn)) {
         const bag = byTurn.get(turn) || { turn, users: [], assistants: [] };
-        if (kind === 'user' || kind === 'steering') bag.users.push({ node, kind, key, i });
-        else if (kind === 'assistant-step') bag.assistants.push({ node, kind, key, i });
+        if (dshIsUserishKind(meta.kind)) bag.users.push(meta);
+        else if (meta.kind === 'assistant-step') bag.assistants.push(meta);
         byTurn.set(turn, bag);
         return;
       }
-      if (kind === 'user' || kind === 'steering') orphanUsers.push({ node, kind, key, i });
+      if (dshIsUserishKind(meta.kind)) orphanUsers.push(meta);
     });
+
+    // Virtualized windows often drop early turns — recover any turn ids still marked
+    // on process/trigger chrome even when the user seat itself was unmounted.
+    try {
+      const marked = Array.from(
+        (scope || doc).querySelectorAll?.(
+          '[data-chat-turn], [data-turn-process], [data-chat-flow-kind="turn-trigger"]',
+        ) || [],
+      );
+      marked.forEach((node, i) => {
+        if (node.closest?.('aside,[role="complementary"],[data-context-injection-body]')) return;
+        const turnRaw =
+          node.getAttribute('data-chat-turn') || node.getAttribute('data-turn-process') || '';
+        const turn = turnRaw !== '' ? Number(turnRaw) : NaN;
+        if (!Number.isFinite(turn)) return;
+        if (!byTurn.has(turn)) byTurn.set(turn, { turn, users: [], assistants: [] });
+        const bag = byTurn.get(turn);
+        const kind = String(node.getAttribute('data-chat-flow-kind') || '');
+        if (dshIsUserishKind(kind) && !dshSeatExcluded(node)) {
+          const key = String(
+            node.getAttribute('data-chat-node-key') ||
+              node.getAttribute('data-chat-anchor-key') ||
+              '',
+          ).trim();
+          if (!bag.users.some((u) => u.node === node)) {
+            bag.users.push({ node, kind, key, i: 1000 + i });
+          }
+        }
+      });
+    } catch {
+      /* ignore */
+    }
 
     const turns = [...byTurn.keys()].sort((a, b) => a - b);
     const rows = [];
-    const pushRow = (userSeat, asstSeat, turnNum, order) => {
+    /** Join every response seat — last-only used to drop the opening sentence. */
+    const pickAssistant = (bag) => {
+      const list = Array.isArray(bag?.assistants) ? bag.assistants : [];
+      if (!list.length) return { seat: null, text: '' };
+      const parts = [];
+      let lastSeat = null;
+      for (const a of list) {
+        if (a?.node?.getAttribute?.('data-chat-group-part') === 'reasoning') continue;
+        const t = dshSeatText(a.node, 'assistant-step');
+        if (String(t || '').trim().length < 2) continue;
+        parts.push(String(t).trim());
+        lastSeat = a;
+      }
+      if (!parts.length) {
+        const fallback = list[list.length - 1] || null;
+        return {
+          seat: fallback,
+          text: fallback ? dshSeatText(fallback.node, 'assistant-step') : '',
+        };
+      }
+      return { seat: lastSeat, text: parts.join('\n\n') };
+    };
+    const pushRow = (userSeat, asstSeat, turnNum, order, textOverride) => {
       const qNode = userSeat?.node || null;
       const aNode = asstSeat?.node || null;
       const question = dshSeatText(qNode, userSeat?.kind || 'user');
-      const text = dshSeatText(aNode, 'assistant-step');
+      const text =
+        textOverride != null ? String(textOverride) : dshSeatText(aNode, 'assistant-step');
       if (String(question || '').trim().length < 2 && String(text || '').trim().length < 2) return;
       // Allow pending user turns (stream not finished) — do not require both sides.
       if (String(question || '').trim().length < 2 && !text) return;
       const thinking = dshThinkingNear(scope, turnNum, aNode);
       const jumpNode = qNode || aNode;
+      // URL-only first prompts (e.g. http://127.0.0.1:3080/) must stay catalogable.
+      const qOut = String(question || '').trim() || null;
       rows.push({
+        platform: 'dsh',
         node: aNode || qNode,
         questionNode: qNode,
         text: text || '',
         thinking: thinking || undefined,
-        question: question || null,
+        question: qOut,
         order,
         messageId: userSeat?.key || asstSeat?.key || messageIdOf(jumpNode) || null,
-        before: question ? question.slice(-240) : null,
+        before: qOut ? qOut.slice(-240) : null,
         after: null,
-        pending: Boolean(question && !text) || undefined,
+        pending: Boolean(qOut && !text) || undefined,
         turnIndex: Number.isFinite(turnNum) ? turnNum : undefined,
         outlineIndex: Number.isFinite(turnNum) ? turnNum : order,
         attachments: {
@@ -1950,7 +2106,7 @@
           ),
         },
         dims: {
-          chars: (text || question || '').length,
+          chars: (text || qOut || '').length,
           turn: Number.isFinite(turnNum) ? turnNum + 1 : order + 1,
           hasCode: Boolean((aNode || qNode)?.querySelector?.('pre,code')),
           hasTable: Boolean((aNode || qNode)?.querySelector?.('table')),
@@ -1959,17 +2115,65 @@
     };
 
     if (turns.length) {
-      turns.forEach((turn, order) => {
+      // Virtual windows only mount a slice (e.g. 23/24/25/27). Pad 0…maxTurn so the
+      // catalog keeps earlier rounds as outlineSlot ghosts — empty question/pending
+      // copy, never recycle "第 N 轮" as fake prompt text. dshGrowHistory / memory
+      // outline fill real prompts as seats remount.
+      // Monotonic maxTurn — scrolling to an early window must not shrink the pad
+      // (that wiped already-hydrated titles for turns above the new max).
+      const path = dshPagePath();
+      if (path !== dshMaxTurnPath) {
+        dshMaxTurnSeen = -1;
+        dshMaxTurnPath = path;
+      }
+      const liveMax = turns[turns.length - 1];
+      const maxTurn = Math.max(dshMaxTurnSeen, liveMax);
+      dshMaxTurnSeen = maxTurn;
+      const pushGhost = (turnNum) => {
+        rows.push({
+          platform: 'dsh',
+          node: null,
+          questionNode: null,
+          text: '',
+          question: null,
+          order: rows.length,
+          messageId: null,
+          before: null,
+          after: null,
+          pending: true,
+          outlineSlot: true,
+          turnIndex: turnNum,
+          outlineIndex: turnNum,
+          attachments: { detected: false },
+          dims: {
+            chars: 0,
+            turn: turnNum + 1,
+            hasCode: false,
+            hasTable: false,
+          },
+        });
+      };
+      for (let turn = 0; turn <= maxTurn; turn++) {
         const bag = byTurn.get(turn);
+        if (!bag) {
+          pushGhost(turn);
+          continue;
+        }
         const userSeat =
-          bag.users.find((u) => u.kind === 'user') || bag.users[bag.users.length - 1] || null;
-        const asstSeat = bag.assistants.length ? bag.assistants[bag.assistants.length - 1] : null;
-        pushRow(userSeat, asstSeat, turn, order);
-      });
-      return rows;
+          bag.users.find((u) => u.kind === 'user') ||
+          bag.users.find((u) => u.kind === 'turn-trigger') ||
+          bag.users[bag.users.length - 1] ||
+          null;
+        const picked = pickAssistant(bag);
+        const before = rows.length;
+        pushRow(userSeat, picked.seat, turn, rows.length, picked.text || undefined);
+        // Chrome-only turn id (process/trigger) with no harvestable Q/A → still a slot.
+        if (rows.length === before) pushGhost(turn);
+      }
+      if (rows.length) return rows;
     }
 
-    // No turn ids: pair each user/steering seat with the next assistant-step sibling chain.
+    // No turn ids: pair each user/steering/trigger seat with the next assistant-step sibling chain.
     orphanUsers.forEach((userSeat, order) => {
       let asstSeat = null;
       let cur = userSeat.node?.nextElementSibling;
@@ -1999,7 +2203,7 @@
         }
         if (dshSeatExcluded(cur)) continue;
         const kind = String(cur.getAttribute?.('data-chat-flow-kind') || '');
-        if (kind === 'user' || kind === 'steering') break;
+        if (dshIsUserishKind(kind)) break;
         if (kind === 'assistant-step') {
           asstSeat = {
             node: cur,
@@ -2019,11 +2223,219 @@
     return rows;
   }
 
+  // The host's turn navigator already holds the whole-log turnOutline projection.
+  // Its tooltip exposes bounded prompt/response previews without paging the chat.
+  function dshTurnNavigator(doc = document) {
+    let host = dshChatScope(doc);
+    for (let depth = 0; host && depth < 8; depth++, host = host.parentElement) {
+      const nav = Array.from(host.querySelectorAll?.('nav') || []).find(
+        (n) => n.querySelector?.('button[data-index]'),
+      );
+      if (nav) return nav;
+    }
+    return null;
+  }
+
+  const dshNextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  async function dshNativeMark(nav, index) {
+    let mark = nav.querySelector(`button[data-index="${index}"]`);
+    if (mark) return mark;
+    const scroller = nav.querySelector('button[data-index]')?.parentElement?.parentElement;
+    if (!scroller) return null;
+    scroller.scrollTop = Math.max(0, index * 10 - scroller.clientHeight / 2);
+    await dshNextFrame();
+    await dshNextFrame();
+    return nav.querySelector(`button[data-index="${index}"]`);
+  }
+
+  function dshNavMaxIndex(nav) {
+    let max = -1;
+    try {
+      nav.querySelectorAll?.('button[data-index]')?.forEach((m) => {
+        const i = Number(m.getAttribute('data-index'));
+        if (Number.isFinite(i) && i > max) max = i;
+      });
+    } catch {
+      /* ignore */
+    }
+    return max;
+  }
+
+  function dshCleanOutlineQuestion(raw) {
+    const s = String(raw || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!s) return '';
+    if (/^第\s*\d+\s*轮$|^Turn\s+\d+$/i.test(s)) return '';
+    if (/^点击本轮|^Click (this|the) turn/i.test(s)) return '';
+    return s;
+  }
+
+  /** Prefer tooltip body; fall back to aria-label / title on the mark itself. */
+  function dshQuestionFromMark(mark, tip) {
+    const tipText = String(tip?.innerText || '').trim();
+    const tipLines = tipText
+      ? tipText
+          .split(/\n+/)
+          .map((x) => x.trim())
+          .filter(Boolean)
+      : [];
+    const fromTipKids = [
+      tip?.children?.[0]?.innerText,
+      tipLines[0],
+      tip?.querySelector?.('p, span, div')?.innerText,
+    ];
+    for (const raw of fromTipKids) {
+      const cleaned = dshCleanOutlineQuestion(raw);
+      if (cleaned && cleaned.length >= 2) return cleaned.slice(0, 240);
+    }
+    const aria = dshCleanOutlineQuestion(
+      mark?.getAttribute?.('aria-label') || mark?.getAttribute?.('title') || '',
+    );
+    if (aria && aria.length >= 2) return aria.slice(0, 240);
+    return '';
+  }
+
+  function dshAnswerFromTip(tip) {
+    const second = String(tip?.children?.[1]?.innerText || '').trim();
+    if (second) return second;
+    const lines = String(tip?.innerText || '')
+      .split(/\n+/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+    return lines.length > 1 ? lines.slice(1).join('\n') : '';
+  }
+
+  let dshRailOutlineCache = { nav: null, count: 0, at: 0, rows: null };
+  async function dshReadTurnOutline(doc = document, expectedCount = 0) {
+    const nav = dshTurnNavigator(doc);
+    if (!nav) return null;
+    let count = Math.max(0, Math.min(2000, Number(expectedCount) || 0));
+    if (!count) {
+      const max = dshNavMaxIndex(nav);
+      count = max >= 0 ? max + 1 : 0;
+    }
+    if (!count) return null;
+    if (
+      dshRailOutlineCache.nav === nav &&
+      dshRailOutlineCache.count === count &&
+      Array.isArray(dshRailOutlineCache.rows) &&
+      dshRailOutlineCache.rows.length &&
+      Date.now() - dshRailOutlineCache.at < 60000
+    ) {
+      return dshRailOutlineCache.rows;
+    }
+    const scroller = nav.querySelector('button[data-index]')?.parentElement?.parentElement;
+    const startTop = scroller?.scrollTop || 0;
+    const byTurn = new Map();
+    const slot = (i, question, answer) => ({
+      platform: 'dsh',
+      question: question || null,
+      answer: answer || '',
+      text: answer || '',
+      turnIndex: i,
+      outlineIndex: i,
+      order: i,
+      nativeDshOutline: true,
+      outlineSlot: !question || undefined,
+      truncated: true,
+      contentSource: 'dom',
+      contentCompleteness: 'partial',
+    });
+    try {
+      for (let i = 0; i < count; i++) {
+        const mark = await dshNativeMark(nav, i);
+        if (!mark) {
+          byTurn.set(i, slot(i, null, ''));
+          continue;
+        }
+        mark.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true }));
+        mark.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
+        await dshNextFrame();
+        let tip = null;
+        const described = mark.getAttribute('aria-describedby');
+        if (described) {
+          try {
+            tip =
+              (typeof CSS !== 'undefined' && CSS.escape
+                ? nav.querySelector(`#${CSS.escape(described)}`)
+                : null) ||
+              doc.getElementById?.(described) ||
+              null;
+          } catch {
+            tip = doc.getElementById?.(described) || null;
+          }
+        }
+        if (!tip || tip.getAttribute?.('role') !== 'tooltip') {
+          await dshNextFrame();
+          tip = nav.querySelector('[role="tooltip"]');
+          if (tip && described && tip.id && tip.id !== described) tip = null;
+        }
+        const question = dshQuestionFromMark(mark, tip) || null;
+        const answer = dshAnswerFromTip(tip);
+        byTurn.set(i, slot(i, question, answer));
+      }
+    } finally {
+      nav.dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }));
+      if (scroller) scroller.scrollTop = startTop;
+    }
+    const rows = [];
+    for (let i = 0; i < count; i++) rows.push(byTurn.get(i) || slot(i, null, ''));
+    const withQ = rows.filter((r) => String(r.question || '').trim().length >= 2).length;
+    // Accept partial outlines — requiring 100% tooltips used to discard everything.
+    if (!withQ) {
+      dshRailOutlineCache = { nav, count, at: Date.now(), rows: null };
+      return null;
+    }
+    dshRailOutlineCache = { nav, count, at: Date.now(), rows };
+    return rows;
+  }
+
+  async function dshNavigateToTurn(index, doc = document) {
+    const nav = dshTurnNavigator(doc);
+    if (!nav) return false;
+    const mark = await dshNativeMark(nav, index);
+    if (!mark) return false;
+    mark.click();
+    return true;
+  }
+
   const dsh = {
     id: 'dsh',
     thinkingNear: dshThinkingNear,
+    turnNavigator: dshTurnNavigator,
+    readTurnOutline: dshReadTurnOutline,
+    navigateToTurn: dshNavigateToTurn,
+    async loadEarlierHistory(doc = document, stillCurrent = () => true) {
+      const flow = dshChatScope(doc);
+      // DSH's history control precedes the flow; do not search arbitrary buttons
+      // inside messages (which can themselves contain a 'load more' action).
+      const before = flow?.closest?.('[data-slot="conversation.chat.flow"]')?.previousElementSibling ||
+        flow?.querySelector?.('[data-slot="conversation.chat.flow"]')?.previousElementSibling ||
+        flow?.previousElementSibling;
+      if (!before) return false;
+      const buttons = [before, ...Array.from(before.querySelectorAll?.('button') || [])];
+      const label = (el) => String(el.innerText || el.getAttribute('aria-label') || el.textContent || '').trim();
+      const button = buttons.find((el) => el.matches?.('button') &&
+        /^(?:load (?:earlier|older|more)(?: (?:messages|history))?|(?:加载|查看)(?:更早|更多|之前)(?:(?:的)?(?:消息|记录|对话|历史(?:消息|记录|对话)?)?)?|更早的消息|正在加载)[.…\s]*$/i.test(label(el)));
+      if (!button || !stillCurrent()) return false;
+      const signature = () => Array.from(flow.querySelectorAll('[data-chat-node-key]'))
+        .map((el) => el.getAttribute('data-chat-node-key')).join('|');
+      const initial = signature();
+      // The host may already be fetching a history page. Clicking its loading
+      // control would do nothing, but we must still await the prepend.
+      if (!button.disabled && !/^正在加载|^loading/i.test(label(button))) button.click();
+      // Loading is asynchronous and may prepend only process rows on one page.
+      for (let i = 0; i < 40 && stillCurrent(); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        if (signature() !== initial) return true;
+      }
+      return false;
+    },
     scrollContainer: (doc = document) => {
       const flow = dshChatScope(doc);
+      const viewport = flow?.closest?.('[data-conversation-scroll]');
+      if (viewport) return viewport;
       let cur = flow?.parentElement || null;
       for (let i = 0; cur && cur !== doc.body && i < 28; i++, cur = cur.parentElement) {
         try {
@@ -2049,6 +2461,7 @@
       }
     },
     conversationId: (url, doc) => dshConversationId(url, doc),
+    resetStickyIdentity: () => dshResetStickyIdentity(),
     candidates(doc = document) {
       const native = dshNativeCandidates(doc);
       if (native.length) return native;
@@ -2087,6 +2500,7 @@
         users: [
           '[data-chat-flow-kind="user"]',
           '[data-chat-flow-kind="steering"]',
+          '[data-chat-flow-kind="turn-trigger"]',
           '[data-message-bubble]',
           '[data-role="user"]',
           '.lookon-dsh-user',

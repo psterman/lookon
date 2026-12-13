@@ -10,11 +10,12 @@
  */
 
 /**
- * @typedef {{ id: string, label: string }} CustomLanePresetModel
+ * @typedef {{ id: string, label: string, labelIntl?: string }} CustomLanePresetModel
  * @typedef {'intl' | 'cn' | 'fast'} CustomLaneGroupId
  * @typedef {{
  *   id: string,
  *   label: string,
+ *   labelIntl?: string,
  *   baseUrl: string,
  *   models: CustomLanePresetModel[],
  *   defaultModel?: string,
@@ -67,6 +68,39 @@ export function customLaneDefaultPresetId(lang) {
   return 'openai';
 }
 
+/** @param {unknown} lang */
+function isZhUiLang(lang) {
+  const id = String(lang || '').trim();
+  return id === 'zh' || id === 'zh-TW';
+}
+
+/**
+ * Preset display name for the current UI language.
+ * `label` stays Chinese for zh / zh-TW; other locales use `labelIntl` when set.
+ * @param {{ label?: string, labelIntl?: string } | null | undefined} preset
+ * @param {unknown} lang
+ */
+export function customLanePresetLabel(preset, lang) {
+  if (!preset) return '';
+  const zh = isZhUiLang(lang);
+  const intl = String(preset.labelIntl || '').trim();
+  if (!zh && intl) return intl;
+  return String(preset.label || '').trim();
+}
+
+/**
+ * Model row label for the current UI language.
+ * @param {{ label?: string, labelIntl?: string } | null | undefined} model
+ * @param {unknown} lang
+ */
+export function customLaneModelLabel(model, lang) {
+  if (!model) return '';
+  const zh = isZhUiLang(lang);
+  const intl = String(model.labelIntl || '').trim();
+  if (!zh && intl) return intl;
+  return String(model.label || '').trim();
+}
+
 /** @type {CustomLanePreset[]} */
 export const CUSTOM_LANE_PRESETS = [
   // —— 国际主流 ——
@@ -88,6 +122,7 @@ export const CUSTOM_LANE_PRESETS = [
   {
     id: 'anthropic',
     label: 'Anthropic Claude (OpenAI 兼容)',
+    labelIntl: 'Anthropic Claude (OpenAI-compatible)',
     group: 'intl',
     region: 'global',
     icon: 'Claude.png',
@@ -102,6 +137,7 @@ export const CUSTOM_LANE_PRESETS = [
   {
     id: 'google',
     label: 'Google Gemini (OpenAI 兼容)',
+    labelIntl: 'Google Gemini (OpenAI-compatible)',
     group: 'intl',
     region: 'global',
     icon: 'Gemini.png',
@@ -169,9 +205,21 @@ export const CUSTOM_LANE_PRESETS = [
     baseUrl: 'https://YOUR_RESOURCE.openai.azure.com/openai/v1',
     openAdvanced: true,
     models: [
-      { id: 'gpt-4o-mini', label: '部署名（示例 gpt-4o-mini）' },
-      { id: 'gpt-4o', label: '部署名（示例 gpt-4o）' },
-      { id: 'gpt-4.1', label: '部署名（示例 gpt-4.1）' },
+      {
+        id: 'gpt-4o-mini',
+        label: '部署名（示例 gpt-4o-mini）',
+        labelIntl: 'Deployment name (e.g. gpt-4o-mini)',
+      },
+      {
+        id: 'gpt-4o',
+        label: '部署名（示例 gpt-4o）',
+        labelIntl: 'Deployment name (e.g. gpt-4o)',
+      },
+      {
+        id: 'gpt-4.1',
+        label: '部署名（示例 gpt-4.1）',
+        labelIntl: 'Deployment name (e.g. gpt-4.1)',
+      },
     ],
     defaultModel: 'gpt-4o-mini',
   },
@@ -193,6 +241,7 @@ export const CUSTOM_LANE_PRESETS = [
   {
     id: 'dashscope',
     label: '通义千问 DashScope',
+    labelIntl: 'Qwen / DashScope',
     group: 'cn',
     region: 'cn',
     icon: 'Qwen.png',
@@ -209,6 +258,7 @@ export const CUSTOM_LANE_PRESETS = [
   {
     id: 'zhipu',
     label: '智谱 GLM（中国区）',
+    labelIntl: 'Zhipu GLM (China)',
     group: 'cn',
     region: 'cn',
     icon: 'Zhipu.png',
@@ -219,13 +269,18 @@ export const CUSTOM_LANE_PRESETS = [
       { id: 'glm-4.7', label: 'GLM-4.7' },
       { id: 'glm-4.6', label: 'GLM-4.6' },
       { id: 'glm-4.5-flash', label: 'GLM-4.5 Flash' },
-      { id: 'glm-5.3-flash', label: 'GLM-5.3 Flash（Coding）' },
+      {
+        id: 'glm-5.3-flash',
+        label: 'GLM-5.3 Flash（Coding）',
+        labelIntl: 'GLM-5.3 Flash (Coding)',
+      },
     ],
     defaultModel: 'glm-4.6',
   },
   {
     id: 'zai',
     label: 'Z.AI GLM（国际区）',
+    labelIntl: 'Z.AI GLM (International)',
     group: 'cn',
     region: 'global',
     icon: 'Zhipu.png',
@@ -235,7 +290,11 @@ export const CUSTOM_LANE_PRESETS = [
       { id: 'glm-5.2', label: 'GLM-5.2' },
       { id: 'glm-4.7', label: 'GLM-4.7' },
       { id: 'glm-4.6', label: 'GLM-4.6' },
-      { id: 'glm-5.3-flash', label: 'GLM-5.3 Flash（Coding）' },
+      {
+        id: 'glm-5.3-flash',
+        label: 'GLM-5.3 Flash（Coding）',
+        labelIntl: 'GLM-5.3 Flash (Coding)',
+      },
     ],
     defaultModel: 'glm-5.2',
   },
@@ -257,6 +316,7 @@ export const CUSTOM_LANE_PRESETS = [
   {
     id: 'minimax-cn',
     label: 'MiniMax（中国区）',
+    labelIntl: 'MiniMax (China)',
     group: 'cn',
     region: 'cn',
     icon: 'MiniMax.png',
@@ -272,6 +332,7 @@ export const CUSTOM_LANE_PRESETS = [
   {
     id: 'minimax-io',
     label: 'MiniMax（国际区 io）',
+    labelIntl: 'MiniMax (International · io)',
     group: 'cn',
     region: 'global',
     icon: 'MiniMax.png',
@@ -287,36 +348,55 @@ export const CUSTOM_LANE_PRESETS = [
   {
     id: 'volcengine-ark',
     label: '火山方舟 / 豆包',
+    labelIntl: 'Volcengine Ark / Doubao',
     group: 'cn',
     region: 'cn',
     icon: '\u8c46\u5305.png',
     baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
     models: [
-      { id: 'doubao-seed-1-6-251015', label: '豆包 Seed 1.6（示例名）' },
-      { id: 'doubao-seed-1-6-flash-250828', label: '豆包 Seed Flash（示例名）' },
-      { id: 'doubao-1-5-pro-32k-250115', label: '豆包 1.5 Pro（示例名）' },
-      { id: 'doubao-seed-code-preview-251028', label: '豆包 Seed Code（示例名）' },
+      {
+        id: 'doubao-seed-1-6-251015',
+        label: '豆包 Seed 1.6（示例名）',
+        labelIntl: 'Doubao Seed 1.6 (example id)',
+      },
+      {
+        id: 'doubao-seed-1-6-flash-250828',
+        label: '豆包 Seed Flash（示例名）',
+        labelIntl: 'Doubao Seed Flash (example id)',
+      },
+      {
+        id: 'doubao-1-5-pro-32k-250115',
+        label: '豆包 1.5 Pro（示例名）',
+        labelIntl: 'Doubao 1.5 Pro (example id)',
+      },
+      {
+        id: 'doubao-seed-code-preview-251028',
+        label: '豆包 Seed Code（示例名）',
+        labelIntl: 'Doubao Seed Code (example id)',
+      },
     ],
     defaultModel: 'doubao-seed-1-6-251015',
   },
   {
     id: 'tencent-hunyuan',
     label: '腾讯混元',
+    labelIntl: 'Tencent Hunyuan',
     group: 'cn',
     region: 'cn',
     icon: 'Hunyuan.png',
     baseUrl: 'https://api.hunyuan.cloud.tencent.com/v1',
     models: [
-      { id: 'hunyuan-turbos-latest', label: '混元 TurboS' },
-      { id: 'hunyuan-t1-latest', label: '混元 T1' },
-      { id: 'hunyuan-large', label: '混元 Large' },
-      { id: 'hunyuan-lite', label: '混元 Lite' },
+      { id: 'hunyuan-turbos-latest', label: '混元 TurboS', labelIntl: 'Hunyuan TurboS' },
+      { id: 'hunyuan-t1-latest', label: '混元 T1', labelIntl: 'Hunyuan T1' },
+      { id: 'hunyuan-large', label: '混元 Large', labelIntl: 'Hunyuan Large' },
+      { id: 'hunyuan-lite', label: '混元 Lite', labelIntl: 'Hunyuan Lite' },
     ],
     defaultModel: 'hunyuan-turbos-latest',
   },
   {
     id: 'baidu-qianfan',
     label: '百度千帆 / 文心',
+    labelIntl: 'Baidu Qianfan / ERNIE',
     group: 'cn',
     region: 'cn',
     icon: '\u6587\u5fc3\u4e00\u8a00.png',
@@ -325,7 +405,11 @@ export const CUSTOM_LANE_PRESETS = [
       { id: 'ernie-5.0-thinking-latest', label: 'ERNIE 5.0 Thinking' },
       { id: 'ernie-4.5-turbo-128k', label: 'ERNIE 4.5 Turbo 128K' },
       { id: 'ernie-x1-turbo-32k', label: 'ERNIE X1 Turbo' },
-      { id: 'deepseek-v3', label: 'DeepSeek V3（千帆）' },
+      {
+        id: 'deepseek-v3',
+        label: 'DeepSeek V3（千帆）',
+        labelIntl: 'DeepSeek V3 (Qianfan)',
+      },
     ],
     defaultModel: 'ernie-4.5-turbo-128k',
   },
@@ -388,6 +472,7 @@ export const CUSTOM_LANE_PRESETS = [
   {
     id: 'siliconflow',
     label: '硅基流动 SiliconFlow',
+    labelIntl: 'SiliconFlow',
     group: 'fast',
     region: 'cn',
     icon: 'SiliconFlow.png',
@@ -431,6 +516,7 @@ export const CUSTOM_LANE_PRESETS = [
   {
     id: 'qiniu',
     label: '七牛云 AI',
+    labelIntl: 'Qiniu AI',
     group: 'fast',
     region: 'cn',
     icon: 'Qiniu.png',

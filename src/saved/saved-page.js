@@ -1,7 +1,7 @@
 (() => {
   // Isolated world only. Do not touch the page until saved:enable — and never mutate
   // React/Angular chat trees (that white-screens fragile SPAs).
-  const LOOKON_SAVED_BUILD = '20260410-jump-pct';
+  const LOOKON_SAVED_BUILD = '20261213-dsh-catalog-v6';
   const bag = globalThis.LookonSavedAdapters || {};
   const adapters = () =>
     [
@@ -251,7 +251,25 @@
     const root = host.attachShadow({ mode: 'open' });
     const style = document.createElement('style');
     style.textContent = `
-      :host { font: 13px/1.4 system-ui, -apple-system, sans-serif; color: #1c3224; }
+      :host {
+        font: 13px/1.4 system-ui, -apple-system, sans-serif; color: #1c3224;
+        /* One accent green for tip chrome (scrub / acts / row / toast). */
+        --lo-g: #34c759;
+        --lo-g-strong: #30d158;
+        --lo-g-ink: #248a3d;
+        --lo-g-soft: rgba(52,199,89,.16);
+        --lo-g-mid: rgba(52,199,89,.28);
+        --lo-g-fill: rgba(52,199,89,.55);
+      }
+      :host(.is-dark) {
+        /* Same family as light — slightly brighter for dark surfaces, one ink tint. */
+        --lo-g: #30d158;
+        --lo-g-strong: #3dde67;
+        --lo-g-ink: #8de4a8;
+        --lo-g-soft: rgba(48,209,88,.14);
+        --lo-g-mid: rgba(48,209,88,.26);
+        --lo-g-fill: rgba(48,209,88,.48);
+      }
       * { box-sizing: border-box; }
       .fab, .fab-wrap, .fab-menu, .panel, .toast, .load, .rail, .tip,
       .tip-detail, .tip-side, .tip-head, .tip-catalog, .tip-row, .tip-acts, .tip-acts button, .tip-ask,
@@ -473,6 +491,13 @@
         padding: 12px 2px 12px 18px; scrollbar-width: none;
         z-index: 3;
       }
+      /* DSH ships its own green turn navigator on the page edge — nudge Lookon left. */
+      :host([data-host="dsh"][data-native-rail="1"]) .rail {
+        right: 34px;
+      }
+      :host([data-host="dsh"][data-native-rail="1"]) .tip.is-catalog {
+        right: 102px;
+      }
       :host([data-rail-pos="top"]) .rail {
         top: max(72px, 10vh); bottom: auto; transform: none;
         max-height: min(58vh, 480px);
@@ -640,15 +665,16 @@
         transform: translateY(-50%) translateX(6px);
         max-width: min(280px, 48vw);
         padding: 12px 14px; border-radius: 18px;
-        background: rgba(255,255,255,.72); color: #1c3224;
-        border: 0.5px solid rgba(255,255,255,.55);
+        background: rgba(255,255,255,.96); color: #1c1c1e;
+        border: 0.5px solid rgba(60,60,67,.12);
         box-shadow:
-          0 18px 48px rgba(15, 35, 25, .16),
-          0 1.5px 0 rgba(255,255,255,.65) inset;
+          0 18px 48px rgba(28, 28, 30, .12),
+          0 1.5px 0 rgba(255,255,255,.8) inset;
         opacity: 0; pointer-events: none;
         transition: opacity .22s ease, transform .28s cubic-bezier(.22,1,.36,1);
-        backdrop-filter: blur(28px) saturate(180%);
-        -webkit-backdrop-filter: blur(28px) saturate(180%);
+        /* Low saturate — host page greens/darks used to tint the glass. */
+        backdrop-filter: blur(18px) saturate(110%);
+        -webkit-backdrop-filter: blur(18px) saturate(110%);
       }
       .tip.is-on {
         opacity: 1; transform: translateY(-50%) translateX(0);
@@ -688,17 +714,19 @@
       .tip-acts {
         display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px;
       }
-      /* Left answer pane: iOS pill tray, sticky under long replies. */
+      /* Left answer pane: solid footer under the scroll body — never overlays prose. */
       .tip-detail > .tip-acts {
         justify-content: flex-start;
-        flex-shrink: 0;
-        position: sticky;
-        bottom: 0;
-        margin-top: 10px;
-        padding: 10px 0 4px;
-        background: linear-gradient(180deg, rgba(255,255,255,0), rgba(255,255,255,.72) 36%);
-        backdrop-filter: blur(16px) saturate(160%);
-        -webkit-backdrop-filter: blur(16px) saturate(160%);
+        flex: 0 0 auto;
+        position: static;
+        z-index: 1;
+        margin: 0;
+        padding: 8px calc(var(--cat-pad, 14px) + 2px) 8px;
+        border-top: 0.5px solid rgba(60,60,67,.1);
+        background: rgba(248,250,249,.97);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        box-shadow: none;
       }
       .tip-acts button {
         min-height: 30px; padding: 5px 12px; border-radius: 980px; cursor: pointer;
@@ -711,10 +739,10 @@
       .tip-acts button:hover { background: rgba(120,120,128,.2); }
       .tip-acts button:active { transform: scale(.96); }
       .tip-acts button.primary {
-        background: #34c759; color: #fff;
-        box-shadow: 0 4px 12px rgba(52,199,89,.28);
+        background: var(--lo-g); color: #fff;
+        box-shadow: 0 4px 12px var(--lo-g-mid);
       }
-      .tip-acts button.primary:hover { background: #30b753; }
+      .tip-acts button.primary:hover { background: var(--lo-g-strong); }
       .tip-acts button:disabled { opacity: .55; cursor: wait; }
       /* Catalog: left AI reply + right question directory.
        * Fixed height + pinned top (no translateY(-50%)): hovering rows only swaps
@@ -752,16 +780,18 @@
       .tip-scrub {
         position: relative; flex: 0 0 auto;
         left: auto; right: auto; top: auto;
-        min-height: 0; height: auto; padding: 8px 12px 7px;
+        min-height: 0; height: auto;
+        /* Top pad keeps .tip-scrub-tip inside the card (never clips out). */
+        padding: 26px 12px 7px;
         display: flex; flex-direction: column; align-items: stretch; gap: 4px;
         border-radius: 16px;
-        background: rgba(255,255,255,.92); color: #1c1c1e;
-        border: 0.5px solid rgba(0,0,0,.06);
+        background: rgba(255,255,255,.97); color: #1c1c1e;
+        border: 0.5px solid rgba(60,60,67,.1);
         box-shadow:
           0 8px 28px rgba(0, 0, 0, .08),
           0 1px 0 rgba(255,255,255,.9) inset;
-        backdrop-filter: blur(40px) saturate(180%);
-        -webkit-backdrop-filter: blur(40px) saturate(180%);
+        backdrop-filter: blur(16px) saturate(110%);
+        -webkit-backdrop-filter: blur(16px) saturate(110%);
         pointer-events: auto;
         z-index: 3;
         overflow: visible;
@@ -791,7 +821,7 @@
       }
       .tip-scrub-find:hover { background: #e8e8ed; }
       .tip-scrub-find.is-on {
-        background: rgba(52,199,89,.16); color: #248a3d;
+        background: var(--lo-g-soft); color: var(--lo-g-ink);
       }
       .tip-scrub-filters {
         display: none; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap;
@@ -824,21 +854,27 @@
       .tip-scrub-filters-search::placeholder { color: #c7c7cc; }
       .tip-scrub-filters-search:focus {
         outline: none; background: #fff;
-        box-shadow: 0 0 0 3px rgba(52,199,89,.22);
+        box-shadow: 0 0 0 3px var(--lo-g-mid);
       }
       .tip-scrub-axis {
         position: relative; flex: 1 1 auto; min-width: 0; min-height: 0;
         display: flex; flex-direction: column; gap: 2px;
+        padding: 0;
+        overflow: visible;
       }
       .tip-scrub-track {
-        position: relative; flex: 0 0 auto; width: 100%; height: 16px;
+        /* margin (not padding): abspos thumb ignores padding; inset keeps it inside
+         * the scrub card — border-radius + backdrop-filter otherwise clip the edge. */
+        position: relative; flex: 0 0 auto;
+        width: calc(100% - 20px); height: 16px;
+        margin: 0 10px;
         border-radius: 999px; cursor: pointer;
         background:
-          linear-gradient(90deg, rgba(52,199,89,.14), rgba(52,199,89,.04) 42%, rgba(52,199,89,.14)),
+          linear-gradient(90deg, var(--lo-g-soft), rgba(52,199,89,.04) 42%, var(--lo-g-soft)),
           #f2f2f7;
         box-shadow: inset 0 0 0 0.5px rgba(0,0,0,.06);
         touch-action: none;
-        overflow: hidden;
+        overflow: visible;
       }
       .tip-scrub-track:hover {
         box-shadow: inset 0 0 0 0.5px rgba(0,0,0,.1);
@@ -847,21 +883,22 @@
       .tip-scrub-fill {
         position: absolute; top: 0; bottom: 0; left: 0; width: 0;
         border-radius: inherit;
-        background: linear-gradient(90deg, rgba(52,199,89,.22), rgba(52,199,89,.55));
+        background: linear-gradient(90deg, var(--lo-g-soft), var(--lo-g-fill));
         pointer-events: none;
         transition: left .22s cubic-bezier(.22,1,.36,1), width .22s cubic-bezier(.22,1,.36,1);
         z-index: 0;
+        overflow: hidden;
       }
       .tip-scrub.is-jumping .tip-scrub-fill {
-        background: linear-gradient(90deg, rgba(52,199,89,.28), rgba(52,199,89,.72));
-        box-shadow: 0 0 12px rgba(52,199,89,.25);
+        background: linear-gradient(90deg, var(--lo-g-mid), var(--lo-g-fill));
+        box-shadow: 0 0 12px var(--lo-g-mid);
       }
       .tip-scrub.is-jumping .tip-scrub-thumb {
-        box-shadow: 0 0 0 3px rgba(52,199,89,.28), 0 2px 8px rgba(52,199,89,.45);
+        box-shadow: 0 0 0 3px var(--lo-g-mid), 0 2px 8px var(--lo-g-mid);
         animation: lookon-scrub-pulse 1s ease-in-out infinite;
       }
       .tip-scrub.is-jumping .tip-scrub-preview {
-        color: #248a3d;
+        color: var(--lo-g-ink);
       }
       .tip-scrub.is-jumping {
         /* Hands-off: ignore scrub/catalog pointer while 过目 pages history. */
@@ -877,16 +914,45 @@
       }
       .tip-jump-banner {
         display: none;
-        align-items: center; gap: 8px;
-        margin: 0 0 2px; padding: 7px 10px;
-        border-radius: 10px;
-        background: rgba(52,199,89,.12);
-        color: #1b5e2a;
-        font: 600 12px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-        letter-spacing: -.01em;
+        flex-direction: column; align-items: stretch; gap: 7px;
+        margin: 0 0 8px; padding: 10px 12px;
+        border-radius: 14px;
+        background: rgba(255,255,255,.92);
+        border: 1px solid rgba(60,60,67,.12);
+        box-shadow: 0 1px 0 rgba(255,255,255,.8) inset, 0 6px 18px rgba(28,28,30,.06);
+        color: #1c1c1e;
+        font: 590 12.5px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+        letter-spacing: -.015em;
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
       }
       .tip-scrub.is-jumping .tip-jump-banner { display: flex; }
-      .tip-jump-banner .lookon-dots i { background: #248a3d; }
+      .tip-jump-banner-row {
+        display: flex; align-items: center; gap: 8px; min-width: 0;
+      }
+      .tip-jump-banner .lookon-dots i { background: var(--lo-g); }
+      .tip-jump-banner-text { flex: 1; min-width: 0; color: #3a3a3c; font-weight: 510; }
+      .tip-jump-banner-pct {
+        flex: none;
+        font: 700 11px/1 system-ui, sans-serif;
+        font-variant-numeric: tabular-nums;
+        color: #1d1d1f;
+        background: rgba(120,120,128,.12);
+        border-radius: 999px;
+        padding: 4px 8px;
+        letter-spacing: 0;
+      }
+      .tip-jump-banner-pct:empty { display: none; }
+      .tip-jump-banner-bar {
+        display: block; height: 2.5px; border-radius: 999px;
+        background: rgba(120,120,128,.14); overflow: hidden;
+      }
+      .tip-jump-banner-bar > i {
+        display: block; height: 100%; width: 0%;
+        border-radius: inherit;
+        background: var(--lo-g);
+        transition: width .2s cubic-bezier(.22,1,.36,1);
+      }
       @keyframes lookon-scrub-pulse {
         0%, 100% { transform: translate(-50%, -50%) scale(1); }
         50% { transform: translate(-50%, -50%) scale(1.12); }
@@ -898,17 +964,19 @@
       .tip-scrub-marks i {
         position: absolute; top: 50%; left: 0;
         display: block; width: 1.5px; height: 7px; border-radius: 999px;
-        background: rgba(52,199,89,.32);
+        background: var(--lo-g-mid);
         transform: translate(-50%, -50%);
         opacity: 0;
         transition: opacity .28s ease;
       }
       .tip-scrub.is-ready .tip-scrub-marks i { opacity: 1; }
       .tip-scrub-marks i.is-edge {
-        height: 10px; width: 2px; background: rgba(52,199,89,.55);
+        height: 10px; width: 2px; background: var(--lo-g-fill);
       }
       .tip-scrub-scale {
+        /* Match track inset so day labels line up with thumb %. */
         position: relative; height: 12px; pointer-events: none;
+        width: calc(100% - 20px); margin: 0 10px;
       }
       .tip-scrub-scale span {
         position: absolute; top: 0; transform: translateX(-50%);
@@ -918,18 +986,20 @@
         opacity: 0; transition: opacity .28s ease;
       }
       .tip-scrub.is-ready .tip-scrub-scale span { opacity: 1; }
-      /* Hover tip ABOVE the track — stays inside scrub, never covers tip-body. */
+      /* Hover tip sits just above the track (child of track) — stays inside scrub card. */
       .tip-scrub-tip {
         position: absolute; left: 0; bottom: calc(100% + 4px); top: auto;
         transform: translateX(-50%);
-        padding: 4px 8px; border-radius: 8px;
-        background: rgba(28,28,30,.88); color: #fff;
+        max-width: min(240px, 60vw);
+        padding: 3px 8px; border-radius: 8px;
+        background: rgba(28,28,30,.92); color: #fff;
         font: 600 11px/1.2 -apple-system, system-ui, sans-serif;
         letter-spacing: -.01em;
-        white-space: nowrap; pointer-events: none;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        pointer-events: none;
         opacity: 0;
         transition: opacity .16s ease, left .18s cubic-bezier(.22,1,.36,1);
-        box-shadow: 0 6px 18px rgba(0,0,0,.18);
+        box-shadow: 0 6px 18px rgba(0,0,0,.22);
         z-index: 5;
       }
       .tip-scrub-tip.is-on { opacity: 1; }
@@ -937,8 +1007,8 @@
         position: absolute; top: 50%; left: 0;
         width: 16px; height: 16px; margin: 0; padding: 0;
         border: 2.5px solid #fff; border-radius: 999px;
-        background: #34c759;
-        box-shadow: 0 2px 8px rgba(52,199,89,.45);
+        background: var(--lo-g);
+        box-shadow: 0 2px 8px var(--lo-g-mid);
         transform: translate(-50%, -50%);
         pointer-events: none;
         transition: left .18s cubic-bezier(.22,1,.36,1);
@@ -952,7 +1022,7 @@
       }
       @keyframes lookon-scrub-land {
         0% { transform: translate(-50%, -50%) scale(1); }
-        40% { transform: translate(-50%, -50%) scale(1.28); }
+        40% { transform: translate(-50%, -50%) scale(1.14); }
         100% { transform: translate(-50%, -50%) scale(1); }
       }
       .tip-scrub-seg {
@@ -981,7 +1051,7 @@
         background: #f2f2f7; color: #1c1c1e;
       }
       .tip-scrub-filters-acts .is-apply {
-        background: #34c759; color: #fff;
+        background: var(--lo-g); color: #fff;
       }
       /* Catalog filters in place — hide non-hits without a second popup. */
       .tip-catalog.is-filtering .tip-row[hidden] { display: none !important; }
@@ -989,14 +1059,185 @@
         flex: 1 1 auto; min-height: 0; height: 100%;
         display: flex; flex-direction: row; align-items: stretch; gap: 0;
         overflow: hidden; border-radius: 20px;
-        background: rgba(255,255,255,.72); color: #1c3224;
-        border: 0.5px solid rgba(255,255,255,.5);
+        background: rgba(255,255,255,.97); color: #1c1c1e;
+        border: 0.5px solid rgba(60,60,67,.12);
         box-shadow:
-          0 24px 56px rgba(15, 35, 25, .18),
-          0 1.5px 0 rgba(255,255,255,.65) inset;
-        backdrop-filter: blur(32px) saturate(190%);
-        -webkit-backdrop-filter: blur(32px) saturate(190%);
+          0 24px 56px rgba(28, 28, 30, .14),
+          0 1.5px 0 rgba(255,255,255,.8) inset;
+        backdrop-filter: blur(18px) saturate(110%);
+        -webkit-backdrop-filter: blur(18px) saturate(110%);
       }
+      /* Dark chat hosts: solid-ish surfaces so page chrome cannot recolor the tip. */
+      :host(.is-dark) .tip {
+        background: rgba(28,28,30,.96); color: #f2f2f7;
+        border-color: rgba(255,255,255,.12);
+        box-shadow: 0 18px 48px rgba(0,0,0,.35), 0 1px 0 rgba(255,255,255,.06) inset;
+      }
+      :host(.is-dark) .tip-scrub {
+        background: rgba(44,44,46,.96); color: #f2f2f7;
+        border-color: rgba(255,255,255,.1);
+        box-shadow: 0 8px 28px rgba(0,0,0,.28), 0 1px 0 rgba(255,255,255,.06) inset;
+      }
+      :host(.is-dark) .tip-scrub-preview { color: #d1d1d6; }
+      :host(.is-dark) .tip-scrub-find,
+      :host(.is-dark) .tip-scrub-filters-dates select,
+      :host(.is-dark) .tip-scrub-filters-search,
+      :host(.is-dark) .tip-scrub-filters-acts .is-clear {
+        background: rgba(120,120,128,.36); color: #f2f2f7;
+        border: 0.5px solid rgba(255,255,255,.12);
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
+      }
+      :host(.is-dark) .tip-scrub-filters-search::placeholder { color: #aeaeb2; }
+      :host(.is-dark) .tip-side {
+        background: rgba(22,22,24,.55);
+      }
+      :host(.is-dark) .tip-scrub-track {
+        background:
+          linear-gradient(90deg, var(--lo-g-soft), rgba(48,209,88,.05) 42%, var(--lo-g-soft)),
+          rgba(58,58,60,.95);
+        box-shadow: inset 0 0 0 0.5px rgba(255,255,255,.1);
+      }
+      :host(.is-dark) .tip-scrub-thumb {
+        border-color: #1c1c1e;
+        background: var(--lo-g);
+        box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 2px 10px var(--lo-g-mid);
+      }
+      :host(.is-dark) .tip-scrub-tip {
+        background: rgba(58,58,60,.96); color: #f2f2f7;
+        border: 0.5px solid rgba(255,255,255,.12);
+        box-shadow: 0 8px 20px rgba(0,0,0,.4);
+      }
+      :host(.is-dark) .tip-scrub-scale span { color: #8e8e93; }
+      :host(.is-dark) .tip-scrub-find.is-on {
+        background: var(--lo-g-soft); color: var(--lo-g-ink);
+      }
+      :host(.is-dark) .tip-scrub.is-jumping .tip-scrub-preview {
+        color: var(--lo-g-ink);
+      }
+      :host(.is-dark) .tip-body {
+        background: rgba(28,28,30,.97); color: #f2f2f7;
+        border-color: rgba(255,255,255,.1);
+        box-shadow: 0 24px 56px rgba(0,0,0,.4), 0 1px 0 rgba(255,255,255,.06) inset;
+      }
+      :host(.is-dark) .tip-detail {
+        background: rgba(38,38,40,.92); border-right-color: rgba(255,255,255,.1);
+      }
+      :host(.is-dark) .tip-detail-scroll {
+        scrollbar-color: transparent transparent;
+      }
+      :host(.is-dark) .tip-detail-scroll.is-scrolling {
+        scrollbar-color: rgba(142,142,147,.55) transparent;
+      }
+      :host(.is-dark) .tip-detail-scroll.is-scrolling::-webkit-scrollbar-thumb {
+        background: rgba(142,142,147,.55);
+      }
+      :host(.is-dark) .tip-detail-scroll.is-scroll-grab {
+        scrollbar-color: rgba(174,174,178,.7) transparent;
+      }
+      :host(.is-dark) .tip-detail-scroll.is-scroll-grab::-webkit-scrollbar-thumb {
+        background: rgba(174,174,178,.7);
+      }
+      :host(.is-dark) .tip-detail-q,
+      :host(.is-dark) .tip-kicker,
+      :host(.is-dark) .tip-hint,
+      :host(.is-dark) .tip-detail-empty { color: #aeaeb2; }
+      :host(.is-dark) .tip-detail-a,
+      :host(.is-dark) .tip-q { color: #f2f2f7; }
+      :host(.is-dark) .tip-detail-a.md-lite h1,
+      :host(.is-dark) .tip-detail-a.md-lite h2,
+      :host(.is-dark) .tip-detail-a.md-lite h3,
+      :host(.is-dark) .tip-detail-a.md-lite strong { color: #fff; }
+      :host(.is-dark) .tip-detail-a.md-lite a { color: #64d2ff; }
+      :host(.is-dark) .tip-detail-a.md-lite code {
+        background: rgba(255,255,255,.1); color: #e5e5ea;
+      }
+      :host(.is-dark) .tip-detail-a.md-lite pre {
+        background: rgba(0,0,0,.42); border-color: rgba(255,255,255,.12); color: #e5e5ea;
+      }
+      :host(.is-dark) .tip-detail-a.md-lite pre code { color: #e5e5ea; background: transparent; }
+      :host(.is-dark) .tip-detail-a.md-lite .md-table th,
+      :host(.is-dark) .tip-detail-a.md-lite .md-table td {
+        border-color: rgba(255,255,255,.14);
+      }
+      :host(.is-dark) .tip-detail-a.md-lite .md-table th {
+        background: rgba(255,255,255,.08); color: #f2f2f7;
+      }
+      :host(.is-dark) .tip-detail-a.md-lite .md-math,
+      :host(.is-dark) .tip-detail-a.md-lite .md-math-block,
+      :host(.is-dark) .tip-detail-a.md-lite blockquote {
+        color: #d1d1d6;
+      }
+      :host(.is-dark) .tip-detail-a.md-lite .md-math-block {
+        background: rgba(0,0,0,.35);
+      }
+      :host(.is-dark) .tip-detail-a.md-lite blockquote {
+        border-left-color: var(--lo-g-fill);
+      }
+      :host(.is-dark) .tip-detail-a.md-lite .md-cue-t { color: #8e8e93; }
+      :host(.is-dark) .tip-think {
+        border-color: rgba(255,255,255,.14);
+        background: rgba(44,44,46,.92);
+      }
+      :host(.is-dark) .tip-think > summary { color: #e5e5ea; }
+      :host(.is-dark) .tip-think > summary::before { border-left-color: var(--lo-g-ink); }
+      :host(.is-dark) .tip-think > summary:hover { background: rgba(120,120,128,.28); }
+      :host(.is-dark) .tip-think-body { color: #d1d1d6; }
+      :host(.is-dark) .tip-detail > .tip-acts {
+        background: rgba(38,38,40,.98);
+        border-top-color: rgba(255,255,255,.1);
+      }
+      /* Secondary acts: lifted gray chips so they read on dark panes. */
+      :host(.is-dark) .tip-acts button {
+        background: rgba(99,99,102,.88); color: #f2f2f7;
+        box-shadow: inset 0 0 0 0.5px rgba(255,255,255,.18);
+      }
+      :host(.is-dark) .tip-acts button:hover {
+        background: rgba(120,120,128,.95);
+      }
+      :host(.is-dark) .tip-acts button.primary {
+        background: var(--lo-g); color: #0b1f10;
+        box-shadow: 0 4px 14px var(--lo-g-mid);
+      }
+      :host(.is-dark) .tip-acts button.primary:hover { background: var(--lo-g-strong); }
+      :host(.is-dark) .tip-ask-input:focus {
+        background: rgba(58,58,60,.98);
+        box-shadow: 0 0 0 3px var(--lo-g-mid);
+      }
+      :host(.is-dark) .tip-ask button {
+        background: var(--lo-g); color: #0b1f10;
+        box-shadow: 0 4px 14px var(--lo-g-mid);
+      }
+      :host(.is-dark) .tip-jump-banner {
+        background: rgba(44,44,46,.94); color: #f2f2f7;
+        border-color: rgba(255,255,255,.1);
+        box-shadow: 0 1px 0 rgba(255,255,255,.06) inset, 0 6px 18px rgba(0,0,0,.25);
+      }
+      :host(.is-dark) .tip-jump-banner-text { color: #d1d1d6; }
+      :host(.is-dark) .tip-jump-banner-pct {
+        color: #f2f2f7; background: rgba(120,120,128,.28);
+      }
+      :host(.is-dark) .tip-jump-banner-bar { background: rgba(120,120,128,.28); }
+      :host(.is-dark) .tip-row { color: #c7c7cc; }
+      :host(.is-dark) .tip-row-turn { color: #8e8e93; }
+      :host(.is-dark) .tip-row-q { color: #e5e5ea; }
+      :host(.is-dark) .tip-row.is-on .tip-row-q,
+      :host(.is-dark) .tip-row.is-peek .tip-row-q { color: #fff; }
+      :host(.is-dark) .tip-row:hover { background: rgba(120,120,128,.22); }
+      /* Directory: neutral wash + one accent bar (no second green slab). */
+      :host(.is-dark) .tip-row.is-on,
+      :host(.is-dark) .tip-row.is-peek {
+        background: rgba(120,120,128,.24);
+        box-shadow: inset 3px 0 0 var(--lo-g);
+      }
+      :host(.is-dark) .tip-row:focus-visible {
+        outline-color: var(--lo-g-mid);
+      }
+      :host(.is-dark) .tip-ask-input {
+        background: rgba(72,72,74,.9); color: #f2f2f7;
+        box-shadow: inset 0 0 0 0.5px rgba(255,255,255,.12);
+      }
+      :host(.is-dark) .tip-ask-input:focus { background: rgba(58,58,60,.98); }
+      :host(.is-dark) .tip-ask-input::placeholder { color: #8e8e93; }
       /* While catalog is open, dim page-edge rail so it stays auxiliary — not mixed with tip scrollbar. */
       :host(.is-catalog-open) .rail {
         opacity: .34;
@@ -1009,37 +1250,44 @@
         filter: none;
       }
       .tip-detail {
-        flex: 1 1 56%; min-width: 0; overflow-y: auto; overflow-x: hidden;
-        padding: var(--cat-pad, 14px) calc(var(--cat-pad, 14px) + 2px) calc(var(--cat-pad, 14px) + 2px);
+        flex: 1 1 56%; min-width: 0;
+        display: flex; flex-direction: column;
+        overflow: hidden;
+        padding: 0;
         text-align: left;
         background: rgba(248,250,249,.42); border-right: 0.5px solid rgba(60,60,67,.1);
         --cat-page-sb: 6px;
+      }
+      .tip-detail-scroll {
+        flex: 1 1 auto; min-height: 0; min-width: 0;
+        overflow-y: auto; overflow-x: hidden;
+        padding: var(--cat-pad, 14px) calc(var(--cat-pad, 14px) + 2px);
         scrollbar-width: thin;
         scrollbar-color: transparent transparent;
         transition: scrollbar-width .12s ease;
       }
-      .tip-detail::-webkit-scrollbar { width: var(--cat-page-sb, 6px); transition: width .12s ease; }
-      .tip-detail::-webkit-scrollbar-track { background: transparent; }
-      .tip-detail::-webkit-scrollbar-thumb {
+      .tip-detail-scroll::-webkit-scrollbar { width: var(--cat-page-sb, 6px); transition: width .12s ease; }
+      .tip-detail-scroll::-webkit-scrollbar-track { background: transparent; }
+      .tip-detail-scroll::-webkit-scrollbar-thumb {
         background: transparent;
         border-radius: 999px;
         transition: background .12s ease;
       }
-      .tip-detail.is-scrolling {
+      .tip-detail-scroll.is-scrolling {
         scrollbar-color: rgba(90,114,98,.42) transparent;
       }
-      .tip-detail.is-scrolling::-webkit-scrollbar-thumb {
+      .tip-detail-scroll.is-scrolling::-webkit-scrollbar-thumb {
         background: rgba(90,114,98,.42);
       }
       :host([data-cat-display="compact"]) .tip-detail { --cat-page-sb: 3px; }
       :host([data-cat-display="normal"]) .tip-detail { --cat-page-sb: 6px; }
       :host([data-cat-display="detail"]) .tip-detail { --cat-page-sb: 10px; }
-      .tip-detail.is-scroll-grab { --cat-page-sb: 3px; }
-      .tip-detail.is-scroll-grab {
+      .tip-detail-scroll.is-scroll-grab { --cat-page-sb: 3px; }
+      .tip-detail-scroll.is-scroll-grab {
         scrollbar-width: thin;
         scrollbar-color: rgba(90,114,98,.62) transparent;
       }
-      .tip-detail.is-scroll-grab::-webkit-scrollbar-thumb {
+      .tip-detail-scroll.is-scroll-grab::-webkit-scrollbar-thumb {
         background: rgba(90,114,98,.62);
       }
       /* Left AI reply = page surface typography. */
@@ -1054,9 +1302,11 @@
         font: 400 var(--cat-fs, 12.5px)/calc(var(--cat-lh, 1.45) + 0.1) system-ui, sans-serif;
         color: #243b2c; text-indent: var(--cat-indent, 0px);
         word-break: break-word;
+        overflow-wrap: anywhere;
+        max-width: 100%;
       }
       /* MD blocks: no first-line indent — indent makes multi-heading replies look flush/odd. */
-      .tip-detail-a.md-lite { text-indent: 0; }
+      .tip-detail-a.md-lite { text-indent: 0; max-width: 100%; overflow-x: hidden; }
       .tip-detail-a.md-lite > :first-child { margin-top: 0; }
       .tip-detail-a.md-lite > :last-child { margin-bottom: 0; }
       .tip-detail-a.md-lite p { margin: 0 0 0.65em; }
@@ -1065,28 +1315,40 @@
       .tip-detail-a.md-lite h3 {
         margin: 0.85em 0 0.35em; font-size: 1.05em; line-height: 1.35; color: #1c3224;
         font-weight: 700;
+        overflow-wrap: anywhere;
       }
       .tip-detail-a.md-lite ul,
-      .tip-detail-a.md-lite ol { margin: 0 0 0.65em; padding-left: 1.25em; }
-      .tip-detail-a.md-lite li { margin: 0.18em 0; }
+      .tip-detail-a.md-lite ol { margin: 0 0 0.65em; padding-left: 1.25em; max-width: 100%; }
+      .tip-detail-a.md-lite li { margin: 0.18em 0; overflow-wrap: anywhere; }
       .tip-detail-a.md-lite code {
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: 0.9em; padding: 0.1em 0.35em; border-radius: 4px;
         background: rgba(28,50,36,.06);
+        word-break: break-word;
       }
       .tip-detail-a.md-lite pre {
-        margin: 0.55em 0; padding: 10px 12px; border-radius: 8px; overflow: auto;
+        margin: 0.55em 0; padding: 10px 12px; border-radius: 8px;
+        max-width: 100%; overflow-x: auto; overflow-y: hidden;
         background: #eef3ef; border: 1px solid #d7e4da;
+        -webkit-overflow-scrolling: touch;
       }
-      .tip-detail-a.md-lite pre code { padding: 0; background: transparent; font-size: 12px; line-height: 1.5; }
-      .tip-detail-a.md-lite .md-table-wrap { overflow: auto; margin: 0.55em 0; }
+      .tip-detail-a.md-lite pre code {
+        padding: 0; background: transparent; font-size: 12px; line-height: 1.5;
+        white-space: pre; word-break: normal; overflow-wrap: normal;
+      }
+      .tip-detail-a.md-lite .md-table-wrap {
+        overflow-x: auto; max-width: 100%; margin: 0.55em 0;
+        -webkit-overflow-scrolling: touch;
+      }
       .tip-detail-a.md-lite .md-table { border-collapse: collapse; width: 100%; font-size: 0.95em; }
       .tip-detail-a.md-lite .md-table th,
       .tip-detail-a.md-lite .md-table td {
         border: 1px solid #d7e4da; padding: 6px 8px; text-align: left; vertical-align: top;
       }
       .tip-detail-a.md-lite .md-table th { background: #eef6ef; font-weight: 650; }
-      .tip-detail-a.md-lite .md-img { max-width: 100%; height: auto; border-radius: 8px; }
+      .tip-detail-a.md-lite .md-img {
+        max-width: 100%; height: auto; border-radius: 8px; display: block;
+      }
       .tip-detail-a.md-lite .md-math,
       .tip-detail-a.md-lite .md-math-block {
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -1152,7 +1414,10 @@
       .tip-think-body.md-lite p { margin: 0 0 0.45em; }
       .tip-think-body.md-lite > :last-child { margin-bottom: 0; }
       :host([data-cat-display="compact"]) .tip-detail {
-        padding: calc(var(--cat-pad, 14px) * 0.65) calc(var(--cat-pad, 14px) * 0.75);
+        padding:
+          calc(var(--cat-pad, 14px) * 0.65)
+          calc(var(--cat-pad, 14px) * 0.75)
+          calc(var(--cat-pad, 14px) * 0.65 + 52px);
       }
       :host([data-cat-display="compact"]) .tip-detail-q { margin-bottom: 4px; font-size: 10px; }
       :host([data-cat-display="compact"]) .tip-detail-a {
@@ -1162,7 +1427,10 @@
       :host([data-cat-display="compact"]) .tip-detail-a.md-lite p { margin-bottom: 0.4em; }
       :host([data-cat-display="compact"]) .tip-detail-a.md-lite pre { padding: 8px 10px; }
       :host([data-cat-display="detail"]) .tip-detail {
-        padding: calc(var(--cat-pad, 14px) * 1.2) calc(var(--cat-pad, 14px) + 6px);
+        padding:
+          calc(var(--cat-pad, 14px) * 1.2)
+          calc(var(--cat-pad, 14px) + 6px)
+          calc(var(--cat-pad, 14px) * 1.2 + 52px);
       }
       :host([data-cat-display="detail"]) .tip-detail-q { margin-bottom: 10px; }
       :host([data-cat-display="detail"]) .tip-detail-a {
@@ -1177,7 +1445,7 @@
         display: flex; flex-direction: column; gap: 8px;
         padding: 10px 10px 12px; min-height: 0; height: 100%; max-height: none;
         box-sizing: border-box; overflow: hidden;
-        background: rgba(255,255,255,.28);
+        background: rgba(248,248,250,.72);
       }
       .tip-head {
         display: flex; align-items: center; justify-content: space-between;
@@ -1272,10 +1540,10 @@
       .tip-row .tip-acts { margin-top: 4px; justify-content: flex-end; }
       .tip-row:hover { background: rgba(120,120,128,.08); }
       .tip-row.is-on, .tip-row.is-peek {
-        background: rgba(52,199,89,.14);
-        box-shadow: none;
+        background: rgba(120,120,128,.12);
+        box-shadow: inset 3px 0 0 var(--lo-g);
       }
-      .tip-row:focus-visible { outline: 2px solid rgba(52,199,89,.45); outline-offset: 1px; }
+      .tip-row:focus-visible { outline: 2px solid var(--lo-g-mid); outline-offset: 1px; }
       .tip-ask {
         display: flex; gap: 6px; align-items: center;
         flex: 0 0 auto; margin-top: 2px; padding: 2px 2px 0;
@@ -1288,15 +1556,15 @@
       }
       .tip-ask-input:focus {
         outline: none;
-        box-shadow: 0 0 0 3px rgba(52,199,89,.22);
+        box-shadow: 0 0 0 3px var(--lo-g-mid);
         background: rgba(255,255,255,.88);
       }
       .tip-ask-input::placeholder { color: #8a9b8e; text-align: left; }
       .tip-ask button {
         flex: 0 0 auto; min-height: 32px; min-width: 32px; padding: 4px 14px; border-radius: 980px;
-        border: 0; background: #34c759; color: #fff;
+        border: 0; background: var(--lo-g); color: #fff;
         font: 600 12px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; cursor: pointer;
-        box-shadow: 0 4px 12px rgba(52,199,89,.28);
+        box-shadow: 0 4px 12px var(--lo-g-mid);
       }
       .tip-ask button:disabled { opacity: .65; cursor: wait; }
       .panel {
@@ -1351,31 +1619,112 @@
       .pick-acts button.primary { background: #235f38; color: #fff; border-color: #235f38; }
       .pick-acts button:disabled { opacity: .65; cursor: wait; }
       .pick-acts button:focus-visible { outline: 3px solid #9ad0ad; outline-offset: 1px; }
+      /*
+       * Corner status chip — always horizontal. Absolute-in-collapsed-shell +
+       * pre-wrap Chinese used to shrink-to-fit to 1em and stack vertically.
+       */
       .toast, .load {
-        display: inline-flex; align-items: center; gap: 8px;
-        background: #fff; color: #233b2b; border: 1px solid #899b8d;
-        padding: 8px 12px; border-radius: 999px;
-        max-width: min(280px, 80vw); font: 600 12px system-ui, sans-serif;
-        box-shadow: 0 8px 20px rgba(0,0,0,.12); white-space: pre-wrap; z-index: 2;
+        display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+        background: rgba(255,255,255,.96); color: #1c3224;
+        border: 1px solid rgba(60, 90, 70, .18);
+        padding: 10px 12px 9px;
+        border-radius: 14px;
+        width: max-content;
+        min-width: 168px;
+        max-width: min(300px, calc(100vw - 88px));
+        font: 600 12.5px/1.35 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        letter-spacing: -.01em;
+        box-shadow: 0 10px 28px rgba(28, 50, 36, .14), 0 1px 0 rgba(255,255,255,.7) inset;
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        z-index: 3;
+        pointer-events: none;
       }
+      .toast-row, .load-row {
+        display: flex; align-items: center; gap: 8px; min-width: 0;
+      }
+      .toast-row > span:last-child, .load-text {
+        flex: 1; min-width: 0;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        word-break: normal;
+      }
+      .load-pct {
+        flex: none;
+        font: 700 11px/1 system-ui, sans-serif;
+        font-variant-numeric: tabular-nums;
+        color: var(--lo-g-ink);
+        background: var(--lo-g-soft);
+        border-radius: 999px;
+        padding: 3px 7px;
+        letter-spacing: 0;
+      }
+      .load-pct:empty { display: none; }
+      .load-bar {
+        display: block; height: 3px; border-radius: 999px;
+        background: var(--lo-g-soft);
+        overflow: hidden;
+      }
+      .load-bar > i {
+        display: block; height: 100%; width: calc(var(--pct, 0) * 1%);
+        max-width: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, var(--lo-g), var(--lo-g-ink));
+        transition: width .18s ease-out;
+      }
+      .load:not(.has-pct) .load-bar { display: none; }
       .toast {
-        position: absolute; right: 0; bottom: 52px;
+        position: fixed; right: 56px; bottom: 108px;
         animation: lookon-fade-in .18s ease-out;
       }
       .toast.is-landed {
-        background: #235f38; color: #fff; border-color: #235f38;
+        background: rgba(255,255,255,.96);
+        color: #1c1c1e;
+        border-color: rgba(60,60,67,.12);
+        box-shadow: 0 10px 28px rgba(28,28,30,.12), 0 1px 0 rgba(255,255,255,.8) inset;
       }
+      .toast-check {
+        flex: none;
+        width: 18px; height: 18px;
+        border-radius: 50%;
+        background: var(--lo-g);
+        color: #fff;
+        font: 700 11px/18px system-ui, sans-serif;
+        text-align: center;
+        letter-spacing: 0;
+      }
+      .toast.is-landed .toast-row > span:last-child {
+        color: #3a3a3c;
+        font-weight: 510;
+      }
+      /* Dark toast must follow light toast rules (same file, later = wins without :host). */
+      :host(.is-dark) .toast,
+      :host(.is-dark) .load {
+        background: rgba(44,44,46,.97); color: #f2f2f7;
+        border-color: rgba(255,255,255,.14);
+        box-shadow: 0 12px 32px rgba(0,0,0,.45), 0 1px 0 rgba(255,255,255,.06) inset;
+      }
+      :host(.is-dark) .toast.is-landed {
+        background: rgba(44,44,46,.97); color: #f2f2f7;
+        border-color: rgba(255,255,255,.14);
+      }
+      :host(.is-dark) .toast.is-landed .toast-row > span:last-child { color: #d1d1d6; }
+      :host(.is-dark) .toast-check { background: var(--lo-g); }
+      :host(.is-dark) .load-pct {
+        color: var(--lo-g-ink); background: var(--lo-g-soft);
+      }
+      :host(.is-dark) .lookon-dots i { background: var(--lo-g); }
       .toast.toast-in {
         position: sticky; top: 0; bottom: auto; right: auto; width: 100%;
         max-width: none; margin: 0 0 8px; box-sizing: border-box;
-        border-radius: 10px; justify-content: flex-start;
+        border-radius: 12px; pointer-events: auto;
       }
       .load {
-        position: absolute; right: 0; bottom: 52px;
+        position: fixed; right: 56px; bottom: 108px;
         animation: lookon-fade-in .18s ease-out;
       }
       .load[hidden] { display: none !important; }
-      .lookon-dots { display: inline-flex; gap: 3px; }
+      .lookon-dots { display: inline-flex; gap: 3px; flex: none; }
       .lookon-dots i {
         width: 5px; height: 5px; border-radius: 50%; background: #398248;
         animation: lookon-dot 1s ease-in-out infinite;
@@ -1418,7 +1767,12 @@
     load.hidden = true;
     load.setAttribute('role', 'status');
     load.innerHTML =
-      '<span class="lookon-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="load-text"></span>';
+      '<div class="load-row">' +
+      '<span class="lookon-dots" aria-hidden="true"><i></i><i></i><i></i></span>' +
+      '<span class="load-text"></span>' +
+      '<span class="load-pct" aria-hidden="true"></span>' +
+      '</div>' +
+      '<span class="load-bar" aria-hidden="true"><i></i></span>';
     const rail = document.createElement('nav');
     rail.className = 'rail';
     rail.hidden = true;
@@ -1576,6 +1930,36 @@
     applyCatalogStyle();
     syncRailTheme();
     syncFabAppearance();
+    if (!host.dataset.themeWatch) {
+      host.dataset.themeWatch = '1';
+      try {
+        let themeRaf = 0;
+        const resync = () => {
+          if (themeRaf) return;
+          themeRaf = requestAnimationFrame(() => {
+            themeRaf = 0;
+            if (ui?.host === host) syncRailTheme();
+          });
+        };
+        window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', resync);
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') resync();
+        });
+        const mo = new MutationObserver(resync);
+        mo.observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ['class', 'style', 'data-theme', 'data-color-mode'],
+        });
+        if (document.body) {
+          mo.observe(document.body, {
+            attributes: true,
+            attributeFilter: ['class', 'style', 'data-theme', 'data-color-mode'],
+          });
+        }
+      } catch {
+        /* ignore */
+      }
+    }
     // Host was remounted mid-preview — restore dots + pinned catalog instead of blanking both.
     if (keepRows.length) {
       queueMicrotask(() => {
@@ -1595,24 +1979,88 @@
     return ui;
   }
 
+  /** Mark host so CSS can clear DSH's native turn-nav (same edge as Lookon rail). */
+  function syncHostAdapterChrome() {
+    if (!ui?.host) return;
+    const adapter = adapterFor();
+    const id = String(adapter?.id || '');
+    if (id) ui.host.dataset.host = id;
+    else delete ui.host.dataset.host;
+    let nativeRail = false;
+    if (id === 'dsh') {
+      try {
+        nativeRail = !!adapter?.turnNavigator?.(document);
+      } catch {
+        nativeRail = false;
+      }
+    }
+    if (nativeRail) ui.host.dataset.nativeRail = '1';
+    else delete ui.host.dataset.nativeRail;
+  }
+
   function syncRailTheme() {
     if (!ui?.host) return;
+    syncHostAdapterChrome();
     let dark = false;
     try {
       const root = document.documentElement;
-      dark =
+      const body = document.body;
+      const flag = (el, key) => {
+        if (!el) return '';
+        const ds = el.dataset || {};
+        return String(
+          ds[key] ||
+            ds.theme ||
+            ds.colorMode ||
+            el.getAttribute?.('data-theme') ||
+            el.getAttribute?.('data-color-mode') ||
+            '',
+        ).toLowerCase();
+      };
+      const classDark =
         root.classList.contains('dark') ||
-        root.dataset.theme === 'dark' ||
+        body?.classList.contains('dark') ||
+        flag(root, 'theme') === 'dark' ||
+        flag(body, 'theme') === 'dark' ||
         root.style.colorScheme === 'dark' ||
-        window.matchMedia('(prefers-color-scheme: dark)').matches;
-      // ChatGPT often keeps .dark off while the canvas is still dark.
-      const bg = getComputedStyle(document.body).backgroundColor || '';
-      const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-      if (m) {
-        const lum = (Number(m[1]) * 299 + Number(m[2]) * 587 + Number(m[3]) * 114) / 1000;
-        if (lum < 80) dark = true;
-        if (lum > 200) dark = false;
-      }
+        body?.style?.colorScheme === 'dark';
+      const classLight =
+        root.classList.contains('light') ||
+        body?.classList.contains('light') ||
+        flag(root, 'theme') === 'light' ||
+        flag(body, 'theme') === 'light' ||
+        root.style.colorScheme === 'light' ||
+        body?.style?.colorScheme === 'light';
+      // Opaque canvas only — transparent body used to read as lum≈0 and flip the tip dark.
+      const sampleLum = () => {
+        const nodes = [
+          body,
+          document.querySelector('main'),
+          document.querySelector('#root'),
+          document.querySelector('#__next'),
+          document.querySelector('[data-testid="conversation"]'),
+          document.querySelector('[class*="chat-"]'),
+        ].filter(Boolean);
+        for (const el of nodes) {
+          let bg = '';
+          try {
+            bg = getComputedStyle(el).backgroundColor || '';
+          } catch {
+            continue;
+          }
+          const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);
+          if (!m) continue;
+          const a = m[4] != null ? Number(m[4]) : 1;
+          if (!(a > 0.45)) continue;
+          return (Number(m[1]) * 299 + Number(m[2]) * 587 + Number(m[3]) * 114) / 1000;
+        }
+        return null;
+      };
+      const lum = sampleLum();
+      if (classLight && !classDark) dark = false;
+      else if (classDark && !classLight) dark = true;
+      else if (lum != null) dark = lum < 110;
+      else dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
     } catch {
       /* ignore */
     }
@@ -1638,15 +2086,44 @@
     }
   }
 
-  function setLoading(on, text) {
+  function setLoading(on, text, opts = {}) {
     if (!on) {
-      if (ui?.load) ui.load.hidden = true;
+      if (ui?.load) {
+        ui.load.hidden = true;
+        ui.load.classList.remove('has-pct');
+        ui.load.style.removeProperty('--pct');
+        const pctEl = ui.load.querySelector('.load-pct');
+        if (pctEl) pctEl.textContent = '';
+        const bar = ui.load.querySelector('.load-bar > i');
+        if (bar) bar.style.width = '0%';
+      }
       return;
     }
     const box = ensureUi();
     if (!box?.load) return;
+    // Catalog tip already shows tip-jump-banner (+ ask bar). Corner chip
+    // sits under tip-ask and gets clipped — skip it while the tip is open.
+    if (opts.corner === false || (opts.corner !== true && catalogIsOpen())) {
+      box.load.hidden = true;
+      return;
+    }
     const label = box.load.querySelector('.load-text');
     if (label) label.textContent = text || labels().loading || labels().jumping || '…';
+    const pctRaw = Number(opts.pct);
+    const pctEl = box.load.querySelector('.load-pct');
+    const bar = box.load.querySelector('.load-bar > i');
+    if (Number.isFinite(pctRaw) && pctRaw >= 0) {
+      const pct = Math.max(0, Math.min(100, Math.round(pctRaw)));
+      box.load.classList.add('has-pct');
+      box.load.style.setProperty('--pct', String(pct));
+      if (pctEl) pctEl.textContent = `${pct}%`;
+      if (bar) bar.style.width = `${pct}%`;
+    } else {
+      box.load.classList.remove('has-pct');
+      box.load.style.removeProperty('--pct');
+      if (pctEl) pctEl.textContent = '';
+      if (bar) bar.style.width = '0%';
+    }
     box.load.hidden = false;
     if (box.panel) box.panel.hidden = true;
   }
@@ -1928,7 +2405,12 @@
     const qNorm =
       adapterFor()?.id === 'doubao' ? doubaoCatalogQuestion(c?.question) || c?.question : c?.question;
     const q = stripSpeakerChrome(String(qNorm || '').replace(/\s+/g, ' ').trim());
-    return firstSentence(q || L.unknownQuestion || `Turn ${index + 1}`, 64);
+    if (q) return firstSentence(q, 64);
+    // Never echo "第 N 轮" / click-to-load CTA as if it were the prompt.
+    if (c?.outlineSlot || c?.pending) {
+      return L.unknownQuestion || '…';
+    }
+    return firstSentence(L.unknownQuestion || `Turn ${index + 1}`, 64);
   }
 
   /** Filled wall-clock list aligned with rows (interpolated gaps). */
@@ -2152,7 +2634,14 @@
                   : adapter.id === 'yuanbao'
                     ? await fetchYuanbaoOutline(adapter)
                     : await fetchPerplexityOutline(adapter);
-        if (outline?.length) {
+        if (adapter.id === 'dsh' && outline?.[0]?.nativeDshOutline) {
+          // The host rail has only 50/120-character previews. Persist complete
+          // mounted messages, never those clipped directory snippets.
+          messages = memoryMessagesFromCandidates(
+            live.filter((c) => !c.outlineSlot && (c.question || c.text)),
+            { fromDom: true, contentSource: 'dom' },
+          );
+        } else if (outline?.length) {
           messages = memoryMessagesFromCandidates(mergeOutlineWithLive(outline, live), {
             fromApi: true,
             contentSource: 'api',
@@ -2164,7 +2653,7 @@
           adapter.id === 'deepseek' ||
           adapter.id === 'yuanbao'
         ) {
-          const route = location.pathname;
+          const route = timelineSessionKey(adapter);
           if (route !== timelineRoute) resetTimelineMemory(route);
           const seed = live[0]?.node || document.body;
           const viewport = findScrollContainer(seed) || adapter.scrollContainer?.();
@@ -2181,7 +2670,7 @@
       } else {
         // DOM hosts without outline API: grow timelineAccum across scroll/virtualization.
         // Reindex order by array position so viewport-relative candidate.order cannot collide.
-        const route = location.pathname;
+        const route = timelineSessionKey(adapter);
         if (route !== timelineRoute) resetTimelineMemory(route);
         const seed = live[0]?.node || document.body;
         const viewport = findScrollContainer(seed) || adapter.scrollContainer?.();
@@ -2339,26 +2828,24 @@
     stopMemoryWatch();
     const adapter = adapterFor();
     if (!supportsMemoryAuto(adapter)) return;
+    // Web DOM → sessions is always on (no user toggle).
+    memoryAutoEnabled = true;
     try {
-      chrome.storage.local.get('lookon_memory_auto_web', (d) => {
-        memoryAutoEnabled = !(d && d.lookon_memory_auto_web === false);
-        if (!memoryAutoEnabled || !supportsMemoryAuto(adapterFor())) return;
-        scheduleMemorySnapshot();
-        try {
-          memoryObs = new MutationObserver(() => scheduleMemorySnapshot());
-          memoryObs.observe(document.body, { childList: true, subtree: true, characterData: true });
-        } catch {
-          /* ignore */
-        }
-        try {
-          document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'hidden') flushMemoryOnLeave();
-          });
-          window.addEventListener('pagehide', flushMemoryOnLeave);
-        } catch {
-          /* ignore */
-        }
-      });
+      scheduleMemorySnapshot();
+      try {
+        memoryObs = new MutationObserver(() => scheduleMemorySnapshot());
+        memoryObs.observe(document.body, { childList: true, subtree: true, characterData: true });
+      } catch {
+        /* ignore */
+      }
+      try {
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'hidden') flushMemoryOnLeave();
+        });
+        window.addEventListener('pagehide', flushMemoryOnLeave);
+      } catch {
+        /* ignore */
+      }
     } catch {
       /* ignore */
     }
@@ -2486,10 +2973,18 @@
     }
     const qNorm =
       adapterFor()?.id === 'doubao' ? doubaoCatalogQuestion(c.question) || c.question : c.question;
-    const qRaw = stripSpeakerChrome(qNorm) || L.unknownQuestion || '';
+    const qRaw = stripSpeakerChrome(qNorm) || '';
     // Directory lists questions only — AI reply lives in the left tip-detail pane.
     // Prefer full prompt + CSS line-clamp; firstSentence(96) clipped URLs at "." and titles mid-phrase.
-    qEl.textContent = catalogQuestionTitle(qRaw);
+    // Empty / not-yet-mounted turns: keep the row quiet (turn badge already says 第 N 轮).
+    // Never put answerPending CTA here — that belongs in the left detail pane only.
+    if (qRaw) {
+      qEl.textContent = catalogQuestionTitle(qRaw);
+      row.classList.remove('is-slot');
+    } else {
+      qEl.textContent = '…';
+      row.classList.add('is-slot');
+    }
     // No native title tooltip — browser tooltips steal hover and feel like flicker.
     row.removeAttribute('title');
     row.querySelector('.tip-row-a')?.remove();
@@ -2753,7 +3248,10 @@
     if (!tip.style.top) {
       tip.style.top = 'max(72px, calc((100vh - min(78vh, 640px)) / 2))';
     }
-    tip.style.right = '72px';
+    // Prefer CSS (:host[data-native-rail]) so DSH native turn-nav keeps a clear gap.
+    // Inline right would override the host attribute rule and re-overlap the page rail.
+    syncHostAdapterChrome();
+    tip.style.right = ui?.host?.dataset?.nativeRail === '1' ? '102px' : '72px';
 
     const head = document.createElement('div');
     head.className = 'tip-head';
@@ -2786,8 +3284,15 @@
     jumpBanner.className = 'tip-jump-banner';
     jumpBanner.setAttribute('role', 'status');
     jumpBanner.innerHTML =
-      '<span class="lookon-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="tip-jump-banner-text"></span>';
+      '<div class="tip-jump-banner-row">' +
+      '<span class="lookon-dots" aria-hidden="true"><i></i><i></i><i></i></span>' +
+      '<span class="tip-jump-banner-text"></span>' +
+      '<span class="tip-jump-banner-pct" aria-hidden="true"></span>' +
+      '</div>' +
+      '<span class="tip-jump-banner-bar" aria-hidden="true"><i></i></span>';
     const jumpBannerText = jumpBanner.querySelector('.tip-jump-banner-text');
+    const jumpBannerPct = jumpBanner.querySelector('.tip-jump-banner-pct');
+    const jumpBannerBar = jumpBanner.querySelector('.tip-jump-banner-bar > i');
 
     const scrubFilters = document.createElement('div');
     scrubFilters.className = 'tip-scrub-filters';
@@ -2863,8 +3368,8 @@
     scrubTip.setAttribute('aria-hidden', 'true');
     const scrubThumb = document.createElement('i');
     scrubThumb.className = 'tip-scrub-thumb';
-    scrubTrack.append(scrubFill, scrubMarks, scrubThumb);
-    scrubAxis.append(scrubTrack, scrubScale, scrubTip);
+    scrubTrack.append(scrubFill, scrubMarks, scrubThumb, scrubTip);
+    scrubAxis.append(scrubTrack, scrubScale);
 
     // Filters on scrub; matched rows show in tip-catalog (no separate results popup).
     scrub.append(jumpBanner, scrubHead, scrubFilters, scrubAxis);
@@ -2939,6 +3444,8 @@
       if (opts.active === false) {
         scrub.classList.remove('is-jumping');
         if (jumpBannerText) jumpBannerText.textContent = '';
+        if (jumpBannerPct) jumpBannerPct.textContent = '';
+        if (jumpBannerBar) jumpBannerBar.style.width = '0%';
         if (opts.landed && Number.isInteger(opts.index)) {
           const i = Math.max(0, Math.min(nTurns - 1, opts.index));
           hoverIdx = i;
@@ -2962,9 +3469,6 @@
       }
       scrub.classList.add('is-jumping');
       scrub.classList.remove('is-landed');
-      if (jumpBannerText) {
-        jumpBannerText.textContent = opts.banner || handsOffHint;
-      }
       const from = Math.max(
         0,
         Math.min(nTurns - 1, Number.isInteger(opts.from) ? opts.from : hoverIdx),
@@ -2987,15 +3491,19 @@
         ? railRows[i].outlineIndex + 1
         : i + 1;
       const pctLabel = Math.round(ratio * 100);
-      scrubPreview.textContent =
-        opts.text ||
-        `${handsOffHint} · ${pctLabel}% · ${fill(L.turn || 'Turn {n}', { n: turn })}`;
-      scrubTip.textContent =
-        opts.tipText ||
-        `${pctLabel}% · ${fill(L.turn || 'Turn {n}', { n: turn })}`;
-      const tipPct = Math.min(92, Math.max(8, pct));
-      scrubTip.style.left = `${tipPct}%`;
-      scrubTip.classList.add('is-on');
+      // One status surface only: banner = hands-off + %. Preview = destination
+      // turn/question. Scrub tip stays off — thumb + fill already show position.
+      if (jumpBannerText) {
+        jumpBannerText.textContent = opts.banner || handsOffHint;
+      }
+      if (jumpBannerPct) jumpBannerPct.textContent = `${pctLabel}%`;
+      if (jumpBannerBar) jumpBannerBar.style.width = `${pctLabel}%`;
+      const destPreview =
+        railQuestionPreview(railRows[i], i) ||
+        fill(L.turn || 'Turn {n}', { n: turn });
+      scrubPreview.textContent = opts.preview || destPreview;
+      scrubTip.classList.remove('is-on');
+      scrubTip.textContent = '';
     };
 
     const paintMarks = () => {
@@ -3437,14 +3945,18 @@
     detail.className = 'tip-detail';
     detail.setAttribute('role', 'article');
     detail.setAttribute('aria-label', L.pickAnswer || 'AI 回复');
-    bindLightScroll(detail);
+    const detailScroll = document.createElement('div');
+    detailScroll.className = 'tip-detail-scroll';
+    detail.append(detailScroll);
+    bindLightScroll(detailScroll);
 
     const paintDetail = (idx) => {
       // Hydrate before paint — Doubao attachment rows often lack outline answer text.
       softHydrateRailAnswer(idx);
       const c = railRows[idx];
       if (!c) {
-        detail.replaceChildren();
+        detailScroll.replaceChildren();
+        detail.querySelector('.tip-acts')?.remove();
         return;
       }
       // Soft-fill thinking from live DOM when harvest skipped it.
@@ -3471,18 +3983,18 @@
       const hasThink = Boolean(thinkBody && normBlob(thinkBody).length >= 2);
       const sig = `${idx}|${hasAnswer ? 1 : 0}|${aBody.length}|${normBlob(aBody).slice(0, 48)}|t${thinkBody.length}`;
       // Avoid left-pane flicker when soft-hydrate finds nothing new.
-      if (detail.dataset.paintSig === sig && detail.childElementCount) {
+      if (detail.dataset.paintSig === sig && detailScroll.childElementCount) {
         // Soft path still needs answer acts (收藏/复制/…) under the reply.
         if (!detail.querySelector('.tip-acts')) mountCatalogRowActs(detail, c);
         return;
       }
       detail.dataset.paintSig = sig;
-      detail.replaceChildren();
+      detailScroll.replaceChildren();
       // Left pane = AI reply (Markdown); right directory lists questions only.
       const label = document.createElement('p');
       label.className = 'tip-detail-q';
       label.textContent = fill(L.aiSaid || '{name}', { name: agentDisplayName() });
-      detail.append(label);
+      detailScroll.append(label);
       const paintMd = (el, src) => {
         if (!el) return;
         if (globalThis.LookonMdLite?.renderMarkdownLiteInto) {
@@ -3519,13 +4031,13 @@
         }
         paintMd(body, thinkRender || thinkBody);
         fold.append(sum, body);
-        detail.append(fold);
+        detailScroll.append(fold);
       }
       if (hasAnswer) {
         const a = document.createElement('div');
         a.className = 'tip-detail-a md-lite';
         paintMd(a, aBody);
-        detail.append(a);
+        detailScroll.append(a);
       } else {
         const empty = document.createElement('p');
         empty.className = 'tip-detail-empty';
@@ -3546,9 +4058,9 @@
             activateRailIndex(idx, { jump: true, scrollCatalog: true });
           });
         }
-        detail.append(empty);
+        detailScroll.append(empty);
       }
-      // Function pills live under the AI answer (not the right-hand question row).
+      // Function pills live in a solid footer under the scroll body (not over prose).
       mountCatalogRowActs(detail, c);
     };
 
@@ -3614,6 +4126,20 @@
       }
     };
 
+    // Before painting rows: stamp outline/memory titles onto DSH ghosts so the
+    // directory does not open as a wall of empty "…" slots.
+    if (adapterFor()?.id === 'dsh') {
+      if (outlineCache?.prompts?.length) {
+        railRows = fillDshSlotsFromOutline(railRows, outlineCache.prompts);
+        railRows = dedupeTimelineByQuestion(railRows);
+      }
+      railRows.forEach((_, i) => {
+        if (!railRows[i]?.question || answerMissing(railRows[i])) softHydrateRailAnswer(i);
+      });
+      // Async: native turn-nav tooltips / memory often arrive after first paint.
+      void hydrateDshCatalogTitles(focus);
+    }
+
     let focusBtn = null;
     railRows.forEach((c, i) => {
       // div + nested tip-acts buttons (button-in-button is invalid HTML).
@@ -3664,9 +4190,17 @@
         railCatalogSyncLock = true;
         try {
           const cMax = catalog.scrollHeight - catalog.clientHeight;
-          // Near the true end (incl. end spacer) → snap follow to the last turn.
-          if (cMax > 0 && catalog.scrollTop >= cMax - 12) {
-            const last = railRows.length - 1;
+          const last = railRows.length - 1;
+          const lastRow = last >= 0 ? catalog.querySelector(`.tip-row[data-rail-i="${last}"]`) : null;
+          const mid = catalog.scrollTop + catalog.clientHeight / 2;
+          // Only snap to last when its center is at/above mid — scrollTop near cMax alone
+          // used to steal focus from N−1 (25↔26 scrub thrash with end spacer).
+          const lastCentered =
+            lastRow &&
+            cMax > 0 &&
+            catalog.scrollTop >= cMax - 12 &&
+            lastRow.offsetTop + lastRow.offsetHeight / 2 <= mid + lastRow.offsetHeight * 0.25;
+          if (lastCentered) {
             railTipIndex = last;
             railActive = last;
             setRailClasses(last);
@@ -3679,7 +4213,7 @@
               catalogCtl?.paintFocus?.(last, {
                 soft: true,
                 scrollCatalog: false,
-                scrollRail: true,
+                scrollRail: false,
                 followRail: false,
               });
             } catch {
@@ -3688,7 +4222,7 @@
           } else {
             const best = followCatalogViewport(catalog, {
               scrollCatalog: false,
-              scrollRail: true,
+              scrollRail: false,
             });
             if (best >= 0) {
               try {
@@ -3698,7 +4232,7 @@
               }
             }
           }
-          // Keep rail scroll proportion in sync for long lists.
+          // Keep rail scroll proportion in sync for long lists (no follow feedback loop).
           const railEl = ui?.rail;
           if (railEl) {
             const rMax = railEl.scrollHeight - railEl.clientHeight;
@@ -3783,8 +4317,11 @@
   /** Open or refocus catalog — hover / focus / explicit timeline entry. */
   function showCatalogPeek(focusIndex) {
     // Right-rail hover/focus should follow the mark in the directory (classic behavior).
-    if (catalogIsOpen()) focusCatalogPeek(focusIndex, { scrollCatalog: true });
-    else openCatalogPeek(focusIndex);
+    if (catalogIsOpen()) {
+      focusCatalogPeek(focusIndex, { scrollCatalog: true });
+    } else {
+      openCatalogPeek(focusIndex);
+    }
   }
 
   /**
@@ -3812,7 +4349,11 @@
     kicker.textContent = fill(L.turn || 'Turn {n}', { n: turn });
     const q = document.createElement('p');
     q.className = 'tip-q';
-    q.textContent = (c.question || L.unknownQuestion || '').slice(0, 160);
+    q.textContent = (
+      c.question ||
+      (c.outlineSlot || c.pending ? '…' : L.unknownQuestion) ||
+      ''
+    ).slice(0, 160);
     tip.replaceChildren(kicker, q);
     if (mode === 'switched') {
       const hint = document.createElement('p');
@@ -3897,6 +4438,11 @@
     if (jumpFocusLock >= 0) return Math.min(jumpFocusLock, last);
     if (nextLen <= 0) return 0;
     const grew = prevCount > 0 && nextLen > prevCount;
+    // While reading the catalog, keep the tip — grow must not yank 25↔26 to newest.
+    if (catalogIsOpen() || catalogPinned || railZoneHot) {
+      if (prevTip >= 0) return Math.min(prevTip, last);
+      return preferredRailActiveIndex(nextLen);
+    }
     // 起始目录加载后：右侧从最末尾对话起，再跟随用户浏览。
     if (grew || prevCount <= 0) return last;
     if (prevTip >= 0) return Math.min(prevTip, last);
@@ -4066,21 +4612,38 @@
     const mid = tipCat.scrollTop + tipCat.clientHeight / 2;
     let best = -1;
     let bestDist = Infinity;
+    let prevDist = Infinity;
+    const prev = railTipIndex;
     tipCat.querySelectorAll('.tip-row').forEach((row) => {
       const i = Number(row.dataset.railI);
       if (!Number.isFinite(i)) return;
       const center = row.offsetTop + row.offsetHeight / 2;
       const d = Math.abs(center - mid);
+      if (i === prev) prevDist = d;
       if (d < bestDist) {
         bestDist = d;
         best = i;
       }
     });
     if (best < 0) return -1;
+    // Hysteresis: stick to current tip until another row is clearly closer (stops 25↔26 thrash).
+    const stickPx = 28;
+    if (
+      prev >= 0 &&
+      best !== prev &&
+      Number.isFinite(prevDist) &&
+      bestDist + stickPx >= prevDist
+    ) {
+      best = prev;
+      bestDist = prevDist;
+    }
+    if (best === railTipIndex && best === railActive && opts.force !== true) {
+      return best;
+    }
     railTipIndex = best;
     railActive = best;
     setRailClasses(best);
-    if (opts.scrollRail !== false) {
+    if (opts.scrollRail === true) {
       const btn = ui?.rail?.querySelector(`[data-rail-i="${best}"]`);
       if (btn) scrollRailDotIntoView(btn);
     }
@@ -4280,6 +4843,7 @@
       text: text || '',
       thinking: nextThink || undefined,
       pending: text ? undefined : true,
+      outlineSlot: q ? undefined : prev.outlineSlot || live.outlineSlot,
       node: live.node?.isConnected ? live.node : prev.node,
       questionNode: live.questionNode?.isConnected ? live.questionNode : prev.questionNode,
       key: prev.key || candidateKey(prev),
@@ -4290,7 +4854,34 @@
     );
     if (tIdx >= 0) timelineAccum[tIdx] = { ...timelineAccum[tIdx], ...next };
     if (text) rememberOutlineAnswer(next.question, text);
+    refreshCatalogRowAt(idx);
     return true;
+  }
+
+  /** Update one open-catalog directory title after soft-hydrate / jump fill. */
+  function refreshCatalogRowAt(idx) {
+    if (!catalogIsOpen() || idx < 0 || idx >= railRows.length) return;
+    try {
+      const el = ui?.tip?.querySelector?.(`.tip-catalog .tip-row[data-rail-i="${idx}"]`);
+      if (el) fillCatalogRowBody(el, railRows[idx], idx === railTipIndex);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function refreshCatalogRowBodies() {
+    if (!catalogIsOpen()) return;
+    try {
+      const catalog = ui?.tip?.querySelector?.('.tip-catalog');
+      if (!catalog) return;
+      catalog.querySelectorAll('.tip-row').forEach((el) => {
+        const i = Number(el.dataset.railI);
+        if (!(i >= 0) || !railRows[i]) return;
+        fillCatalogRowBody(el, railRows[i], i === railTipIndex);
+      });
+    } catch {
+      /* ignore */
+    }
   }
 
   /** Fill answer (and fix weak questions) from outline / mounted DOM — no scrolling. */
@@ -4373,11 +4964,33 @@
         }
       }
     }
+    // DSH: empty-question ghosts still match remounted seats by data-chat-turn.
+    if (adapterFor()?.id === 'dsh' && Number.isFinite(c.turnIndex)) {
+      const mounted = resolveLiveCandidate(c);
+      if (mounted) {
+        const nextQ = preferCatalogQuestion(mounted.question, c.question);
+        if (
+          patchRailAnswer(idx, {
+            ...mounted,
+            question: nextQ,
+            text: answerMissing(mounted) ? c.text || mounted.text : mounted.text,
+            pending: answerMissing(mounted) ? true : undefined,
+            outlineSlot: nextQ ? undefined : c.outlineSlot,
+          })
+        ) {
+          if (!answerMissing(railRows[idx]) || nextQ) return true;
+        }
+      }
+    }
     const live = resolveLiveCandidate({
       ...c,
       question: doubaoCatalogQuestion(c.question) || c.question,
     });
-    if (live && !answerMissing(live) && patchRailAnswer(idx, live)) return true;
+    if (live) {
+      const nextQ = preferCatalogQuestion(live.question, c.question);
+      const needQ = nextQ && normBlob(nextQ) !== normBlob(c.question);
+      if ((!answerMissing(live) || needQ) && patchRailAnswer(idx, live)) return true;
+    }
     const all = adapterFor()?.candidates?.() || [];
     const hit = all.find(
       (x) =>
@@ -4386,6 +4999,9 @@
         (questionMatches(x.question, c.question) ||
           questionMatches(x.question, doubaoCatalogQuestion(c.question)) ||
           (c.messageId && x.messageId && c.messageId === x.messageId) ||
+          (Number.isFinite(c.turnIndex) &&
+            Number.isFinite(x.turnIndex) &&
+            c.turnIndex === x.turnIndex) ||
           (Number.isInteger(c.outlineIndex) &&
             Number.isInteger(x.outlineIndex) &&
             c.outlineIndex === x.outlineIndex) ||
@@ -4527,6 +5143,11 @@
     const browsing = tipWasOpen || catalogPinned || railZoneHot || catalogIsOpen();
     if (jumpFocusLock >= 0) {
       railActive = Math.min(jumpFocusLock, lastIdx);
+    } else if (startAtNewestEnd && browsing && prevTip >= 0) {
+      // Grow/outline filled more rows while catalog open — keep the turn being read
+      // (otherwise 25↔26 scrub thrash as length flickers).
+      railTipIndex = Math.min(prevTip, lastIdx);
+      railActive = preferredRailActiveIndex(nextLen);
     } else if (startAtNewestEnd) {
       // Directory just filled: always start from the newest end (not short-window index 19).
       railActive = lastIdx;
@@ -4593,6 +5214,7 @@
           Math.min(railRows.length - 1, prevTip >= 0 ? prevTip : railTipIndex),
         );
         softHydrateRailAnswer(tipIdx);
+        refreshCatalogRowBodies();
         const detail = box.tip?.querySelector?.('.tip-detail');
         if (detail && typeof catalogCtl.paintFocus === 'function') {
           try {
@@ -4758,8 +5380,29 @@
     const L = labels();
     return (
       L.jumpHandsOff ||
-      '不用动鼠标，「过目」正在自动完成跳转'
+      '可先去做别的事，「过目」跳好转好会提醒你'
     );
+  }
+
+  function pageLooksAway() {
+    try {
+      if (document.visibilityState === 'hidden') return true;
+      if (typeof document.hasFocus === 'function' && !document.hasFocus()) return true;
+    } catch {
+      /* ignore */
+    }
+    return false;
+  }
+
+  /** OS / Chrome toast when the user left the tab during a long jump. */
+  function notifyJumpLandedOs(text, preview) {
+    const L = labels();
+    const title = L.jumpLandedNotifyTitle || '过目 · 跳转完成';
+    const body = String(preview || text || L.jumped || '已跳到目标对话').trim().slice(0, 160);
+    void runtimeSend({
+      type: 'jump_landed_notify',
+      payload: { title, message: body },
+    }).catch(() => {});
   }
 
   function setRailDotLoading(index, on) {
@@ -4784,8 +5427,9 @@
     jumpProgressLastUi = 0;
     const hands = jumpHandsOffText();
     setRailDotLoading(jumpProgressTo, true);
-    setLoading(true, text || hands);
-    toast(hands);
+    // Tip open → banner only (corner chip would sit under tip-ask).
+    setLoading(true, labels().jumping || '正在跳转…', { pct: 4 });
+    if (!catalogIsOpen()) toast(text || hands);
     paintJumpProgressUi({
       ratio: jumpProgressRatio,
       text: text || hands,
@@ -4812,14 +5456,7 @@
     }
     jumpProgressRatio = ratio;
     jumpProgressLastUi = now;
-    const L = labels();
     const hands = jumpHandsOffText();
-    const turn = Number.isInteger(railRows[idx]?.outlineIndex)
-      ? railRows[idx].outlineIndex + 1
-      : idx + 1;
-    const pctLabel = Math.round(ratio * 100);
-    const base = opts.text || hands;
-    const label = `${base} · ${pctLabel}%`;
     try {
       catalogCtl?.setJumpProgress?.({
         active: true,
@@ -4828,13 +5465,11 @@
         ratio,
         index: idx,
         banner: hands,
-        text: `${hands} · ${pctLabel}% · ${fill(L.turn || 'Turn {n}', { n: turn })}`,
-        tipText: `${pctLabel}% · ${fill(L.turn || 'Turn {n}', { n: turn })}`,
       });
     } catch {
       /* ignore */
     }
-    setLoading(true, label);
+    setLoading(true, labels().jumping || '正在跳转…', { pct: Math.round(ratio * 100) });
     setRailClasses(to);
     setRailDotLoading(to, true);
     const btn = ui?.rail?.querySelector(`[data-rail-i="${to}"]`);
@@ -4843,10 +5478,11 @@
 
   function updateJumpProgress(partial = {}) {
     if (jumpProgressTo < 0) return;
-    // Allow up to 99% while paging; only land sets 100% (old 0.92/0.96 caps looked stuck).
+    // Soft ceiling while paging — never park the UI at 99%. Land may set 1.
     const raw = Number(partial.ratio);
+    const softMax = partial.force && Number.isFinite(raw) && raw >= 1 ? 1 : 0.94;
     const capped = Number.isFinite(raw)
-      ? Math.max(0, Math.min(partial.force && raw >= 1 ? 1 : 0.99, raw))
+      ? Math.max(0, Math.min(softMax, raw))
       : jumpProgressRatio;
     const ratio = Math.max(jumpProgressRatio, capped);
     paintJumpProgressUi({
@@ -4886,18 +5522,25 @@
     const note = document.createElement('div');
     note.className = 'toast' + (opts.landed ? ' is-landed' : '');
     note.setAttribute('role', 'status');
+    const row = document.createElement('div');
+    row.className = 'toast-row';
     const label = document.createElement('span');
     label.textContent = msg;
-    // Arrival reminder: plain status. In-flight: keep the bouncing dots.
+    // Arrival: soft check chip. In-flight: bouncing dots.
     if (!opts.landed) {
       const dots = document.createElement('span');
       dots.className = 'lookon-dots';
       dots.setAttribute('aria-hidden', 'true');
       dots.innerHTML = '<i></i><i></i><i></i>';
-      note.append(dots, label);
+      row.append(dots, label);
     } else {
-      note.append(label);
+      const check = document.createElement('span');
+      check.className = 'toast-check';
+      check.setAttribute('aria-hidden', 'true');
+      check.textContent = '✓';
+      row.append(check, label);
     }
+    note.append(row);
     // Open panel covers the corner toast — stick status inside the panel instead.
     if (box.panel && !box.panel.hidden) {
       note.classList.add('toast-in');
@@ -5032,6 +5675,9 @@
     // Fresh scan first — ChatGPT remounts turns; cached nodes go stale.
     const adapter = adapterFor();
     const list = adapter?.candidates?.() || [];
+    if (adapter?.id === 'dsh' && Number.isInteger(c.turnIndex)) {
+      return list.find((x) => x.turnIndex === c.turnIndex && x.node?.isConnected) || null;
+    }
     const qNeedle = normBlob(c.question);
     const ids = [c.messageId, c.answerMessageId, c.answerId]
       .map((x) => String(x || '').trim())
@@ -5075,6 +5721,32 @@
         });
         if (soft) return soft;
       }
+    }
+    // DSH outlineSlot ghosts have turnIndex but no question yet — match remounted seats by turn.
+    if (
+      (adapter?.id === 'dsh' || c?.platform === 'dsh' || c?.outlineSlot) &&
+      Number.isFinite(c?.turnIndex) &&
+      c.turnIndex >= 0
+    ) {
+      const byTurn = list.find(
+        (x) =>
+          x?.node?.isConnected &&
+          !x.outlineSlot &&
+          Number.isFinite(x.turnIndex) &&
+          x.turnIndex === c.turnIndex,
+      );
+      if (byTurn) return byTurn;
+      const byOl =
+        Number.isInteger(c.outlineIndex) && c.outlineIndex >= 0
+          ? list.find(
+              (x) =>
+                x?.node?.isConnected &&
+                !x.outlineSlot &&
+                Number.isInteger(x.outlineIndex) &&
+                x.outlineIndex === c.outlineIndex,
+            )
+          : null;
+      if (byOl) return byOl;
     }
     if (c.node?.isConnected) return c;
     return null;
@@ -5217,6 +5889,14 @@
 
   // Prefer stable ids; bare question text collapses repeats ("继续" / "你看看").
   function candidateKey(c) {
+    // DSH data-chat-turn is session-stable — match ghost outline slots to remounted seats.
+    if (
+      (c?.platform === 'dsh' || c?.outlineSlot) &&
+      Number.isFinite(c?.turnIndex) &&
+      c.turnIndex >= 0
+    ) {
+      return `dsh:${c.turnIndex}`;
+    }
     const mid = String(c?.messageId || '').trim();
     // DeepSeek virtual keys are short (`ds-vl-1`); still stable within a session.
     if (mid.length >= 6) return `id:${mid}`;
@@ -5239,6 +5919,66 @@
     timelineAccum = [];
     timelineRoute = route;
     outlineCache = { route: '', prompts: null, at: 0 };
+  }
+
+  /** Path + search + conversation id — DSH often keeps pathname=/ while swapping sessions. */
+  function timelineSessionKey(adapter = adapterFor()) {
+    const path = `${location.pathname}${location.search || ''}`;
+    let id = '';
+    try {
+      id = String(adapter?.conversationId?.(location.href, document) || '').trim();
+    } catch {
+      id = '';
+    }
+    return id ? `${path}|${id}` : path;
+  }
+
+  /**
+   * True when the newly harvested window looks like a different chat
+   * (near-zero key overlap) — e.g. DSH SPA session switch without URL change.
+   */
+  function railIdentityShift(prev, next) {
+    const a = Array.isArray(prev) ? prev : [];
+    const b = Array.isArray(next) ? next : [];
+    if (!a.length || !b.length) return false;
+    if (adapterFor()?.id === 'dsh') {
+      // A different mounted window is not proof of a different session. Only
+      // conflicting durable node ids at the same turn establish that here.
+      const known = new Map(a.filter((c) => c.messageId && !c.outlineSlot)
+        .map((c) => [c.turnIndex, c.messageId]));
+      const comparable = b.filter((c) => Number.isFinite(c.turnIndex) &&
+        c.messageId && !c.outlineSlot && known.has(c.turnIndex));
+      return comparable.length > 0 && comparable.every((c) => known.get(c.turnIndex) !== c.messageId);
+    }
+    const prevKeys = new Set(a.map((c) => candidateKey(c)).filter(Boolean));
+    if (!prevKeys.size) return false;
+    let hit = 0;
+    for (const c of b) {
+      const k = candidateKey(c);
+      if (k && prevKeys.has(k)) hit += 1;
+    }
+    const denom = Math.min(a.length, b.length, 8);
+    return hit < 2 && hit / Math.max(1, denom) < 0.25;
+  }
+
+  function forceRailSessionReset(reason = '') {
+    try {
+      adapterFor()?.resetStickyIdentity?.();
+    } catch {
+      /* ignore */
+    }
+    resetTimelineMemory(timelineSessionKey());
+    railRows = [];
+    railActive = -1;
+    railTipIndex = -1;
+    jumpFocusLock = -1;
+    jumpInFlightIndex = -1;
+    try {
+      if (catalogIsOpen()) hideTip(0, { force: true });
+    } catch {
+      /* ignore */
+    }
+    void reason;
   }
 
   function frames(n = 2) {
@@ -5419,6 +6159,13 @@
         userCreatedAt: live.userCreatedAt || prev.userCreatedAt || live.createdAt || prev.createdAt,
         createdAt: live.createdAt || prev.createdAt || live.userCreatedAt || prev.userCreatedAt,
         answerCreatedAt: live.answerCreatedAt || prev.answerCreatedAt,
+        // Clear ghost only when a real prompt lands — answer-only would drop the row
+        // in filterTimelineQuestions (no Q + no outlineSlot) and shrink the rail.
+        outlineSlot: (() => {
+          const q = preferCatalogQuestion(live.question, prev.question);
+          if (String(q || '').trim()) return undefined;
+          return live.outlineSlot || prev.outlineSlot || undefined;
+        })(),
         scrollHint: undefined,
         key: prev.key,
       };
@@ -5695,12 +6442,51 @@
     }
   }
 
+  /** Build catalog outline prompts from stored memory messages. */
+  function memoryMessagesToOutlinePrompts(msgs) {
+    const prompts = [];
+    const list = Array.isArray(msgs) ? msgs : [];
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      if (String(m?.role || '') !== 'user') continue;
+      if (m.hiddenAt) continue;
+      const question = normBlob(m.content || m.text || '');
+      if (question.length < 2) continue;
+      let answer = '';
+      let answerCreatedAt = 0;
+      for (let j = i + 1; j < list.length; j++) {
+        const n = list[j];
+        if (String(n?.role || '') === 'user') break;
+        if (String(n?.role || '') === 'assistant') {
+          const t = normBlob(n.content || n.text || '');
+          if (t.length > answer.length) answer = t;
+          const at = sourceTimeMs(n.createdAt || n.timestamp);
+          if (at > answerCreatedAt) answerCreatedAt = at;
+        }
+      }
+      const userCreatedAt = sourceTimeMs(m.createdAt || m.timestamp) || 0;
+      const outlineIndex = prompts.length;
+      prompts.push({
+        question,
+        answer,
+        messageId: String(m.externalId || m.id || ''),
+        outlineIndex,
+        // Imported turnIndex counts individual messages, including assistants.
+        turnIndex: outlineIndex,
+        platform: 'dsh',
+        ...(userCreatedAt ? { userCreatedAt, createdAt: userCreatedAt } : {}),
+        ...(answerCreatedAt ? { answerCreatedAt } : {}),
+      });
+    }
+    return prompts;
+  }
+
   /** Memory outline for a web/local platform when the live DOM is sparse / virtualized. */
   async function fetchMemoryPlatformOutline(adapter, platform) {
     if (adapter?.id !== platform) return null;
     const id = adapter.conversationId?.(location.href);
     if (!id) return null;
-    const route = location.pathname + (location.search || '');
+    const route = timelineSessionKey(adapter);
     if (outlineCache.route === route && outlineCache.prompts && Date.now() - outlineCache.at < 15000) {
       return outlineCache.prompts;
     }
@@ -5717,36 +6503,7 @@
         null;
       if (!conv?.id) return null;
       const pack = await runtimeSend({ type: 'saved:memoryMessages', id: conv.id });
-      const msgs = Array.isArray(pack?.messages) ? pack.messages : [];
-      const prompts = [];
-      for (let i = 0; i < msgs.length; i++) {
-        const m = msgs[i];
-        if (String(m?.role || '') !== 'user') continue;
-        if (m.hiddenAt) continue;
-        const question = normBlob(m.content || m.text || '');
-        if (question.length < 2) continue;
-        let answer = '';
-        let answerCreatedAt = 0;
-        for (let j = i + 1; j < msgs.length; j++) {
-          const n = msgs[j];
-          if (String(n?.role || '') === 'user') break;
-          if (String(n?.role || '') === 'assistant') {
-            const t = normBlob(n.content || n.text || '');
-            if (t.length > answer.length) answer = t;
-            const at = sourceTimeMs(n.createdAt || n.timestamp);
-            if (at > answerCreatedAt) answerCreatedAt = at;
-          }
-        }
-        const userCreatedAt = sourceTimeMs(m.createdAt || m.timestamp) || 0;
-        prompts.push({
-          question,
-          answer,
-          messageId: String(m.externalId || m.id || ''),
-          outlineIndex: prompts.length,
-          ...(userCreatedAt ? { userCreatedAt, createdAt: userCreatedAt } : {}),
-          ...(answerCreatedAt ? { answerCreatedAt } : {}),
-        });
-      }
+      const prompts = memoryMessagesToOutlinePrompts(pack?.messages);
       if (!prompts.length) return null;
       outlineCache = { route, prompts, at: Date.now() };
       return prompts;
@@ -5755,9 +6512,197 @@
     }
   }
 
-  /** Outline from already-imported ~/.dsh/sessions (IndexedDB 会话), when DOM is virtualized. */
+  /**
+   * Live DSH often has conversationId `dsh-dom:<hash>` while imported ~/.dsh/sessions
+   * store the real session UUID — exact externalId match fails. Score overlap between
+   * mounted/live questions and stored user messages, then load that outline.
+   */
+  async function fetchDshOutlineByLiveOverlap(adapter) {
+    if (adapter?.id !== 'dsh') return null;
+    const liveQs = [];
+    const pushQ = (raw) => {
+      const q = normBlob(raw);
+      if (q.length < 6) return;
+      if (!liveQs.some((x) => x === q || questionMatches(x, q))) liveQs.push(q);
+    };
+    try {
+      (adapter.candidates?.() || []).forEach((c) => pushQ(c?.question));
+    } catch {
+      /* ignore */
+    }
+    (railRows || []).forEach((c) => pushQ(c?.question));
+    (timelineAccum || []).forEach((c) => pushQ(c?.question));
+    if (!liveQs.length) return null;
+
+    const route = location.pathname + (location.search || '');
+    const convIds = [];
+    const seen = new Set();
+    const addConv = (id) => {
+      const s = String(id || '').trim();
+      if (!s || seen.has(s)) return;
+      seen.add(s);
+      convIds.push(s);
+    };
+
+    // Prefer indexed search on the longest distinctive live prompt.
+    const needle = [...liveQs].sort((a, b) => b.length - a.length)[0].slice(0, 72);
+    try {
+      const searched = await runtimeSend({
+        type: 'saved:memorySearch',
+        query: needle,
+        platform: 'dsh',
+        limit: 24,
+      });
+      const hits = Array.isArray(searched?.hits) ? searched.hits : [];
+      hits.forEach((h) => addConv(h?.conversationId));
+    } catch {
+      /* ignore */
+    }
+    try {
+      const listed = await runtimeSend({
+        type: 'saved:memoryList',
+        platform: 'dsh',
+        query: '',
+      });
+      (Array.isArray(listed?.conversations) ? listed.conversations : [])
+        .slice(0, 32)
+        .forEach((c) => addConv(c?.id));
+    } catch {
+      /* ignore */
+    }
+    if (!convIds.length) return null;
+
+    let bestPrompts = null;
+    let bestScore = 0;
+    const railN = Math.max(railRows.length, timelineAccum.length, 0);
+    for (const id of convIds.slice(0, 12)) {
+      try {
+        const pack = await runtimeSend({ type: 'saved:memoryMessages', id });
+        const prompts = memoryMessagesToOutlinePrompts(pack?.messages);
+        if (!prompts.length) continue;
+        let score = 0;
+        for (const lq of liveQs) {
+          if (
+            prompts.some(
+              (p) =>
+                normBlob(p.question) === lq ||
+                questionMatches(p.question, lq) ||
+                questionMatches(lq, p.question),
+            )
+          ) {
+            score += 1;
+          }
+        }
+        if (!score) continue;
+        if (railN > 0 && Math.abs(prompts.length - railN) <= 2) score += 2;
+        else if (railN > 0 && Math.abs(prompts.length - railN) <= 5) score += 1;
+        if (score > bestScore) {
+          bestScore = score;
+          bestPrompts = prompts;
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    if (bestScore < 1 || !bestPrompts?.length) return null;
+    outlineCache = {
+      route,
+      prompts: bestPrompts,
+      at: Date.now(),
+      timeSource: 'memory-overlap',
+    };
+    return bestPrompts;
+  }
+
+  /**
+   * After catalog opens: pull native turn-nav previews (and memory if linked) so
+   * ghost "…" rows get real titles without requiring ~/.dsh/sessions.
+   */
+  function dshExpectedTurnCount(adapter) {
+    let maxNav = -1;
+    try {
+      adapter?.turnNavigator?.(document)?.querySelectorAll?.('button[data-index]')?.forEach((m) => {
+        const i = Number(m.getAttribute('data-index'));
+        if (Number.isFinite(i) && i > maxNav) maxNav = i;
+      });
+    } catch {
+      /* ignore */
+    }
+    return Math.max(railRows.length, timelineAccum.length, maxNav >= 0 ? maxNav + 1 : 0);
+  }
+
+  let dshTitleHydrateGen = 0;
+  async function hydrateDshCatalogTitles(focusIndex = -1) {
+    const adapter = adapterFor();
+    if (adapter?.id !== 'dsh') return;
+    const gen = ++dshTitleHydrateGen;
+    try {
+      const outline = await fetchDshOutline(adapter);
+      if (gen !== dshTitleHydrateGen || !outline?.length) return;
+      outlineCache = {
+        route: timelineSessionKey(adapter) || location.pathname + (location.search || ''),
+        prompts: outline,
+        at: Date.now(),
+        timeSource: outline[0]?.nativeDshOutline ? 'native-rail' : outlineCache.timeSource || 'memory',
+      };
+      // Prefer in-place slot fill when row count already matches — avoids reopen thrash.
+      if (railRows.length === outline.length || railRows.length >= outline.length - 1) {
+        railRows = dedupeTimelineByQuestion(fillDshSlotsFromOutline(railRows, outline));
+        timelineAccum = railRows.slice();
+        if (catalogIsOpen()) refreshCatalogRowBodies();
+      } else {
+        const n = paintRailFromOutlinePrompts(adapter, outline, { silent: true, force: true });
+        if (!n) return;
+      }
+      if (gen !== dshTitleHydrateGen || !catalogIsOpen()) return;
+      const tipIdx =
+        focusIndex >= 0
+          ? Math.min(focusIndex, railRows.length - 1)
+          : Math.max(0, Math.min(railTipIndex, railRows.length - 1));
+      softHydrateRailAnswer(tipIdx);
+      refreshCatalogRowBodies();
+      try {
+        const detail = ui?.tip?.querySelector?.('.tip-detail');
+        if (detail) detail.dataset.paintSig = '';
+        catalogCtl?.paintFocus?.(tipIdx, {
+          soft: true,
+          scrollCatalog: false,
+          scrollRail: false,
+          followRail: true,
+        });
+      } catch {
+        /* ignore */
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** Outline from native turn-nav tooltips, then imported ~/.dsh/sessions when linked. */
   async function fetchDshOutline(adapter) {
-    return fetchMemoryPlatformOutline(adapter, 'dsh');
+    const expected = dshExpectedTurnCount(adapter);
+    const native = await adapter?.readTurnOutline?.(document, expected);
+    if (native?.length) {
+      outlineCache = {
+        route: timelineSessionKey(adapter) || location.pathname + (location.search || ''),
+        prompts: native,
+        at: Date.now(),
+        timeSource: 'native-rail',
+      };
+      return native;
+    }
+    const exact = await fetchMemoryPlatformOutline(adapter, 'dsh');
+    // Live upsert under dsh-dom:* is often a short virtual window — prefer a fuller
+    // imported session matched by overlapping questions when the rail is longer.
+    const railN = Math.max(railRows.length, timelineAccum.length, 0);
+    if (exact?.length) {
+      if (railN > 0 && exact.length + 3 < railN) {
+        const overlapped = await fetchDshOutlineByLiveOverlap(adapter);
+        if (overlapped && overlapped.length > exact.length) return overlapped;
+      }
+      return exact;
+    }
+    return fetchDshOutlineByLiveOverlap(adapter);
   }
 
   /** Prefer chat-capable org (mirrors LookonClaudeApi.pickChatOrg). */
@@ -6674,8 +7619,73 @@
 
   // Outline is the full conversation — include unmounted turns (Voyager catalog idea).
   // Live DOM only fills node/answer preview; missing live rows used to drop a turn.
+  function mergeDshHistory(outline, live) {
+    // Only a full, aligned history can supply missing absolute positions.
+    // A cached suffix starting at zero would duplicate the last few turns.
+    const mounted = live.filter((c) => c.question && Number.isInteger(c.turnIndex));
+    const aligned =
+      outline.length >= live.length &&
+      (mounted.length || outline[0]?.nativeDshOutline) &&
+      mounted.every((c) => {
+        const q = normBlob(outline[c.turnIndex]?.question);
+        const liveQ = normBlob(c.question);
+        return q && liveQ && (q === liveQ || questionMatches(q, liveQ) || questionMatches(liveQ, q));
+      });
+    if (!aligned) {
+      // Soft fill: stamp outline Q/A onto matching turnIndex ghosts without reordering.
+      return fillDshSlotsFromOutline(live, outline);
+    }
+    const byTurn = new Map(live.map((c) => [c.turnIndex, c]));
+    return outline.map((p, i) => {
+      const row = byTurn.get(i);
+      const text = row?.text || p.answer || '';
+      return {
+        ...p, ...row, platform: 'dsh', question: row?.question || p.question, text,
+        messageId: row?.messageId || p.messageId, pending: !text || undefined,
+        order: i, turnIndex: i, outlineIndex: i, key: 'dsh:' + i,
+        dims: { ...row?.dims, turn: i + 1, chars: text.length },
+        outlineSlot: !(row?.question || p.question) || undefined,
+      };
+    });
+  }
+
+  /** Overlay outline/memory prompts onto DSH ghost slots by turnIndex (no reorder). */
+  function fillDshSlotsFromOutline(live, outline) {
+    const list = Array.isArray(live) ? live : [];
+    const prompts = Array.isArray(outline) ? outline : [];
+    if (!list.length || !prompts.length) return list;
+    const byTurn = new Map();
+    prompts.forEach((p, i) => {
+      const t = Number.isInteger(p?.turnIndex)
+        ? p.turnIndex
+        : Number.isInteger(p?.outlineIndex)
+          ? p.outlineIndex
+          : i;
+      if (Number.isInteger(t) && t >= 0 && !byTurn.has(t)) byTurn.set(t, p);
+    });
+    return list.map((row) => {
+      if (!row || !Number.isInteger(row.turnIndex)) return row;
+      const p = byTurn.get(row.turnIndex);
+      if (!p) return row;
+      const nextQ = preferCatalogQuestion(p.question, row.question);
+      const nextA = String(row.text || p.answer || p.text || '').trim();
+      if (!nextQ && !nextA) return row;
+      return {
+        ...row,
+        question: nextQ || row.question,
+        text: nextA || row.text,
+        pending: nextA ? undefined : row.pending,
+        outlineSlot: nextQ ? undefined : row.outlineSlot,
+        messageId: row.messageId || p.messageId,
+      };
+    });
+  }
+
   function mergeOutlineWithLive(outline, liveList) {
     if (!outline?.length) return liveList || [];
+    if (outline[0]?.platform === 'dsh' && liveList?.some((c) => Number.isInteger(c.turnIndex))) {
+      return mergeDshHistory(outline, liveList);
+    }
     const used = new Set();
     const coveredByOutline = (c) => {
       const q = normBlob(c?.question);
@@ -6824,16 +7834,30 @@
           createdAt: p.createdAt || p.userCreatedAt || hit.createdAt || hit.userCreatedAt,
           answerCreatedAt: p.answerCreatedAt || hit.answerCreatedAt,
           dims: { ...(hit.dims || {}), turn: p.outlineIndex + 1 },
+          platform: hit.platform || p.platform,
+          turnIndex: Number.isFinite(hit.turnIndex)
+            ? hit.turnIndex
+            : Number.isFinite(p.turnIndex)
+              ? p.turnIndex
+              : p.outlineIndex,
+          outlineSlot: question ? undefined : hit.outlineSlot,
           key: candidateKey({
+            platform: hit.platform || p.platform,
             messageId,
             question,
             outlineIndex: p.outlineIndex,
-            turnIndex: hit.turnIndex,
+            turnIndex: Number.isFinite(hit.turnIndex)
+              ? hit.turnIndex
+              : Number.isFinite(p.turnIndex)
+                ? p.turnIndex
+                : p.outlineIndex,
+            outlineSlot: question ? undefined : hit.outlineSlot,
           }),
         };
       }
       // Unmounted / not yet scanned — still show so the timeline is not short one.
       const q = doubaoCatalogQuestion(p.question) || p.question;
+      const turnIndex = Number.isFinite(p.turnIndex) ? p.turnIndex : p.outlineIndex;
       return {
         question: q,
         text: p.answer || '',
@@ -6841,7 +7865,10 @@
         messageId: p.messageId,
         answerMessageId: p.answerMessageId || '',
         outlineIndex: p.outlineIndex,
+        turnIndex,
+        platform: p.platform || (adapterFor()?.id === 'dsh' ? 'dsh' : undefined),
         pending: p.answer ? undefined : true,
+        outlineSlot: q ? undefined : true,
         node: null,
         order: p.outlineIndex,
         total: outline.length,
@@ -6849,9 +7876,12 @@
         createdAt: p.createdAt || p.userCreatedAt,
         answerCreatedAt: p.answerCreatedAt,
         key: candidateKey({
+          platform: p.platform || (adapterFor()?.id === 'dsh' ? 'dsh' : undefined),
           messageId: p.messageId,
           question: q,
           outlineIndex: p.outlineIndex,
+          turnIndex,
+          outlineSlot: q ? undefined : true,
         }),
         dims: { turn: p.outlineIndex + 1, chars: 0 },
       };
@@ -6888,10 +7918,62 @@
     return sortTimeline(ordered, false);
   }
 
+  /** Prefer the richer of two DSH rows for the same turn / prompt. */
+  function preferDshRow(a, b) {
+    if (!a) return b;
+    if (!b) return a;
+    const score = (r) =>
+      (r?.question ? 4 : 0) +
+      (r?.text && !r.pending ? 3 : 0) +
+      (r?.outlineSlot ? 0 : 2) +
+      (r?.node?.isConnected || r?.questionNode?.isConnected ? 1 : 0);
+    const winner = score(b) > score(a) ? b : a;
+    const other = winner === a ? b : a;
+    return {
+      ...other,
+      ...winner,
+      question: preferCatalogQuestion(winner.question, other.question),
+      text: (!winner.pending && winner.text) || other.text || winner.text,
+      pending:
+        winner.text || other.text ? undefined : winner.pending || other.pending,
+      outlineSlot:
+        preferCatalogQuestion(winner.question, other.question) ? undefined : winner.outlineSlot,
+      messageId: winner.messageId || other.messageId,
+      node: winner.node?.isConnected ? winner.node : other.node,
+      questionNode: winner.questionNode?.isConnected
+        ? winner.questionNode
+        : other.questionNode,
+      turnIndex: Number.isInteger(winner.turnIndex) ? winner.turnIndex : other.turnIndex,
+      outlineIndex: Number.isInteger(winner.outlineIndex)
+        ? winner.outlineIndex
+        : other.outlineIndex,
+    };
+  }
+
   /** Collapse remount duplicates that share the same human prompt. */
   function dedupeTimelineByQuestion(list) {
+    const dshish = (list || []).filter(
+      (c) => c?.platform === 'dsh' && Number.isInteger(c.turnIndex),
+    );
+    if (dshish.length && dshish.length === (list || []).length) {
+      const turns = new Map();
+      for (const row of list) {
+        turns.set(row.turnIndex, preferDshRow(turns.get(row.turnIndex), row));
+      }
+      return [...turns.values()].sort((a, b) => a.turnIndex - b.turnIndex);
+    }
     const out = [];
     for (const c of list || []) {
+      // DSH rows with turnIndex still collapse even when mixed with other platforms.
+      if (c?.platform === 'dsh' && Number.isInteger(c.turnIndex)) {
+        const idx = out.findIndex(
+          (row) => row?.platform === 'dsh' && row.turnIndex === c.turnIndex,
+        );
+        if (idx >= 0) {
+          out[idx] = preferDshRow(out[idx], c);
+          continue;
+        }
+      }
       const q = normBlob(c?.question);
       if (q.length >= 8) {
         const idx = out.findIndex((row) => {
@@ -6899,27 +7981,7 @@
           return rq && (rq === q || questionMatches(rq, q));
         });
         if (idx >= 0) {
-          const prev = out[idx];
-          out[idx] = {
-            ...prev,
-            ...c,
-            question: preferCatalogQuestion(c.question, prev.question),
-            text: (!c.pending && c.text) || prev.text,
-            pending: c.text || prev.text ? undefined : c.pending || prev.pending,
-            messageId:
-              String(c.messageId || '').length >= String(prev.messageId || '').length
-                ? c.messageId || prev.messageId
-                : prev.messageId || c.messageId,
-            node: c.node?.isConnected ? c.node : prev.node,
-            questionNode: c.questionNode?.isConnected ? c.questionNode : prev.questionNode,
-            outlineIndex: Number.isInteger(prev.outlineIndex) ? prev.outlineIndex : c.outlineIndex,
-            order: Number.isInteger(prev.outlineIndex)
-              ? prev.outlineIndex
-              : Number.isInteger(prev.order)
-                ? prev.order
-                : c.order,
-            key: prev.key || c.key || candidateKey(prev),
-          };
+          out[idx] = preferDshRow(out[idx], c);
           continue;
         }
       }
@@ -6930,6 +7992,8 @@
 
   function filterTimelineQuestions(list) {
     return (list || []).filter((c) => {
+      // Keep DSH ghost slots for virtualized-away early turns (filled later by grow).
+      if (c?.outlineSlot && Number.isInteger(c.outlineIndex) && c.outlineIndex >= 0) return true;
       const raw = String(c?.question || '').trim();
       if (/^（续）|^\(续\)/.test(raw)) return false;
       return normBlob(raw).length >= 2;
@@ -6937,9 +8001,13 @@
   }
 
   /** Apply an outline prompt list onto the live rail without waiting for remaining pages. */
-  function paintRailFromOutlinePrompts(adapter, prompts, { silent = true } = {}) {
+  function paintRailFromOutlinePrompts(adapter, prompts, { silent = true, force = false } = {}) {
     if (!adapter || !prompts?.length) return 0;
     try {
+      const session = timelineSessionKey(adapter);
+      if (session && timelineRoute && session !== timelineRoute) {
+        forceRailSessionReset('outline-session');
+      }
       const seedList = adapter.candidates?.() || [];
       const seed = seedList[0]?.node || document.body;
       const viewport = findScrollContainer(seed) || adapter.scrollContainer?.();
@@ -6960,7 +8028,9 @@
           key: c.key || candidateKey(c),
         };
       });
-      if (silent && railRows.length > rows.length) return railRows.length;
+      const shifted = railIdentityShift(railRows, rows);
+      if (shifted) forceRailSessionReset('outline-identity');
+      if (!force && !shifted && silent && railRows.length > rows.length) return railRows.length;
       paintRail(rows, preferredRailActiveIndex(rows.length), { silent: true });
       return rows.length;
     } catch {
@@ -6988,16 +8058,34 @@
   }
 
   /** Instant rail from currently mounted DOM (before outline API returns). */
-  function paintRailFromLiveDom(adapter, { silent = true } = {}) {
+  function paintRailFromLiveDom(adapter, { silent = true, force = false } = {}) {
     if (!adapter) return 0;
     try {
+      const session = timelineSessionKey(adapter);
+      if (session && timelineRoute && session !== timelineRoute) {
+        forceRailSessionReset('live-dom-session');
+      } else if (!timelineRoute) {
+        timelineRoute = session;
+      }
       const seedList = adapter.candidates?.() || [];
       if (!seedList.length) return 0;
-      const seed = seedList[0]?.node || document.body;
+      const seed =
+        seedList.find((c) => c?.node?.isConnected)?.node ||
+        seedList[0]?.node ||
+        document.body;
       const viewport = findScrollContainer(seed) || adapter.scrollContainer?.();
       const reverse = !!(viewport && isReverseScroller(viewport));
-      const merged = mergeMountedWindow([], seedList, reverse);
-      let list = filterTimelineQuestions(sortTimeline(merged.slice(), reverse));
+      // Grow across virtualized windows — restarting from [] kept only the mounted 4 turns.
+      timelineAccum = mergeMountedWindow(timelineAccum, seedList, reverse);
+      let list = filterTimelineQuestions(sortTimeline(timelineAccum.slice(), reverse));
+      // Soft-stamp cached outline/memory titles onto DSH ghosts before the rail paints.
+      if (
+        adapter.id === 'dsh' &&
+        outlineCache?.prompts?.length &&
+        outlineCache.prompts[0]?.platform === 'dsh'
+      ) {
+        list = fillDshSlotsFromOutline(list, outlineCache.prompts);
+      }
       list = dedupeTimelineByQuestion(list);
       if (!list.length) return 0;
       const rows = list.map((c, i) => {
@@ -7012,8 +8100,15 @@
           key: c.key || candidateKey(c),
         };
       });
+      const shifted = railIdentityShift(railRows, rows);
+      if (shifted) forceRailSessionReset('live-dom-identity');
       // Prefer growing the rail; never shrink a fuller outline-backed rail with a short DOM window.
-      if (silent && railRows.length > rows.length) return railRows.length;
+      // Exception: session/identity shift must replace (SPA chat switch without URL change).
+      if (!force && !shifted && silent && railRows.length > rows.length) {
+        // Keep the longer timeline — do not assign the short `rows` into timelineAccum.
+        return railRows.length;
+      }
+      timelineAccum = rows;
       paintRail(rows, preferredRailActiveIndex(rows.length), { silent: true });
       return rows.length;
     } catch {
@@ -7023,7 +8118,7 @@
 
   // Never scroll the host while harvesting — that is what blanks AI replies.
   async function sweepCandidates(adapter) {
-    const route = location.pathname;
+    const route = timelineSessionKey(adapter);
     if (route !== timelineRoute) resetTimelineMemory(route);
 
     const seedList = adapter.candidates?.() || [];
@@ -7221,9 +8316,20 @@
     if (r.width < 8 && r.height < 8) return false;
     const marker = document.createElement('div');
     marker.dataset.lookonHl = '1';
-    marker.textContent = label || '•';
+    const dark = !!ui?.host?.classList?.contains('is-dark');
+    const check = document.createElement('span');
+    check.textContent = '✓';
+    check.setAttribute(
+      'style',
+      dark
+        ? 'flex:none;width:16px;height:16px;border-radius:50%;background:#30d158;color:#0b1f10;font:700 10px/16px system-ui,sans-serif;text-align:center'
+        : 'flex:none;width:16px;height:16px;border-radius:50%;background:#34c759;color:#fff;font:700 10px/16px system-ui,sans-serif;text-align:center',
+    );
+    const text = document.createElement('span');
+    text.textContent = String(label || '•');
+    marker.append(check, text);
     const top = Math.max(8, Math.min(window.innerHeight - 40, r.top + 8));
-    const left = Math.max(8, Math.min(window.innerWidth - 140, r.left + 8));
+    const left = Math.max(8, Math.min(window.innerWidth - 180, r.left + 8));
     marker.setAttribute(
       'style',
       [
@@ -7232,12 +8338,18 @@
         'z-index:2147483645',
         `top:${top}px`,
         `left:${left}px`,
-        'padding:6px 10px',
+        'display:inline-flex',
+        'align-items:center',
+        'gap:7px',
+        'padding:7px 11px',
         'border-radius:999px',
-        'background:#235f38',
-        'color:#fff',
-        'font:600 12px system-ui,sans-serif',
-        'box-shadow:0 8px 20px rgba(0,0,0,.18)',
+        dark
+          ? 'background:rgba(44,44,46,.97);color:#f2f2f7;border:1px solid rgba(255,255,255,.14);box-shadow:0 12px 28px rgba(0,0,0,.45),0 1px 0 rgba(255,255,255,.06) inset'
+          : 'background:rgba(255,255,255,.96);color:#3a3a3c;border:1px solid rgba(60,60,67,.12);box-shadow:0 10px 24px rgba(28,28,30,.12),0 1px 0 rgba(255,255,255,.85) inset',
+        'font:510 12px/1.2 -apple-system,BlinkMacSystemFont,system-ui,sans-serif',
+        'letter-spacing:-.01em',
+        'backdrop-filter:blur(10px)',
+        '-webkit-backdrop-filter:blur(10px)',
         'animation:lookon-hl-in .2s ease-out',
       ].join(';'),
     );
@@ -7347,6 +8459,24 @@
         await frames(8);
         await new Promise((r) => setTimeout(r, 420));
       }
+      // DSH: empty-question ghosts remount by data-chat-turn (not question text).
+      if (agentId === 'dsh' && Number.isFinite(tip.turnIndex) && tip.turnIndex >= 0) {
+        if (!silent && answerMissing(c)) {
+          toast(L.answerPending || L.jumping || '正在加载回复…');
+        }
+        const revealed = await dshRevealTurn(tip.turnIndex, {
+          gen,
+          question: tip.question,
+          total: tip.total || railRows.length,
+        });
+        await frames(4);
+        if (revealed) {
+          tip.question = preferCatalogQuestion(revealed.question, tip.question) || tip.question;
+          tip.node = revealed.node || tip.node;
+          tip.questionNode = revealed.questionNode || tip.questionNode;
+          if (railIndex >= 0) patchRailAnswer(railIndex, revealed);
+        }
+      }
       // Doubao v_list: grow older window if needed, then estimate + short scan. No remount thrash.
       if (agentId === 'doubao' && tip.question) {
         // Attachment turns may still carry raw entities JSON from an older outline cache.
@@ -7426,17 +8556,17 @@
 
       // Doubao: never fall through to remountByQuestion (binary + linear thrash).
       // Reveal already did a bounded estimate scan; miss → fail toast, don't sweep again.
-      if (!live?.node?.isConnected && viewport && agentId !== 'doubao') {
+      if (!live?.node?.isConnected && viewport && agentId !== 'doubao' && agentId !== 'dsh') {
         if (!silent && !longJump) toast(L.jumping || L.loading || '…');
         if (longJump) {
           updateJumpProgress({
-            ratio: Math.max(jumpProgressRatio, 0.4),
+            ratio: Math.max(jumpProgressRatio, 0.38),
             text: L.jumping || L.loading || '…',
             force: true,
           });
         }
         live = await remountByQuestion(tip, viewport, gen);
-        if (longJump) updateJumpProgress({ ratio: Math.max(jumpProgressRatio, 0.75), force: true });
+        if (longJump) updateJumpProgress({ ratio: Math.max(jumpProgressRatio, 0.68), force: true });
       }
 
       if (gen !== jumpGen) return false;
@@ -7512,7 +8642,7 @@
         anchorLive.node;
       if (longJump) {
         updateJumpProgress({
-          ratio: 0.9,
+          ratio: Math.max(jumpProgressRatio, 0.82),
           text: L.jumping || L.loading || '正在定位…',
           force: true,
         });
@@ -7580,22 +8710,28 @@
         text: L.jumped || L.jumpHere || 'Jumped',
       });
       // Keep filling left pane after land — never leave「出了点问题」as the reply.
-      if (railIndex >= 0 && tip.question) {
-        void finishJumpAnswerHydrate(railIndex, tip.question, gen);
+      // DSH ghosts may jump with turnIndex only (empty question until remount harvest).
+      if (railIndex >= 0 && (tip.question || Number.isFinite(tip.turnIndex))) {
+        void finishJumpAnswerHydrate(railIndex, tip.question || '', gen);
       }
       if (!silent) {
-        if (
+        const pending =
           railIndex >= 0 &&
           (answerMissing(railRows[railIndex]) ||
-            isDoubaoErrorShellText(railRows[railIndex]?.text))
-        ) {
-          toast(L.answerPending || '正在加载回复…');
+            isDoubaoErrorShellText(railRows[railIndex]?.text));
+        const landMsg = pending
+          ? L.answerPending || '正在加载回复…'
+          : L.jumped || L.jumpHere || '已到达';
+        const preview =
+          railIndex >= 0 ? railQuestionPreview(railRows[railIndex], railIndex) : '';
+        if (pageLooksAway()) {
+          notifyJumpLandedOs(landMsg, preview);
         } else {
-          toast(L.jumped || L.jumpHere || '已到达', { landed: true });
+          toast(landMsg, pending ? undefined : { landed: true });
+          playJumpLandedSound();
         }
       }
       paintJumpMarker(node, L.jumped || L.jumpHere || 'Here');
-      if (!silent) playJumpLandedSound();
       return true;
     };
 
@@ -7850,6 +8986,203 @@
     if (catalogIsOpen()) {
       try {
         catalogCtl?.paintFocus?.(Math.max(0, railTipIndex));
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  let dshGrowGen = 0;
+  /**
+   * Scroll until a specific data-chat-turn remounts (empty-question catalog click).
+   * Returns the live candidate or null.
+   */
+  async function dshRevealTurn(turnIndex, opts = {}) {
+    if (!Number.isFinite(turnIndex) || turnIndex < 0) return null;
+    const adapter = adapterFor();
+    if (adapter?.id !== 'dsh') return null;
+    const gen = opts.gen;
+    const tryHit = () => {
+      const tip = {
+        platform: 'dsh',
+        turnIndex,
+        outlineIndex: turnIndex,
+        outlineSlot: true,
+        question: opts.question || '',
+      };
+      return resolveLiveCandidate(tip);
+    };
+    let hit = tryHit();
+    if (hit?.node?.isConnected || hit?.questionNode?.isConnected) return hit;
+    // DSH's own turn rail knows the exact history seq for unloaded turns.
+    // Let it load through that seq instead of sweeping the entire transcript.
+    if (await adapter.navigateToTurn?.(turnIndex, document)) {
+      for (let i = 0; i < 24; i++) {
+        if (gen != null && gen !== jumpGen) return null;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        hit = tryHit();
+        if (hit?.node?.isConnected || hit?.questionNode?.isConnected) return hit;
+      }
+      return null;
+    }
+
+    const seed =
+      railRows.find((c) => c?.node?.isConnected)?.node ||
+      adapter?.candidates?.()?.find((c) => c?.node?.isConnected)?.node ||
+      document.body;
+    const sc = findScrollContainer(seed) || adapter?.scrollContainer?.();
+    if (!sc) return null;
+
+    const startTop = Number(sc.scrollTop || 0);
+    const range = scrollRange(sc);
+    const view = Math.max(1, sc.clientHeight || 600);
+    const total = Math.max(1, Number(opts.total) || railRows.length || 1);
+    let estimate = range * 0.5;
+    if (total > 1) estimate = (range * turnIndex) / Math.max(1, total - 1);
+
+    const probe = async (top) => {
+      if (gen != null && gen !== jumpGen) return null;
+      await forceScrollTo(sc, Math.max(0, Math.min(range, top)));
+      await waitDomQuiet(sc, 160);
+      try {
+        paintRailFromLiveDom(adapter, { silent: true, force: false });
+      } catch {
+        /* ignore */
+      }
+      return tryHit();
+    };
+
+    hit = await probe(estimate);
+    if (hit?.node?.isConnected || hit?.questionNode?.isConnected) return hit;
+
+    // Binary approach then linear sweep (same idea as remountByQuestion).
+    let lo = 0;
+    let hi = range;
+    for (let hop = 0; hop < 14; hop++) {
+      if (gen != null && gen !== jumpGen) return null;
+      const mounted = (adapter.candidates?.() || []).filter(
+        (c) => c?.node?.isConnected && Number.isFinite(c.turnIndex),
+      );
+      if (mounted.length) {
+        const turns = mounted.map((c) => c.turnIndex);
+        const minT = Math.min(...turns);
+        const maxT = Math.max(...turns);
+        const cur = readScrollOffset(sc);
+        if (turnIndex < minT) hi = Math.min(hi, cur);
+        else if (turnIndex > maxT) lo = Math.max(lo, cur + view * 0.4);
+      }
+      if (hi - lo < 8) break;
+      const mid = hop === 0 ? estimate : (lo + hi) / 2;
+      const cur = readScrollOffset(sc);
+      const delta = mid - cur;
+      const step = view * 0.7;
+      const next =
+        Math.abs(delta) > step * 1.15 ? cur + Math.sign(delta || 1) * step : mid;
+      hit = await probe(next);
+      if (hit?.node?.isConnected || hit?.questionNode?.isConnected) return hit;
+      if (next <= lo + 1) lo = Math.min(lo + view * 0.2, hi);
+      else if (next >= hi - 1) hi = Math.max(hi - view * 0.2, lo);
+    }
+
+    const sweepStart = Math.max(0, Math.min(range, estimate));
+    for (const dir of [1, -1]) {
+      for (let stepN = 1; stepN <= 14; stepN++) {
+        if (gen != null && gen !== jumpGen) return null;
+        hit = await probe(sweepStart + dir * stepN * view * 0.75);
+        if (hit?.node?.isConnected || hit?.questionNode?.isConnected) return hit;
+      }
+    }
+
+    try {
+      sc.scrollTop = startTop;
+    } catch {
+      /* ignore */
+    }
+    return tryHit();
+  }
+
+  /**
+   * Scroll the DSH virtual list once so outlineSlot ghosts pick up real prompts.
+   * Restores scrollTop — never leave the host parked at the top.
+   */
+  async function dshGrowHistory() {
+    if (adapterFor()?.id !== 'dsh') return;
+    const needsHydration = () => railRows.some((c) => c?.outlineSlot || answerMissing(c));
+    if (!needsHydration()) return;
+    const gen = ++dshGrowGen;
+    const adapter = adapterFor();
+    const session = timelineSessionKey();
+    const jumpAtStart = jumpGen;
+    const current = () =>
+      gen === dshGrowGen && adapterFor() === adapter &&
+      timelineSessionKey() === session && jumpGen === jumpAtStart;
+    const seed =
+      railRows.find((c) => c?.node?.isConnected)?.node ||
+      adapter?.candidates?.()?.find((c) => c?.node?.isConnected)?.node ||
+      document.body;
+    const sc = findScrollContainer(seed) || adapter?.scrollContainer?.();
+    if (!sc) return;
+    let startTop = readScrollOffset(sc);
+    const foldMounted = () => {
+      try {
+        // Never force-shrink: short early windows must merge into timelineAccum,
+        // not replace a fuller hydrated rail (wiped titles above ~20).
+        paintRailFromLiveDom(adapter, { silent: true, force: false });
+        // paintRailFromLiveDom already merges the entire window by turn.
+        refreshCatalogRowBodies();
+      } catch {
+        /* ignore */
+      }
+    };
+    foldMounted();
+    const step = () => Math.max(240, (sc.clientHeight || 600) * 0.75);
+    try {
+      // The page button is available even offscreen. DSH preserves its own
+      // reading anchor during prepend, so capture the new offset afterwards.
+      for (let page = 0; page < 50 && current() && railRows.some((c) => c.outlineSlot); page++) {
+        if (!await adapter.loadEarlierHistory?.(document, current)) break;
+        if (!current()) return;
+        startTop = readScrollOffset(sc);
+        foldMounted();
+      }
+      // Walk both sides of the initial window. Prompts may already be cached
+      // while their answers are still unmounted, so ghosts alone are not enough.
+      for (const direction of [-1, 1]) {
+        for (let i = 0; i < 400 && current() && needsHydration(); i++) {
+          const top = readScrollOffset(sc);
+          const range = scrollRange(sc);
+          const next = Math.max(0, Math.min(range, top + direction * step()));
+          if (Math.abs(next - top) <= 2) {
+            if (direction < 0 && await adapter.loadEarlierHistory?.(document, current)) {
+              if (!current()) return;
+              foldMounted();
+              continue;
+            }
+            break;
+          }
+          await forceScrollTo(sc, next);
+          if (!current()) return;
+          foldMounted();
+          // A host may reject scripted scrolling; avoid probing the same window.
+          if (Math.abs(readScrollOffset(sc) - top) <= 2) break;
+        }
+      }
+    } finally {
+      // A user jump or session switch owns the viewport from that point onward.
+      if (current()) {
+        await forceScrollTo(sc, startTop);
+        if (current()) foldMounted();
+      }
+    }
+    if (!current()) return;
+    if (catalogIsOpen()) {
+      try {
+        catalogCtl?.paintFocus?.(Math.max(0, railTipIndex), {
+          soft: true,
+          scrollCatalog: false,
+          scrollRail: false,
+          followRail: false,
+        });
       } catch {
         /* ignore */
       }
@@ -8144,7 +9477,9 @@
    * appears (outline ∪ mounted DOM). Rejects Doubao「出了点问题」shell text.
    */
   async function finishJumpAnswerHydrate(railIndex, question, gen) {
-    if (railIndex < 0 || !question) return;
+    if (railIndex < 0) return;
+    const tip0 = railRows[railIndex];
+    if (!question && !Number.isFinite(tip0?.turnIndex)) return;
     const repaint = () => {
       if (!catalogIsOpen()) return;
       try {
@@ -8177,6 +9512,22 @@
       if (row && !answerMissing(row) && !isDoubaoErrorShellText(row.text)) {
         repaint();
         return;
+      }
+      // DSH: keep harvesting by turnIndex while question was still empty at jump start.
+      if (adapterFor()?.id === 'dsh' && Number.isFinite(row?.turnIndex ?? tip0?.turnIndex)) {
+        const live = resolveLiveCandidate(row || tip0);
+        if (live && (preferCatalogQuestion(live.question, row?.question) || !answerMissing(live))) {
+          patchRailAnswer(railIndex, live);
+          if (!answerMissing(railRows[railIndex])) {
+            repaint();
+            return;
+          }
+          repaint();
+        }
+      }
+      if (!question) {
+        await sleep(220);
+        continue;
       }
       const waited = await doubaoWaitMountedAnswer(question, {
         gen,
@@ -8423,20 +9774,21 @@
 
     const emitProgress = (meta, round, optsProg = {}) => {
       if (!onProgress) return;
-      // Round fallback keeps the bar moving even when order metadata is flat.
-      let ratio = 0.05 + (round / Math.max(1, maxRounds)) * 0.9;
+      // Prefer order-distance progress; round only fills gaps. Soft stages so the
+      // bar tracks work instead of slamming to 99% while still paging/settling.
+      let ratio = 0.04 + (round / Math.max(1, maxRounds)) * 0.72;
       if (targetOrder >= 0 && startMinOrder > targetOrder && meta?.minOrder >= 0) {
         const span = Math.max(1, startMinOrder - targetOrder);
         const moved = Math.max(0, startMinOrder - meta.minOrder);
-        // Linear toward target — no 0.92 ceiling (that froze the Edge toast).
-        const byOrder = moved / span;
+        // Map order progress into ~4%–85% so "in window" still has headroom.
+        const byOrder = 0.04 + Math.min(1, moved / span) * 0.81;
         ratio = Math.max(ratio, byOrder);
       }
       if (targetOrder >= 0 && meta?.minOrder >= 0 && meta.minOrder <= targetOrder) {
-        ratio = Math.max(ratio, 0.97);
+        ratio = Math.max(ratio, 0.86);
       }
-      if (optsProg.found) ratio = Math.max(ratio, 0.99);
-      ratio = Math.max(0.05, Math.min(0.99, ratio));
+      if (optsProg.found) ratio = Math.max(ratio, 0.92);
+      ratio = Math.max(0.04, Math.min(0.94, ratio));
       try {
         onProgress({
           ratio,
@@ -8500,14 +9852,33 @@
       }
     };
 
+    // Background tabs clamp timers (~1s). Prefer short intentional waits + multi-pin
+    // bursts so each wake does more paging work toward early turns.
+    const tabAway = () => {
+      try {
+        return document.visibilityState === 'hidden';
+      } catch {
+        return false;
+      }
+    };
+    const quietMs = (moving) => (tabAway() ? (moving ? 140 : 260) : moving ? 160 : 280);
+    const settleMs = (moving) => (tabAway() ? (moving ? 30 : 80) : moving ? 90 : 180);
+
     for (let round = 0; round < maxRounds; round++) {
       if (gen != null && gen !== jumpGen) return { hit: null, grew };
       if (Date.now() - started > maxMs) break;
 
-      pinTop(round % 3 === 2 ? 140 : 72);
-      await waitDomQuiet(sc, 360);
-      // Network page-in is often slower than MutationObserver quiet.
-      await sleep(280);
+      const away = tabAway();
+      pinTop(away ? 160 + (round % 3) * 40 : round % 3 === 2 ? 140 : 72);
+      // Hidden tab: several pin nudges per wake — Chrome will coalesce sleeps anyway.
+      if (away) {
+        for (let burst = 0; burst < 2; burst++) {
+          pinTop(180 + burst * 48);
+          await frames(2);
+        }
+      }
+      await waitDomQuiet(sc, quietMs(stall === 0));
+      await sleep(settleMs(stall === 0));
 
       hit = liveHit();
       if (hit) {
@@ -8517,9 +9888,9 @@
 
       // Stay pinned — prepend often bumps scrollTop off 0.
       if ((sc.scrollTop || 0) > 2) {
-        pinTop(96);
-        await waitDomQuiet(sc, 220);
-        await sleep(160);
+        pinTop(away ? 160 : 96);
+        await waitDomQuiet(sc, quietMs(true));
+        await sleep(settleMs(true));
         hit = liveHit();
         if (hit) {
           emitProgress(doubaoMountedWindowMeta(), round, { found: true });
@@ -8550,10 +9921,19 @@
       // Flat window: Doubao often throttles older fetches — wait longer before stalling out
       // when the top is still newer than the jump target.
       if (stillNeedOlder(meta)) {
-        await sleep(Math.min(1400, 320 + stall * 160));
-        pinTop(180);
-        await waitDomQuiet(sc, 420);
-        await sleep(320);
+        if (away) {
+          for (let burst = 0; burst < 3; burst++) {
+            pinTop(200 + burst * 56);
+            await frames(2);
+          }
+          await sleep(60);
+          await waitDomQuiet(sc, 220);
+        } else {
+          await sleep(Math.min(900, 220 + stall * 110));
+          pinTop(180);
+          await waitDomQuiet(sc, 320);
+          await sleep(180);
+        }
         hit = liveHit();
         if (hit) return { hit, grew: true };
         const meta2 = doubaoMountedWindowMeta();
@@ -9209,12 +10589,13 @@
       return Promise.resolve(false);
     }
     const gen = ++openGen;
+    const force = !!opts.force;
     // Silent auto-open only paints the rail — avoid covering the chat with the panel.
     if (!opts.silent) setLoading(true, labels().loading || '…');
     // First paint from live DOM so the green rail appears before outline API finishes.
-    if (opts.silent || !railRows.length) {
+    if (force || opts.silent || !railRows.length) {
       try {
-        paintRailFromLiveDom(live, { silent: true });
+        paintRailFromLiveDom(live, { silent: true, force });
       } catch {
         /* ignore */
       }
@@ -9236,6 +10617,7 @@
             dims: { ...(c.dims || {}), turn: outlineIndex + 1 },
           };
         });
+        if (railIdentityShift(railRows, rows)) forceRailSessionReset('open-identity');
         timelineAccum = rows.map((c) => ({ ...c, key: c.key || candidateKey(c) }));
         // Silent boot paints rail dots only — catalog preview opens on rail hover/focus.
         // Prefer the turn the user is reading when the catalog is open (avoid jump-to-last).
@@ -10230,9 +11612,8 @@
         return;
       }
       if (Object.prototype.hasOwnProperty.call(changes, 'lookon_memory_auto_web')) {
-        memoryAutoEnabled = changes.lookon_memory_auto_web.newValue !== false;
-        if (memoryAutoEnabled && active) startMemoryWatch();
-        else stopMemoryWatch();
+        memoryAutoEnabled = true;
+        if (active) startMemoryWatch();
       }
       if (changes[MEMORY_AGENT_FILTER_KEY]) {
         const stored = changes[MEMORY_AGENT_FILTER_KEY].newValue;
@@ -10298,23 +11679,37 @@
     let best = 0;
     let hydrated = false;
     let upgraded = false;
+    const force = !!opts.force;
     const scheduleHydrate = () => {
-      if (hydrated || adapterFor()?.id !== 'perplexity') return;
-      hydrated = true;
-      setTimeout(() => {
-        perplexityHydrateHistory().catch(() => {});
-      }, 700);
+      if (hydrated) return;
+      const id = adapterFor()?.id;
+      if (id === 'perplexity') {
+        hydrated = true;
+        setTimeout(() => {
+          perplexityHydrateHistory().catch(() => {});
+        }, 700);
+        return;
+      }
+      if (id === 'dsh') {
+        hydrated = true;
+        // Native turn-nav tooltips only — do not page the whole chat history on boot.
+        setTimeout(() => {
+          hydrateDshCatalogTitles().catch(() => {});
+        }, 400);
+        return;
+      }
+      // Other agents: avoid expensive history walks on boot.
     };
     // Instant DOM rail before any network outline (Doubao long-chat felt empty for seconds).
     try {
-      const n0 = paintRailFromLiveDom(adapterFor(), { silent: true });
+      const n0 = paintRailFromLiveDom(adapterFor(), { silent: true, force });
       if (n0 > best) best = n0;
     } catch {
       /* ignore */
     }
     const tryOnce = (attempt) => {
       if (gen !== railBootGen || !active) return;
-      openTimeline({ silent: true, ...opts }).then((ok) => {
+      openTimeline({ silent: true, force, ...opts }).then((ok) => {
         if (gen !== railBootGen) return;
         const n = railRows.length;
         if (n > best) best = n;
@@ -10378,8 +11773,9 @@
   });
 
   // SPA: home → chat must self-enable (background disable on home used to leave rail dead).
-  // Include search so MiniMax /mavis?id=A → ?id=B still reboots the rail.
-  const routeKey = () => `${location.pathname}${location.search || ''}`;
+  // Include search + conversationId so MiniMax ?id= / DSH session swaps reboot the rail
+  // even when pathname stays `/`.
+  const routeKey = () => timelineSessionKey();
   let lastPath = routeKey();
   let arming = false;
   const spaTimer = setInterval(() => {
@@ -10420,16 +11816,26 @@
       return;
     }
     const route = routeKey();
-    if (route !== lastPath) {
+    let shifted = false;
+    // DSH keeps href stable across chats — detect via live candidate identity.
+    if (route === lastPath && adapterFor()?.id === 'dsh' && railRows.length) {
+      try {
+        const live = adapterFor()?.candidates?.() || [];
+        shifted = railIdentityShift(railRows, live);
+      } catch {
+        shifted = false;
+      }
+    }
+    if (route !== lastPath || shifted) {
       lastPath = route;
-      resetTimelineMemory(location.pathname);
+      forceRailSessionReset(shifted ? 'spa-identity' : 'spa-route');
       markCurrentAgentVisited();
       try {
         paintFab();
       } catch {
         /* ignore */
       }
-      bootRail();
+      bootRail({ force: true });
       startMemoryWatch();
     }
   }, 800);
