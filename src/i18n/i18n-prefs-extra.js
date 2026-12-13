@@ -53,7 +53,8 @@ export const PREFS_UI_EXTRA = {
     chatPromoDocs: '公式ドキュメント',
     chatPromoRate: '過目が気に入ったら、ストアで評価してください',
     chatPromoRateBtn: '評価',
-    chatPromoFeatureCopy: '本版：メモリ絞り込み + 本機接続ガイド + 設定の更新案内。',
+    chatPromoFeatureCopy:
+      '本版：カスタムセッション方案 — JSONL 選択 → 形式識別 → 確認して取り込み（未知は下書き）',
     chatPromoFeatureBtn: '最新の機能',
     chatPromoGithub: '役に立ったら Star をお願いします',
     chatPromoUpdateBtn: '今すぐ更新',
@@ -348,7 +349,8 @@ export const PREFS_UI_EXTRA = {
     chatPromoDocs: '공식 문서',
     chatPromoRate: 'Lookon이 마음에 들면 스토어에서 평가해 주세요',
     chatPromoRateBtn: '평가',
-    chatPromoFeatureCopy: '이번 버전: 메모리 필터 + 로컬 연결 안내 + 설정의 업데이트 안내.',
+    chatPromoFeatureCopy:
+      '이번 버전: 사용자 지정 세션 방안 — JSONL 선택 → 형식 인식 → 확인 후 가져오기(알 수 없으면 초안)',
     chatPromoFeatureBtn: '새 기능',
     chatPromoGithub: '도움이 됐다면 Star를 눌러 주세요',
     chatPromoUpdateBtn: '지금 업데이트',
@@ -644,7 +646,8 @@ export const PREFS_UI_EXTRA = {
     chatPromoDocs: 'Documentación',
     chatPromoRate: '¿Te gusta Lookon? Valóralo en la Store',
     chatPromoRateBtn: 'Valorar',
-    chatPromoFeatureCopy: 'Esta versión: filtros de memoria, guía de conexión local y avisos de actualización en Ajustes.',
+    chatPromoFeatureCopy:
+      'Esta versión: esquemas personalizados — elige JSONL → detectar formato → confirmar importación; borrador si es desconocido',
     chatPromoFeatureBtn: 'Novedades',
     chatPromoGithub: '¿Te resulta útil? Dale una estrella',
     chatPromoUpdateBtn: 'Actualizar ahora',
@@ -891,6 +894,11 @@ export const PREFS_UI_EXTRA = {
     privacyOutcomeFailed: 'Fallido',
   },
   'zh-TW': {
+    chatPromoFeatureCopy:
+      '本版：自訂會話方案：選 JSONL → 自動辨識格式 → 確認後再匯入；未知格式可存草稿',
+    chatPromoFeatureBtn: '最新版功能',
+    chatPromoVersion: '版本',
+    chatPromoDocs: '官方文件',
     logDayFilter: '按日期',
     scrollBottom: '回到底部',
     pageTipSum: '總結此頁',

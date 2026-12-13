@@ -65,7 +65,8 @@ const STRINGS = {
     chatPromoDocs: '官方文档',
     chatPromoRate: '喜欢过目？去商店评个分吧',
     chatPromoRateBtn: '评分',
-    chatPromoFeatureCopy: '本版：记忆筛选 + 本机连接引导 + 设置页更新提示。',
+    chatPromoFeatureCopy:
+      '本版：自定义会话方案：选 JSONL → 自动识别格式 → 确认后再导入；未知格式可存草稿',
     chatPromoFeatureBtn: '最新版功能',
     chatPromoGithub: '觉得好用？欢迎给个 Star',
     chatPromoUpdateBtn: '立即更新',
@@ -1011,7 +1012,8 @@ const STRINGS = {
     chatPromoDocs: 'Docs',
     chatPromoRate: 'Like Lookon? Rate it on the Store',
     chatPromoRateBtn: 'Rate',
-    chatPromoFeatureCopy: 'This release: memory filters, local connection guide, and update tips in Settings.',
+    chatPromoFeatureCopy:
+      'This release: custom session schemes — pick JSONL → detect format → confirm import; drafts for unknown formats',
     chatPromoFeatureBtn: 'What’s new',
     chatPromoGithub: 'Finding it useful? Give it a Star',
     chatPromoUpdateBtn: 'Update now',

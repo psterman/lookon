@@ -8,6 +8,7 @@ import {
   normalizeAnnounce,
   normalizeJustUpdated,
   isBehindRemote,
+  resolveAnnounceCopy,
   ANNOUNCE_URL,
   JUST_UPDATED_TTL_MS,
 } from '../src/shared/announce-core.js';
@@ -43,6 +44,7 @@ assert.deepEqual(
     releaseUrl: 'https://b',
     highlight: '',
     badge: '',
+    locales: {},
   },
 );
 
@@ -56,8 +58,26 @@ assert.equal(
   null,
 );
 
-assert.equal(normalizeAnnounce(sample).latest, sample.latest);
+const normSample = normalizeAnnounce(sample);
+assert.equal(normSample.latest, sample.latest);
+assert.ok(normSample.locales.en?.highlight);
+assert.ok(normSample.locales['zh-TW']?.highlight);
+assert.ok(normSample.locales.ja?.highlight);
+assert.ok(normSample.locales.ko?.highlight);
+assert.ok(normSample.locales.es?.highlight);
+assert.ok(normSample.locales.ru?.highlight);
+
+assert.equal(resolveAnnounceCopy(normSample, 'en').highlight, normSample.locales.en.highlight);
+assert.equal(resolveAnnounceCopy(normSample, 'ja').highlight, normSample.locales.ja.highlight);
+assert.equal(resolveAnnounceCopy(normSample, 'zh').highlight, normSample.highlight);
+assert.equal(
+  resolveAnnounceCopy(normSample, 'zh-TW').highlight,
+  normSample.locales['zh-TW'].highlight,
+);
 assert.match(ANNOUNCE_URL, /onetone\.app\/lookon-announce\.json/);
+
+assert.match(sp, /resolveAnnounceCopy/);
+assert.match(i18n, /chatPromoFeatureCopy:/);
 
 assert.ok(manifest.host_permissions.includes('https://www.onetone.app/*'));
 

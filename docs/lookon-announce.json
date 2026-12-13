@@ -5,5 +5,37 @@
   "highlight": "本版：自定义会话方案：选 JSONL → 自动识别格式 → 确认后再导入；未知格式可存草稿",
   "ctaUrl": "https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh",
   "releaseUrl": "https://github.com/psterman/lookon/releases/latest",
-  "badge": ""
+  "badge": "",
+  "locales": {
+    "en": {
+      "title": "Lookon 0.11.53",
+      "body": "Custom session schemes: pick JSONL → detect format → confirm, then import; save drafts when unknown. Local sync add page: presets first, custom file/folder detect at the bottom. Store can hot-update; for unpacked installs download the latest ZIP.",
+      "highlight": "This release: custom session schemes — pick JSONL → detect format → confirm import; drafts for unknown formats"
+    },
+    "zh-TW": {
+      "title": "過目 0.11.53",
+      "body": "自訂會話方案：選 JSONL → 自動辨識格式 → 確認後再匯入；未知格式可存草稿；本機同步新增頁：預設產品優先，底部提供自訂檔案／目錄辨識。商店可熱更新；解壓安裝請下載最新 ZIP。",
+      "highlight": "本版：自訂會話方案：選 JSONL → 自動辨識格式 → 確認後再匯入；未知格式可存草稿"
+    },
+    "ja": {
+      "title": "過目 0.11.53",
+      "body": "カスタムセッション方案：JSONL を選び → 形式を自動識別 → 確認して取り込み。未知形式は下書き可。ローカル同期の追加画面はプリセット優先、下部でカスタム検出。ストアはホット更新可。解凍インストールは最新 ZIP を。",
+      "highlight": "本版：カスタムセッション方案 — JSONL 選択 → 形式識別 → 確認して取り込み（未知は下書き）"
+    },
+    "ko": {
+      "title": "과목 0.11.53",
+      "body": "사용자 지정 세션 방안: JSONL 선택 → 형식 자동 인식 → 확인 후 가져오기. 알 수 없는 형식은 초안 저장. 로컬 동기화 추가 화면은 사전 설정 제품 우선, 하단에 사용자 지정 파일/폴더 인식. 스토어 핫업데이트 가능. 압축 해제는 최신 ZIP.",
+      "highlight": "이번 버전: 사용자 지정 세션 방안 — JSONL 선택 → 형식 인식 → 확인 후 가져오기(알 수 없으면 초안)"
+    },
+    "es": {
+      "title": "Lookon 0.11.53",
+      "body": "Esquemas de sesión personalizados: elige JSONL → detectar formato → confirmar e importar; borrador si es desconocido. Añadir sync local: productos predefinidos primero; detección de archivo/carpeta al final. La tienda puede actualizar en caliente; para ZIP descarga el último.",
+      "highlight": "Esta versión: esquemas personalizados — elige JSONL → detectar formato → confirmar importación; borrador si es desconocido"
+    },
+    "ru": {
+      "title": "Lookon 0.11.53",
+      "body": "Пользовательские схемы сессий: выберите JSONL → распознать формат → подтвердить и импортировать; черновик при неизвестном формате. Локальная синхронизация: сначала готовые продукты, внизу своё распознавание файлов/папок. Магазин может обновиться сам; для ZIP скачайте последний.",
+      "highlight": "В этом выпуске: свои схемы сессий — JSONL → распознать формат → подтвердить импорт; черновик при неизвестном формате"
+    }
+  }
 }

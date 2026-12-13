@@ -328,6 +328,7 @@ import {
   normalizeAnnounce,
   normalizeJustUpdated,
   isBehindRemote,
+  resolveAnnounceCopy,
 } from '../shared/announce-core.js';
 
 const pageCtxEl = document.getElementById('pageCtx');
@@ -12213,7 +12214,8 @@ function paintChatPromo() {
   if (docsEl) docsEl.href = LOOKON_DOCS_URL;
   if (ghEl) ghEl.href = LOOKON_GITHUB_URL;
 
-  const badgeText = String((announceCache && announceCache.badge) || '').trim();
+  const copy = resolveAnnounceCopy(announceCache, getUiLang());
+  const badgeText = String(copy.badge || '').trim();
   if (badgeEl) {
     if (badgeText) {
       badgeEl.hidden = false;
@@ -12248,7 +12250,7 @@ function paintChatPromo() {
         updateTitle.textContent = t('chatPromoUpdateTitle').replace('{v}', target);
       }
       if (updateBody) {
-        const remoteBody = String((announceCache && announceCache.body) || '').trim();
+        const remoteBody = String(copy.body || '').trim();
         if (pendingVer) {
           updateBody.textContent = remoteBody || t('chatPromoUpdateStore');
         } else {
@@ -12275,8 +12277,16 @@ function paintChatPromo() {
   }
 
   if (rateCopy) {
-    const highlight = String((announceCache && announceCache.highlight) || '').trim();
-    if (justUpdatedCache && highlight) {
+    const highlight = String(copy.highlight || '').trim();
+    const lang = getUiLang();
+    const locHit = String(
+      (announceCache && announceCache.locales && announceCache.locales[lang]?.highlight) || '',
+    ).trim();
+    // After update: use remote highlight only when this UI lang has a locales entry
+    // (or zh root). Avoid showing Chinese root to en/ja/… when locales are missing.
+    const useAnnounce =
+      justUpdatedCache && highlight && (lang === 'zh' || !!locHit);
+    if (useAnnounce) {
       rateCopy.textContent = highlight;
       rateCopy.removeAttribute('data-i18n');
     } else {

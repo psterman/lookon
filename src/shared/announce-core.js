@@ -48,6 +48,60 @@ export function compareVersions(a, b) {
   return 0;
 }
 
+/** @typedef {{ title?: string, body?: string, highlight?: string, badge?: string }} AnnounceLocaleCopy */
+
+/**
+ * @param {unknown} raw
+ * @returns {Record<string, AnnounceLocaleCopy>}
+ */
+export function normalizeAnnounceLocales(raw) {
+  if (!raw || typeof raw !== 'object') return {};
+  /** @type {Record<string, AnnounceLocaleCopy>} */
+  const out = {};
+  for (const [lang, row] of Object.entries(/** @type {Record<string, unknown>} */ (raw))) {
+    const id = String(lang || '').trim();
+    if (!id || !row || typeof row !== 'object') continue;
+    const r = /** @type {Record<string, unknown>} */ (row);
+    const title = String(r.title || '').trim();
+    const body = String(r.body || '').trim();
+    const highlight = String(r.highlight || '').trim();
+    const badge = String(r.badge || '').trim();
+    if (!title && !body && !highlight && !badge) continue;
+    out[id] = { title, body, highlight, badge };
+  }
+  return out;
+}
+
+/**
+ * Pick title/body/highlight/badge for UI language.
+ * Root fields are the default (zh); `locales` override per lang.
+ * @param {{
+ *   title?: string,
+ *   body?: string,
+ *   highlight?: string,
+ *   badge?: string,
+ *   locales?: Record<string, AnnounceLocaleCopy>,
+ * } | null | undefined} announce
+ * @param {string} [lang]
+ */
+export function resolveAnnounceCopy(announce, lang = 'zh') {
+  if (!announce) {
+    return { title: '', body: '', highlight: '', badge: '' };
+  }
+  const id = String(lang || 'zh').trim() || 'zh';
+  const locales = announce.locales || {};
+  const loc =
+    locales[id] ||
+    (id === 'zh-TW' ? locales.zh || null : null) ||
+    (id.includes('-') ? locales[id.split('-')[0]] || null : null);
+  return {
+    title: String(loc?.title || announce.title || '').trim(),
+    body: String(loc?.body || announce.body || '').trim(),
+    highlight: String(loc?.highlight || announce.highlight || '').trim(),
+    badge: String(loc?.badge || announce.badge || '').trim(),
+  };
+}
+
 /**
  * @param {unknown} raw
  * @returns {{
@@ -58,6 +112,7 @@ export function compareVersions(a, b) {
  *   releaseUrl: string,
  *   highlight: string,
  *   badge: string,
+ *   locales: Record<string, AnnounceLocaleCopy>,
  * } | null}
  */
 export function normalizeAnnounce(raw) {
@@ -78,7 +133,10 @@ export function normalizeAnnounce(raw) {
   ).trim();
   const highlight = String(/** @type {{ highlight?: unknown }} */ (raw).highlight || '').trim();
   const badge = String(/** @type {{ badge?: unknown }} */ (raw).badge || '').trim();
-  return { latest, title, body, ctaUrl, releaseUrl, highlight, badge };
+  const locales = normalizeAnnounceLocales(
+    /** @type {{ locales?: unknown }} */ (raw).locales,
+  );
+  return { latest, title, body, ctaUrl, releaseUrl, highlight, badge, locales };
 }
 
 /**
