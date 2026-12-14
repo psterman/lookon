@@ -68,6 +68,7 @@ const FILES = [
   'src/saved/saved-gemini.js',
   'src/saved/saved-cn-chats.js',
   'src/saved/saved-web-extra.js',
+  'src/saved/saved-timeline-nav.js',
   'src/saved/saved-page.js',
 ];
 const scriptId = 'lookon-saved-kimi';

@@ -2,6 +2,19 @@
 
 格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本号与 `manifest.json` 对齐。
 
+## [0.11.54] — 2026-12-14
+
+### 修复 / 增强
+
+- WorkBuddy / 本地 JSONL：Windows 优先兼容选目录，避开「含有系统文件」无法打开
+- 双通道 agent 在「本地同步」列表也可导入；CodeBuddy 明确仅 CLI ~/.codebuddy/projects
+- 本地导入演示补编号步骤；我的 Agent 卡片居中，大图标+名称可点打开网页
+- 划词工具栏支持「加入模板」
+
+### 维护
+
+- 版本 `0.11.54`（Chrome / Edge 商店包）
+- 发布脚本：`node scripts/release.mjs`
 ## [0.11.53] — 2026-12-13
 
 ### 修复 / 增强

@@ -136,8 +136,9 @@ export const SOURCE_ADAPTERS = {
     id: 'codebuddy',
     label: 'CodeBuddy',
     defaultName: 'CodeBuddy',
+    // CLI agent sessions only (uuid.jsonl). CodeBuddy CN desktop does NOT create this folder.
     pathHint: '%USERPROFILE%\\.codebuddy\\projects',
-    pathHintDisplay: '~/.codebuddy/projects',
+    pathHintDisplay: '~/.codebuddy/projects（仅 CLI）',
     detectBlurbKey: 'sourceDetectCodebuddy',
     platform: 'codebuddy',
     handleKey: 'codebuddy-projects-v1',
@@ -146,7 +147,14 @@ export const SOURCE_ADAPTERS = {
     autoKey: 'lookon_memory_auto_codebuddy_jsonl',
     stampKey: 'lookon_memory_auto_codebuddy_jsonl_at',
     icon: 'codebuddy',
-    connectGuide: DIR_CONNECT_GUIDE,
+    connectGuide: {
+      mode: 'directory',
+      allowFiles: false,
+      allowFolder: true,
+      stepsKey: 'connectGuideStepsCodebuddy',
+      selectHintKey: 'connectGuideSelectCodebuddy',
+      leadKey: 'connectGuideLeadCodebuddy',
+    },
   },
   qwen: {
     id: 'qwen',

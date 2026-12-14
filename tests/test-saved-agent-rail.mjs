@@ -188,7 +188,7 @@ assert.match(panel, /paintClaudeSyncBanner/);
 assert.match(panel, /savedClaudeSyncBanner|btnClaudeSyncBanner/);
 assert.match(html, /id="savedClaudeSyncBanner"/);
 assert.match(html, /id="btnClaudeSyncBanner"/);
-assert.match(panel, /fam !== 'all' && fam !== 'chatgpt'/);
+assert.match(panel, /focusFamily:\s*fam !== 'all' \? fam : ''/);
 assert.match(panel, /claudeSyncBanner/);
 // Open library: startup quiet local JSONL only — no Session API on open path.
 {
@@ -316,15 +316,14 @@ assert.match(html, /id="btnTranscriptManage"/);
 assert.match(html, /id="prefsMemoryHub"/);
 assert.match(html, /id="savedSourcesList"/);
 assert.match(html, /data-pref-page="memory"/);
-assert.match(html, /data-i18n="autoWebMemorySub"/);
+// Auto web memory is always-on; copy lives in i18n (no prefs checkbox / html data-i18n required).
+assert.match(i18n, /autoWebMemorySub:/);
 assert.doesNotMatch(html, /id="chkMemoryAutoWeb"/);
 // 「添加 AI」is inline on the outer manage page; SourcePicker is manual/custom only.
 assert.match(panel, /function scrollToAddAgents/);
 assert.match(panel, /savedAgentAddInline|lblAgentAdd/);
-assert.match(
-  panel,
-  /getElementById\('btnSourcesAdd'\)[\s\S]{0,280}?scrollToAddAgents\(\)/,
-);
+// Add-AI CTA scrolls inline catalog (openManage / openPicker), not a dedicated btnSourcesAdd.
+assert.match(panel, /if\s*\(\s*openPicker\s*\)\s*\{\s*scrollToAddAgents\(\)/);
 assert.doesNotMatch(
   panel,
   /getElementById\('btnSourcesAdd'\)[\s\S]{0,280}?openSourcePicker\(\)/,

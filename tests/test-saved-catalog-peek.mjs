@@ -94,7 +94,13 @@ assert.ok(page.includes('tip-detail-a md-lite'), 'detail body uses md-lite class
 assert.ok(page.includes('tip-think'), 'catalog tip can fold thinking text');
 assert.ok(page.includes('harvestThinkingText'), 'tip soft-fills thinking from live DOM');
 assert.match(page, /fold\.open = false/, 'thinking fold starts collapsed');
-assert.ok(/Linear sweep from estimate/.test(page), 'jump does linear sweep after binary search');
+assert.ok(
+  /Linear sweep from estimate/.test(page) ||
+    /stalled fallback: bounded linear sweep/.test(
+      readFileSync(new URL('../src/saved/saved-timeline-nav.js', import.meta.url), 'utf8'),
+    ),
+  'jump does linear sweep after binary search (nav hostIndex/bisect)',
+);
 assert.ok(page.includes('function doubaoRevealRound'), 'Doubao has dedicated virtual-list reveal');
 assert.ok(page.includes('function doubaoFindMountedTurn'), 'Doubao scans user bubbles for jump');
 assert.ok(
@@ -470,9 +476,9 @@ assert.ok(
   'catalog titles refresh after soft-hydrate / grow fill',
 );
 assert.ok(
-  /Clear ghost only when a real prompt lands|outlineSlot: \(\(\) => \{[\s\S]*?String\(q \|\| ''\)\.trim\(\)/.test(
-    page,
-  ),
+  /outlineSlot:\s*q\s*\?\s*undefined\s*:/.test(page) ||
+    /outlineSlot:\s*nextQ\s*\?\s*undefined\s*:/.test(page) ||
+    /outlineSlot:\s*preferCatalogQuestion\([\s\S]{0,80}\)\s*\?\s*undefined/.test(page),
   'outlineSlot clears on question, not answer-only (avoids rail shrink)',
 );
 assert.ok(
@@ -498,8 +504,11 @@ assert.ok(
 );
 assert.ok(
   page.includes('function dshRevealTurn') &&
-    /dshRevealTurn\(tip\.turnIndex/.test(page),
-  'DSH jump remounts empty ghosts by turnIndex via dshRevealTurn',
+    (/dshRevealTurn\(tip\.turnIndex/.test(page) ||
+      (/hostIndex/.test(page) &&
+        /navigateToTurn/.test(page) &&
+        /Number\.isFinite\(tip\.turnIndex\)/.test(page))),
+  'DSH jump remounts empty ghosts by turnIndex (hostIndex Homing / dshRevealTurn)',
 );
 
 console.log('saved catalog peek: ok');

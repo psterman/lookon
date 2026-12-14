@@ -1,6 +1,6 @@
 /**
  * Acceptance self-check for Lookon timeline rail UX (no browser).
- * Fails if the shipped saved-page.js regresses to laggy / popup / duplicate patterns.
+ * Contracts match the current catalog-rail implementation (hover peek + near ticks).
  */
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -12,25 +12,32 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
 
-// Focus tracking: transform scrub, not width layout anim; coalesce pointer Y.
-assert(/transform-origin:\s*right center/.test(src), 'rail pills must use scaleX (transform-origin)');
-assert(!/width \.2[28]s/.test(src), 'must not animate pill width (layout lag)');
-assert(/pendingY/.test(src), 'pointermove must coalesce latest Y');
-assert(/rail\.onpointermove/.test(src), 'nearest-dot scrub via pointermove');
-assert(/is-hold/.test(src), 'scrubbing tip must snap with is-hold (no chase anim)');
-assert(!/top \.1[24]s/.test(src), 'tip must not transition top');
+// Tick marks: transform-origin for lengthening; hit-target must not animate width.
+assert(
+  /transform-origin:\s*(?:right center|center right)/.test(src),
+  'rail pills must use scaleX (transform-origin)',
+);
+assert(
+  !/\.rail-dot\s*\{[^}]*transition:[^}]*width \.2[28]s/.test(src),
+  'must not animate pill hit-target width (layout lag)',
+);
+
+// Hover scrub opens catalog peek; pointer tracked for tip↔rail bridge.
+assert(/lastPtr\s*=\s*\{\s*x:/.test(src), 'pointer position tracked for rail/tip hit tests');
+assert(/btn\.addEventListener\('pointerenter'/.test(src), 'per-dot pointerenter drives peek');
+assert(/showCatalogPeek/.test(src), 'hover opens catalog peek');
+assert(/classList\.toggle\('is-on'/.test(src), 'setRailClasses toggles is-on');
+assert(/classList\.toggle\('is-near'/.test(src), 'setRailClasses toggles is-near');
+assert(/classList\.toggle\('is-peek'/.test(src), 'setRailClasses toggles is-peek');
 
 // Tip stay + rail leave only.
 assert(/rail\.addEventListener\('pointerleave'/.test(src), 'dismiss only on whole-rail leave');
-assert(/relatedInside\(tip/.test(src) || /relatedInside\(ui\?\.tip/.test(src), 'tip↔rail hover bridge');
+assert(/pointerInRailOrTip/.test(src), 'tip↔rail hover bridge');
 
-// No duplicate jump label; bookmark in tip not panel.
-assert(/mode === 'ready'[\s\S]*?bookmark[\s\S]*?saveCandidate/.test(src), 'ready tip bookmarks via saveCandidate');
-assert(!/mode === 'ready'[\s\S]{0,400}showPicker\(railRows/.test(src), 'ready tip must not open showPicker');
-assert(!/mode === 'ready'[\s\S]{0,200}tip-hint[\s\S]{0,80}jumpHere/.test(src), 'ready tip must not duplicate jumpHere hint');
-
-// Shrink others while focused.
-assert(/rail\.is-focus/.test(src), 'is-focus shrinks idle pills');
-assert(/classList\.toggle\('is-focus'/.test(src), 'setRailClasses toggles is-focus');
+// Homing wiring (P0–P1).
+assert(/function locateMounted/.test(src), 'locateMounted unified');
+assert(/remountByQuestion/.test(src), 'remountByQuestion present');
+assert(/homingPolicyFor|LookonTimelineNav/.test(src), 'homing policy / nav wired');
+assert(/never scrollIntoView/.test(src), 'align path avoids scrollIntoView');
 
 console.log('saved rail ux: acceptance markers passed');

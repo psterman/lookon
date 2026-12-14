@@ -6352,20 +6352,55 @@ function openCatalogTplImport() {
   openFabTplImport();
 }
 
+function openSelBarTplImport() {
+  tplImportTarget = 'selbar';
+  openFabTplImport();
+}
+
 function openFabTplImport() {
-  if (tplImportTarget !== 'catalog') tplImportTarget = 'fab';
+  if (tplImportTarget !== 'catalog' && tplImportTarget !== 'selbar') tplImportTarget = 'fab';
   const panel = document.getElementById('fabTplImport');
   const list = document.getElementById('fabTplImportList');
   if (!panel || !list) return;
+  // Retarget shared import sheet copy for FAB / catalog / selection bar.
+  const titleEl = panel.querySelector('.pref-label');
+  const hintEl = panel.querySelector('.pref-hint');
+  const okBtn = document.getElementById('btnFabTplImportOk');
+  if (titleEl) {
+    titleEl.textContent =
+      tplImportTarget === 'selbar'
+        ? t('selBarPickTpl') || t('fabTplImportTitle') || '选择提示词模板…'
+        : t('fabTplImportTitle');
+  }
+  if (hintEl) {
+    hintEl.textContent =
+      tplImportTarget === 'selbar'
+        ? t('selBarAddTplHint') ||
+          '勾选一个或多个模板加入划词工具栏（可按标签整组勾选）'
+        : tplImportTarget === 'catalog'
+          ? t('catalogTplImportHint') ||
+            '勾选一个或多个模板（可按标签整组勾选），加入页面目录按钮'
+          : t('fabTplImportHint');
+  }
+  if (okBtn) {
+    okBtn.textContent =
+      tplImportTarget === 'selbar'
+        ? t('selBarAddItem') || t('fabTplImportOk') || '加入'
+        : t('fabTplImportOk');
+  }
   list.replaceChildren();
   const already = new Set(
     tplImportTarget === 'catalog'
       ? currentCatalogActs()
           .filter((x) => isCatalogTplId(x.id) && x.visible)
           .map((x) => catalogTplTemplateId(x.id))
-      : normalizeFabShortcuts(fabShortcuts)
-          .filter((x) => isFabTplId(x.id) && x.visible)
-          .map((x) => fabTplTemplateId(x.id))
+      : tplImportTarget === 'selbar'
+        ? (Array.isArray(selBarLayout) ? selBarLayout : [])
+            .filter((x) => x && String(x.id || '').startsWith('tpl:') && x.visible !== false)
+            .map((x) => String(x.id).slice(4))
+        : normalizeFabShortcuts(fabShortcuts)
+            .filter((x) => isFabTplId(x.id) && x.visible)
+            .map((x) => fabTplTemplateId(x.id))
   );
   tplTagOptions().forEach((tag) => {
     const rows = orderedTemplates().filter((tpl) => effectiveTplTagId(tpl) === tag.id);
@@ -6454,6 +6489,32 @@ async function confirmFabTplImport() {
     tplImportTarget = 'fab';
     await persistCatalogActs();
     toast(t('fabTplImportDone', { n: picked.length }));
+    return;
+  }
+  if (tplImportTarget === 'selbar') {
+    let items = normalizeSelBarLayout(selBarLayout);
+    const seen = new Set(items.map((x) => x.id));
+    let added = 0;
+    for (const chk of picked) {
+      const id = `tpl:${chk.value}`;
+      if (seen.has(id)) {
+        items = items.map((x) => (x.id === id ? { ...x, visible: true } : x));
+        continue;
+      }
+      if (items.length >= 16) {
+        toast(t('selBarLayoutFull'));
+        break;
+      }
+      seen.add(id);
+      items.push({ id, visible: true });
+      added += 1;
+    }
+    selBarLayout = normalizeSelBarLayout(items);
+    if (panel) panel.hidden = true;
+    tplImportTarget = 'fab';
+    await chrome.storage.local.set({ [SEL_BAR_LAYOUT_KEY]: selBarLayout });
+    paintSelBarLayout();
+    toast(t('fabTplImportDone', { n: added || picked.length }));
     return;
   }
   let items = normalizeFabShortcuts(fabShortcuts);
@@ -6821,16 +6882,9 @@ function paintSelBarLayout() {
   const onItems = items.filter((x) => x && x.id && x.visible !== false);
   const offItems = items.filter((x) => x && x.id && x.visible === false);
 
-  const skipTpl = new Set(['__translate_zh__', '__eli5__']);
+  // Builtin presets only as drag candidates; templates join via「加入模板」(same as catalog/FAB).
   const cands = [];
   SEL_BAR_BUILTIN_IDS.forEach((id) => {
-    if (used.has(id)) return;
-    cands.push(id);
-  });
-  templates.forEach((tpl) => {
-    if (!tpl || !tpl.id || skipTpl.has(String(tpl.id))) return;
-    if (!String(tpl.prompt || '').trim()) return;
-    const id = `tpl:${tpl.id}`;
     if (used.has(id)) return;
     cands.push(id);
   });
@@ -6842,6 +6896,14 @@ function paintSelBarLayout() {
   onItems.forEach((item) => poolOn.appendChild(makeSelBarChip(item.id, 'on', false)));
   offItems.forEach((item) => poolOff.appendChild(makeSelBarChip(item.id, 'off', false)));
   cands.forEach((id) => poolOff.appendChild(makeSelBarChip(id, 'off', true)));
+
+  const importBtn = document.createElement('button');
+  importBtn.type = 'button';
+  importBtn.className = 'sel-chip is-import';
+  importBtn.textContent = t('selBarAddTpl') || t('fabTplImport') || '＋ 加入模板';
+  importBtn.title = t('selBarPickTpl') || t('fabTplImportHint') || '';
+  importBtn.addEventListener('click', () => openSelBarTplImport());
+  poolOff.appendChild(importBtn);
 
   if (!poolOn.dataset.bound) {
     bindSelBarPoolDrop(poolOn, 'on');

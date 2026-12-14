@@ -2681,15 +2681,124 @@ html[data-theme='dark'] #savedSourcePicker .saved-provider-ico.is-mono-ink {
 #sheetPrefs .saved-mine-tab:hover {
   border-color: color-mix(in srgb, var(--primary) 40%, var(--line));
 }
+#sheetPrefs .saved-mine-panel.saved-source-card,
 #sheetPrefs .saved-mine-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   margin: 0;
-  padding: 10px;
+  padding: 14px 12px 12px;
+  text-align: center;
+}
+#sheetPrefs .saved-mine-panel .saved-agent-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  padding: 0 4px 12px;
+  text-align: center;
+  gap: 0;
+}
+#sheetPrefs .saved-mine-panel .saved-agent-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 28rem;
+}
+#sheetPrefs .saved-mine-panel .saved-agent-hero-link,
+#sheetPrefs .saved-mine-panel .saved-agent-hero-static {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  max-width: 100%;
+}
+#sheetPrefs .saved-mine-panel .saved-agent-hero-link {
+  cursor: pointer;
+  border-radius: 14px;
+  padding: 4px 10px 6px;
+}
+#sheetPrefs .saved-mine-panel .saved-agent-hero-link:hover {
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+#sheetPrefs .saved-mine-panel .saved-agent-hero-link:hover .saved-source-name {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#sheetPrefs .saved-mine-panel .saved-agent-hero-link:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--primary) 55%, transparent);
+  outline-offset: 2px;
+}
+#sheetPrefs .saved-mine-panel .saved-agent-hero-ico {
+  display: inline-grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
+  background: color-mix(in srgb, var(--card) 88%, var(--bg));
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--line) 35%, transparent);
+}
+#sheetPrefs .saved-mine-panel .saved-agent-hero-ico .saved-provider-ico,
+#sheetPrefs .saved-mine-panel .saved-agent-hero-ico img,
+#sheetPrefs .saved-mine-panel .saved-agent-hero-ico svg {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  object-fit: contain;
+}
+#sheetPrefs .saved-mine-panel .saved-source-name {
+  font-size: 16px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+#sheetPrefs .saved-mine-panel .saved-agent-badge {
+  margin: 0 auto;
+}
+#sheetPrefs .saved-mine-panel .saved-source-meta {
+  max-width: 26rem;
+  text-align: center;
+  line-height: 1.45;
+}
+#sheetPrefs .saved-mine-panel .saved-agent-header-acts {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
 }
 #sheetPrefs .saved-mine-panel .saved-agent-detail {
   display: flex;
-  padding-left: 0;
-  padding-right: 0;
-  padding-bottom: 0;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  padding: 12px 4px 0;
+  border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+}
+#sheetPrefs .saved-mine-panel .saved-agent-fact {
+  width: 100%;
+  max-width: 28rem;
+  align-items: center;
+  text-align: center;
+}
+#sheetPrefs .saved-mine-panel .saved-agent-fact-title {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+#sheetPrefs .saved-mine-panel .saved-agent-fact-acts {
+  justify-content: center;
+  width: 100%;
 }
 #sheetPrefs .saved-agent-card {
   display: flex;
@@ -2880,13 +2989,15 @@ html[data-theme='dark'] #savedSourcePicker .saved-provider-ico.is-mono-ink {
 #sheetPrefs .saved-agent-demo-switch {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 4px;
   width: fit-content;
+  max-width: 100%;
   padding: 4px;
   border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
   border-radius: 12px;
   background: color-mix(in srgb, var(--surface-2) 72%, var(--card));
-  margin: 0 0 10px;
+  margin: 0 auto 10px;
 }
 #sheetPrefs .saved-agent-demo-tab {
   margin: 0;
@@ -3106,17 +3217,47 @@ html[data-theme='dark'] #savedSourcePicker .saved-provider-ico.is-mono-ink {
   animation-delay: 0.7s;
 }
 #sheetPrefs .saved-agent-demo-steps {
+  list-style: none;
   margin: 0;
-  padding: 0 0 0 16px;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  font-size: 10.5px;
-  line-height: 1.35;
+  gap: 5px;
+  font-size: 11px;
+  line-height: 1.4;
   color: var(--muted);
+  counter-reset: demo-step;
 }
 #sheetPrefs .saved-agent-demo-steps li {
+  counter-increment: demo-step;
+  position: relative;
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 8px;
+  align-items: start;
   margin: 0;
+  padding: 0;
+}
+#sheetPrefs .saved-agent-demo-steps li::before {
+  content: counter(demo-step);
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 750;
+  line-height: 1;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--line) 55%, var(--card));
+}
+#sheetPrefs .saved-agent-demo-lane.is-web .saved-agent-demo-steps li::before {
+  color: color-mix(in srgb, var(--primary) 70%, var(--ink));
+  background: color-mix(in srgb, var(--primary) 14%, var(--card));
+}
+#sheetPrefs .saved-agent-demo-lane.is-local .saved-agent-demo-steps li::before {
+  color: #9a3412;
+  background: color-mix(in srgb, #f97316 16%, var(--card));
 }
 #sheetPrefs .saved-agent-demo-cap {
   margin: 0;

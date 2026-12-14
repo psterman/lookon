@@ -1,7 +1,7 @@
 (() => {
   // Isolated world only. Do not touch the page until saved:enable — and never mutate
   // React/Angular chat trees (that white-screens fragile SPAs).
-  const LOOKON_SAVED_BUILD = '20261213-dsh-catalog-v6';
+  const LOOKON_SAVED_BUILD = '20261213-dsh-hostIndex-v1';
   const bag = globalThis.LookonSavedAdapters || {};
   const adapters = () =>
     [
@@ -5752,10 +5752,24 @@
     return null;
   }
 
+  /** Single locate for remount / jump — resolves live DOM + site finders. */
+  function locateMounted(tip) {
+    if (!tip) return null;
+    const agentId = adapterFor()?.id;
+    let live = resolveLiveCandidate(tip);
+    if (!live?.node?.isConnected && agentId === 'doubao' && tip.question) {
+      live = doubaoFindMountedTurn(tip.question);
+    }
+    if (!live?.node?.isConnected && agentId === 'deepseek' && tip.question) {
+      live = deepseekFindMountedTurn(tip.question);
+    }
+    return live?.node?.isConnected || live?.questionNode?.isConnected ? live : null;
+  }
+
   // Conversation viewport: ancestor of the turn first, else site hint.
   // ChatGPT uses column-reverse + pin (Voyager notes) — reimplemented, not copied.
   const SCROLL_ANCHOR = 0.45;
-  const reverseScrollCache = new WeakMap();
+  const Nav = () => globalThis.LookonTimelineNav;
 
   function isScrollableY(el) {
     if (!el) return false;
@@ -5786,62 +5800,34 @@
   }
 
   function isReverseScroller(container) {
-    let cached = reverseScrollCache.get(container);
-    if (cached !== undefined) return cached;
-    try {
-      const style = getComputedStyle(container);
-      cached = style.flexDirection === 'column-reverse' && /flex/.test(style.display);
-    } catch {
-      cached = false;
-    }
-    reverseScrollCache.set(container, cached);
-    return cached;
+    return Nav()?.isReverseScroller?.(container) ?? false;
   }
 
   function scrollRange(container) {
-    return Math.max(0, container.scrollHeight - container.clientHeight);
+    return Nav()?.scrollRange?.(container) ?? Math.max(0, (container?.scrollHeight || 0) - (container?.clientHeight || 0));
   }
 
   // Logical offset from conversation start (handles ChatGPT column-reverse).
   function readScrollOffset(container) {
+    if (Nav()?.readScrollOffset) return Nav().readScrollOffset(container);
     if (!container) return window.scrollY || document.documentElement.scrollTop || 0;
-    return isReverseScroller(container)
-      ? container.scrollTop + scrollRange(container)
-      : container.scrollTop;
+    return container.scrollTop;
   }
 
   function releaseScrollPin(container) {
-    if (!container) return;
-    try {
-      container.dispatchEvent(
-        new WheelEvent('wheel', { deltaY: -40, bubbles: true, cancelable: true }),
-      );
-    } catch {
-      /* ignore */
-    }
+    Nav()?.releaseScrollPin?.(container);
   }
 
   function applyScrollOffset(container, logicalTop, opts = {}) {
-    if (!container) {
-      const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-      const top = Math.max(0, Math.min(max, logicalTop));
-      try {
-        window.scrollTo(0, top);
-      } catch {
-        document.documentElement.scrollTop = top;
-      }
+    if (Nav()?.applyScrollOffset) {
+      Nav().applyScrollOffset(container, logicalTop, opts);
       return;
     }
-    const range = scrollRange(container);
-    const next = isReverseScroller(container)
-      ? Math.min(0, Math.max(-range, logicalTop - range))
-      : Math.max(0, Math.min(range, logicalTop));
-    if (opts.unpin) releaseScrollPin(container);
+    if (!container) return;
     try {
-      if (typeof container.scrollTo === 'function') container.scrollTo({ top: next, behavior: 'auto' });
-      else container.scrollTop = next;
+      container.scrollTop = logicalTop;
     } catch {
-      container.scrollTop = next;
+      /* ignore */
     }
   }
 
@@ -5995,6 +5981,10 @@
 
   // One write + settle — retry loops rearrange ChatGPT's virtual list.
   async function forceScrollTo(viewport, logical) {
+    if (Nav()?.forceScrollTo) {
+      await Nav().forceScrollTo(viewport, logical, { unpin: true, quietMs: 280 });
+      return;
+    }
     if (!viewport) return;
     applyScrollOffset(viewport, logical, { unpin: true });
     await waitDomQuiet(viewport, 280);
@@ -6002,40 +5992,8 @@
 
   // Wait for host remount after a scripted scroll (Voyager awaitAnswer idea).
   function waitDomQuiet(root, capMs = 320) {
-    return new Promise((resolve) => {
-      let done = false;
-      let quietTimer = null;
-      const finish = () => {
-        if (done) return;
-        done = true;
-        try {
-          obs.disconnect();
-        } catch {
-          /* ignore */
-        }
-        if (quietTimer) clearTimeout(quietTimer);
-        clearTimeout(cap);
-        resolve();
-      };
-      const bump = () => {
-        if (done) return;
-        if (quietTimer) clearTimeout(quietTimer);
-        quietTimer = setTimeout(finish, 70);
-      };
-      const obs = new MutationObserver(bump);
-      try {
-        obs.observe(root || document.body, {
-          childList: true,
-          subtree: true,
-          attributes: true,
-          attributeFilter: ['style', 'data-turn-key', 'data-message-id'],
-        });
-      } catch {
-        /* ignore */
-      }
-      const cap = setTimeout(finish, capMs);
-      bump();
-    });
+    if (Nav()?.waitDomQuiet) return Nav().waitDomQuiet(root, capMs);
+    return new Promise((resolve) => setTimeout(resolve, Math.min(capMs, 80)));
   }
 
   function roughlyInView(node, viewport, opts = {}) {
@@ -6074,12 +6032,22 @@
   }
 
   function sortTimeline(list, reverse = false) {
+    if (Nav()?.sortTimeline) return Nav().sortTimeline(list, reverse, chronoCompare);
     return list.slice().sort((a, b) => chronoCompare(a, b, reverse));
   }
 
   // Stitch a mounted window into the grow-only list (simplified Voyager turnMerge).
   function mergeMountedWindow(accum, mounted, reverse) {
-    const win = sortTimeline(
+    if (Nav()?.mergeMountedWindow) {
+      return Nav().mergeMountedWindow(accum, mounted, reverse, {
+        candidateKey,
+        chronoCompare,
+        preferCatalogQuestion,
+        pickBetterContent: fidelityApi()?.pickBetterContent,
+      });
+    }
+    // Fallback if nav script failed to inject: keep only the mounted window.
+    return sortTimeline(
       (mounted || [])
         .map((c) => {
           const key = candidateKey(c);
@@ -6089,139 +6057,6 @@
         .filter(Boolean),
       reverse,
     );
-    if (!win.length) return accum;
-
-    if (!accum.length) return win;
-
-    const indexByKey = new Map(accum.map((c, i) => [c.key, i]));
-    const matched = win.map((c) => (indexByKey.has(c.key) ? indexByKey.get(c.key) : -1));
-    const hasAnchor = matched.some((i) => i >= 0);
-
-    const refresh = (prev, live) => {
-      const F = fidelityApi();
-      const liveText = String(live.text || '').trim();
-      const prevText = String(prev.text || '').trim();
-      let pickedText = prevText;
-      let pickedSource = prev.contentSource || live.contentSource || 'unknown';
-      let pickedCompleteness = prev.contentCompleteness;
-      if (live.pending && !liveText) {
-        pickedText = prevText;
-      } else if (F?.pickBetterContent) {
-        const picked = F.pickBetterContent(
-          prevText,
-          liveText,
-          {
-            contentSource: prev.contentSource || 'unknown',
-            contentCompleteness: prev.pending
-              ? 'streaming'
-              : prev.contentCompleteness || 'unknown',
-          },
-          {
-            contentSource: live.contentSource || 'dom',
-            contentCompleteness: live.pending
-              ? 'streaming'
-              : live.contentCompleteness || 'unknown',
-            pending: live.pending,
-          },
-        );
-        pickedText = picked.content;
-        pickedSource = picked.contentSource || pickedSource;
-        pickedCompleteness = picked.contentCompleteness || pickedCompleteness;
-      } else {
-        pickedText = (!live.pending && liveText) || prevText;
-        if (pickedText === liveText) pickedSource = live.contentSource || 'dom';
-      }
-      return {
-        ...prev,
-        node: live.node?.isConnected ? live.node : prev.node,
-        questionNode:
-          live.questionNode?.isConnected
-            ? live.questionNode
-            : prev.questionNode?.isConnected
-              ? prev.questionNode
-              : live.questionNode || prev.questionNode || null,
-        text: pickedText,
-        answerMessageId: live.answerMessageId || prev.answerMessageId,
-        contentSource: pickedSource,
-        contentCompleteness: pickedCompleteness,
-        // Prefer the clearer human prompt — live virtual windows often truncate / chrome-pollute.
-        question: preferCatalogQuestion(live.question, prev.question),
-        // Keep the longer stable id (outline UUID > short ds-vl-* remount churn).
-        messageId: (() => {
-          const a = String(live.messageId || '').trim();
-          const b = String(prev.messageId || '').trim();
-          if (a.length >= b.length && a.length >= 6) return a;
-          return b || a || prev.messageId;
-        })(),
-        turnIndex: Number.isFinite(live.turnIndex) ? live.turnIndex : prev.turnIndex,
-        outlineIndex: Number.isFinite(live.outlineIndex) ? live.outlineIndex : prev.outlineIndex,
-        pending: live.pending && prev.pending ? true : live.pending && !prev.text ? true : undefined,
-        userCreatedAt: live.userCreatedAt || prev.userCreatedAt || live.createdAt || prev.createdAt,
-        createdAt: live.createdAt || prev.createdAt || live.userCreatedAt || prev.userCreatedAt,
-        answerCreatedAt: live.answerCreatedAt || prev.answerCreatedAt,
-        // Clear ghost only when a real prompt lands — answer-only would drop the row
-        // in filterTimelineQuestions (no Q + no outlineSlot) and shrink the rail.
-        outlineSlot: (() => {
-          const q = preferCatalogQuestion(live.question, prev.question);
-          if (String(q || '').trim()) return undefined;
-          return live.outlineSlot || prev.outlineSlot || undefined;
-        })(),
-        scrollHint: undefined,
-        key: prev.key,
-      };
-    };
-
-    if (!hasAnchor) {
-      // Unexplored region: place by turn/outline, else after known (newer) or before (older guess).
-      const first = win[0];
-      const lastKnown = accum[accum.length - 1];
-      const firstKnown = accum[0];
-      const newer =
-        (Number.isFinite(first.turnIndex) &&
-          Number.isFinite(lastKnown.turnIndex) &&
-          first.turnIndex > lastKnown.turnIndex) ||
-        (Number.isFinite(first.outlineIndex) &&
-          Number.isFinite(lastKnown.outlineIndex) &&
-          first.outlineIndex > lastKnown.outlineIndex);
-      const older =
-        (Number.isFinite(first.turnIndex) &&
-          Number.isFinite(firstKnown.turnIndex) &&
-          first.turnIndex < firstKnown.turnIndex) ||
-        (Number.isFinite(first.outlineIndex) &&
-          Number.isFinite(firstKnown.outlineIndex) &&
-          first.outlineIndex < firstKnown.outlineIndex);
-      if (older && !newer) return [...win, ...accum];
-      return [...accum, ...win];
-    }
-
-    const next = accum.map((c) => ({ ...c }));
-    const insertBefore = new Map();
-    let lastAnchor = -1;
-    const beforeFirst = [];
-
-    win.forEach((live, i) => {
-      const knownIdx = matched[i];
-      if (knownIdx >= 0) {
-        next[knownIdx] = refresh(next[knownIdx], live);
-        lastAnchor = knownIdx;
-        return;
-      }
-      if (lastAnchor < 0) beforeFirst.push(live);
-      else {
-        const bag = insertBefore.get(lastAnchor) || [];
-        bag.push(live);
-        insertBefore.set(lastAnchor, bag);
-      }
-    });
-
-    const out = [];
-    if (beforeFirst.length) out.push(...beforeFirst);
-    next.forEach((marker, index) => {
-      out.push(marker);
-      const bag = insertBefore.get(index);
-      if (bag) out.push(...bag);
-    });
-    return out;
   }
 
   // ChatGPT parts: strings, or objects with .text / nested content (multimodal).
@@ -8164,116 +7999,67 @@
     }));
   }
 
-  // Binary / estimate homing with DOM quiet waits — avoids scrollIntoView thrash.
+  /**
+   * Homing seek: seek → waitOlder → end (align is settleOntoQuestion).
+   * hostIndex (DSH): hostNavigate → waitOlder → index bisect.
+   * Uses LookonTimelineNav.runSeek; avoids scrollIntoView thrash.
+   */
   async function remountByQuestion(tip, viewport, gen) {
-    if (!viewport) return null;
-    const range = scrollRange(viewport);
-    const view = Math.max(1, viewport.clientHeight);
-    let lo = 0;
-    let hi = range;
-    const total = Math.max(1, Number(tip.total) || railRows.length || 1);
-    const tipOrder = Number.isInteger(tip.order)
-      ? tip.order
-      : Number.isInteger(tip.outlineIndex)
-        ? tip.outlineIndex
-        : Number.isFinite(tip.turnIndex)
-          ? tip.turnIndex
-          : -1;
-    let estimate = range * 0.5;
-    if (tipOrder >= 0 && total > 1) {
-      estimate = (range * tipOrder) / Math.max(1, total - 1);
+    const adapter = adapterFor();
+    const agentId = adapter?.id;
+    const policy = Nav()?.homingPolicyFor?.(agentId) || { mode: 'bisect' };
+    // Bypass hosts must not enter the generic remount machine.
+    if (policy.mode === 'bypass') return locateMounted(tip);
+    // hostIndex may navigate via host TOC without a viewport; scroll fallback needs one.
+    if (!viewport && policy.mode !== 'hostIndex') return locateMounted(tip);
+
+    tip = {
+      ...tip,
+      total: Math.max(1, Number(tip.total) || railRows.length || 1),
+    };
+
+    if (Nav()?.runSeek) {
+      const result = await Nav().runSeek(tip, viewport || null, {
+        policy,
+        adapterId: agentId,
+        turnIndex: Number.isFinite(tip.turnIndex) ? tip.turnIndex : undefined,
+        isAlive: () => gen == null || gen === jumpGen,
+        locate: () => locateMounted(tip),
+        getAccum: () => timelineAccum,
+        getLiveKeys: () =>
+          new Set(
+            (adapter?.candidates?.() || [])
+              .filter((c) => c.node?.isConnected)
+              .map((c) => candidateKey(c)),
+          ),
+        getMountedTurns: () =>
+          (adapter?.candidates?.() || [])
+            .filter((c) => c?.node?.isConnected && Number.isFinite(c.turnIndex))
+            .map((c) => c.turnIndex),
+        candidateKey,
+        hostNavigate:
+          policy.mode === 'hostIndex' && typeof adapter?.navigateToTurn === 'function'
+            ? (index) => adapter.navigateToTurn(index, document)
+            : null,
+        onProbe:
+          policy.mode === 'hostIndex'
+            ? () => {
+                try {
+                  paintRailFromLiveDom(adapter, { silent: true, force: false });
+                } catch {
+                  /* ignore */
+                }
+              }
+            : null,
+      });
+      return result?.live || null;
     }
 
-    for (let hop = 0; hop < 16; hop++) {
-      if (gen != null && gen !== jumpGen) return null;
-      let live = resolveLiveCandidate(tip);
-      if (!live?.node?.isConnected && adapterFor()?.id === 'doubao' && tip.question) {
-        live = doubaoFindMountedTurn(tip.question);
-      }
-      if (!live?.node?.isConnected && adapterFor()?.id === 'deepseek' && tip.question) {
-        live = deepseekFindMountedTurn(tip.question);
-      }
-      if (live?.node?.isConnected || live?.questionNode?.isConnected) return live;
-
-      // Bracket using the grow-only list indexes, not live DOM order
-      // (ChatGPT column-reverse puts newest first in the DOM).
-      const tipKey = candidateKey(tip);
-      if (tipOrder >= 0 && timelineAccum.length) {
-        const liveKeys = new Set(
-          (adapterFor()?.candidates?.() || [])
-            .filter((c) => c.node?.isConnected)
-            .map((c) => candidateKey(c)),
-        );
-        const mountedIdx = timelineAccum
-          .map((c, i) => (liveKeys.has(c.key || candidateKey(c)) ? i : -1))
-          .filter((i) => i >= 0);
-        if (mountedIdx.length) {
-          const first = Math.min(...mountedIdx);
-          const last = Math.max(...mountedIdx);
-          const cur = readScrollOffset(viewport);
-          const target =
-            tipOrder >= 0
-              ? tipOrder
-              : timelineAccum.findIndex((c) => (c.key || candidateKey(c)) === tipKey);
-          if (target >= 0 && target < first) hi = Math.min(hi, cur);
-          else if (target > last) lo = Math.max(lo, cur + view * 0.5);
-        }
-      }
-
-      if (hi - lo < 8) break;
-      const probe = hop === 0 ? estimate : (lo + hi) / 2;
-      const clamped = Math.max(lo, Math.min(hi, probe));
-      // Approach in sub-viewport steps when far — ChatGPT drops the target on huge jumps.
-      const cur = readScrollOffset(viewport);
-      const delta = clamped - cur;
-      const step = view * 0.7;
-      const next =
-        Math.abs(delta) > step * 1.15 ? cur + Math.sign(delta || 1) * step : clamped;
-      await forceScrollTo(viewport, next);
-      await waitDomQuiet(viewport, 180);
-      if (next <= lo + 1) lo = Math.min(lo + view * 0.2, hi);
-      else if (next >= hi - 1) hi = Math.max(hi - view * 0.2, lo);
-    }
-
-    let hit =
-      resolveLiveCandidate(tip) ||
-      (adapterFor()?.id === 'doubao' && tip.question ? doubaoFindMountedTurn(tip.question) : null) ||
-      (adapterFor()?.id === 'deepseek' && tip.question
-        ? deepseekFindMountedTurn(tip.question)
-        : null);
-    if (hit?.node?.isConnected || hit?.questionNode?.isConnected) return hit;
-
-    // Linear sweep from estimate when binary search stalls (virtual lists / Doubao).
-    const sweepStart = Math.max(0, Math.min(range, estimate));
-    const directions = [1, -1];
-    for (const dir of directions) {
-      for (let stepN = 1; stepN <= 12; stepN++) {
-        if (gen != null && gen !== jumpGen) return null;
-        const next = Math.max(0, Math.min(range, sweepStart + dir * stepN * view * 0.75));
-        await forceScrollTo(viewport, next);
-        await waitDomQuiet(viewport, 140);
-        hit =
-          resolveLiveCandidate(tip) ||
-          (adapterFor()?.id === 'doubao' && tip.question
-            ? doubaoFindMountedTurn(tip.question)
-            : null) ||
-          (adapterFor()?.id === 'deepseek' && tip.question
-            ? deepseekFindMountedTurn(tip.question)
-            : null);
-        if (hit?.node?.isConnected || hit?.questionNode?.isConnected) return hit;
-        if ((dir > 0 && next >= range) || (dir < 0 && next <= 0)) break;
-      }
-    }
-    return (
-      resolveLiveCandidate(tip) ||
-      (adapterFor()?.id === 'doubao' && tip.question ? doubaoFindMountedTurn(tip.question) : null) ||
-      (adapterFor()?.id === 'deepseek' && tip.question
-        ? deepseekFindMountedTurn(tip.question)
-        : null)
-    );
+    // Minimal fallback without nav module.
+    return locateMounted(tip);
   }
 
-  // Align with scrollTo only — never scrollIntoView (reflows ChatGPT virtual list).
+  // Homing align phase — scrollTo only; never scrollIntoView (reflows ChatGPT virtual list).
   // Always prefer the user prompt (questionNode / previous sibling), never re-home onto the assistant.
   async function settleOntoQuestion(tip, node, viewport, gen) {
     const align = (el) => {
@@ -8459,22 +8245,12 @@
         await frames(8);
         await new Promise((r) => setTimeout(r, 420));
       }
-      // DSH: empty-question ghosts remount by data-chat-turn (not question text).
+      // DSH: hostIndex remount below (turnIndex / outlineSlot ghosts — not question text).
       if (agentId === 'dsh' && Number.isFinite(tip.turnIndex) && tip.turnIndex >= 0) {
+        tip.platform = 'dsh';
+        if (!String(tip.question || '').trim()) tip.outlineSlot = true;
         if (!silent && answerMissing(c)) {
           toast(L.answerPending || L.jumping || '正在加载回复…');
-        }
-        const revealed = await dshRevealTurn(tip.turnIndex, {
-          gen,
-          question: tip.question,
-          total: tip.total || railRows.length,
-        });
-        await frames(4);
-        if (revealed) {
-          tip.question = preferCatalogQuestion(revealed.question, tip.question) || tip.question;
-          tip.node = revealed.node || tip.node;
-          tip.questionNode = revealed.questionNode || tip.questionNode;
-          if (railIndex >= 0) patchRailAnswer(railIndex, revealed);
         }
       }
       // Doubao v_list: grow older window if needed, then estimate + short scan. No remount thrash.
@@ -8520,15 +8296,13 @@
       let live =
         agentId === 'doubao' && tip.question
           ? doubaoStrictHit(tip.question, tip)
-          : resolveLiveCandidate(tip);
-      if (!live?.node?.isConnected && agentId === 'deepseek' && tip.question) {
-        live = deepseekFindMountedTurn(tip.question);
-      }
+          : locateMounted(tip);
 
       if (
         live?.node?.isConnected &&
         tip.question &&
         agentId !== 'doubao' &&
+        agentId !== 'dsh' &&
         !questionMatches(live.question, tip.question)
       ) {
         // Keep if soft prefix still matches (outline vs live wording drift).
@@ -8554,10 +8328,15 @@
         live = { ...tip, node: tip.questionNode, questionNode: tip.questionNode };
       }
 
-      // Doubao: never fall through to remountByQuestion (binary + linear thrash).
-      // Reveal already did a bounded estimate scan; miss → fail toast, don't sweep again.
-      if (!live?.node?.isConnected && viewport && agentId !== 'doubao' && agentId !== 'dsh') {
-        if (!silent && !longJump) toast(L.jumping || L.loading || '…');
+      // Doubao/Perplexity stay bypass. DSH uses hostIndex via remountByQuestion.
+      const homingMode = Nav()?.homingPolicyFor?.(agentId)?.mode;
+      if (
+        !live?.node?.isConnected &&
+        homingMode !== 'bypass' &&
+        agentId !== 'doubao' &&
+        (viewport || homingMode === 'hostIndex')
+      ) {
+        if (!silent && !longJump && agentId !== 'dsh') toast(L.jumping || L.loading || '…');
         if (longJump) {
           updateJumpProgress({
             ratio: Math.max(jumpProgressRatio, 0.38),
@@ -8565,7 +8344,15 @@
             force: true,
           });
         }
+        // Homing: seek → waitOlder → (hostIndex: hostNavigate) → align via settleOntoQuestion.
         live = await remountByQuestion(tip, viewport, gen);
+        await frames(4);
+        if (agentId === 'dsh' && live) {
+          tip.question = preferCatalogQuestion(live.question, tip.question) || tip.question;
+          tip.node = live.node || tip.node;
+          tip.questionNode = live.questionNode || tip.questionNode;
+          if (railIndex >= 0) patchRailAnswer(railIndex, live);
+        }
         if (longJump) updateJumpProgress({ ratio: Math.max(jumpProgressRatio, 0.68), force: true });
       }
 
@@ -8579,10 +8366,7 @@
         (adapterFor()?.id === 'doubao' && tip.question
           ? doubaoStrictHit(tip.question, tip)
           : null) ||
-        (adapterFor()?.id === 'deepseek' && tip.question
-          ? deepseekFindMountedTurn(tip.question)
-          : null) ||
-        (adapterFor()?.id !== 'doubao' ? resolveLiveCandidate(tip) : null) ||
+        locateMounted(tip) ||
         (adapterFor()?.candidates?.() || []).find(
           (x) => tip.question && questionMatches(x.question, tip.question) && !answerMissing(x),
         ) ||
@@ -8664,10 +8448,7 @@
         (adapterFor()?.id === 'doubao' && tip.question
           ? await doubaoWaitMountedAnswer(tip.question, { gen, tries: 10, gapMs: 160 })
           : null) ||
-        (adapterFor()?.id === 'deepseek' && tip.question
-          ? deepseekFindMountedTurn(tip.question)
-          : null) ||
-        (adapterFor()?.id !== 'doubao' ? resolveLiveCandidate(tip) : null);
+        (adapterFor()?.id !== 'doubao' ? locateMounted(tip) : null);
       if (railIndex >= 0 && after) {
         if (
           answerMissing(after) &&
@@ -8994,111 +8775,26 @@
 
   let dshGrowGen = 0;
   /**
-   * Scroll until a specific data-chat-turn remounts (empty-question catalog click).
-   * Returns the live candidate or null.
+   * DSH remount by turnIndex — delegates to hostIndex Homing (navigateToTurn → waitOlder → bisect).
+   * Kept as a named entry for catalog-peek / jump callers.
    */
   async function dshRevealTurn(turnIndex, opts = {}) {
     if (!Number.isFinite(turnIndex) || turnIndex < 0) return null;
-    const adapter = adapterFor();
-    if (adapter?.id !== 'dsh') return null;
-    const gen = opts.gen;
-    const tryHit = () => {
-      const tip = {
-        platform: 'dsh',
-        turnIndex,
-        outlineIndex: turnIndex,
-        outlineSlot: true,
-        question: opts.question || '',
-      };
-      return resolveLiveCandidate(tip);
+    if (adapterFor()?.id !== 'dsh') return null;
+    const tip = {
+      platform: 'dsh',
+      turnIndex,
+      outlineIndex: turnIndex,
+      outlineSlot: true,
+      question: opts.question || '',
+      total: Math.max(1, Number(opts.total) || railRows.length || 1),
     };
-    let hit = tryHit();
-    if (hit?.node?.isConnected || hit?.questionNode?.isConnected) return hit;
-    // DSH's own turn rail knows the exact history seq for unloaded turns.
-    // Let it load through that seq instead of sweeping the entire transcript.
-    if (await adapter.navigateToTurn?.(turnIndex, document)) {
-      for (let i = 0; i < 24; i++) {
-        if (gen != null && gen !== jumpGen) return null;
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        hit = tryHit();
-        if (hit?.node?.isConnected || hit?.questionNode?.isConnected) return hit;
-      }
-      return null;
-    }
-
     const seed =
       railRows.find((c) => c?.node?.isConnected)?.node ||
-      adapter?.candidates?.()?.find((c) => c?.node?.isConnected)?.node ||
+      adapterFor()?.candidates?.()?.find((c) => c?.node?.isConnected)?.node ||
       document.body;
-    const sc = findScrollContainer(seed) || adapter?.scrollContainer?.();
-    if (!sc) return null;
-
-    const startTop = Number(sc.scrollTop || 0);
-    const range = scrollRange(sc);
-    const view = Math.max(1, sc.clientHeight || 600);
-    const total = Math.max(1, Number(opts.total) || railRows.length || 1);
-    let estimate = range * 0.5;
-    if (total > 1) estimate = (range * turnIndex) / Math.max(1, total - 1);
-
-    const probe = async (top) => {
-      if (gen != null && gen !== jumpGen) return null;
-      await forceScrollTo(sc, Math.max(0, Math.min(range, top)));
-      await waitDomQuiet(sc, 160);
-      try {
-        paintRailFromLiveDom(adapter, { silent: true, force: false });
-      } catch {
-        /* ignore */
-      }
-      return tryHit();
-    };
-
-    hit = await probe(estimate);
-    if (hit?.node?.isConnected || hit?.questionNode?.isConnected) return hit;
-
-    // Binary approach then linear sweep (same idea as remountByQuestion).
-    let lo = 0;
-    let hi = range;
-    for (let hop = 0; hop < 14; hop++) {
-      if (gen != null && gen !== jumpGen) return null;
-      const mounted = (adapter.candidates?.() || []).filter(
-        (c) => c?.node?.isConnected && Number.isFinite(c.turnIndex),
-      );
-      if (mounted.length) {
-        const turns = mounted.map((c) => c.turnIndex);
-        const minT = Math.min(...turns);
-        const maxT = Math.max(...turns);
-        const cur = readScrollOffset(sc);
-        if (turnIndex < minT) hi = Math.min(hi, cur);
-        else if (turnIndex > maxT) lo = Math.max(lo, cur + view * 0.4);
-      }
-      if (hi - lo < 8) break;
-      const mid = hop === 0 ? estimate : (lo + hi) / 2;
-      const cur = readScrollOffset(sc);
-      const delta = mid - cur;
-      const step = view * 0.7;
-      const next =
-        Math.abs(delta) > step * 1.15 ? cur + Math.sign(delta || 1) * step : mid;
-      hit = await probe(next);
-      if (hit?.node?.isConnected || hit?.questionNode?.isConnected) return hit;
-      if (next <= lo + 1) lo = Math.min(lo + view * 0.2, hi);
-      else if (next >= hi - 1) hi = Math.max(hi - view * 0.2, lo);
-    }
-
-    const sweepStart = Math.max(0, Math.min(range, estimate));
-    for (const dir of [1, -1]) {
-      for (let stepN = 1; stepN <= 14; stepN++) {
-        if (gen != null && gen !== jumpGen) return null;
-        hit = await probe(sweepStart + dir * stepN * view * 0.75);
-        if (hit?.node?.isConnected || hit?.questionNode?.isConnected) return hit;
-      }
-    }
-
-    try {
-      sc.scrollTop = startTop;
-    } catch {
-      /* ignore */
-    }
-    return tryHit();
+    const sc = findScrollContainer(seed) || adapterFor()?.scrollContainer?.();
+    return remountByQuestion(tip, sc, opts.gen);
   }
 
   /**

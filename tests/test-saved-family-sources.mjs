@@ -19,6 +19,7 @@ import {
   familyOfPlatform,
   familyForLocalType,
   normalizeWebRuntime,
+  splitCatalogBySyncLane,
 } from '../src/saved/saved-family-sources.js';
 
 assert.ok(WEB_AGENT_REGISTRY.claude, 'Claude must be in web registry');
@@ -439,6 +440,26 @@ assert.equal(familyOfPlatform('claude'), 'claude');
       /自动同步|auto-sync|自動同期|자동 동기|sincroniza|Автосинхрон/i,
     );
   }
+}
+
+// Dual web+local products must appear in BOTH catalog lanes.
+{
+  const view = buildFamilySourcesView({
+    memorySources: [],
+    conversations: [],
+    visitedAgents: [],
+    pinnedAgents: [],
+  });
+  const { webCatalog, localCatalog } = splitCatalogBySyncLane(view.catalog);
+  assert.ok(webCatalog.some((r) => r.family === 'workbuddy' && r.catalogLane === 'web'));
+  assert.ok(localCatalog.some((r) => r.family === 'workbuddy' && r.catalogLane === 'local'));
+  assert.ok(webCatalog.some((r) => r.family === 'claude' && r.catalogLane === 'web'));
+  assert.ok(localCatalog.some((r) => r.family === 'claude' && r.catalogLane === 'local'));
+  assert.ok(webCatalog.some((r) => r.family === 'chatgpt' && r.catalogLane === 'web'));
+  assert.ok(localCatalog.some((r) => r.family === 'chatgpt' && r.catalogLane === 'local'));
+  assert.ok(localCatalog.some((r) => r.family === 'codebuddy' && r.catalogLane === 'local'));
+  assert.ok(!webCatalog.some((r) => r.family === 'codebuddy'), 'CodeBuddy is local-only');
+  assert.ok(localCatalog.every((r) => r.summary?.code === 'catalog_add_local'));
 }
 
 console.log('test-saved-family-sources: ok');

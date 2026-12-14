@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const page = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src/saved/saved-page.js'), 'utf8');
-const kimi = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'src/saved/saved-kimi.js'), 'utf8');
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const page = readFileSync(join(root, 'src/saved/saved-page.js'), 'utf8');
+const nav = readFileSync(join(root, 'src/saved/saved-timeline-nav.js'), 'utf8');
+const kimi = readFileSync(join(root, 'src/saved/saved-kimi.js'), 'utf8');
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
@@ -18,6 +20,7 @@ assert(
 );
 assert(
   /Always prefer the user prompt/.test(page) ||
+    /Homing align phase[\s\S]{0,80}user prompt/.test(page) ||
     /questionOf\(live/.test(page),
   'settleOntoQuestion must keep the user prompt (not re-home to assistant)',
 );
@@ -25,8 +28,10 @@ assert(
   /Already on \/ inside the user prompt/.test(page),
   'previousUserTurn must short-circuit when already on user',
 );
+// mergeMountedWindow lives in LookonTimelineNav (P1 extract).
 assert(
-  /questionNode:\s*\n\s*live\.questionNode/.test(page),
+  /questionNode:\s*\n\s*live\.questionNode/.test(nav) ||
+    /questionNode:\s*\n\s*live\.questionNode\?\.isConnected/.test(nav),
   'merge must refresh questionNode from live candidates',
 );
 assert(

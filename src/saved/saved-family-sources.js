@@ -792,6 +792,45 @@ export function primaryActionLabel(action, tr) {
   return tr('agentActionUpdate') || '更新';
 }
 
+/**
+ * Split「添加 AI」catalog into web + local lanes.
+ * Dual-capable products (WorkBuddy, Claude, ChatGPT/Codex, …) appear in BOTH —
+ * local lane is forced so users are not stuck seeing only「网络自动同步」.
+ * @param {object[]} catalog
+ * @returns {{ webCatalog: object[], localCatalog: object[] }}
+ */
+export function splitCatalogBySyncLane(catalog) {
+  const list = Array.isArray(catalog) ? catalog : [];
+  const webCatalog = [];
+  const localCatalog = [];
+  const seenLocal = new Set();
+  for (const row of list) {
+    const hasWeb = !!row?.web;
+    const localTypes = localTypesForFamily(row?.family);
+    const hasLocal = localTypes.length > 0 && !LOCAL_CONNECT_RETIRED.has(row?.family);
+    if (hasWeb) {
+      webCatalog.push({ ...row, catalogLane: 'web' });
+    }
+    if (hasLocal && !seenLocal.has(row.family)) {
+      seenLocal.add(row.family);
+      localCatalog.push({
+        ...row,
+        catalogLane: 'local',
+        summary: {
+          ...(row.summary || {}),
+          code: 'catalog_add_local',
+          lines: ['catalog_add_local'],
+          primaryAction: 'add',
+        },
+      });
+    }
+    if (!hasWeb && !hasLocal) {
+      webCatalog.push(row);
+    }
+  }
+  return { webCatalog, localCatalog };
+}
+
 const api = {
   WEB_AGENT_RUNTIME_KEY,
   PINNED_AGENTS_KEY,
@@ -820,6 +859,7 @@ const api = {
   formatAgentSummaryText,
   formatLastResultSummary,
   primaryActionLabel,
+  splitCatalogBySyncLane,
 };
 
 export default api;

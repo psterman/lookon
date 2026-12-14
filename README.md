@@ -50,7 +50,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | | |
 |---|---|
-| 版本 | `0.11.53`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
+| 版本 | `0.11.54`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
 | 仓库 | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | 关注 | [X @stolenothers](https://x.com/stolenothers) |
 | 安装 | [Chrome 应用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · [源码 ZIP](https://github.com/psterman/lookon/archive/refs/heads/main.zip) · Edge 可加载已解压扩展 |
@@ -76,12 +76,12 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/local-import-banner.png" alt="本机客户端导入 · 11 个源" width="880" />
 </p>
 
-### 近期更新（0.11.52 → 0.11.53）
+### 近期更新（0.11.53 → 0.11.54）
 
 | 版本 | 要点 |
 |---|---|
-| **0.11.53** | 自定义会话方案：选 JSONL → 自动识别格式 → 确认后再导入；未知格式可存草稿；本地同步添加页：默认预设产品，尾部提供自定义文件/目录识别 |
-| **0.11.52** | （见 CHANGELOG） |
+| **0.11.54** | WorkBuddy / 本地 JSONL：Windows 优先兼容选目录，避开「含有系统文件」无法打开；双通道 agent 在「本地同步」列表也可导入；CodeBuddy 明确仅 CLI ~/.codebuddy/projects |
+| **0.11.53** | （见 CHANGELOG） |
 
 完整条目见 [CHANGELOG.md](./CHANGELOG.md)。
 

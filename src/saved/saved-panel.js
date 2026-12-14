@@ -107,6 +107,7 @@ import {
   primaryActionLabel,
   familyOfPlatform,
   localTypesForFamily,
+  splitCatalogBySyncLane,
 } from './saved-family-sources.js';
 import { decompress as zstdDecompress } from '../shared/fzstd.mjs';
 import { loadUiLang, getUiLang, t as uiT } from '../i18n/i18n.js';
@@ -2904,20 +2905,21 @@ function onHeroManageClick() {
   openManage({ focusFamily: memoryAgentFilter !== 'all' ? memoryAgentFilter : '' });
 }
 
-async function handleAgentPrimaryAction(family, action) {
+async function handleAgentPrimaryAction(family, action, { syncKind = '' } = {}) {
   const fam = familyOfAgentId(family) || String(family || '');
   if (!fam) return;
   // Catalog「添加」: only the ~17 chat/agent DB batch (never video sites).
-  // Local-only → folder pick; web auto-sync agents → pin + open so browse backup starts.
+  // Local lane / local-only → folder pick; web lane → pin + open so browse backup starts.
   if (action === 'add') {
     if (isVideoFamily(fam) || !isAddableChatFamily(fam)) return;
     if (LOCAL_CONNECT_RETIRED.has(fam) && !WEB_AGENT_REGISTRY[fam]) return;
     const type = sourceTypeForFamily(fam);
     const localOnly = LOCAL_ONLY_FAMILIES.has(fam) || (!WEB_AGENT_REGISTRY[fam] && !!type);
-    // The catalog is the add surface. Only local sources open a picker/guide.
+    const preferLocal = syncKind === 'local' || localOnly;
+    // The catalog is the add surface. Local lane always opens the connect guide.
     await pinAgent(fam).catch(() => {});
     pinnedAgents = await loadPinnedAgents().catch(() => pinnedAgents);
-    if (localOnly && type) {
+    if (preferLocal && type) {
       await addSourceOfType(type);
       return;
     }
@@ -6329,6 +6331,12 @@ function localChannelTitle(local, typeHint = '') {
 
 function localMethodHint(type) {
   const adapter = getSourceAdapter(type);
+  if (type === 'codebuddy') {
+    return (
+      tr('agentLocalMethodCodebuddy') ||
+      '同步方式：仅支持 CodeBuddy CLI 的 ~/.codebuddy/projects；CodeBuddy CN 桌面版暂不支持'
+    );
+  }
   if (adapter?.connectGuide?.mode === 'files') {
     return tr('agentLocalMethodFiles') || '同步方式：选择本机数据库文件后，可立即同步并自动更新';
   }
@@ -6365,9 +6373,24 @@ function renderLocalSyncState(src) {
   return `<span class="saved-sync-status is-${state}" data-sync-state="${state}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"><i aria-hidden="true"></i><span>${escapeHtml(label)}</span></span>`;
 }
 
-function renderOpenWebIconButton(family) {
-  const label = tr('agentActionOpenSite') || '打开网页';
-  return `<button type="button" class="saved-agent-icon-action" data-agent-open-web="${escapeHtml(family)}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M18 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+/** Large brand mark + name; click opens the agent site when a web URL exists. */
+function renderMineAgentHero(row) {
+  const fam = row.family;
+  const name = row.name || fam;
+  const ico = providerIconHtml(row.icon || fam);
+  const openLabel = fillTpl(tr('agentActionOpenNamed') || '打开 {name}', { name }) ||
+    `${tr('agentActionOpenSite') || '打开网页'} · ${name}`;
+  const url = row.web ? WEB_AGENT_REGISTRY[fam]?.openUrl : '';
+  if (url) {
+    return `<button type="button" class="saved-agent-hero-link" data-agent-open-web="${escapeHtml(fam)}" title="${escapeHtml(openLabel)}" aria-label="${escapeHtml(openLabel)}">
+      <span class="saved-agent-hero-ico" aria-hidden="true">${ico}</span>
+      <span class="saved-source-name">${escapeHtml(name)}</span>
+    </button>`;
+  }
+  return `<div class="saved-agent-hero-static">
+    <span class="saved-agent-hero-ico" aria-hidden="true">${ico}</span>
+    <span class="saved-source-name">${escapeHtml(name)}</span>
+  </div>`;
 }
 
 /** Web actions only — no second「网页自动同步」title (header already explains). */
@@ -6387,7 +6410,7 @@ function renderWebActions(row) {
   return `<div class="saved-agent-fact" data-channel="web"><div class="saved-agent-fact-acts">${acts.join('')}</div></div>`;
 }
 
-/** Local connected: progress/time + one Sync + ⋯ (no duplicate pause/view buttons). */
+/** Local connected: progress/time + Sync + 更换目录 + ⋯ */
 function renderLocalStatus(row, local) {
   const src = local.source;
   const reauth = sourceNeedsHardReauth(src);
@@ -6403,6 +6426,10 @@ function renderLocalStatus(row, local) {
   const primary = reauth
     ? `<button type="button" class="saved-sources-btn is-agent is-primary" data-source-act-inline="reauth">${escapeHtml(tr('agentActionReauth') || '重新授权')}</button>`
     : `<button type="button" class="saved-sources-btn is-agent is-primary" data-source-act-inline="sync">${escapeHtml(tr('sourcesSyncNow') || '立即同步')}</button>`;
+  // Keep「更换目录」visible — connect-guide animation must stay reachable after first link.
+  const changeDir = !reauth
+    ? `<button type="button" class="saved-sources-btn is-agent" data-source-act-inline="changeDir">${escapeHtml(tr('codexChangeDir') || '更换目录')}</button>`
+    : '';
   return `<div class="saved-agent-fact is-local" data-channel="local" data-source-id="${escapeHtml(local.sourceId)}">
     <p class="saved-agent-fact-title"><span>${escapeHtml(title)}</span>${syncState}</p>
     <p class="saved-agent-fact-progress">${escapeHtml(progress)}</p>
@@ -6410,6 +6437,7 @@ function renderLocalStatus(row, local) {
     ${autoNote}
     <div class="saved-agent-fact-acts">
       ${primary}
+      ${changeDir}
       <button type="button" class="saved-agent-more" data-source-menu="${escapeHtml(local.sourceId)}" data-menu-compact="1" title="${escapeHtml(tr('manageTitle') || '管理')}" aria-label="${escapeHtml(tr('manageTitle') || '管理')}">⋯</button>
     </div>
   </div>`;
@@ -6420,9 +6448,13 @@ function renderLocalConnect(row, type, { secondary = false } = {}) {
   const title = secondary
     ? tr('agentLocalOptionalTitle') || '本机数据（可选）'
     : localChannelTitle(null, type);
-  const how = secondary
-    ? tr('agentLocalOptionalSub') || '需要更全历史时，再连接本机数据'
-    : tr('agentLocalHowHint') || '连接后可查看同步进度与时间，并自动更新';
+  const how =
+    type === 'codebuddy'
+      ? tr('agentLocalHowCodebuddy') ||
+        '仅 CLI：连接 ~/.codebuddy/projects。若文件夹不存在，说明还没用过 CodeBuddy CLI（CN 桌面版无效）'
+      : secondary
+        ? tr('agentLocalOptionalSub') || '需要更全历史时，再连接本机数据'
+        : tr('agentLocalHowHint') || '连接后可查看同步进度与时间，并自动更新';
   const method = localMethodHint(type);
   const btnClass = secondary ? 'saved-agent-local-link' : 'saved-sources-btn is-agent is-primary';
   const label = tr('agentActionConnect') || '补充本机历史';
@@ -6494,6 +6526,19 @@ function agentCardSummary(row) {
 
 /** Catalog sync-mode badge: web auto-sync vs local DB import. */
 function catalogSyncBadge(row) {
+  // Dual-capable agents may appear in both lanes; catalogLane forces the badge.
+  if (row?.catalogLane === 'local') {
+    return {
+      kind: 'local',
+      label: tr('agentCatalogBadgeLocal') || tr('agentSummaryCatalogAddLocal') || '本地同步',
+    };
+  }
+  if (row?.catalogLane === 'web') {
+    return {
+      kind: 'web',
+      label: tr('agentCatalogBadgeWeb') || tr('agentSummaryCatalogAddWeb') || '网络自动同步',
+    };
+  }
   const code = String(row?.summary?.code || '');
   const lines = Array.isArray(row?.summary?.lines) ? row.summary.lines : [];
   const local =
@@ -6608,18 +6653,16 @@ function renderMineAgents(mine) {
     actLabel && !localOwnsAction && act !== 'connect'
       ? `<button type="button" class="saved-sources-btn is-agent saved-agent-primary" data-agent-primary="${escapeHtml(act)}" data-agent-family="${escapeHtml(selected.family)}">${escapeHtml(actLabel)}</button>`
       : '';
-  const openWebBtn = selected.web ? renderOpenWebIconButton(selected.family) : '';
-  const headerActs = [actBtn, openWebBtn].filter(Boolean).join('');
   return `<div class="saved-mine-board">
     <div class="saved-mine-tabs saved-paired-strip" role="tablist" aria-label="${escapeHtml(tr('agentMineSection') || '我的 Agent')}">${tabs}</div>
     <article class="saved-agent-card saved-source-card saved-mine-panel ${tone} is-open" role="tabpanel" data-agent-family="${escapeHtml(selected.family)}" data-sync-kind="${escapeHtml(selectedBadge.kind)}">
       <div class="saved-agent-row">
-        <div class="saved-agent-copy">
-          <span class="saved-source-name">${escapeHtml(selected.name)}</span>
+        <div class="saved-agent-hero">
+          ${renderMineAgentHero(selected)}
           <span class="saved-agent-badge is-${escapeHtml(selectedBadge.kind)}">${escapeHtml(selectedBadge.label)}</span>
           <span class="saved-source-meta">${escapeHtml(summary)}</span>
+          ${actBtn ? `<div class="saved-agent-header-acts">${actBtn}</div>` : ''}
         </div>
-        ${headerActs ? `<div class="saved-agent-header-acts">${headerActs}</div>` : ''}
       </div>
       <div class="saved-agent-detail">${renderAgentDetail(selected)}</div>
     </article>
@@ -6685,7 +6728,7 @@ function lookonMarkSvg(gradId) {
 }
 
 /** Local import demo: 4-scene reel (clipboard → paste → pick → sync). */
-function renderLocalImportReel({ compact = false } = {}) {
+function renderLocalImportReel({ compact = false, showLabels = true } = {}) {
   const scenes = [
     {
       key: 'clip',
@@ -6725,7 +6768,7 @@ function renderLocalImportReel({ compact = false } = {}) {
         .map(
           (s, i) => `<div class="saved-agent-demo-reel-slide" data-scene="${escapeHtml(s.key)}" style="--scene:${i}">
         <div class="saved-agent-demo-reel-visual">${s.body}</div>
-        <p class="saved-agent-demo-reel-label">${escapeHtml(s.label)}</p>
+        ${showLabels ? `<p class="saved-agent-demo-reel-label">${escapeHtml(s.label)}</p>` : ''}
       </div>`,
         )
         .join('')}
@@ -6754,6 +6797,12 @@ function renderAgentAddDemo({ showWeb = true, showLocal = true, webCatalog = [],
     tr('agentAddDemoWebStep1') || '打开 AI 对话网页',
     tr('agentAddDemoWebStep2') || '浏览时自动抓取对话',
     tr('agentAddDemoWebStep3') || '写入会话库',
+  ];
+  const localSteps = [
+    tr('agentAddDemoLocalStep1') || '路径已放入剪贴板',
+    tr('agentAddDemoLocalStep2') || '粘贴到选择器地址栏',
+    tr('agentAddDemoLocalStep3') || '选择文件夹 / 数据文件',
+    tr('agentAddDemoLocalStep4') || '同步本机对话',
   ];
   const initial = localOn ? 'local' : 'web';
   const dualTabs = webOn && localOn;
@@ -6849,7 +6898,10 @@ function renderAgentAddDemo({ showWeb = true, showLocal = true, webCatalog = [],
   const localLane = localOn
     ? `<div class="saved-agent-demo-lane is-local${initial === 'local' ? ' is-on' : ''}" data-demo-lane="local"${initial === 'local' ? '' : ' hidden'}>
         ${localLaneBadge}
-        ${renderLocalImportReel()}
+        ${renderLocalImportReel({ showLabels: false })}
+        <ol class="saved-agent-demo-steps">
+          ${localSteps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}
+        </ol>
         <p class="saved-agent-demo-cap">${escapeHtml(localCap)}</p>
         <div class="saved-agent-demo-agents" data-demo-agents="local">
           ${localThemes.join('')}
@@ -6924,8 +6976,7 @@ function paintSourcesCenter() {
   }
   if (!listEl) return;
   const view = currentFamilySourcesView();
-  const webCatalog = view.catalog.filter((row) => catalogSyncBadge(row).kind === 'web');
-  const localCatalog = view.catalog.filter((row) => catalogSyncBadge(row).kind !== 'web');
+  const { webCatalog, localCatalog } = splitCatalogBySyncLane(view.catalog);
   const chunks = [];
   chunks.push(`<p class="saved-agent-section" id="lblAgentMine">${escapeHtml(tr('agentMineSection') || '我的 Agent')}</p>`);
   chunks.push(renderMineAgents(view.mine));
@@ -7354,8 +7405,15 @@ function connectGuideNoMatchStatus(path) {
 function paintConnectGuideSteps(stepsKey) {
   const stepsEl = document.getElementById('savedConnectGuideSteps');
   if (!stepsEl) return;
+  const keyed = stepsKey && tr(stepsKey);
   const raw =
-    (stepsKey && tr(stepsKey)) ||
+    (keyed && keyed !== stepsKey ? keyed : '') ||
+    (connectGuideType === 'codebuddy'
+      ? guideT(
+          'connectGuideStepsCodebuddy',
+          '确认本机已有 %USERPROFILE%\\.codebuddy\\projects（CLI 才会生成）\n点下方「选择文件夹」，粘贴路径并回车\n选中 projects 本身（不要选 AppData\\CodeBuddy CN）',
+        )
+      : '') ||
     guideT('connectGuideStepsDir', '点下方按钮\n地址栏粘贴路径并回车\n选中目标目录');
   const lines = String(raw)
     .split(/\n+/)
@@ -7436,14 +7494,35 @@ function paintConnectGuide() {
   const mode = guide?.mode || (allowFolder ? 'directory' : 'files');
   const filesPrimary = mode === 'files' && !guide?.webkitDirectory;
   if (lead) {
-    lead.textContent = filesPrimary
-      ? guideT('connectGuideLeadFiles', '先复制路径，再在选择器里多选数据库文件（不要选整个文件夹）。')
-      : guideT('connectGuideLead', '先复制路径，打开选择器后 Ctrl+V 粘贴并回车。');
+    if (guide?.leadKey && tr(guide.leadKey) && tr(guide.leadKey) !== guide.leadKey) {
+      lead.textContent = tr(guide.leadKey);
+    } else if (connectGuideType === 'codebuddy') {
+      lead.textContent =
+        guideT(
+          'connectGuideLeadCodebuddy',
+          '目前只支持 CodeBuddy CLI。请连接 %USERPROFILE%\\.codebuddy\\projects（里面是各项目下的 <uuid>.jsonl）。CodeBuddy CN 桌面版不会生成此文件夹，选 AppData\\CodeBuddy CN 无效。',
+        );
+    } else {
+      lead.textContent = filesPrimary
+        ? guideT('connectGuideLeadFiles', '先复制路径，再在选择器里多选数据库文件（不要选整个文件夹）。')
+        : guideT('connectGuideLead', '先复制路径，打开选择器后 Ctrl+V 粘贴并回车。');
+    }
   }
-  paintConnectGuideSteps(guide?.stepsKey);
+  paintConnectGuideSteps(
+    guide?.stepsKey ||
+      (connectGuideType === 'codebuddy' ? 'connectGuideStepsCodebuddy' : ''),
+  );
   if (hintEl) {
     const tip =
-      (guide?.selectHintKey && tr(guide.selectHintKey)) ||
+      (guide?.selectHintKey && tr(guide.selectHintKey) && tr(guide.selectHintKey) !== guide.selectHintKey
+        ? tr(guide.selectHintKey)
+        : '') ||
+      (connectGuideType === 'codebuddy'
+        ? guideT(
+            'connectGuideSelectCodebuddy',
+            '若本机没有 .codebuddy\\projects，说明还没用过 CLI——请先在终端跑 CodeBuddy CLI 产生会话，或暂时跳过',
+          )
+        : '') ||
       (filesPrimary
         ? guideT('connectGuideSelectFilesTip', '只多选数据库与 WAL（约 2 个文件）')
         : '');
@@ -7576,12 +7655,34 @@ async function connectGuidePickFolder() {
       return;
     }
     if (type === 'codex') await importCodexDirectoryFlow({ forcePick: true });
-    else if (type === 'workbuddy') await importWorkbuddyDirectoryFlow({ forcePick: true });
-    else if (type === 'dsh') await importDshDirectoryFlow({ forcePick: true });
+    else if (type === 'workbuddy') {
+      // Windows: open compat picker on this same click (do not await FS Access first).
+      if (preferJsonlCompatDirectoryPicker()) {
+        if (!openJsonlDirectoryCompatPicker('workbuddy')) {
+          setConnectGuideStatus(
+            tr('connectGuideCancelled') || '无法打开文件夹选择器 — 请再点一次',
+            { tone: 'warn', step: 1 },
+          );
+        }
+        return;
+      }
+      await importWorkbuddyDirectoryFlow({ forcePick: true });
+    } else if (type === 'codebuddy') {
+      // Same Windows system-files issue as WorkBuddy — prefer compat picker first.
+      if (preferJsonlCompatDirectoryPicker()) {
+        if (!openJsonlDirectoryCompatPicker('codebuddy')) {
+          setConnectGuideStatus(
+            tr('connectGuideCancelled') || '无法打开文件夹选择器 — 请再点一次',
+            { tone: 'warn', step: 1 },
+          );
+        }
+        return;
+      }
+      await importCodebuddyDirectoryFlow({ forcePick: true });
+    } else if (type === 'dsh') await importDshDirectoryFlow({ forcePick: true });
     else if (type === 'minimax') await importMinimaxDirectoryFlow({ forcePick: true });
     else if (type === 'claude') await importClaudeDirectoryFlow({ forcePick: true });
     else if (type === 'qwen') await importQwenDirectoryFlow({ forcePick: true });
-    else if (type === 'codebuddy') await importCodebuddyDirectoryFlow({ forcePick: true });
     else if (type === 'marvis') {
       await importMarvisDirPickFlow({ fileFallbackOnCancel: false });
     } else if (type === 'opencode') {
@@ -8377,7 +8478,7 @@ async function pickCodexDirectory() {
   if (typeof showDirectoryPicker !== 'function') {
     const manual = document.getElementById('savedSourcesManual');
     if (manual) manual.hidden = false;
-    document.getElementById('savedCodexFiles')?.click();
+    openJsonlDirectoryCompatPicker('codex');
     status(tr('codexDirUnsupported'));
     return null;
   }
@@ -8392,10 +8493,14 @@ async function pickCodexDirectory() {
   try {
     picked = await showDirectoryPicker(opts);
   } catch (err) {
-    if (
+    const msg = String(err?.message || '');
+    const blocked =
+      err?.name === 'AbortError' ||
       err?.name === 'NotAllowedError' ||
-      /user activation/i.test(String(err?.message || ''))
-    ) {
+      err?.name === 'SecurityError' ||
+      /user activation|system file|系统文件|NotAllowed|Security/i.test(msg);
+    if (blocked) {
+      if (openJsonlDirectoryCompatPicker('codex')) return null;
       statusLocalReauth('Codex', 'chatgpt');
       return null;
     }
@@ -8540,6 +8645,113 @@ function jsonlFileKey(file) {
   return String(file?.fileKey || file?.sessionId || file?.name || '')
     .trim()
     .toLowerCase();
+}
+
+/**
+ * Wrap <input type=file webkitdirectory> FileList so parsers see relative paths
+ * (webkitRelativePath), not just basenames.
+ * @param {ArrayLike<File>|File[]} files
+ */
+function wrapPickedJsonlFiles(files) {
+  return Array.from(files || []).map((f) => {
+    const rel = String(f?.webkitRelativePath || f?.path || f?.name || '').replace(/\\/g, '/');
+    const name = rel || String(f?.name || 'session.jsonl');
+    if (!f) return { name, text: '' };
+    if (typeof File !== 'undefined' && f instanceof File) {
+      return {
+        name,
+        size: f.size,
+        lastModified: f.lastModified,
+        webkitRelativePath: f.webkitRelativePath || '',
+        async text() {
+          return f.text();
+        },
+        async arrayBuffer() {
+          return f.arrayBuffer();
+        },
+        async readText() {
+          return f.text();
+        },
+      };
+    }
+    return { ...f, name: f.name || name };
+  });
+}
+
+/** Mark a jsonl product connected after a successful one-shot folder/file pick (no durable handle). */
+async function markJsonlSourceLinkedFromPick(type, displayName) {
+  const adapter = getSourceAdapter(type);
+  if (!adapter) return;
+  const name = String(displayName || adapter.pathHintDisplay || type).trim() || type;
+  const nameKey =
+    type === 'codex'
+      ? 'lookon_codex_dir_name'
+      : type === 'workbuddy'
+        ? 'lookon_wb_dir_name'
+        : type === 'dsh'
+          ? 'lookon_dsh_dir_name'
+          : type === 'minimax'
+            ? 'lookon_mm_dir_name'
+            : type === 'claude'
+              ? 'lookon_claude_dir_name'
+              : type === 'qwen'
+                ? 'lookon_qwen_dir_name'
+                : type === 'codebuddy'
+                  ? 'lookon_codebuddy_dir_name'
+                  : '';
+  if (type === 'codex') codexDirName = name;
+  else if (type === 'workbuddy') wbDirName = name;
+  else if (type === 'dsh') dshDirName = name;
+  else if (type === 'minimax') mmDirName = name;
+  else if (type === 'claude') claudeDirName = name;
+  else if (type === 'qwen') qwenDirName = name;
+  else if (type === 'codebuddy') codebuddyDirName = name;
+  if (nameKey) await chrome.storage.local.set({ [nameKey]: name }).catch(() => {});
+  await ensureBuiltinSourceRecord(type, {
+    displayName: name,
+    rootPath: adapter.pathHintDisplay || name,
+    status: 'connected',
+    needsReauth: false,
+    permission: 'granted',
+    error: null,
+    lastSyncAt: Date.now(),
+  }).catch(() => {});
+  if (type === 'codex') {
+    await saveCodexSource({
+      permission: 'granted',
+      needsReauth: false,
+      displayName: name,
+      lastSyncAt: Date.now(),
+    }).catch(() => {});
+  }
+  const fam = familyForSourceType(type) || type;
+  await markAgentVisited(fam).catch(() => {});
+  finishConnectGuideSuccess(type);
+  paintSourcesCenter();
+}
+
+/**
+ * Windows Chromium may refuse showDirectoryPicker with「含有系统文件」.
+ * Fall back to classic webkitdirectory input (same gesture / activation).
+ * @param {string} type
+ * @returns {boolean} true if compat picker was opened
+ */
+function openJsonlDirectoryCompatPicker(type) {
+  const opened = tryOpenManualImportPicker(type, { directory: true });
+  if (opened) {
+    const tip =
+      type === 'workbuddy'
+        ? tr('wbDirCompatOpened') ||
+          '请粘贴 %USERPROFILE%\\.workbuddy\\projects → 回车进入 → 选中 projects 文件夹本身（不要点进 c-Users-… 子目录）'
+        : type === 'codebuddy'
+          ? tr('codebuddyDirCompatOpened') ||
+            '请粘贴 %USERPROFILE%\\.codebuddy\\projects → 回车进入 → 选中 projects（不要选 AppData\\CodeBuddy CN）'
+          : tr('dirPickCompatOpened') ||
+            '兼容模式已打开：粘贴路径 → 回车进入 → 选中目标目录本身';
+    status(tip, { force: true });
+    tipConnectGuideIfOpen(tip);
+  }
+  return opened;
 }
 
 async function loadJsonlFpMap(bucket) {
@@ -9643,27 +9855,45 @@ async function collectWorkbuddyJsonlFromDir(dirHandle, out = [], depth = 0, path
   return out;
 }
 
+/**
+ * WorkBuddy on Windows: showDirectoryPicker often fails with
+ * 「无法打开此文件夹，因为其中含有系统文件」. After that dialog, user-activation
+ * is gone so a late webkitdirectory fallback cannot open. Prefer compat picker
+ * first while the click gesture is still valid.
+ */
+function preferJsonlCompatDirectoryPicker() {
+  try {
+    return /Windows|Win32|Win64/i.test(String(navigator?.userAgent || ''));
+  } catch {
+    return false;
+  }
+}
+
 async function pickWbDirectory() {
-  if (typeof showDirectoryPicker !== 'function') {
+  // Windows: skip showDirectoryPicker entirely (system-files dialog + lost gesture).
+  if (preferJsonlCompatDirectoryPicker() || typeof showDirectoryPicker !== 'function') {
     const manual = document.getElementById('savedSourcesManual');
     if (manual) manual.hidden = false;
-    document.getElementById('savedWbFiles')?.click();
-    status(tr('codexDirUnsupported'));
+    if (!openJsonlDirectoryCompatPicker('workbuddy')) {
+      status(tr('codexStatusNeedAuth') || '请再点一次「选择文件夹」', { force: true });
+    }
     return null;
   }
-  // Never auto-copy path — paste hints are optional via overflow「复制路径」.
-  // Open picker FIRST. Awaiting loadWbDirHandle / dirHasJsonlQuick burns user
-  // activation and Chrome refuses showDirectoryPicker (更换目录 looks broken).
+  // Non-Windows: keep durable FileSystemDirectoryHandle when FS Access works.
   status(tr('wbDirPasteHint') || tr('codexAutoLocateHint'));
   const opts = { id: WB_PICKER_ID, mode: 'read' };
   let handle;
   try {
     handle = await showDirectoryPicker(opts);
   } catch (err) {
-    if (
+    const msg = String(err?.message || '');
+    const blocked =
+      err?.name === 'AbortError' ||
       err?.name === 'NotAllowedError' ||
-      /user activation/i.test(String(err?.message || ''))
-    ) {
+      err?.name === 'SecurityError' ||
+      /user activation|system file|系统文件|NotAllowed|Security/i.test(msg);
+    if (blocked) {
+      if (openJsonlDirectoryCompatPicker('workbuddy')) return null;
       status(tr('codexStatusNeedAuth') || tr('agentSummaryNeedReauth') || '请再点一次以选择文件夹', {
         force: true,
       });
@@ -9932,7 +10162,7 @@ async function pickDshDirectory() {
   if (typeof showDirectoryPicker !== 'function') {
     const manual = document.getElementById('savedSourcesManual');
     if (manual) manual.hidden = false;
-    document.getElementById('savedDshFiles')?.click();
+    openJsonlDirectoryCompatPicker('dsh');
     status(tr('codexDirUnsupported'));
     return null;
   }
@@ -9944,10 +10174,14 @@ async function pickDshDirectory() {
   try {
     handle = await showDirectoryPicker(opts);
   } catch (err) {
-    if (
+    const msg = String(err?.message || '');
+    const blocked =
+      err?.name === 'AbortError' ||
       err?.name === 'NotAllowedError' ||
-      /user activation/i.test(String(err?.message || ''))
-    ) {
+      err?.name === 'SecurityError' ||
+      /user activation|system file|系统文件|NotAllowed|Security/i.test(msg);
+    if (blocked) {
+      if (openJsonlDirectoryCompatPicker('dsh')) return null;
       status(tr('codexStatusNeedAuth') || tr('agentSummaryNeedReauth') || '请再点一次以选择文件夹', {
         force: true,
       });
@@ -10237,7 +10471,7 @@ async function pickMmDirectory() {
   if (typeof showDirectoryPicker !== 'function') {
     const manual = document.getElementById('savedSourcesManual');
     if (manual) manual.hidden = false;
-    document.getElementById('savedMmFiles')?.click();
+    openJsonlDirectoryCompatPicker('minimax');
     status(tr('codexDirUnsupported'));
     return null;
   }
@@ -10249,10 +10483,14 @@ async function pickMmDirectory() {
   try {
     handle = await showDirectoryPicker(opts);
   } catch (err) {
-    if (
+    const msg = String(err?.message || '');
+    const blocked =
+      err?.name === 'AbortError' ||
       err?.name === 'NotAllowedError' ||
-      /user activation/i.test(String(err?.message || ''))
-    ) {
+      err?.name === 'SecurityError' ||
+      /user activation|system file|系统文件|NotAllowed|Security/i.test(msg);
+    if (blocked) {
+      if (openJsonlDirectoryCompatPicker('minimax')) return null;
       status(tr('codexStatusNeedAuth') || tr('agentSummaryNeedReauth') || '请再点一次以选择文件夹', {
         force: true,
       });
@@ -10849,10 +11087,12 @@ async function pickNamedDirectory({
   likelyName,
   validate,
   hasSessionFiles,
+  compatType = '',
 }) {
   if (typeof showDirectoryPicker !== 'function') {
     const manual = document.getElementById('savedSourcesManual');
     if (manual) manual.hidden = false;
+    if (compatType) openJsonlDirectoryCompatPicker(compatType);
     status(tr('codexDirUnsupported'));
     return null;
   }
@@ -10867,10 +11107,14 @@ async function pickNamedDirectory({
   try {
     handle = await showDirectoryPicker(opts);
   } catch (err) {
-    if (
+    const msg = String(err?.message || '');
+    const blocked =
+      err?.name === 'AbortError' ||
       err?.name === 'NotAllowedError' ||
-      /user activation/i.test(String(err?.message || ''))
-    ) {
+      err?.name === 'SecurityError' ||
+      /user activation|system file|系统文件|NotAllowed|Security/i.test(msg);
+    if (blocked) {
+      if (compatType && openJsonlDirectoryCompatPicker(compatType)) return null;
       status(tr('codexStatusNeedAuth') || tr('agentSummaryNeedReauth') || '请再点一次以选择文件夹', {
         force: true,
       });
@@ -10893,6 +11137,7 @@ async function pickNamedDirectory({
   });
   if (!verdict.ok) {
     status(tr(pickedDirStatusKey(verdict.reason)) || tr('codexDirWrong'));
+    tipConnectGuideIfOpen(connectGuideNoMatchStatus(pathHintFromGuide()));
     return null;
   }
   await saveHandle(handle);
@@ -11427,6 +11672,7 @@ async function importClaudeDirectoryFlow({ forcePick = false, quiet = false } = 
         saveHandle: saveClaudeDirHandle,
         clearHandle: clearClaudeDirHandle,
         likelyName: isLikelyClaudeName,
+        compatType: 'claude',
       });
       if (!handle) return;
     }
@@ -11478,6 +11724,7 @@ async function importQwenDirectoryFlow({ forcePick = false, quiet = false } = {}
         saveHandle: saveQwenDirHandle,
         clearHandle: clearQwenDirHandle,
         likelyName: isLikelyQwenName,
+        compatType: 'qwen',
         // Product root: must resolve to real chats/*.jsonl, not just a named empty folder.
         validate: async (h) => (await collectQwenChatsJsonl(h)).length > 0,
       });
@@ -11557,6 +11804,11 @@ async function importCodebuddyDirectoryFlow({ forcePick = false, quiet = false }
     }
     if (!handle) {
       if (quiet) return;
+      // Windows: avoid showDirectoryPicker「含有系统文件」; open compat on this click.
+      if (preferJsonlCompatDirectoryPicker()) {
+        openJsonlDirectoryCompatPicker('codebuddy');
+        return;
+      }
       handle = await pickNamedDirectory({
         pickerId: CODEBUDDY_PICKER_ID,
         pathHint: codebuddyProjectsPathHint,
@@ -11565,6 +11817,7 @@ async function importCodebuddyDirectoryFlow({ forcePick = false, quiet = false }
         saveHandle: saveCodebuddyDirHandle,
         clearHandle: clearCodebuddyDirHandle,
         likelyName: isLikelyCodebuddyName,
+        compatType: 'codebuddy',
         validate: async (h) =>
           (
             await collectProjectsUuidJsonl(
@@ -14082,7 +14335,8 @@ function bind() {
     if (primary) {
       const fam = primary.getAttribute('data-agent-family');
       const act = primary.getAttribute('data-agent-primary');
-      handleAgentPrimaryAction(fam, act).catch((err) =>
+      const syncKind = primary.getAttribute('data-sync-kind') || '';
+      handleAgentPrimaryAction(fam, act, { syncKind }).catch((err) =>
         status(syncErrorStatus(err) || tr('agentSyncFailed'), { force: true }),
       );
     }
@@ -14179,7 +14433,8 @@ function bind() {
     if (primary) {
       const fam = primary.getAttribute('data-agent-family');
       const act = primary.getAttribute('data-agent-primary');
-      handleAgentPrimaryAction(fam, act).catch((err) =>
+      const syncKind = primary.getAttribute('data-sync-kind') || '';
+      handleAgentPrimaryAction(fam, act, { syncKind }).catch((err) =>
         status(syncErrorStatus(err) || tr('agentSyncFailed'), { force: true }),
       );
       return;
@@ -14211,39 +14466,95 @@ function bind() {
   });
   document.getElementById('savedCodexFiles')?.addEventListener('change', (e) => {
     const input = e.target;
-    importCodexFiles(input.files).finally(() => {
-      input.value = '';
-    });
+    const raw = Array.from(input.files || []);
+    const fromFolder = raw.some((f) => f?.webkitRelativePath);
+    const jsonl = filterProductJsonlFiles('codex', raw);
+    const wrapped = wrapPickedJsonlFiles(jsonl.length ? jsonl : raw);
+    importCodexFiles(wrapped)
+      .then(async (res) => {
+        if (fromFolder || (res && (res.sessions > 0 || res.added > 0 || res.updated > 0))) {
+          await markJsonlSourceLinkedFromPick('codex', 'sessions');
+        }
+      })
+      .finally(() => {
+        input.value = '';
+      });
   });
   document.getElementById('savedWbFiles')?.addEventListener('change', (e) => {
     const input = e.target;
-    importWorkbuddyFiles(input.files).finally(() => {
-      input.value = '';
-    });
+    const raw = Array.from(input.files || []);
+    const fromFolder = raw.some((f) => f?.webkitRelativePath);
+    const jsonl = filterProductJsonlFiles('workbuddy', raw);
+    const wrapped = wrapPickedJsonlFiles(jsonl.length ? jsonl : raw);
+    importWorkbuddyFiles(wrapped)
+      .then(async (res) => {
+        if (fromFolder || (res && (res.sessions > 0 || res.added > 0 || res.updated > 0))) {
+          await markJsonlSourceLinkedFromPick('workbuddy', 'projects');
+        }
+      })
+      .finally(() => {
+        input.value = '';
+      });
   });
   document.getElementById('savedDshFiles')?.addEventListener('change', (e) => {
     const input = e.target;
-    importDshFiles(input.files).finally(() => {
-      input.value = '';
-    });
+    const raw = Array.from(input.files || []);
+    const fromFolder = raw.some((f) => f?.webkitRelativePath);
+    const wrapped = wrapPickedJsonlFiles(filterProductJsonlFiles('dsh', raw));
+    importDshFiles(wrapped.length ? wrapped : wrapPickedJsonlFiles(raw))
+      .then(async (res) => {
+        if (fromFolder || (res && (res.sessions > 0 || res.added > 0 || res.updated > 0))) {
+          await markJsonlSourceLinkedFromPick('dsh', 'sessions');
+        }
+      })
+      .finally(() => {
+        input.value = '';
+      });
   });
   document.getElementById('savedMmFiles')?.addEventListener('change', (e) => {
     const input = e.target;
-    importMinimaxFiles(input.files).finally(() => {
-      input.value = '';
-    });
+    const raw = Array.from(input.files || []);
+    const fromFolder = raw.some((f) => f?.webkitRelativePath);
+    const wrapped = wrapPickedJsonlFiles(filterProductJsonlFiles('minimax', raw));
+    importMinimaxFiles(wrapped.length ? wrapped : wrapPickedJsonlFiles(raw))
+      .then(async (res) => {
+        if (fromFolder || (res && (res.sessions > 0 || res.added > 0 || res.updated > 0))) {
+          await markJsonlSourceLinkedFromPick('minimax', 'sessions');
+        }
+      })
+      .finally(() => {
+        input.value = '';
+      });
   });
   document.getElementById('savedClaudeFiles')?.addEventListener('change', (e) => {
     const input = e.target;
-    importClaudeFiles(input.files).finally(() => {
-      input.value = '';
-    });
+    const raw = Array.from(input.files || []);
+    const fromFolder = raw.some((f) => f?.webkitRelativePath);
+    const wrapped = wrapPickedJsonlFiles(filterProductJsonlFiles('claude', raw));
+    importClaudeFiles(wrapped.length ? wrapped : wrapPickedJsonlFiles(raw))
+      .then(async (res) => {
+        if (fromFolder || (res && (res.sessions > 0 || res.added > 0 || res.updated > 0))) {
+          await markJsonlSourceLinkedFromPick('claude', 'projects');
+        }
+      })
+      .finally(() => {
+        input.value = '';
+      });
   });
   document.getElementById('savedQwenFiles')?.addEventListener('change', (e) => {
     const input = e.target;
-    importQwenFiles(input.files).finally(() => {
-      input.value = '';
-    });
+    const raw = Array.from(input.files || []);
+    const fromFolder = raw.some((f) => f?.webkitRelativePath);
+    const wrapped = wrapPickedJsonlFiles(filterProductJsonlFiles('qwen', raw));
+    importQwenFiles(wrapped.length ? wrapped : wrapPickedJsonlFiles(raw))
+      .then(async (res) => {
+        if (fromFolder || (res && (res.sessions > 0 || res.added > 0 || res.updated > 0))) {
+          await markJsonlSourceLinkedFromPick('qwen', 'projects');
+        }
+      })
+      .finally(() => {
+        input.value = '';
+      });
   });
   document.getElementById('savedCursorFiles')?.addEventListener('change', (e) => {
     const input = e.target;
@@ -14274,9 +14585,19 @@ function bind() {
   });
   document.getElementById('savedCodebuddyFiles')?.addEventListener('change', (e) => {
     const input = e.target;
-    importCodebuddyFiles(input.files).finally(() => {
-      input.value = '';
-    });
+    const raw = Array.from(input.files || []);
+    const fromFolder = raw.some((f) => f?.webkitRelativePath);
+    const jsonl = filterProductJsonlFiles('codebuddy', raw);
+    const wrapped = wrapPickedJsonlFiles(jsonl.length ? jsonl : raw);
+    importCodebuddyFiles(wrapped)
+      .then(async (res) => {
+        if (fromFolder || (res && (res.sessions > 0 || res.added > 0 || res.updated > 0))) {
+          await markJsonlSourceLinkedFromPick('codebuddy', 'projects');
+        }
+      })
+      .finally(() => {
+        input.value = '';
+      });
   });
   document.getElementById('savedMarvisFiles')?.addEventListener('change', (e) => {
     const input = e.target;
