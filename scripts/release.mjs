@@ -503,5 +503,6 @@ if (!noGh) {
 console.log('\nNext (manual):');
 console.log('  1. Commit + push (manifest, CHANGELOG, READMEs, store docs, announce)');
 console.log('  2. Upload Chrome zip to Chrome Web Store; Edge zip to Partner Center');
-console.log('  3. Publish docs/lookon-announce.json to https://www.onetone.app/lookon-announce.json');
+console.log('  3. Publish docs/lookon-announce.json + docs/lookon-updates.json to www.onetone.app');
+console.log('     (lookon-updates.html reads lookon-updates.json — specs per release)');
 console.log('  4. Paste STORE_LISTING「功能更新清单」into store dashboards');
