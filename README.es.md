@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| Versión | `0.11.54` · [Releases](https://github.com/psterman/lookon/releases) |
+| Versión | `0.11.55` · [Releases](https://github.com/psterman/lookon/releases) |
 | Instalar | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | Privacidad | https://www.onetone.app/lookon-privacy.html |
 | Licencia | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,12 @@
   <img src="docs/readme/local-import-banner.png" alt="Importación local · 11 fuentes" width="880" />
 </p>
 
-### Novedades recientes (0.11.43 → 0.11.54)
+### Novedades recientes (0.11.54 → 0.11.55)
 
-- **0.11.54**: Tip de subtítulos: menús Ver / Seleccionar / Herramientas; marcas del rail alineadas con railMark; FAB se abre hacia abajo si se recorta; JSON de digest de Google como secciones  
-- **0.11.43**: FAB arrastrable en el borde; tip de esquema con cuerpo y sin barra blanca del SO; #q clicable; caret de streaming; `scripts/release.mjs`  
+- **0.11.55**: ChatGPT `/dots/`: FAB y catálogo AI verde; el token Dots se resuelve a UUID con outline multi-ID  
+- **0.11.54**: Selector Windows de WorkBuddy; sync local de doble canal; tarjeta Agent centrada clicable  
+
+Lista: [actualizaciones](https://www.onetone.app/lookon-updates.html)  
 
 ### Tres pasos
 

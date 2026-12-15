@@ -1,0 +1,131 @@
+{
+  "product": "lookon",
+  "title": {
+    "zh": "过目更新列表",
+    "en": "Lookon updates"
+  },
+  "updatedAt": "2026-12-15",
+  "sourceChangelog": "https://github.com/psterman/lookon/blob/main/CHANGELOG.md",
+  "releases": [
+    {
+      "version": "0.11.55",
+      "date": "2026-12-15",
+      "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.55",
+      "title": {
+        "zh": "ChatGPT /dots/ 绿色目录",
+        "en": "ChatGPT /dots/ catalog rail"
+      },
+      "summary": {
+        "zh": "ChatGPT `/dots/` 页可显示悬浮球与绿色 AI 目录；解析 Dots token 为会话 UUID 并多 ID 拉 outline；加强 DOM 兜底。",
+        "en": "FAB + green AI catalog on ChatGPT `/dots/`; resolve Dots token to UUID with multi-ID outline; broader DOM pairing."
+      },
+      "specs": [
+        {
+          "id": "chatgpt-dots-ui",
+          "zh": "ChatGPT `/dots/` 会话页：可显示悬浮球与绿色 AI 目录",
+          "en": "ChatGPT `/dots/` pages: show FAB and green AI catalog rail"
+        },
+        {
+          "id": "chatgpt-dots-uuid",
+          "zh": "从 Dots token（`hash~hash`）解析会话 UUID，并多 ID 尝试拉取 outline",
+          "en": "Resolve Dots token (hash~hash) to conversation UUID; try multiple IDs for outline API"
+        },
+        {
+          "id": "chatgpt-dots-dom",
+          "zh": "加强 DOM 轮次兜底配对；目录仍空时控制台输出诊断信息",
+          "en": "Broader DOM turn pairing; console probe when the rail stays empty"
+        }
+      ]
+    },
+    {
+      "version": "0.11.54",
+      "date": "2026-12-14",
+      "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.54",
+      "title": {
+        "zh": "WorkBuddy 本机导入与 Agent 卡片",
+        "en": "WorkBuddy local import & Agent card"
+      },
+      "summary": {
+        "zh": "修好 Windows「含有系统文件」选目录；双通道可走本地同步；我的 Agent 卡片居中可点。",
+        "en": "Windows folder-pick fix; dual-channel local sync; centered clickable Agent card."
+      },
+      "specs": [
+        {
+          "id": "workbuddy-folder-pick",
+          "zh": "WorkBuddy / 本地 JSONL：Windows 优先兼容选目录，避开「含有系统文件」无法打开",
+          "en": "WorkBuddy / local JSONL: prefer compatible folder picker on Windows to avoid the “system files” block"
+        },
+        {
+          "id": "dual-channel-local",
+          "zh": "双通道 agent 在「本地同步」列表也可导入；CodeBuddy 明确仅 CLI",
+          "en": "Dual-channel agents appear in Local Sync; CodeBuddy is CLI-only"
+        },
+        {
+          "id": "mine-card-click",
+          "zh": "我的 Agent 卡片居中，大图标可点打开网页；本地导入演示补编号步骤",
+          "en": "Centered Mine Agent card with large clickable brand icon; numbered local-import demo steps"
+        },
+        {
+          "id": "selbar-template",
+          "zh": "划词工具栏支持「加入模板」",
+          "en": "Selection toolbar: Add to template"
+        }
+      ]
+    },
+    {
+      "version": "0.11.53",
+      "date": "2026-12-13",
+      "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.53",
+      "title": {
+        "zh": "自定义会话方案识别",
+        "en": "Custom session scheme detection"
+      },
+      "summary": {
+        "zh": "选 JSONL 自动识别格式；本地同步添加页默认预设产品。",
+        "en": "Auto-detect JSONL formats; Local Sync add page defaults to product presets."
+      },
+      "specs": [
+        {
+          "id": "custom-scheme",
+          "zh": "自定义会话方案：选 JSONL → 自动识别 → 确认后再导入；未知格式可存草稿",
+          "en": "Custom session schemes: pick JSONL → detect → confirm before import; unknown formats can save as draft"
+        },
+        {
+          "id": "local-sync-presets",
+          "zh": "本地同步添加页：默认预设产品，尾部提供自定义文件/目录识别",
+          "en": "Local Sync add page: product presets first, custom file/folder detection at the end"
+        }
+      ]
+    },
+    {
+      "version": "0.11.52",
+      "date": "2026-12-12",
+      "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.52",
+      "title": {
+        "zh": "会话正文保真与 ChatGPT 导出",
+        "en": "Transcript fidelity & ChatGPT export import"
+      },
+      "summary": {
+        "zh": "同身份择优升级正文；支持 ChatGPT 官方导出；DOM→Markdown 更完整。",
+        "en": "Preferential body upgrades; ChatGPT export import; richer DOM→Markdown."
+      },
+      "specs": [
+        {
+          "id": "fidelity-upgrade",
+          "zh": "会话正文保真：同身份择优升级，纯文本可被 Markdown/API 正文补全",
+          "en": "Transcript fidelity: same-identity preferential upgrades from Markdown/API"
+        },
+        {
+          "id": "chatgpt-export",
+          "zh": "支持导入 ChatGPT 官方导出（conversations.json / ZIP），可中断续接",
+          "en": "Import official ChatGPT exports (conversations.json / ZIP) with resume"
+        },
+        {
+          "id": "dom-md",
+          "zh": "页面采集 DOM→Markdown，公式 KaTeX 按需渲染",
+          "en": "DOM→Markdown capture with on-demand KaTeX for formulas"
+        }
+      ]
+    }
+  ]
+}

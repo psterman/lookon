@@ -84,6 +84,12 @@ try {
     return {
       supports: a.supports(location.href),
       supportsWww: a.supports('https://www.chatgpt.com/c/x'),
+      supportsDots: a.supports(
+        'https://chatgpt.com/dots/0e4dc30cfdec54e02c160b22ece53af155dd0b8770274ecfbf164a8587bb47ac~6b1fd240e80883e886342cfae80ebde7',
+      ),
+      dotsId: a.conversationId(
+        'https://chatgpt.com/dots/0e4dc30cfdec54e02c160b22ece53af155dd0b8770274ecfbf164a8587bb47ac~6b1fd240e80883e886342cfae80ebde7',
+      ),
       badHome: a.supports('https://chatgpt.com/'),
       conversationId: a.conversationId(location.href),
       n: list.length,
@@ -95,6 +101,9 @@ try {
   });
   assert.equal(gptOut.supports, true);
   assert.equal(gptOut.supportsWww, true);
+  assert.equal(gptOut.supportsDots, true);
+  // Dots `<64hex>~<32hex>` → dashed UUID from the 32-hex segment for outline API.
+  assert.equal(gptOut.dotsId, '6b1fd240-e808-83e8-8634-2cfae80ebde7');
   assert.equal(gptOut.badHome, false);
   assert.equal(gptOut.conversationId, 'offline-test');
   // Legacy + modern + app-shell turns must all surface (no silent miss).

@@ -322,6 +322,58 @@ write(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
   write('docs/lookon-announce.json', JSON.stringify(announce, null, 2) + '\n');
 }
 
+// 3b) Website / docs update list (specs per release) — keep history, newest first.
+{
+  const updatesPath = 'docs/lookon-updates.json';
+  let updates = { product: 'lookon', title: { zh: '过目更新列表', en: 'Lookon updates' }, updatedAt: today(), releases: [] };
+  try {
+    updates = JSON.parse(read(updatesPath));
+  } catch {
+    /* start fresh */
+  }
+  if (!Array.isArray(updates.releases)) updates.releases = [];
+  if (!updates.releases.some((r) => String(r?.version) === version)) {
+    const specs = notesZh
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^[•\-\*]\s*/, '').trim())
+      .filter(Boolean)
+      .map((line, i) => ({
+        id: `spec-${i + 1}`,
+        zh: line,
+        en: (notesEn
+          .split(/\r?\n/)
+          .map((l) => l.replace(/^[•\-\*]\s*/, '').trim())
+          .filter(Boolean)[i]) || line,
+      }));
+    const entry = {
+      version,
+      date: today(),
+      releaseUrl: `https://github.com/psterman/lookon/releases/tag/v${version}`,
+      title: {
+        zh: highlightLine.slice(0, 48) || `过目 ${version}`,
+        en: (notesEn.split(/\r?\n/).map((l) => l.replace(/^[•\-\*]\s*/, '').trim()).filter(Boolean)[0] || highlightLine).slice(0, 72),
+      },
+      summary: {
+        zh: bulletsToAnnounceBody(notesZh).replace(/。商店可热更.*$/, '。'),
+        en: notesEn
+          ? notesEn
+              .split(/\r?\n/)
+              .map((l) => l.replace(/^[•\-\*]\s*/, '').trim())
+              .filter(Boolean)
+              .slice(0, 2)
+              .join('; ')
+          : highlightLine,
+      },
+      specs,
+    };
+    updates.releases = [entry, ...updates.releases];
+  }
+  updates.updatedAt = today();
+  updates.product = 'lookon';
+  updates.sourceChangelog = 'https://github.com/psterman/lookon/blob/main/CHANGELOG.md';
+  write(updatesPath, JSON.stringify(updates, null, 2) + '\n');
+}
+
 // 4) Prepend store / edge update bullets BEFORE rewriting version literals,
 //    so the previous block keeps its old version number.
 {

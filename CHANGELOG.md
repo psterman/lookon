@@ -2,6 +2,18 @@
 
 格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本号与 `manifest.json` 对齐。
 
+## [0.11.55] — 2026-12-15
+
+### 修复 / 增强
+
+- ChatGPT `/dots/` 会话页：可显示悬浮球与绿色 AI 目录
+- 从 Dots token（`hash~hash`）解析会话 UUID，并多 ID 尝试拉取 outline
+- 加强 DOM 轮次兜底配对；目录仍空时控制台输出诊断信息
+
+### 维护
+
+- 版本 `0.11.55`（Chrome / Edge 商店包）
+- 发布脚本：`node scripts/release.mjs`
 ## [0.11.54] — 2026-12-14
 
 ### 修复 / 增强

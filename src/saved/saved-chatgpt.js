@@ -26,7 +26,7 @@
     '[data-test-id="conversation-turn-assistant"]',
     '[data-role="assistant"]',
   ];
-  // Align with Voyager userTurn.
+  // Align with Voyager userTurn. Extra turns cover Dots / alternate shells.
   const USER_SELS = [
     '[data-user-message-bubble]',
     '[data-message-author-role="user"]',
@@ -37,7 +37,149 @@
     'li[data-message-role="user"]',
     'article[data-turn="user"]',
     'section[data-turn="user"]',
+    '[data-testid="conversation-turn-user"]',
+    '[data-test-id="conversation-turn-user"]',
+    '[data-turn-role="user"]',
+    '[data-role="user"]',
   ];
+
+  /** 32-char hex → dashed UUID (Dots tokens often stash the convo id this way). */
+  function hex32ToUuid(hex) {
+    const h = String(hex || '')
+      .replace(/-/g, '')
+      .toLowerCase();
+    if (!/^[0-9a-f]{32}$/.test(h)) return null;
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  }
+
+  function dotsTokenParts(token) {
+    const raw = decodeURIComponent(String(token || '').trim());
+    if (!raw) return [];
+    const out = [];
+    const push = (v) => {
+      const s = String(v || '').trim();
+      if (s && !out.includes(s)) out.push(s);
+    };
+    push(raw);
+    const tilde = raw.indexOf('~');
+    if (tilde > 0) {
+      const left = raw.slice(0, tilde);
+      const right = raw.slice(tilde + 1);
+      push(left);
+      push(right);
+      push(hex32ToUuid(right));
+      push(hex32ToUuid(left));
+    } else {
+      push(hex32ToUuid(raw));
+    }
+    return out;
+  }
+
+  function discoverConversationId(doc = typeof document !== 'undefined' ? document : null) {
+    if (!doc?.querySelector) return null;
+    try {
+      const hrefHit = doc
+        .querySelector('a[href*="/c/"], link[rel="canonical"][href*="/c/"]')
+        ?.getAttribute?.('href')
+        ?.match(/\/c\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[^\s/?#]+)/i)?.[1];
+      if (hrefHit && hrefHit.length >= 8) return hrefHit;
+      for (const attr of [
+        'data-conversation-id',
+        'data-conversationid',
+        'data-thread-id',
+        'data-threadid',
+      ]) {
+        const el = doc.querySelector(`[${attr}]`);
+        const v = String(el?.getAttribute?.(attr) || '').trim();
+        if (v.length >= 8) return v;
+      }
+      const seeds = [
+        doc.querySelector('main'),
+        doc.querySelector('[role="main"]'),
+        doc.querySelector('#thread'),
+        doc.body,
+      ].filter(Boolean);
+      for (const el of seeds) {
+        const fk = Object.keys(el).find(
+          (k) => k.startsWith('__reactFiber') || k.startsWith('__reactInternalInstance'),
+        );
+        let f = fk ? el[fk] : null;
+        for (let d = 0; f && d < 120; d++, f = f.return) {
+          const bag = [f.memoizedProps, f.memoizedState, f.pendingProps];
+          for (const props of bag) {
+            if (!props || typeof props !== 'object') continue;
+            const direct =
+              props.conversationId ||
+              props.conversation_id ||
+              props.threadId ||
+              props.thread_id ||
+              (typeof props.id === 'string' &&
+              /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(props.id)
+                ? props.id
+                : '') ||
+              props.conversation?.id ||
+              props.conversation?.conversation_id ||
+              props.conversation?.conversationId ||
+              '';
+            const s = String(direct || '').trim();
+            if (s.length >= 8 && /[0-9a-f-]{8,}/i.test(s)) return s;
+          }
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    return null;
+  }
+
+  function conversationIdFromUrl(url, doc = typeof document !== 'undefined' ? document : null) {
+    try {
+      const u = new URL(url);
+      const fromC =
+        u.pathname.match(/\/c\/([^/]+)/)?.[1] ||
+        u.pathname.match(/\/g\/[^/]+\/c\/([^/]+)/)?.[1] ||
+        null;
+      if (fromC) return fromC;
+      const dots = u.pathname.match(/^\/dots\/([^/]+)/)?.[1] || null;
+      if (!dots) return null;
+      const discovered = discoverConversationId(doc);
+      if (discovered) return discovered;
+      const parts = dotsTokenParts(dots);
+      const uuid = parts.find((p) =>
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(p),
+      );
+      if (uuid) return uuid;
+      // Prefer the 32-hex segment (usually after ~) over the full opaque token.
+      const hex32 = parts.find((p) => /^[0-9a-f]{32}$/i.test(p));
+      if (hex32) return hex32ToUuid(hex32) || hex32;
+      return dots;
+    } catch {
+      return null;
+    }
+  }
+
+  function listConversationIdCandidates(
+    url,
+    doc = typeof document !== 'undefined' ? document : null,
+  ) {
+    const out = [];
+    const push = (v) => {
+      const s = String(v || '').trim();
+      if (s && !out.includes(s)) out.push(s);
+    };
+    try {
+      const u = new URL(url);
+      push(u.pathname.match(/\/c\/([^/]+)/)?.[1]);
+      push(u.pathname.match(/\/g\/[^/]+\/c\/([^/]+)/)?.[1]);
+      const dots = u.pathname.match(/^\/dots\/([^/]+)/)?.[1];
+      if (dots) dotsTokenParts(dots).forEach(push);
+    } catch {
+      /* ignore */
+    }
+    push(discoverConversationId(doc));
+    push(conversationIdFromUrl(url, doc));
+    return out;
+  }
   const CONTENT_SELS = [
     '[data-markdown-text-style="assistant-message"]',
     '[data-markdown-copy="contents"]',
@@ -313,19 +455,20 @@
       try {
         const u = new URL(url);
         if (!/^(www\.)?(chatgpt\.com|chat\.openai\.com)$/.test(u.hostname)) return false;
-        return /\/c\/[^/]+/.test(u.pathname) || /^\/g\/[^/]+\/c\/[^/]+/.test(u.pathname);
+        // Normal chats, GPT store chats, and Dots threads (same turn DOM).
+        return (
+          /\/c\/[^/]+/.test(u.pathname) ||
+          /^\/g\/[^/]+\/c\/[^/]+/.test(u.pathname) ||
+          /^\/dots\/[^/]+/.test(u.pathname)
+        );
       } catch {
         return false;
       }
     },
-    conversationId: (url) => {
-      try {
-        const u = new URL(url);
-        return u.pathname.match(/\/c\/([^/]+)/)?.[1] || null;
-      } catch {
-        return null;
-      }
-    },
+    conversationId: (url, doc = typeof document !== 'undefined' ? document : null) =>
+      conversationIdFromUrl(url, doc),
+    conversationIdCandidates: (url, doc = typeof document !== 'undefined' ? document : null) =>
+      listConversationIdCandidates(url, doc),
     candidates(doc = document) {
       // Voyager rail = user turns. Index the same axis so counts match;
       // jump target prefers the following assistant shell when present.
@@ -440,6 +583,49 @@
         const u = previousUser(a, doc);
         emit(u || a, a, u, false);
       });
+
+      // Dots / unknown shells: pair generic conversation-turn nodes when role attrs miss.
+      if (!out.length) {
+        const turns = roots(
+          queryAll(doc, [
+            '[data-testid^="conversation-turn-"]',
+            '[data-test-id^="conversation-turn-"]',
+            'article[data-turn]',
+            'section[data-turn]',
+            '[data-turn-key]',
+            '[data-message-author-role]',
+          ]),
+        ).sort(docOrder);
+        let pendingUser = null;
+        for (const node of turns) {
+          const role = roleOf(node) || String(node.getAttribute?.('data-turn') || '').toLowerCase();
+          if (role === 'user' || USER_SELS.some((sel) => {
+            try {
+              return node.matches?.(sel);
+            } catch {
+              return false;
+            }
+          })) {
+            pendingUser = node;
+            continue;
+          }
+          if (
+            role === 'assistant' ||
+            isAssistantNode(node) ||
+            ASSISTANT_SELS.some((sel) => {
+              try {
+                return node.matches?.(sel);
+              } catch {
+                return false;
+              }
+            })
+          ) {
+            emit(pendingUser || node, node, pendingUser, !pendingUser);
+            pendingUser = null;
+          }
+        }
+        if (pendingUser) emit(pendingUser, null, pendingUser, true);
+      }
 
       return out
         .map((c, i) => ({

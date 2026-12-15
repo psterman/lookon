@@ -1,7 +1,7 @@
 (() => {
   // Isolated world only. Do not touch the page until saved:enable — and never mutate
   // React/Angular chat trees (that white-screens fragile SPAs).
-  const LOOKON_SAVED_BUILD = '20261213-dsh-hostIndex-v1';
+  const LOOKON_SAVED_BUILD = '20261215-chatgpt-dots-v2';
   const bag = globalThis.LookonSavedAdapters || {};
   const adapters = () =>
     [
@@ -7341,23 +7341,45 @@
 
   async function fetchChatgptOutline(adapter) {
     if (adapter?.id !== 'chatgpt') return null;
-    const id = adapter.conversationId?.(location.href);
-    if (!id) return null;
     const route = location.pathname;
     if (outlineCache.route === route && outlineCache.prompts && Date.now() - outlineCache.at < 15000) {
       return outlineCache.prompts;
     }
+    const idList = [];
+    const pushId = (v) => {
+      const s = String(v || '').trim();
+      if (s && !idList.includes(s)) idList.push(s);
+    };
+    try {
+      (adapter.conversationIdCandidates?.(location.href, document) || []).forEach(pushId);
+    } catch {
+      /* ignore */
+    }
+    pushId(adapter.conversationId?.(location.href, document));
+    if (!idList.length) return null;
     try {
       const headers = { accept: 'application/json' };
       const token = await chatgptAccessToken();
       if (token) headers.Authorization = `Bearer ${token}`;
-      const res = await fetch(`/backend-api/conversation/${encodeURIComponent(id)}`, {
-        credentials: 'include',
-        headers,
-      });
-      if (!res.ok) return null;
-      const data = await res.json();
-      const mapping = data?.mapping;
+      let data = null;
+      for (const id of idList) {
+        try {
+          const res = await fetch(`/backend-api/conversation/${encodeURIComponent(id)}`, {
+            credentials: 'include',
+            headers,
+          });
+          if (!res.ok) continue;
+          const json = await res.json();
+          if (json?.mapping && typeof json.mapping === 'object') {
+            data = json;
+            break;
+          }
+        } catch {
+          /* try next id */
+        }
+      }
+      if (!data) return null;
+      const mapping = data.mapping;
       if (!mapping || typeof mapping !== 'object') return null;
       let nodeId = data.current_node;
       const seen = new Set();
@@ -10551,7 +10573,11 @@
     if (act === 'translate') return L.cmdTranslate || 'Translate';
     if (act === 'shot') return L.cmdScreenshot || 'Screenshot';
     if (act === 'open') return L.openPanel || 'Open side panel';
-    if (act === 'timeline') return L.saveLatest || L.pickAnswer || 'Timeline';
+    // Prefer「AI目录」— saveLatest is bookmark copy and confused ChatGPT FAB menus.
+    if (act === 'timeline') {
+      const zh = String(lang || '').toLowerCase().startsWith('zh');
+      return L.fabCmdTimeline || L.timeline || (zh ? 'AI目录' : 'AI catalog');
+    }
     if (act === 'prompts') return L.prompts || 'Prompts';
     if (act === 'import_tpl') return L.importTpl || '导入模板';
     if (act === 'configure') return '+';
@@ -11396,6 +11422,25 @@
       }
       // Other agents: avoid expensive history walks on boot.
     };
+    // ChatGPT virtualizes hard — DOM-only first paint is often empty. Kick outline ASAP
+    // so green rail dots appear even before openTimeline's slower sweep finishes.
+    try {
+      const live = adapterFor();
+      if (live?.id === 'chatgpt') {
+        fetchOutlineForAdapter(live)
+          .then((prompts) => {
+            if (gen !== railBootGen || !active || !prompts?.length) return;
+            const n = paintRailFromOutlinePrompts(live, prompts, {
+              silent: true,
+              force: true,
+            });
+            if (n > best) best = n;
+          })
+          .catch(() => {});
+      }
+    } catch {
+      /* ignore */
+    }
     // Instant DOM rail before any network outline (Doubao long-chat felt empty for seconds).
     try {
       const n0 = paintRailFromLiveDom(adapterFor(), { silent: true, force });
@@ -11403,6 +11448,8 @@
     } catch {
       /* ignore */
     }
+    const onDots = /^\/dots\//.test(location.pathname || '');
+    const maxAttempts = onDots ? 10 : 5;
     const tryOnce = (attempt) => {
       if (gen !== railBootGen || !active) return;
       openTimeline({ silent: true, force, ...opts }).then((ok) => {
@@ -11410,7 +11457,26 @@
         const n = railRows.length;
         if (n > best) best = n;
         // Paint dots only — never auto-open catalog (hover/focus/explicit action only).
-        if (attempt >= 5) {
+        if (attempt >= maxAttempts) {
+          if (onDots && best === 0) {
+            try {
+              const live = adapterFor();
+              console.info('[lookon] chatgpt /dots/ rail empty', {
+                href: location.href,
+                id: live?.conversationId?.(location.href, document) || null,
+                ids: live?.conversationIdCandidates?.(location.href, document) || [],
+                liveN: live?.candidates?.()?.length || 0,
+                userNodes: document.querySelectorAll(
+                  '[data-message-author-role="user"],[data-user-message-bubble]',
+                ).length,
+                assistantNodes: document.querySelectorAll(
+                  '[data-message-author-role="assistant"],[data-chatgpt-selection-message-id]',
+                ).length,
+              });
+            } catch {
+              /* ignore */
+            }
+          }
           scheduleHydrate();
           return;
         }

@@ -4,7 +4,7 @@
    * Homing states inspired by common virtual-list remount patterns — reimplemented,
    * not copied from GPL sources.
    */
-  if (globalThis.LookonTimelineNav?.__lookonNavBuild === '20261213-dsh-hostIndex-v1') return;
+  if (globalThis.LookonTimelineNav?.__lookonNavBuild === '20261215-chatgpt-dots-v2') return;
 
   const reverseScrollCache = new WeakMap();
 
@@ -651,7 +651,7 @@
   }
 
   globalThis.LookonTimelineNav = {
-    __lookonNavBuild: '20261213-dsh-hostIndex-v1',
+    __lookonNavBuild: '20261215-chatgpt-dots-v2',
     homingPolicyFor,
     isReverseScroller,
     scrollRange,

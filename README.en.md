@@ -43,10 +43,10 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | | |
 |---|---|
-| Version | `0.11.54` (`manifest.json`) · [Releases](https://github.com/psterman/lookon/releases) |
+| Version | `0.11.55` (`manifest.json`) · [Releases](https://github.com/psterman/lookon/releases) |
 | Repo | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | Install | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · load unpacked on Edge |
-| Changelog | [CHANGELOG.md](./CHANGELOG.md) |
+| Updates | [Website update list](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md) |
 | Privacy | https://www.onetone.app/lookon-privacy.html |
 | License | [Apache-2.0](./LICENSE) · see [NOTICE](./NOTICE) |
 
@@ -66,14 +66,14 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/local-import-banner.png" alt="Local client import · 11 sources" width="880" />
 </p>
 
-### Recent updates (0.11.53 → 0.11.54)
+### Recent updates (0.11.54 → 0.11.55)
 
 | Version | Highlights |
 |---|---|
-| **0.11.54** | WorkBuddy / 本地 JSONL：Windows 优先兼容选目录，避开「含有系统文件」无法打开；双通道 agent 在「本地同步」列表也可导入；CodeBuddy 明确仅 CLI ~/.codebuddy/projects |
-| **0.11.53** | (see CHANGELOG) |
+| **0.11.55** | ChatGPT `/dots/` pages: FAB + green AI catalog; resolve Dots token to UUID with multi-ID outline |
+| **0.11.54** | (see CHANGELOG) |
 
-Full notes: [CHANGELOG.md](./CHANGELOG.md).
+Full notes: [Website update list](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md).
 
 ### Three steps
 

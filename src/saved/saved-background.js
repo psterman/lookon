@@ -117,7 +117,9 @@ const CHAT_TAB_URLS = [
   'https://*.kimi.com/*',
   'https://kimi.moonshot.cn/*',
   'https://chatgpt.com/*',
+  'https://*.chatgpt.com/*',
   'https://chat.openai.com/*',
+  'https://*.chat.openai.com/*',
   'https://gemini.google.com/*',
   'https://chat.deepseek.com/*',
   'https://doubao.com/*',
@@ -245,7 +247,12 @@ const chatPage = (value) => {
     const host = u.hostname;
     if (/^(www\.)?kimi\.com$|^kimi\.moonshot\.cn$/.test(host)) return /^\/chat\/[^/]+/.test(u.pathname);
     if (/^(www\.)?(chatgpt\.com|chat\.openai\.com)$/.test(host)) {
-      return /\/c\/[^/]+/.test(u.pathname) || /^\/g\/[^/]+\/c\/[^/]+/.test(u.pathname);
+      // /c/<id>, GPT store chats /g/.../c/<id>, and Dots threads /dots/<token>.
+      return (
+        /\/c\/[^/]+/.test(u.pathname) ||
+        /^\/g\/[^/]+\/c\/[^/]+/.test(u.pathname) ||
+        /^\/dots\/[^/]+/.test(u.pathname)
+      );
     }
     // /app home shell + /app/<conversationId> — users start chats on /app.
     if (host === 'gemini.google.com') return /^\/app(\/|$)/.test(u.pathname);
@@ -293,11 +300,27 @@ const externalIdOf = (value, platform) => {
     const u = new URL(value);
     const p = platform || platformOf(value);
     if (p === 'chatgpt') {
-      return (
+      const fromC =
         u.pathname.match(/\/c\/([^/]+)/)?.[1] ||
         u.pathname.match(/\/g\/[^/]+\/c\/([^/]+)/)?.[1] ||
-        null
-      );
+        null;
+      if (fromC) return fromC;
+      const dots = u.pathname.match(/^\/dots\/([^/]+)/)?.[1] || null;
+      if (!dots) return null;
+      // Dots tokens look like <64hex>~<32hex>; the 32-hex side is usually the convo UUID.
+      try {
+        const raw = decodeURIComponent(dots);
+        const right = raw.includes('~') ? raw.slice(raw.indexOf('~') + 1) : raw;
+        const h = String(right || '')
+          .replace(/-/g, '')
+          .toLowerCase();
+        if (/^[0-9a-f]{32}$/.test(h)) {
+          return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+        }
+      } catch {
+        /* ignore */
+      }
+      return dots;
     }
     if (p === 'kimi' || p === 'doubao' || p === 'yuanbao') {
       return u.pathname.match(/^\/chat\/([^/]+)/)?.[1] || null;

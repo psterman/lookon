@@ -10,6 +10,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const page = readFileSync(join(root, 'src/saved/saved-page.js'), 'utf8');
 const nav = readFileSync(join(root, 'src/saved/saved-timeline-nav.js'), 'utf8');
 const bg = readFileSync(join(root, 'src/saved/saved-background.js'), 'utf8');
+const chatgptSrc = readFileSync(join(root, 'src/saved/saved-chatgpt.js'), 'utf8');
 
 assert.ok(existsSync(join(root, 'src/saved/saved-timeline-nav.js')), 'nav module file exists');
 
@@ -42,7 +43,15 @@ assert.match(nav, /function mergeMountedWindow/);
 assert.match(nav, /LookonTimelineNav/);
 
 // Page wiring.
-assert.match(page, /LOOKON_SAVED_BUILD\s*=\s*['"]20261213-dsh-hostIndex-v1['"]/);
+assert.match(page, /LOOKON_SAVED_BUILD\s*=\s*['"]20261215-chatgpt-dots-v2['"]/);
+assert.match(page, /ChatGPT virtualizes hard/);
+assert.match(bg, /https:\/\/\*\.chatgpt\.com\/\*/);
+assert.match(bg, /https:\/\/\*\.chat\.openai\.com\/\*/);
+assert.match(bg, /Dots threads \/dots\//);
+assert.match(chatgptSrc, /Dots threads|hex32ToUuid|listConversationIdCandidates/);
+assert.match(page, /conversationIdCandidates/);
+assert.match(nav, /__lookonNavBuild:\s*['"]20261215-chatgpt-dots-v2['"]/);
+assert.match(page, /fabCmdTimeline|AI目录/);
 assert.match(page, /function locateMounted\s*\(/);
 assert.match(page, /homingPolicyFor/);
 assert.match(page, /Nav\(\)\?\.runSeek|LookonTimelineNav/);

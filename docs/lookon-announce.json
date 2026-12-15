@@ -1,41 +1,41 @@
 {
-  "latest": "0.11.54",
-  "title": "过目 0.11.54",
-  "body": "WorkBuddy / 本地 JSONL：Windows 优先兼容选目录，避开「含有系统文件」无法打开；双通道 agent 在「本地同步」列表也可导入；CodeBuddy 明确仅 CLI；我的 Agent 卡片居中大图标可点打开网页。商店可热更；解压安装请下最新 ZIP。",
-  "highlight": "本版：WorkBuddy 本地导入修好 Windows「含有系统文件」；双通道可走本地同步；Agent 卡片居中可点跳转",
+  "latest": "0.11.55",
+  "title": "过目 0.11.55",
+  "body": "ChatGPT `/dots/` 会话页：可显示悬浮球与绿色 AI 目录；从 Dots token 解析会话 UUID 并多 ID 拉取 outline；加强 DOM 兜底。商店可热更；解压安装请下最新 ZIP。",
+  "highlight": "本版：ChatGPT `/dots/` 页出悬浮球与绿色 AI 目录",
   "ctaUrl": "https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh",
   "releaseUrl": "https://github.com/psterman/lookon/releases/latest",
   "badge": "",
   "locales": {
     "en": {
-      "title": "Lookon 0.11.54",
-      "body": "WorkBuddy / local JSONL: Windows prefers the compatible folder picker to avoid the “system files” block. Dual-channel agents appear in Local Sync too; CodeBuddy is CLI-only. Mine card is centered with a large clickable brand icon. Store can hot-update; for unpacked installs download the latest ZIP.",
-      "highlight": "This release: WorkBuddy Windows folder-pick fix; dual-channel local sync; centered mine card with clickable icon"
+      "title": "Lookon 0.11.55",
+      "body": "ChatGPT `/dots/` pages now show the FAB and green AI catalog rail. Dots tokens resolve to a conversation UUID with multi-ID outline fetch, plus broader DOM turn pairing. Store can hot-update; for unpacked installs download the latest ZIP.",
+      "highlight": "This release: ChatGPT `/dots/` FAB + green AI catalog"
     },
     "zh-TW": {
-      "title": "過目 0.11.54",
-      "body": "WorkBuddy / 本機 JSONL：Windows 優先相容選目錄，避開「含有系統檔案」無法開啟；雙通道 agent 在「本機同步」列表也可匯入；CodeBuddy 僅 CLI；我的 Agent 卡片置中，大圖示可點開網頁。商店可熱更新；解壓安裝請下載最新 ZIP。",
-      "highlight": "本版：WorkBuddy 本機匯入修好 Windows「含有系統檔案」；雙通道可走本機同步；Agent 卡片置中可點跳轉"
+      "title": "過目 0.11.55",
+      "body": "ChatGPT `/dots/` 會話頁：可顯示懸浮球與綠色 AI 目錄；從 Dots token 解析會話 UUID 並多 ID 拉取 outline；加強 DOM 兜底。商店可熱更新；解壓安裝請下載最新 ZIP。",
+      "highlight": "本版：ChatGPT `/dots/` 頁出懸浮球與綠色 AI 目錄"
     },
     "ja": {
-      "title": "過目 0.11.54",
-      "body": "WorkBuddy / ローカル JSONL：Windows では互換フォルダ選択を優先し「システムファイル」ブロックを回避。デュアル経路エージェントはローカル同期一覧にも表示。CodeBuddy は CLI のみ。マイ Agent カードは中央寄せの大きなアイコンからサイトを開けます。ストアはホット更新可。解凍インストールは最新 ZIP を。",
-      "highlight": "本版：WorkBuddy の Windows フォルダ選択修正、ローカル同期のデュアル経路、中央寄せクリック可能なカード"
+      "title": "過目 0.11.55",
+      "body": "ChatGPT の `/dots/` ページで FAB と緑の AI カタログが表示されます。Dots トークンから会話 UUID を解決し、複数 ID で outline を取得。DOM のフォールバックも強化。ストアはホット更新可。解凍インストールは最新 ZIP を。",
+      "highlight": "本版：ChatGPT `/dots/` で FAB と緑の AI カタログ"
     },
     "ko": {
-      "title": "과목 0.11.54",
-      "body": "WorkBuddy / 로컬 JSONL: Windows에서 호환 폴더 선택을 우선해 ‘시스템 파일’ 차단을 피합니다. 이중 경로 agent는 로컬 동기화 목록에도 표시되고, CodeBuddy는 CLI만 지원합니다. 내 Agent 카드는 가운데 큰 아이콘으로 웹을 엽니다. 스토어 핫업데이트 가능. 압축 해제는 최신 ZIP.",
-      "highlight": "이번 버전: WorkBuddy Windows 폴더 선택 수정, 이중 경로 로컬 동기화, 가운데 클릭형 Agent 카드"
+      "title": "과목 0.11.55",
+      "body": "ChatGPT `/dots/` 페이지에서 FAB과 초록 AI 카탈로그가 표시됩니다. Dots 토큰을 대화 UUID로 해석하고 여러 ID로 outline을 가져오며 DOM 폴백을 강화했습니다. 스토어 핫업데이트 가능. 압축 해제는 최신 ZIP.",
+      "highlight": "이번 버전: ChatGPT `/dots/` FAB + 초록 AI 카탈로그"
     },
     "es": {
-      "title": "Lookon 0.11.54",
-      "body": "WorkBuddy / JSONL local: en Windows se prioriza el selector compatible para evitar el bloqueo de “archivos del sistema”. Los agentes de doble canal también salen en Sync local; CodeBuddy solo CLI. La tarjeta Míos va centrada con icono grande clicable. La tienda puede actualizar en caliente; para ZIP descarga el último.",
-      "highlight": "Esta versión: arreglo del selector Windows de WorkBuddy; sync local de doble canal; tarjeta centrada clicable"
+      "title": "Lookon 0.11.55",
+      "body": "En páginas ChatGPT `/dots/` aparecen el FAB y el catálogo AI verde. El token Dots se resuelve a UUID de conversación con outline multi-ID y mejor emparejado DOM. La tienda puede actualizar en caliente; para ZIP descarga el último.",
+      "highlight": "Esta versión: FAB y catálogo AI verde en ChatGPT `/dots/`"
     },
     "ru": {
-      "title": "Lookon 0.11.54",
-      "body": "WorkBuddy / локальный JSONL: в Windows сначала совместимый выбор папки, чтобы обойти блок «системные файлы». Агенты с двумя каналами есть и в локальной синхронизации; CodeBuddy — только CLI. Карточка «Мои» по центру с крупной иконкой-ссылкой. Магазин может обновиться сам; для ZIP скачайте последний.",
-      "highlight": "В этом выпуске: выбор папки WorkBuddy на Windows; локальный sync двойного канала; карточка по центру с кликабельной иконкой"
+      "title": "Lookon 0.11.55",
+      "body": "На страницах ChatGPT `/dots/` появляются FAB и зелёный AI-каталог. Токен Dots превращается в UUID беседы, outline пробуется по нескольким ID, DOM-пары усилены. Магазин может обновиться сам; для ZIP скачайте последний.",
+      "highlight": "В этом выпуске: FAB и зелёный AI-каталог на ChatGPT `/dots/`"
     }
   }
 }
