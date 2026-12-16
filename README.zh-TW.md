@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 版本 | `0.11.55` · [Releases](https://github.com/psterman/lookon/releases) |
+| 版本 | `0.11.56` · [Releases](https://github.com/psterman/lookon/releases) |
 | 安裝 | [Chrome 應用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 隱私 | https://www.onetone.app/lookon-privacy.html |
 | 授權 | [Apache-2.0](./LICENSE) |
@@ -42,9 +42,9 @@
   <img src="docs/readme/local-import-banner.png" alt="本機用戶端匯入 · 11 個來源" width="880" />
 </p>
 
-### 近期更新（0.11.54 → 0.11.55）
+### 近期更新（0.11.54 → 0.11.56）
 
-- **0.11.55**：ChatGPT `/dots/` 會話頁：可顯示懸浮球與綠色 AI 目錄；解析 Dots token 為會話 UUID 並多 ID 拉取 outline  
+- **0.11.56**：ChatGPT `/dots/` 會話頁：可顯示懸浮球與綠色 AI 目錄；解析 Dots token 為會話 UUID 並多 ID 拉取 outline  
 - **0.11.54**：WorkBuddy Windows 選目錄避開「含有系統檔案」；雙通道可走本機同步；Agent 卡片置中可點  
 
 完整列表：[網站更新列表](https://www.onetone.app/lookon-updates.html)  

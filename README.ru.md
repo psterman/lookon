@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| Версия | `0.11.55` · [Releases](https://github.com/psterman/lookon/releases) |
+| Версия | `0.11.56` · [Releases](https://github.com/psterman/lookon/releases) |
 | Установка | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | Конфиденциальность | https://www.onetone.app/lookon-privacy.html |
 | Лицензия | [Apache-2.0](./LICENSE) |
@@ -42,9 +42,9 @@
   <img src="docs/readme/local-import-banner.png" alt="Локальный импорт · 11 источников" width="880" />
 </p>
 
-### Недавние обновления (0.11.54 → 0.11.55)
+### Недавние обновления (0.11.54 → 0.11.56)
 
-- **0.11.55**: ChatGPT `/dots/`: FAB и зелёный AI-каталог; токен Dots → UUID беседы и multi-ID outline  
+- **0.11.56**: ChatGPT `/dots/`: FAB и зелёный AI-каталог; токен Dots → UUID беседы и multi-ID outline  
 - **0.11.54**: Выбор папки WorkBuddy на Windows; локальный sync двойного канала; карточка Agent по центру  
 
 Список: [обновления](https://www.onetone.app/lookon-updates.html)  

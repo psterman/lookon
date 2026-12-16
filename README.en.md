@@ -43,7 +43,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | | |
 |---|---|
-| Version | `0.11.55` (`manifest.json`) · [Releases](https://github.com/psterman/lookon/releases) |
+| Version | `0.11.56` (`manifest.json`) · [Releases](https://github.com/psterman/lookon/releases) |
 | Repo | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | Install | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · load unpacked on Edge |
 | Updates | [Website update list](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md) |
@@ -66,12 +66,12 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/local-import-banner.png" alt="Local client import · 11 sources" width="880" />
 </p>
 
-### Recent updates (0.11.54 → 0.11.55)
+### Recent updates (0.11.55 → 0.11.56)
 
 | Version | Highlights |
 |---|---|
-| **0.11.55** | ChatGPT `/dots/` pages: FAB + green AI catalog; resolve Dots token to UUID with multi-ID outline |
-| **0.11.54** | (see CHANGELOG) |
+| **0.11.56** | 管理 AI：点「立即同步」不再误滚到「添加 AI」；Windows 本机源同步时复制路径，并在按钮旁提示去选择器地址栏粘贴；自定义 JSONL 图标与 Codex 区分；连接引导「选择文件夹」改为实心主按钮，路径提示改为非按钮样式 |
+| **0.11.55** | (see CHANGELOG) |
 
 Full notes: [Website update list](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md).
 

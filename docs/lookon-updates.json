@@ -4,9 +4,49 @@
     "zh": "过目更新列表",
     "en": "Lookon updates"
   },
-  "updatedAt": "2026-12-15",
+  "updatedAt": "2026-12-17",
   "sourceChangelog": "https://github.com/psterman/lookon/blob/main/CHANGELOG.md",
   "releases": [
+    {
+      "version": "0.11.56",
+      "date": "2026-12-17",
+      "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.56",
+      "title": {
+        "zh": "管理 AI：点「立即同步」不再误滚到「添加 AI」；Windows 本机源同步时复制路径，并在按",
+        "en": "鈥?Manage AI: Sync Now no longer scrolls to Add AI; on Windows, local syn"
+      },
+      "summary": {
+        "zh": "管理 AI：点「立即同步」不再误滚到「添加 AI」；Windows 本机源同步时复制路径，并在按钮旁提示去选择器地址栏粘贴；自定义 JSONL 图标与 Codex 区分；连接引导「选择文件夹」改为实心主按钮，路径提示改为非按钮样式。",
+        "en": "鈥?Manage AI: Sync Now no longer scrolls to Add AI; on Windows, local sync copies the path and tips pasting into the picker address bar; 鈥?Custom JSONL icon is distinct from Codex; connect-guide 鈥淪elect folder鈥?is a solid primary button; path tip is not button-like"
+      },
+      "specs": [
+        {
+          "id": "spec-1",
+          "zh": "管理 AI：点「立即同步」不再误滚到「添加 AI」；Windows 本机源同步时复制路径，并在按钮旁提示去选择器地址栏粘贴",
+          "en": "鈥?Manage AI: Sync Now no longer scrolls to Add AI; on Windows, local sync copies the path and tips pasting into the picker address bar"
+        },
+        {
+          "id": "spec-2",
+          "zh": "自定义 JSONL 图标与 Codex 区分；连接引导「选择文件夹」改为实心主按钮，路径提示改为非按钮样式",
+          "en": "鈥?Custom JSONL icon is distinct from Codex; connect-guide 鈥淪elect folder鈥?is a solid primary button; path tip is not button-like"
+        },
+        {
+          "id": "spec-3",
+          "zh": "Agent ⋯ 菜单精简：隐藏复制路径／手动导入／重命名；保留更换目录、ChatGPT 导出、断开连接等",
+          "en": "鈥?Compact agent 鈰?menu drops Copy path / Manual import / Rename; keeps Change folder, ChatGPT export, Disconnect"
+        },
+        {
+          "id": "spec-4",
+          "zh": "Hero「更新」不弹文件夹选择器；Windows 本地目录优先兼容选择器，避开「含有系统文件」",
+          "en": "鈥?Hero Update never opens a folder picker; Windows prefers the compat directory picker to avoid 鈥渟ystem files鈥?blocks"
+        },
+        {
+          "id": "spec-5",
+          "zh": "视频字幕目录软上限提高，长课时不再被过早截断",
+          "en": "鈥?Video subtitle catalog soft caps raised so long lectures are not truncated early"
+        }
+      ]
+    },
     {
       "version": "0.11.55",
       "date": "2026-12-15",

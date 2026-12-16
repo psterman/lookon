@@ -1,41 +1,41 @@
 {
-  "latest": "0.11.55",
-  "title": "过目 0.11.55",
-  "body": "ChatGPT `/dots/` 会话页：可显示悬浮球与绿色 AI 目录；从 Dots token 解析会话 UUID 并多 ID 拉取 outline；加强 DOM 兜底。商店可热更；解压安装请下最新 ZIP。",
-  "highlight": "本版：ChatGPT `/dots/` 页出悬浮球与绿色 AI 目录",
+  "latest": "0.11.56",
+  "title": "过目 0.11.56",
+  "body": "管理 AI「立即同步」不再误滚；Windows 本机同步复制路径并提示粘贴；自定义图标与连接引导更清晰；⋯ 菜单精简。商店可热更；解压安装请下最新 ZIP。",
+  "highlight": "本版：管理 AI 同步体验与 Windows 路径粘贴提示",
   "ctaUrl": "https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh",
   "releaseUrl": "https://github.com/psterman/lookon/releases/latest",
   "badge": "",
   "locales": {
     "en": {
-      "title": "Lookon 0.11.55",
-      "body": "ChatGPT `/dots/` pages now show the FAB and green AI catalog rail. Dots tokens resolve to a conversation UUID with multi-ID outline fetch, plus broader DOM turn pairing. Store can hot-update; for unpacked installs download the latest ZIP.",
-      "highlight": "This release: ChatGPT `/dots/` FAB + green AI catalog"
+      "title": "Lookon 0.11.56",
+      "body": "Manage AI Sync Now no longer scrolls away; Windows local sync copies the path and tips pasting into the picker. Clearer custom icon and connect-guide CTA; leaner ⋯ menu. Store can hot-update; for unpacked installs download the latest ZIP.",
+      "highlight": "This release: Manage AI sync UX + Windows path paste tip"
     },
     "zh-TW": {
-      "title": "過目 0.11.55",
-      "body": "ChatGPT `/dots/` 會話頁：可顯示懸浮球與綠色 AI 目錄；從 Dots token 解析會話 UUID 並多 ID 拉取 outline；加強 DOM 兜底。商店可熱更新；解壓安裝請下載最新 ZIP。",
-      "highlight": "本版：ChatGPT `/dots/` 頁出懸浮球與綠色 AI 目錄"
+      "title": "過目 0.11.56",
+      "body": "管理 AI「立即同步」不再誤滾；Windows 本機同步複製路徑並提示貼上；自訂圖示與連線引導更清晰；⋯ 選單精簡。商店可熱更新；解壓安裝請下載最新 ZIP。",
+      "highlight": "本版：管理 AI 同步體驗與 Windows 路徑貼上提示"
     },
     "ja": {
-      "title": "過目 0.11.55",
-      "body": "ChatGPT の `/dots/` ページで FAB と緑の AI カタログが表示されます。Dots トークンから会話 UUID を解決し、複数 ID で outline を取得。DOM のフォールバックも強化。ストアはホット更新可。解凍インストールは最新 ZIP を。",
-      "highlight": "本版：ChatGPT `/dots/` で FAB と緑の AI カタログ"
+      "title": "過目 0.11.56",
+      "body": "管理 AI の「今すぐ同期」が誤ってスクロールしなくなり、Windows ではパスをコピーして貼り付け案内。カスタムアイコンと接続ガイドを整理し、⋯ メニューを簡素化。ストアはホット更新可。解凍インストールは最新 ZIP を。",
+      "highlight": "本版：管理 AI 同期 UX と Windows パス貼り付け案内"
     },
     "ko": {
-      "title": "과목 0.11.55",
-      "body": "ChatGPT `/dots/` 페이지에서 FAB과 초록 AI 카탈로그가 표시됩니다. Dots 토큰을 대화 UUID로 해석하고 여러 ID로 outline을 가져오며 DOM 폴백을 강화했습니다. 스토어 핫업데이트 가능. 압축 해제는 최신 ZIP.",
-      "highlight": "이번 버전: ChatGPT `/dots/` FAB + 초록 AI 카탈로그"
+      "title": "과목 0.11.56",
+      "body": "관리 AI 「지금 동기화」가 잘못 스크롤되지 않으며, Windows에서는 경로를 복사하고 붙여넣기를 안내합니다. 커스텀 아이콘·연결 가이드 정리, ⋯ 메뉴 간소화. 스토어 핫업데이트 가능. 압축 해제는 최신 ZIP.",
+      "highlight": "이번 버전: 관리 AI 동기화 UX + Windows 경로 붙여넣기 안내"
     },
     "es": {
-      "title": "Lookon 0.11.55",
-      "body": "En páginas ChatGPT `/dots/` aparecen el FAB y el catálogo AI verde. El token Dots se resuelve a UUID de conversación con outline multi-ID y mejor emparejado DOM. La tienda puede actualizar en caliente; para ZIP descarga el último.",
-      "highlight": "Esta versión: FAB y catálogo AI verde en ChatGPT `/dots/`"
+      "title": "Lookon 0.11.56",
+      "body": "Sync Now en Gestionar AI ya no hace scroll erróneo; en Windows copia la ruta y sugiere pegarla. Icono custom y guía de conexión más claros; menú ⋯ más corto. La tienda puede actualizar en caliente; para ZIP descarga el último.",
+      "highlight": "Esta versión: UX de sync en Gestionar AI + tip de pegar ruta en Windows"
     },
     "ru": {
-      "title": "Lookon 0.11.55",
-      "body": "На страницах ChatGPT `/dots/` появляются FAB и зелёный AI-каталог. Токен Dots превращается в UUID беседы, outline пробуется по нескольким ID, DOM-пары усилены. Магазин может обновиться сам; для ZIP скачайте последний.",
-      "highlight": "В этом выпуске: FAB и зелёный AI-каталог на ChatGPT `/dots/`"
+      "title": "Lookon 0.11.56",
+      "body": "«Синхронизировать» в управлении AI больше не прокручивает страницу; в Windows путь копируется с подсказкой вставить. Чётче иконка custom и гайд подключения; меню ⋯ короче. Магазин может обновиться сам; для ZIP скачайте последний.",
+      "highlight": "В этом выпуске: UX синхронизации AI + подсказка вставки пути в Windows"
     }
   }
 }
