@@ -91,6 +91,10 @@ for (const type of BUILTIN_SOURCE_TYPES) {
 assert.equal(SOURCE_ADAPTERS.minimax.defaultName, 'MiniMax');
 assert.equal(SOURCE_ADAPTERS.minimax.label, 'MiniMax');
 assert.doesNotMatch(SOURCE_ADAPTERS.minimax.defaultName, /Mavis/);
+// Custom JSONL must not reuse the Codex cloud (>_) brand mark.
+assert.equal(SOURCE_ADAPTERS.custom.icon, 'custom');
+assert.notEqual(SOURCE_ADAPTERS.custom.icon, 'codex');
+assert.equal(SOURCE_ADAPTERS.codex.icon, 'codex');
 assert.equal(
   normalizeSource({ type: 'minimax', name: 'MiniMax / Mavis', displayName: 'sessions' }).name,
   'MiniMax',

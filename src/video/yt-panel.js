@@ -228,7 +228,7 @@ function applyImportedSegments(segs) {
       folderTitle: '',
     };
   }
-  state = { ...state, segments: list.slice(0, 2500), overview: null };
+  state = { ...state, segments: list.slice(0, 10000), overview: null };
   paintSummary();
   paintSegments();
   revealCatalogIfReady();
@@ -444,7 +444,7 @@ function paintSegments() {
   if (q) {
     indices = hits.map((h) => h.index);
   } else {
-    const max = Math.min(segs.length, 400);
+    const max = Math.min(segs.length, 5000);
     indices = Array.from({ length: max }, (_, i) => i);
   }
   const hitCursor = Number(searchCtl?.getCursor?.());
@@ -465,10 +465,10 @@ function paintSegments() {
     btn.innerHTML = painted.html;
     frag.appendChild(btn);
   }
-  if (!q && segs.length > 400) {
+  if (!q && segs.length > 5000) {
     const more = document.createElement('p');
     more.className = 'bili-empty';
-    more.textContent = `…另有 ${segs.length - 400} 条`;
+    more.textContent = `…另有 ${segs.length - 5000} 条`;
     frag.appendChild(more);
   } else if (q && !hits.length) {
     const empty = document.createElement('p');

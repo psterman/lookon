@@ -245,7 +245,8 @@ export const SOURCE_ADAPTERS = {
     dirNameKey: '',
     autoKey: '',
     stampKey: '',
-    icon: 'codex',
+    // Never reuse Codex.png — custom must stay visually distinct.
+    icon: 'custom',
     multi: true,
   },
 };

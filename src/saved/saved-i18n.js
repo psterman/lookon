@@ -557,6 +557,10 @@
     'answerPending',
     'jumpHandsOff',
     'jumpLandedNotifyTitle',
+    'wbDirCompatOpened',
+    'codebuddyDirCompatOpened',
+    'codexDirCompatOpened',
+    'dirPickCompatOpened',
   ];
   const rows = {
     zh: [
@@ -1116,6 +1120,11 @@
       "点击本轮以加载回复…",
       "可先去做别的事，「过目」跳好转好会提醒你",
       "过目 · 跳转完成",
+    
+      "兼容模式已打开：粘贴 %USERPROFILE%\\.workbuddy\\projects → 回车进入 → 选中 projects 文件夹本身（不要点进 c-Users-… 子目录）",
+      "兼容模式已打开：粘贴 %USERPROFILE%\\.codebuddy\\projects → 回车进入 → 选中 projects（不要选 AppData\\CodeBuddy CN）",
+      "兼容模式已打开：粘贴 Codex sessions 路径 → 回车进入 → 选中 sessions 目录本身（避免「含有系统文件」）",
+      "兼容模式已打开：粘贴路径 → 回车进入 → 选中目标目录本身",
     ],
     en: [
       "Conversations",
@@ -1674,6 +1683,11 @@
       "Click this turn to load the reply…",
       "You can do something else — Lookon will notify you when the jump finishes",
       "Lookon · Jump finished",
+    
+      "Compat picker open: paste %USERPROFILE%\\.workbuddy\\projects → Enter → select the projects folder itself (don't open a c-Users-… child)",
+      "Compat picker open: paste %USERPROFILE%\\.codebuddy\\projects → Enter → select projects (not AppData\\CodeBuddy CN)",
+      "Compat picker open: paste your Codex sessions path → Enter → select the sessions folder itself (avoids the system-files block)",
+      "Compat picker open: paste the path → Enter → select the target folder itself",
     ],
     ja: [
       "会話",
@@ -2232,6 +2246,11 @@
       "このターンをクリックして返信を読み込む…",
       "他の作業をしていて大丈夫。Lookon がジャンプ完了を通知します",
       "Lookon · ジャンプ完了",
+    
+      "互換ピッカーを開きました：%USERPROFILE%\\.workbuddy\\projects を貼り付け → Enter → projects フォルダ自体を選択（c-Users-… 子フォルダに入らない）",
+      "互換ピッカーを開きました：%USERPROFILE%\\.codebuddy\\projects を貼り付け → Enter → projects を選択（AppData\\CodeBuddy CN は不可）",
+      "互換ピッカーを開きました：Codex sessions のパスを貼り付け → Enter → sessions フォルダ自体を選択（システムファイル制限を回避）",
+      "互換ピッカーを開きました：パスを貼り付け → Enter → 対象フォルダ自体を選択",
     ],
     ko: [
       "대화",
@@ -2790,6 +2809,11 @@
       "이 턴을 클릭해 답변을 불러오세요…",
       "다른 일을 해도 됩니다. Lookon이 이동이 끝나면 알려드립니다",
       "Lookon · 이동 완료",
+    
+      "호환 선택기 열림: %USERPROFILE%\\.workbuddy\\projects 붙여넣기 → Enter → projects 폴더 자체 선택(c-Users-… 하위 폴더로 들어가지 마세요)",
+      "호환 선택기 열림: %USERPROFILE%\\.codebuddy\\projects 붙여넣기 → Enter → projects 선택(AppData\\CodeBuddy CN 아님)",
+      "호환 선택기 열림: Codex sessions 경로 붙여넣기 → Enter → sessions 폴더 자체 선택(시스템 파일 차단 회피)",
+      "호환 선택기 열림: 경로 붙여넣기 → Enter → 대상 폴더 자체 선택",
     ],
     es: [
       "Conversaciones",
@@ -3348,6 +3372,11 @@
       "Haz clic en este turno para cargar la respuesta…",
       "Puedes hacer otra cosa: Lookon te avisará al terminar el salto",
       "Lookon · Salto completado",
+    
+      "Selector compatible abierto: pegue %USERPROFILE%\\.workbuddy\\projects → Intro → elija la carpeta projects (no entre en un hijo c-Users-…)",
+      "Selector compatible abierto: pegue %USERPROFILE%\\.codebuddy\\projects → Intro → elija projects (no AppData\\CodeBuddy CN)",
+      "Selector compatible abierto: pegue la ruta de Codex sessions → Intro → elija la carpeta sessions (evita el bloqueo de archivos del sistema)",
+      "Selector compatible abierto: pegue la ruta → Intro → elija la carpeta de destino",
     ],
     ru: [
       "Диалоги",
@@ -3906,6 +3935,11 @@
       "Нажмите на этот ход, чтобы загрузить ответ…",
       "Можете заняться другим — Lookon сообщит, когда переход завершится",
       "Lookon · Переход завершён",
+    
+      "Совместимый выбор открыт: вставьте %USERPROFILE%\\.workbuddy\\projects → Enter → выберите саму папку projects (не заходите в c-Users-…)",
+      "Совместимый выбор открыт: вставьте %USERPROFILE%\\.codebuddy\\projects → Enter → выберите projects (не AppData\\CodeBuddy CN)",
+      "Совместимый выбор открыт: вставьте путь Codex sessions → Enter → выберите саму папку sessions (обход блокировки системных файлов)",
+      "Совместимый выбор открыт: вставьте путь → Enter → выберите целевую папку",
     ],
   };
   globalThis.LookonSavedStrings = Object.fromEntries(

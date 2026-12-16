@@ -3922,6 +3922,20 @@ html[data-theme='dark'] #savedSourcePicker .saved-provider-ico.is-mono-ink {
   color: var(--ink);
   font-weight: 550;
 }
+/* Sync Now copied path — keep tip next to the button (not bottom #savedManageStatus). */
+#sheetPrefs .saved-agent-fact-progress.is-paste-hint {
+  color: var(--primary);
+  font-weight: 650;
+}
+#sheetPrefs .saved-sources-summary.is-paste-hint {
+  color: var(--primary);
+  font-weight: 600;
+}
+#sheetPrefs .saved-sources-btn.is-agent.is-primary.is-copied {
+  background: color-mix(in srgb, var(--primary) 22%, var(--card));
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--line));
+  color: var(--primary);
+}
 #sheetPrefs .saved-agent-fact-note {
   color: #b45309;
 }
@@ -4396,71 +4410,101 @@ html[data-theme='dark'] #savedSourcePicker .saved-provider-ico.is-mono-ink {
   flex-direction: column;
   gap: 8px;
 }
+/* Primary action — solid fill so it reads as a button, not a tip card. */
 #sheetPrefs .saved-connect-cta {
   width: 100%;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
   margin: 0;
-  padding: 13px 14px;
+  padding: 14px 16px;
   border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--primary) 40%, var(--line));
-  background: color-mix(in srgb, var(--primary) 14%, var(--card));
-  color: var(--ink);
+  border: none;
+  background: var(--primary);
+  color: #fff;
   text-align: left;
   font: inherit;
   cursor: pointer;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 12%, transparent);
   animation: saved-connect-cta-in 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
   animation-delay: 220ms;
-  transition: background 160ms ease, border-color 160ms ease, transform 120ms ease;
+  transition: filter 160ms ease, transform 120ms ease, box-shadow 160ms ease;
 }
 #sheetPrefs .saved-connect-cta[hidden] {
   display: none !important;
 }
 #sheetPrefs .saved-connect-cta:hover {
-  background: color-mix(in srgb, var(--primary) 20%, var(--card));
-  border-color: color-mix(in srgb, var(--primary) 58%, var(--line));
+  filter: brightness(1.06);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--primary) 35%, transparent);
 }
 #sheetPrefs .saved-connect-cta:active {
   transform: translateY(1px);
+  filter: brightness(0.97);
+}
+#sheetPrefs .saved-connect-cta-ico {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: color-mix(in srgb, #fff 18%, transparent);
+  color: #fff;
+}
+#sheetPrefs .saved-connect-cta-ico svg {
+  width: 20px;
+  height: 20px;
+}
+#sheetPrefs .saved-connect-cta-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
 }
 #sheetPrefs .saved-connect-cta-main {
   font-size: 14px;
   font-weight: 750;
   letter-spacing: -0.015em;
   line-height: 1.25;
+  color: #fff;
 }
 #sheetPrefs .saved-connect-cta-sub {
   font-size: 11.5px;
   line-height: 1.35;
-  color: var(--muted);
+  color: color-mix(in srgb, #fff 78%, transparent);
   font-weight: 500;
 }
+/* Passive tip — no card/border so it never competes with the CTA button. */
 #sheetPrefs .saved-connect-status:empty {
   display: none;
 }
 #sheetPrefs .saved-connect-status {
-  margin: 12px 2px 0;
-  padding: 8px 10px;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
-  background: color-mix(in srgb, var(--muted) 6%, var(--card));
+  margin: 10px 2px 0;
+  padding: 0 0 0 10px;
+  border: none;
+  border-radius: 0;
+  border-left: 2px solid color-mix(in srgb, var(--muted) 45%, transparent);
+  background: transparent;
   font-size: 12px;
-  line-height: 1.4;
-  color: var(--ink);
+  line-height: 1.45;
+  color: var(--muted);
+  font-weight: 500;
 }
 #sheetPrefs .saved-connect-status.is-anim {
   animation: saved-connect-status-in 280ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 #sheetPrefs .saved-connect-status.is-warn {
-  border-color: color-mix(in srgb, var(--warn, #b45309) 35%, var(--line));
-  background: var(--warn-bg, #fffbeb);
+  border-left-color: var(--warn, #b45309);
+  background: transparent;
   color: var(--warn, #b45309);
 }
 #sheetPrefs .saved-connect-status.is-ok {
-  border-color: color-mix(in srgb, var(--primary) 30%, var(--line));
-  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+  border-left-color: var(--primary);
+  background: transparent;
+  color: color-mix(in srgb, var(--ink) 55%, var(--muted));
 }
 @keyframes saved-connect-step-in {
   from { opacity: 0; transform: translateY(6px); filter: blur(2px); }

@@ -8,8 +8,10 @@
 
   const HOST_ID = 'lookon-bili-rail-host';
   const PREF_KEY = 'lookon_bili_sub_catalog';
-  const MAX_DOTS = 320;
-  const MAX_LIST = 400;
+  // Soft caps for paint cost — data itself stays full in `segments`.
+  // Was 320/400 and hid long lectures behind「…另有 N 条」.
+  const MAX_DOTS = 1200;
+  const MAX_LIST = 5000;
   const PEEK_MS = 150;
   const TIP_W = 720;
   const TIP_H = 560;

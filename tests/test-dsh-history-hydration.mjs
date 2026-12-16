@@ -141,11 +141,29 @@ assert.equal(vm.runInContext('railIdentityShift(prev, next)', identity), false,
 identity.next = [row(20, 'another-session20'), row(21, 'another-session21')];
 assert.equal(vm.runInContext('railIdentityShift(prev, next)', identity), true,
   'conflicting durable messages at shared turns still detect a session switch');
-const history = vm.createContext({ normBlob: (s) => String(s || '').trim(), sourceTimeMs: Number });
+const history = vm.createContext({
+  normBlob: (s) => String(s || '').trim(),
+  sourceTimeMs: Number,
+  adapterFor: () => null,
+  // Equality short-circuits in mergeDshHistory; keep a permissive fallback for safety.
+  questionMatches: (a, b) => {
+    const x = String(a || '').trim();
+    const y = String(b || '').trim();
+    return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
+  },
+});
+// fillDshSlotsFromOutline → preferCatalogQuestion → doubaoCatalogQuestion
+{
+  const preferStart = source.indexOf('  function doubaoCatalogQuestion(');
+  const preferEnd = source.indexOf('  function doubaoQuestionScore(', preferStart);
+  assert.ok(preferStart >= 0 && preferEnd > preferStart, 'preferCatalogQuestion deps present');
+  vm.runInContext(source.slice(preferStart, preferEnd), history);
+}
 for (const [name, next] of [
   ['memoryMessagesToOutlinePrompts', 'async function fetchMemoryPlatformOutline'],
   ['mergeDshHistory', 'function mergeOutlineWithLive'],
-  ['dedupeTimelineByQuestion', 'function filterTimelineQuestions'],
+  // preferDshRow is a dependency of dedupeTimelineByQuestion (same slice).
+  ['preferDshRow', 'function filterTimelineQuestions'],
 ]) {
   const pos = source.indexOf('function ' + name + '(');
   vm.runInContext(source.slice(pos, source.indexOf(next, pos)), history);
@@ -163,7 +181,18 @@ assert.equal(nativeMerged[1].text, 'response preview 1');
 const sparse = outline.map((p, i) => ({
   platform: 'dsh', turnIndex: i, question: i >= 14 ? p.question : null, outlineSlot: i < 14,
 }));
-assert.equal(history.mergeDshHistory(outline.slice(14), sparse), sparse);
+// Suffix outline is not aligned → soft-fill by turnIndex only (no reorder).
+// Ghosts 0–13 stay empty; mounted 14+ can pick up missing answers from the suffix.
+const soft = history.mergeDshHistory(outline.slice(14), sparse);
+assert.equal(soft.length, sparse.length);
+for (let i = 0; i < 14; i++) {
+  assert.equal(soft[i].question, null, 'suffix outline must not invent early turns');
+  assert.equal(soft[i].outlineSlot, true);
+}
+for (let i = 14; i < 27; i++) {
+  assert.equal(soft[i].question, outline[i].question);
+  assert.equal(soft[i].text, 'answer ' + i, 'soft-fill stamps answers onto matching turnIndex');
+}
 const merged = history.mergeDshHistory(outline, sparse);
 const catalog = history.dedupeTimelineByQuestion([...merged, sparse[14]]);
 assert.equal(catalog.length, 27);

@@ -36,6 +36,10 @@ assert.match(panel, /MEMORY_ONBOARD_KEY|lookon_memory_onboarded_v1/);
 assert.match(panel, /paintMemoryOnboard/);
 assert.match(panel, /openPicker:\s*true/);
 assert.match(panel, /Never auto-copy path/);
+// Codex reauth / compat pick: queue path onto clipboard before opening the picker.
+assert.match(panel, /function queueCopyPathHint/);
+assert.match(panel, /codexDirCompatCopied|已复制 \{path\}/);
+assert.match(panel, /intent:\s*'change',\s*autoPick:\s*true/);
 assert.match(panel, /Wrong pick must not wipe|keep previous connection intact/i);
 assert.match(panel, /customSourcesForFamily/);
 assert.match(panel, /Always sync custom locals for this family/);
@@ -74,8 +78,51 @@ assert.match(panel, /Always sync custom locals for this family/);
   const end = panel.indexOf('async function loadCodexSource', start);
   const body = start >= 0 && end > start ? panel.slice(start, end) : '';
   assert.match(body, /act === 'changeDir'/);
-  assert.match(body, /openConnectGuide\(source\.type,\s*\{\s*intent:\s*'change'\s*\}\)/);
+  // Reauth / 更换目录: same-click autoPick (copy path + open picker).
+  assert.match(
+    body,
+    /openConnectGuide\(source\.type,\s*\{\s*intent:\s*'change',\s*autoPick:\s*true\s*\}\)/,
+  );
+  // Manage「立即同步」on Windows one-shot jsonl: open compat picker before awaits.
+  assert.match(body, /preferJsonlCompatDirectoryPicker\(\)/);
+  assert.match(
+    body,
+    /openJsonlDirectoryCompatPicker\(source\.type,\s*\{\s*sourceId:\s*source\.id\s*\}\)/,
+  );
+  assert.match(body, /isJsonlCompatDirectoryType/);
 }
+// Sync Now paste hint stays next to the button (clipboard path for address bar).
+assert.match(panel, /function flashCompatPasteHint/);
+assert.match(panel, /syncNowPathCopiedBtn|已复制 · 去粘贴/);
+assert.match(panel, /flashCompatPasteHint\(\{\s*sourceId:\s*id,\s*tip,\s*copied\s*\}\)/);
+{
+  const css = readFileSync(new URL('../src/saved/saved-panel.css', import.meta.url), 'utf8');
+  assert.match(css, /\.saved-agent-fact-progress\.is-paste-hint/);
+  assert.match(css, /\.saved-sources-btn\.is-agent\.is-primary\.is-copied/);
+}
+// Manage Sync Now must not scroll the page to #savedManageStatus (below「添加 AI」).
+{
+  const start = panel.indexOf('function status(text');
+  const end = panel.indexOf('async function waitForImportIdle', start);
+  const body = start >= 0 && end > start ? panel.slice(start, end) : '';
+  assert.match(body, /savedManageStatus/);
+  assert.match(body, /never scrollIntoView/);
+  assert.doesNotMatch(body, /\.scrollIntoView/);
+}
+// Custom catalog uses agent.png — never Codex.png cloud.
+assert.match(panel, /custom:\s*'agent\.png'/);
+assert.match(panel, /never Codex\.png/);
+{
+  const css = readFileSync(new URL('../src/saved/saved-panel.css', import.meta.url), 'utf8');
+  // Connect CTA is a solid primary button; status tip stays borderless text.
+  assert.match(css, /\.saved-connect-cta\s*\{[^}]*background:\s*var\(--primary\)/s);
+  assert.match(css, /\.saved-connect-cta-ico/);
+  assert.match(css, /Passive tip|never competes with the CTA/i);
+  assert.match(css, /\.saved-connect-status\s*\{[^}]*background:\s*transparent/s);
+  assert.match(css, /\.saved-connect-status\.is-ok\s*\{[^}]*background:\s*transparent/s);
+}
+assert.match(html, /saved-connect-cta-ico/);
+assert.match(html, /id="btnConnectGuidePickFolder"[\s\S]*?saved-connect-cta-ico/);
 // pickNamedDirectory: acceptPickedSessionDir (content required); never clearHandle on reject.
 // showDirectoryPicker must run before any await (user activation).
 {
@@ -328,7 +375,8 @@ assert.doesNotMatch(
   panel,
   /getElementById\('btnSourcesAdd'\)[\s\S]{0,280}?openSourcePicker\(\)/,
 );
-assert.match(html, /id="savedSourcesToolbar"[^>]*hidden/);
+// Legacy toolbar was removed; add-AI lives inline on the manage page.
+assert.doesNotMatch(html, /id="savedSourcesToolbar"/);
 // Local add is themed inline: smart detect + JSONL folders + databases (no footer link).
 assert.match(panel, /data-smart-custom-import/);
 assert.match(panel, /splitLocalCatalogByTheme|agentThemeLocalJsonl|agentThemeLocalDb/);
@@ -337,7 +385,8 @@ assert.match(panel, /savedSourcePickerTitle[\s\S]*?sourcesAddTitle/);
 assert.match(panel, /same path as catalog|scroll to catalog|manual\/custom only|inline on the outer/i);
 assert.match(panel, /action === 'add'/);
 assert.match(panel, /isAddableChatFamily|VIDEO_FAMILIES|isVideoFamily/);
-assert.match(panel, /is-catalog/);
+// Catalog uses badge kind classes (is-web / is-local), not a legacy is-catalog mark.
+assert.match(panel, /saved-agent-catalog-row|catalogSyncBadge/);
 assert.match(panel, /Catalog rows: compact|catalogSyncBadge|is-compact/);
 assert.match(panel, /agentCatalogBadgeWeb|网络自动同步/);
 assert.match(panel, /agentCatalogBadgeLocal|本地同步/);
@@ -355,6 +404,30 @@ assert.match(panel, /Once local import capability is linked|offerType = !linked\
 assert.match(panel, /renderLocalStatus|renderWebActions|agentLocalOptionalTitle/);
 assert.match(panel, /filesPrimary|One primary action from adapter mode/);
 assert.match(panel, /Per-agent detail by situation|never two equal/);
+// Linked local: one primary verb (sync/reauth) + ⋯ — changeDir / ChatGPT export not peer buttons.
+{
+  const localStatus =
+    panel.match(/function renderLocalStatus\([\s\S]*?\n\}\n\n\/\*\* Not connected/)?.[0] ||
+    panel.match(/function renderLocalStatus\([\s\S]*?\n\}\n\n\/\*\* Not connected: one CTA/)?.[0] ||
+    '';
+  assert.ok(localStatus, 'renderLocalStatus found');
+  assert.match(localStatus, /data-source-act-inline="sync"/);
+  assert.match(localStatus, /data-source-menu=/);
+  assert.doesNotMatch(localStatus, /data-source-act-inline="changeDir"/);
+  assert.doesNotMatch(localStatus, /saved-agent-fact-method/);
+}
+assert.match(panel, /linkedLocal:\s*linked\.length\s*>\s*0/);
+assert.match(panel, /data-source-act="chatgptExport"/);
+assert.match(html, /data-source-act="chatgptExport"[^>]*hidden/);
+// Compact ⋯: hide path/files/rename (Sync Now already copies + picks).
+{
+  const start = panel.indexOf('function openSourceMenu');
+  const end = panel.indexOf('function closeSourceMenu', start);
+  const body = start >= 0 && end > start ? panel.slice(start, end) : '';
+  assert.match(body, /copyPath.*importFiles.*rename|for \(const act of \['copyPath'/s);
+  assert.match(body, /row\.hidden = !!compact/);
+}
+assert.match(panel, /source\.type !== 'codex'/);
 // 我的 Agent: one compact chip row + detail panel (no duplicate icon strip).
 assert.match(panel, /function renderMineAgents/);
 assert.match(panel, /saved-mine-tabs/);
@@ -456,10 +529,16 @@ console.log('saved agent rail: ok');
     getSourceAdapter: () => ({ connectGuide: { mode: 'directory' } }),
     LOCAL_CONNECT_RETIRED: new Set(),
     localTypesForFamily: () => [],
+    importBusy: false,
   };
-  const detail = vm.runInNewContext(render + '\nrenderAgentDetail', sandboxBase);
+  // Free vars like importBusy must be declared in the script text — calling the
+  // returned function outside the VM does not always re-bind sandbox props.
+  const detail = vm.runInNewContext(
+    'var importBusy = false;\n' + render + '\nrenderAgentDetail',
+    sandboxBase,
+  );
 
-  // Local-only linked: progress + sync + ⋯ (no pause / view-chats soup).
+  // Local-only linked: one primary sync + ⋯ (changeDir / export live in menu).
   const source = { type: 'cursor', autoSync: true, lastSyncAt: Date.now() };
   const row = {
     family: 'cursor',
@@ -471,8 +550,10 @@ console.log('saved agent rail: ok');
   assert.match(connected, /data-source-menu="local-1"/);
   assert.match(connected, /data-menu-compact="1"/);
   assert.match(connected, /新增 2|agentLocalLastSync|刚刚/);
+  assert.doesNotMatch(connected, /data-source-act-inline="changeDir"/);
   assert.doesNotMatch(connected, /data-source-act-inline="toggleAuto"/);
   assert.doesNotMatch(connected, /data-agent-view-chats/);
+  assert.doesNotMatch(connected, /saved-agent-fact-method/);
   assert.doesNotMatch(connected, /agentWebChannelTitle|网页自动同步/);
 
   source.autoSync = false;
@@ -482,19 +563,46 @@ console.log('saved agent rail: ok');
   assert.doesNotMatch(denied, /data-source-act-inline="sync"/);
 
   // Web + optional local offer (no dual equal channels).
-  const withOffer = vm.runInNewContext(render + '\nrenderAgentDetail', {
-    ...sandboxBase,
-    localTypesForFamily: (fam) => (fam === 'chatgpt' ? ['codex'] : []),
-  })({
+  // ChatGPT zip export is a quiet link — does not compete with「连接本机」.
+  const withOffer = vm.runInNewContext(
+    'var importBusy = false;\n' + render + '\nrenderAgentDetail',
+    {
+      ...sandboxBase,
+      localTypesForFamily: (fam) => (fam === 'chatgpt' ? ['codex'] : []),
+    },
+  )({
     family: 'chatgpt',
     name: 'ChatGPT',
     web: { openUrl: 'https://chatgpt.com' },
     locals: [],
   });
   assert.match(withOffer, /data-channel="web"/);
-  assert.match(withOffer, /data-agent-open-web="chatgpt"/);
+  assert.match(withOffer, /data-agent-chatgpt-export/);
+  assert.match(withOffer, /saved-agent-local-link/);
+  assert.doesNotMatch(withOffer, /saved-sources-btn is-agent"[^>]*data-agent-chatgpt-export/);
   assert.match(withOffer, /is-optional/);
   assert.match(withOffer, /data-agent-connect="chatgpt"/);
   assert.match(withOffer, /data-source-type="codex"/);
   assert.doesNotMatch(withOffer, /agentWebChannelTitle/);
+
+  // Linked Codex: export leaves the primary surface (available via ⋯ instead).
+  const linkedCodex = vm.runInNewContext(
+    'var importBusy = false;\n' + render + '\nrenderAgentDetail',
+    sandboxBase,
+  )({
+    family: 'chatgpt',
+    name: 'ChatGPT',
+    web: { openUrl: 'https://chatgpt.com' },
+    locals: [
+      {
+        sourceId: 'codex-1',
+        connected: true,
+        type: 'codex',
+        source: { type: 'codex', autoSync: true, lastSyncAt: Date.now(), displayName: 'sessions' },
+      },
+    ],
+  });
+  assert.match(linkedCodex, /data-source-act-inline="sync"/);
+  assert.doesNotMatch(linkedCodex, /data-agent-chatgpt-export/);
+  assert.doesNotMatch(linkedCodex, /data-source-act-inline="changeDir"/);
 }

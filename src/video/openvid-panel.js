@@ -464,7 +464,7 @@ function applyImportedSegments(segs) {
   if (!state) {
     state = { url: '', tabId: null, video: {}, segments: [], overview: null };
   }
-  state = { ...state, segments: list.slice(0, 2500), overview: null };
+  state = { ...state, segments: list.slice(0, 10000), overview: null };
   paintSummary();
   paintSegments();
   paintNotesVisibility();
@@ -749,18 +749,24 @@ function paintSegments() {
     return;
   }
   const frag = document.createDocumentFragment();
-  const n = Math.min(segs.length, 400);
+  const n = Math.min(segs.length, 5000);
   for (let i = 0; i < n; i += 1) {
     const s = segs[i];
     const row = document.createElement('button');
     row.type = 'button';
-    row.className = 'bili-cat-row' + (i === activeSegIndex ? ' is-on' : '');
+    row.className = 'bili-cat-row' + (i === activeSegIndex ? 'is-on' : '');
     row.dataset.from = String(s.from);
     row.dataset.index = String(i);
     row.setAttribute('aria-selected', i === activeSegIndex ? 'true' : 'false');
     row.innerHTML = `<span class="bili-cat-t">${escapeHtml(secondsToTimestamp(s.from))}</span><span class="bili-cat-c"></span>`;
     row.querySelector('.bili-cat-c').textContent = s.content;
     frag.appendChild(row);
+  }
+  if (segs.length > 5000) {
+    const more = document.createElement('p');
+    more.className = 'bili-empty';
+    more.textContent = `…另有 ${segs.length - 5000} 条`;
+    frag.appendChild(more);
   }
   list.appendChild(frag);
   paintNotesVisibility();

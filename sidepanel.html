@@ -1289,8 +1289,11 @@
         object-fit: cover;
       }
       .lang-flag:hover { filter: brightness(1.06); }
+      /* Outer ring — inset shadow is covered by the flag SVG (overflow:hidden). */
       .lang-flag.is-on {
-        box-shadow: inset 0 0 0 2px var(--accent);
+        box-shadow: inset 0 0 0 1px var(--line);
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
       }
       .icon-btn.is-on {
         color: var(--accent); background: var(--accent-soft);
@@ -6586,12 +6589,22 @@
                       </div>
                       <div class="saved-connect-actions" id="savedConnectGuideActions">
                         <button type="button" class="saved-connect-cta" id="btnConnectGuidePickFiles" hidden>
-                          <span class="saved-connect-cta-main" id="lblConnectGuidePickFiles">选择文件</span>
-                          <span class="saved-connect-cta-sub" id="lblConnectGuidePickFilesSub">粘贴路径后多选数据库与 WAL</span>
+                          <span class="saved-connect-cta-ico" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
+                          </span>
+                          <span class="saved-connect-cta-copy">
+                            <span class="saved-connect-cta-main" id="lblConnectGuidePickFiles">选择文件</span>
+                            <span class="saved-connect-cta-sub" id="lblConnectGuidePickFilesSub">粘贴路径后多选数据库与 WAL</span>
+                          </span>
                         </button>
                         <button type="button" class="saved-connect-cta" id="btnConnectGuidePickFolder" hidden>
-                          <span class="saved-connect-cta-main" id="lblConnectGuidePickFolder">选择文件夹</span>
-                          <span class="saved-connect-cta-sub" id="lblConnectGuidePickFolderSub">打开后粘贴路径并回车</span>
+                          <span class="saved-connect-cta-ico" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
+                          </span>
+                          <span class="saved-connect-cta-copy">
+                            <span class="saved-connect-cta-main" id="lblConnectGuidePickFolder">选择文件夹</span>
+                            <span class="saved-connect-cta-sub" id="lblConnectGuidePickFolderSub">打开后粘贴路径并回车</span>
+                          </span>
                         </button>
                       </div>
                       <p class="saved-connect-status" id="savedConnectGuideStatus" role="status" aria-live="polite"></p>
@@ -7249,6 +7262,7 @@
         <button type="button" class="saved-manage-row" data-source-act="sync" role="menuitem"><strong id="lblSrcActSync">立即同步</strong></button>
         <button type="button" class="saved-manage-row" data-source-act="toggleAuto" role="menuitem"><strong id="lblSrcActAuto">暂停自动同步</strong></button>
         <button type="button" class="saved-manage-row" data-source-act="changeDir" role="menuitem"><strong id="lblSrcActChange">更换目录</strong></button>
+        <button type="button" class="saved-manage-row" data-source-act="chatgptExport" role="menuitem" hidden><strong id="lblSrcActChatgptExport">导入 ChatGPT 导出</strong></button>
         <button type="button" class="saved-manage-row" data-source-act="copyPath" role="menuitem"><strong id="lblSrcActCopy">复制路径</strong></button>
         <button type="button" class="saved-manage-row" data-source-act="importFiles" role="menuitem"><strong id="lblSrcActFiles">手动导入文件</strong></button>
         <button type="button" class="saved-manage-row" data-source-act="rename" role="menuitem"><strong id="lblSrcActRename">重命名</strong></button>

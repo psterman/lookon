@@ -30,9 +30,11 @@ assert.match(panel, /STARTUP_SYNC_DONE_KEY = 'lookon_memory_startup_sync_v1'/);
 assert.match(panel, /async function maybeRunStartupQuietSyncs/);
 assert.match(panel, /chrome\.storage\.session/);
 {
+  // open(id) or open(id, family = null) — signature grew; still must not call runQuietLocalJsonlSyncs.
   const openFn =
-    panel.match(/async function open\(id\) \{[\s\S]*?\r?\n\}\r?\n\r?\nasync function importDroppedFile/)?.[0] ||
-    '';
+    panel.match(
+      /async function open\(id(?:,\s*family\s*=\s*null)?\) \{[\s\S]*?\r?\n\}\r?\n\r?\nasync function importDroppedFile/,
+    )?.[0] || '';
   assert.ok(openFn, 'open() found');
   assert.match(openFn, /maybeRunStartupQuietSyncs/);
   assert.doesNotMatch(openFn, /runQuietLocalJsonlSyncs/);
