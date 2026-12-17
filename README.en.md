@@ -70,7 +70,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | Version | Highlights |
 |---|---|
-| **0.11.57** | 修复商店 ZIP：改用规范正斜杠路径条目，避免 Edge 安装后报「This extension may have been corrupted」；打包脚本不再使用 PowerShell Compress-Archive（Windows 会 |
+| **0.11.57** | Fix store ZIP packaging to use forward-slash entry paths so Edge no longer shows "This extension may have been corrupted"; stop using PowerShell Compress-Archive (which wrote backslashes on Windows) |
 | **0.11.56** | (see CHANGELOG) |
 
 Full notes: [Website update list](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md).

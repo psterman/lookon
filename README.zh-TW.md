@@ -42,10 +42,11 @@
   <img src="docs/readme/local-import-banner.png" alt="本機用戶端匯入 · 11 個來源" width="880" />
 </p>
 
-### 近期更新（0.11.54 → 0.11.57）
+### 近期更新（0.11.56 → 0.11.57）
 
-- **0.11.57**：ChatGPT `/dots/` 會話頁：可顯示懸浮球與綠色 AI 目錄；解析 Dots token 為會話 UUID 並多 ID 拉取 outline  
-- **0.11.54**：WorkBuddy Windows 選目錄避開「含有系統檔案」；雙通道可走本機同步；Agent 卡片置中可點  
+- **0.11.57**：修復商店 ZIP：改用規範正斜線路徑條目，避免 Edge 安裝後報「This extension may have been corrupted」；打包腳本不再使用 PowerShell Compress-Archive（Windows 會寫出反斜線）
+- **0.11.56**：（見 CHANGELOG）
+
 
 完整列表：[網站更新列表](https://www.onetone.app/lookon-updates.html)  
 

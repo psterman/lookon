@@ -42,10 +42,11 @@
   <img src="docs/readme/local-import-banner.png" alt="로컬 클라이언트 가져오기 · 11개 소스" width="880" />
 </p>
 
-### 최근 업데이트（0.11.54 → 0.11.57）
+### 최근 업데이트（0.11.56 → 0.11.57）
 
-- **0.11.57**: ChatGPT `/dots/`에서 FAB과 초록 AI 카탈로그; Dots 토큰을 대화 UUID로 해석해 outline 가져오기  
-- **0.11.54**: WorkBuddy Windows 폴더 선택 수정; 이중 경로 로컬 동기화; 가운데 클릭형 Agent 카드  
+- **0.11.57**: 스토어 ZIP 경로를 슬래시(`/`)로 수정해 Edge의 "This extension may have been corrupted" 오류를 방지. PowerShell Compress-Archive 사용 중단(Windows에서 백슬래시가 기록되던 문제)
+- **0.11.56**: (CHANGELOG 참고)
+
 
 목록: [업데이트 리스트](https://www.onetone.app/lookon-updates.html)  
 

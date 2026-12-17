@@ -42,10 +42,11 @@
   <img src="docs/readme/local-import-banner.png" alt="ローカル取り込み · 11 ソース" width="880" />
 </p>
 
-### 最近の更新（0.11.54 → 0.11.57）
+### 最近の更新（0.11.56 → 0.11.57）
 
-- **0.11.57**：ChatGPT `/dots/` で FAB と緑の AI カタログ；Dots トークンから会話 UUID を解決し outline を取得  
-- **0.11.54**：WorkBuddy の Windows フォルダ選択修正；ローカル同期のデュアル経路；中央寄せクリック可能な Agent カード  
+- **0.11.57**：ストア用 ZIP のエントリパスを正斜線に修正し、Edge の「This extension may have been corrupted」を回避。PowerShell Compress-Archive をやめて梱包（Windows ではバックスラッシュが書かれていた）
+- **0.11.56**：（CHANGELOG を参照）
+
 
 一覧：[更新リスト](https://www.onetone.app/lookon-updates.html)  
 

@@ -80,7 +80,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | 版本 | 要点 |
 |---|---|
-| **0.11.57** | 修复商店 ZIP：改用规范正斜杠路径条目，避免 Edge 安装后报「This extension may have been corrupted」；打包脚本不再使用 PowerShell Compress-Archive（Windows 会 |
+| **0.11.57** | 修复商店 ZIP：改用规范正斜杠路径条目，避免 Edge 安装后报「This extension may have been corrupted」；打包脚本不再使用 PowerShell Compress-Archive（Windows 会写出反斜杠） |
 | **0.11.56** | （见 CHANGELOG） |
 
 完整条目见 [网站更新列表](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md)。

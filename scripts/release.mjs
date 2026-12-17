@@ -211,9 +211,24 @@ function prependStoreBlock(listing, version, notesZh, notesEn) {
   return out;
 }
 
+/** Join first N note bullets for README “recent updates” rows (no hard 120-char cut). */
+function readmeHighlightFromNotes(notes, joinWith = '；', maxBullets = 2) {
+  return String(notes || '')
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^[•\-\*]\s*/, '').trim())
+    .filter(Boolean)
+    .slice(0, maxBullets)
+    .join(joinWith);
+}
+
+/**
+ * Rewrite the “recent updates” block so version bumps cannot leave stale feature
+ * copy under a new version number (syncVersionLiterals alone used to do that).
+ */
 function updateReadmeRecent(md, version, prev, highlight, lang = 'zh') {
   if (lang === 'zh') {
-    const re = /### 近期更新（[^）]+）\n\n\|[^\n]+\n\|[^\n]+\n\| \*\*[^\n]+\n\| \*\*[^\n]+\n/;
+    const re =
+      /### 近期更新（[^）]+）\r?\n\r?\n\|[^\n]+\r?\n\|[^\n]+\r?\n\| \*\*[^\n]+\r?\n\| \*\*[^\n]+\r?\n/;
     const table = [
       `### 近期更新（${prev} → ${version}）`,
       '',
@@ -224,22 +239,75 @@ function updateReadmeRecent(md, version, prev, highlight, lang = 'zh') {
       '',
     ].join('\n');
     if (re.test(md)) return md.replace(re, table);
-    // Fallback: replace heading range only
     return md.replace(/### 近期更新（[^）]+）/, `### 近期更新（${prev} → ${version}）`);
   }
-  const re = /### Recent updates \([^)]+\)\n\n\|[^\n]+\n\|[^\n]+\n\| \*\*[^\n]+\n\| \*\*[^\n]+\n/;
-  const table = [
-    `### Recent updates (${prev} → ${version})`,
-    '',
-    '| Version | Highlights |',
-    '|---|---|',
-    `| **${version}** | ${highlight} |`,
-    `| **${prev}** | (see CHANGELOG) |`,
-    '',
-  ].join('\n');
-  if (re.test(md)) return md.replace(re, table);
-  return md.replace(/### Recent updates \([^)]+\)/, `### Recent updates (${prev} → ${version})`);
+  if (lang === 'en') {
+    const re =
+      /### Recent updates \([^)]+\)\r?\n\r?\n\|[^\n]+\r?\n\|[^\n]+\r?\n\| \*\*[^\n]+\r?\n\| \*\*[^\n]+\r?\n/;
+    const table = [
+      `### Recent updates (${prev} → ${version})`,
+      '',
+      '| Version | Highlights |',
+      '|---|---|',
+      `| **${version}** | ${highlight} |`,
+      `| **${prev}** | (see CHANGELOG) |`,
+      '',
+    ].join('\n');
+    if (re.test(md)) return md.replace(re, table);
+    return md.replace(/### Recent updates \([^)]+\)/, `### Recent updates (${prev} → ${version})`);
+  }
+
+  /** Localized README.* use a two-bullet list under a language-specific heading. */
+  const bulletSpecs = {
+    'zh-TW': {
+      headingRe: /### 近期更新（[^）]+）\r?\n\r?\n(?:- \*\*[^\n]+\r?\n)+/,
+      heading: `### 近期更新（${prev} → ${version}）`,
+      bullet: (v, text) => `- **${v}**：${text}`,
+      prevNote: '（見 CHANGELOG）',
+    },
+    ja: {
+      headingRe: /### 最近の更新（[^）]+）\r?\n\r?\n(?:- \*\*[^\n]+\r?\n)+/,
+      heading: `### 最近の更新（${prev} → ${version}）`,
+      bullet: (v, text) => `- **${v}**：${text}`,
+      prevNote: '（CHANGELOG を参照）',
+    },
+    ko: {
+      headingRe: /### 최근 업데이트（[^）]+）\r?\n\r?\n(?:- \*\*[^\n]+\r?\n)+/,
+      heading: `### 최근 업데이트（${prev} → ${version}）`,
+      bullet: (v, text) => `- **${v}**: ${text}`,
+      prevNote: '(CHANGELOG 참고)',
+    },
+    es: {
+      headingRe: /### Novedades recientes \([^)]+\)\r?\n\r?\n(?:- \*\*[^\n]+\r?\n)+/,
+      heading: `### Novedades recientes (${prev} → ${version})`,
+      bullet: (v, text) => `- **${v}**: ${text}`,
+      prevNote: '(ver CHANGELOG)',
+    },
+    ru: {
+      headingRe: /### Недавние обновления \([^)]+\)\r?\n\r?\n(?:- \*\*[^\n]+\r?\n)+/,
+      heading: `### Недавние обновления (${prev} → ${version})`,
+      bullet: (v, text) => `- **${v}**: ${text}`,
+      prevNote: '(см. CHANGELOG)',
+    },
+  };
+  const spec = bulletSpecs[lang];
+  if (!spec) return md;
+  const block = [spec.heading, '', spec.bullet(version, highlight), spec.bullet(prev, spec.prevNote), ''].join(
+    '\n',
+  );
+  if (spec.headingRe.test(md)) return md.replace(spec.headingRe, block);
+  return md;
 }
+
+const README_RECENT_LANG = {
+  'README.md': 'zh',
+  'README.en.md': 'en',
+  'README.zh-TW.md': 'zh-TW',
+  'README.ja.md': 'ja',
+  'README.ko.md': 'ko',
+  'README.es.md': 'es',
+  'README.ru.md': 'ru',
+};
 
 // --- main ---
 if (!bumpArg) {
@@ -276,6 +344,12 @@ const highlightLine = notesZh
   .slice(0, 2)
   .join('；')
   .slice(0, 120);
+
+// Full (untruncated) copy for README recent-update rows.
+const readmeHighlightZh = readmeHighlightFromNotes(notesZh, '；', 2);
+const readmeHighlightEn = notesEn
+  ? readmeHighlightFromNotes(notesEn, '; ', 2)
+  : readmeHighlightZh;
 
 console.log(`Release ${prev} → ${version}${dryRun ? ' (dry-run)' : ''}`);
 
@@ -457,10 +531,13 @@ function syncOutsideFences(text, from, to) {
 for (const f of syncFiles) {
   let text = read(f);
   text = syncOutsideFences(text, prev, version);
-  if (f === 'README.md') {
-    text = updateReadmeRecent(text, version, prev, highlightLine, 'zh');
-  } else if (f === 'README.en.md') {
-    text = updateReadmeRecent(text, version, prev, highlightLine, 'en');
+  const recentLang = README_RECENT_LANG[f];
+  if (recentLang) {
+    // Prefer EN notes for en / ja / ko / es / ru; zh + zh-TW keep Chinese notes.
+    // Set LOOKON_RELEASE_NOTES_EN so non-zh READMEs are not left with Chinese copy.
+    const hl =
+      recentLang === 'zh' || recentLang === 'zh-TW' ? readmeHighlightZh : readmeHighlightEn;
+    text = updateReadmeRecent(text, version, prev, hl, recentLang);
   }
   write(f, text);
 }

@@ -42,10 +42,11 @@
   <img src="docs/readme/local-import-banner.png" alt="Importación local · 11 fuentes" width="880" />
 </p>
 
-### Novedades recientes (0.11.54 → 0.11.57)
+### Novedades recientes (0.11.56 → 0.11.57)
 
-- **0.11.57**: ChatGPT `/dots/`: FAB y catálogo AI verde; el token Dots se resuelve a UUID con outline multi-ID  
-- **0.11.54**: Selector Windows de WorkBuddy; sync local de doble canal; tarjeta Agent centrada clicable  
+- **0.11.57**: Corrige el ZIP de la tienda con rutas `/` para que Edge no muestre "This extension may have been corrupted"; ya no se usa PowerShell Compress-Archive (en Windows escribía `\`)
+- **0.11.56**: (ver CHANGELOG)
+
 
 Lista: [actualizaciones](https://www.onetone.app/lookon-updates.html)  
 

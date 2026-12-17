@@ -42,10 +42,11 @@
   <img src="docs/readme/local-import-banner.png" alt="Локальный импорт · 11 источников" width="880" />
 </p>
 
-### Недавние обновления (0.11.54 → 0.11.57)
+### Недавние обновления (0.11.56 → 0.11.57)
 
-- **0.11.57**: ChatGPT `/dots/`: FAB и зелёный AI-каталог; токен Dots → UUID беседы и multi-ID outline  
-- **0.11.54**: Выбор папки WorkBuddy на Windows; локальный sync двойного канала; карточка Agent по центру  
+- **0.11.57**: Исправлены пути в ZIP для магазина (слэш `/`), чтобы Edge не показывал «This extension may have been corrupted»; больше не используем PowerShell Compress-Archive (на Windows писались `\`)
+- **0.11.56**: (см. CHANGELOG)
+
 
 Список: [обновления](https://www.onetone.app/lookon-updates.html)  
 
