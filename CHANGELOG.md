@@ -2,6 +2,17 @@
 
 格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本号与 `manifest.json` 对齐。
 
+## [0.11.57] — 2026-12-17
+
+### 修复 / 增强
+
+- 修复商店 ZIP：改用规范正斜杠路径条目，避免 Edge 安装后报「This extension may have been corrupted」
+- 打包脚本不再使用 PowerShell Compress-Archive（Windows 会写出反斜杠）
+
+### 维护
+
+- 版本 `0.11.57`（Chrome / Edge 商店包）
+- 发布脚本：`node scripts/release.mjs`
 ## [0.11.56] — 2026-12-17
 
 ### 修复 / 增强

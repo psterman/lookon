@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| Versión | `0.11.56` · [Releases](https://github.com/psterman/lookon/releases) |
+| Versión | `0.11.57` · [Releases](https://github.com/psterman/lookon/releases) |
 | Instalar | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | Privacidad | https://www.onetone.app/lookon-privacy.html |
 | Licencia | [Apache-2.0](./LICENSE) |
@@ -42,9 +42,9 @@
   <img src="docs/readme/local-import-banner.png" alt="Importación local · 11 fuentes" width="880" />
 </p>
 
-### Novedades recientes (0.11.54 → 0.11.56)
+### Novedades recientes (0.11.54 → 0.11.57)
 
-- **0.11.56**: ChatGPT `/dots/`: FAB y catálogo AI verde; el token Dots se resuelve a UUID con outline multi-ID  
+- **0.11.57**: ChatGPT `/dots/`: FAB y catálogo AI verde; el token Dots se resuelve a UUID con outline multi-ID  
 - **0.11.54**: Selector Windows de WorkBuddy; sync local de doble canal; tarjeta Agent centrada clicable  
 
 Lista: [actualizaciones](https://www.onetone.app/lookon-updates.html)  

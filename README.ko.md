@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 버전 | `0.11.56` · [Releases](https://github.com/psterman/lookon/releases) |
+| 버전 | `0.11.57` · [Releases](https://github.com/psterman/lookon/releases) |
 | 설치 | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 개인정보 | https://www.onetone.app/lookon-privacy.html |
 | 라이선스 | [Apache-2.0](./LICENSE) |
@@ -42,9 +42,9 @@
   <img src="docs/readme/local-import-banner.png" alt="로컬 클라이언트 가져오기 · 11개 소스" width="880" />
 </p>
 
-### 최근 업데이트（0.11.54 → 0.11.56）
+### 최근 업데이트（0.11.54 → 0.11.57）
 
-- **0.11.56**: ChatGPT `/dots/`에서 FAB과 초록 AI 카탈로그; Dots 토큰을 대화 UUID로 해석해 outline 가져오기  
+- **0.11.57**: ChatGPT `/dots/`에서 FAB과 초록 AI 카탈로그; Dots 토큰을 대화 UUID로 해석해 outline 가져오기  
 - **0.11.54**: WorkBuddy Windows 폴더 선택 수정; 이중 경로 로컬 동기화; 가운데 클릭형 Agent 카드  
 
 목록: [업데이트 리스트](https://www.onetone.app/lookon-updates.html)  

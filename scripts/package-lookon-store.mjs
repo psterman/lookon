@@ -7,6 +7,8 @@
  * - Keeps LICENSE + NOTICE in the zip (Apache-2.0 redistribution)
  * - --edge writes artifacts/lookon-edge-store/lookon-edge-<version>.zip
  * - default writes artifacts/lookon-chrome-store/lookon-<version>.zip
+ * - Zip entries always use '/' (never PowerShell Compress-Archive '\\'),
+ *   so Edge/Chrome store pipelines do not treat the package as corrupted.
  *
  * Usage:
  *   node scripts/package-lookon-store.mjs
@@ -24,7 +26,7 @@ import {
 } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { deflateRawSync } from 'node:zlib';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = join(__dirname, '..');
@@ -74,6 +76,112 @@ function stripStoreHosts(manifest) {
     host_permissions: filterHosts(manifest.host_permissions),
     optional_host_permissions: filterOptional(manifest.optional_host_permissions),
   };
+}
+
+/** CRC-32 (ISO 3309) for ZIP local/central headers. */
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function u16(n) {
+  const b = Buffer.alloc(2);
+  b.writeUInt16LE(n >>> 0, 0);
+  return b;
+}
+
+function u32(n) {
+  const b = Buffer.alloc(4);
+  b.writeUInt32LE(n >>> 0, 0);
+  return b;
+}
+
+/**
+ * Write a store-safe zip: entry names use forward slashes only (ZIP APPNOTE 4.4.17).
+ * Avoids PowerShell Compress-Archive, which emits '\\' and breaks Edge Add-ons install.
+ */
+function writeZip(absFiles, baseDir, zipPath) {
+  const chunks = [];
+  const central = [];
+  let offset = 0;
+
+  for (const abs of absFiles) {
+    const name = relative(baseDir, abs).split(/[/\\]/).join('/');
+    if (!name || name.startsWith('..')) {
+      throw new Error(`zip entry escapes base: ${abs}`);
+    }
+    const nameBuf = Buffer.from(name, 'utf8');
+    const data = readFileSync(abs);
+    const crc = crc32(data);
+    const compressed = deflateRawSync(data);
+    const useStore = compressed.length >= data.length;
+    const payload = useStore ? data : compressed;
+    const method = useStore ? 0 : 8;
+
+    const local = Buffer.concat([
+      u32(0x04034b50),
+      u16(20),
+      u16(0),
+      u16(method),
+      u16(0),
+      u16(0),
+      u32(crc),
+      u32(payload.length),
+      u32(data.length),
+      u16(nameBuf.length),
+      u16(0),
+      nameBuf,
+      payload,
+    ]);
+    chunks.push(local);
+
+    const cen = Buffer.concat([
+      u32(0x02014b50),
+      u16(20),
+      u16(20),
+      u16(0),
+      u16(method),
+      u16(0),
+      u16(0),
+      u32(crc),
+      u32(payload.length),
+      u32(data.length),
+      u16(nameBuf.length),
+      u16(0),
+      u16(0),
+      u16(0),
+      u16(0),
+      u32(0),
+      u32(offset),
+      nameBuf,
+    ]);
+    central.push(cen);
+    offset += local.length;
+  }
+
+  const centralBuf = Buffer.concat(central);
+  const end = Buffer.concat([
+    u32(0x06054b50),
+    u16(0),
+    u16(0),
+    u16(absFiles.length),
+    u16(absFiles.length),
+    u32(centralBuf.length),
+    u32(offset),
+    u16(0),
+  ]);
+  writeFileSync(zipPath, Buffer.concat([...chunks, centralBuf, end]));
 }
 
 const manifestPath = join(root, 'manifest.json');
@@ -126,20 +234,9 @@ console.log(
 );
 
 rmSync(zipPath, { force: true });
-const zip = spawnSync(
-  'powershell',
-  [
-    '-NoProfile',
-    '-Command',
-    `Compress-Archive -Path '${outDir}\\*' -DestinationPath '${zipPath}' -Force`,
-  ],
-  { encoding: 'utf8' },
-);
-if (zip.status !== 0) {
-  console.error(zip.stderr || zip.stdout || 'zip failed');
-  process.exit(zip.status || 1);
-}
+const packedFiles = walk(outDir);
+writeZip(packedFiles, outDir, zipPath);
 
-console.log(`wrote ${zipPath}`);
+console.log(`wrote ${zipPath} (${packedFiles.length} entries, / separators)`);
 console.log(`default_locale=${packedManifest.default_locale} version=${version} edge=${edge}`);
 console.log('__MSG_ placeholders preserved via _locales + manifest name/description');

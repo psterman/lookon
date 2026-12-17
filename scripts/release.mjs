@@ -309,6 +309,13 @@ write(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
 
 // 3) announce JSON
 {
+  let prevLocales = null;
+  try {
+    const prevA = JSON.parse(read('docs/lookon-announce.json'));
+    if (prevA?.locales && typeof prevA.locales === 'object') prevLocales = prevA.locales;
+  } catch {
+    /* ignore */
+  }
   const announce = {
     latest: version,
     title: `过目 ${version}`,
@@ -319,6 +326,30 @@ write(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
     releaseUrl: 'https://github.com/psterman/lookon/releases/latest',
     badge: '',
   };
+  // Keep per-locale copy; bump embedded version strings. Optional EN notes via env.
+  if (prevLocales) {
+    const locales = {};
+    for (const [lang, row] of Object.entries(prevLocales)) {
+      const next = { ...(row && typeof row === 'object' ? row : {}) };
+      if (typeof next.title === 'string') {
+        next.title = replaceAllExact(next.title, prev, version).replace(
+          /\d+\.\d+\.\d+/,
+          version,
+        );
+      }
+      if (lang === 'en' && notesEn) {
+        next.body = bulletsToAnnounceBody(notesEn);
+        next.highlight = bulletsToHighlight(notesEn);
+      } else {
+        if (typeof next.body === 'string') next.body = replaceAllExact(next.body, prev, version);
+        if (typeof next.highlight === 'string') {
+          next.highlight = replaceAllExact(next.highlight, prev, version);
+        }
+      }
+      locales[lang] = next;
+    }
+    announce.locales = locales;
+  }
   write('docs/lookon-announce.json', JSON.stringify(announce, null, 2) + '\n');
 }
 

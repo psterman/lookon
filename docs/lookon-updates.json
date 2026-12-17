@@ -8,6 +8,31 @@
   "sourceChangelog": "https://github.com/psterman/lookon/blob/main/CHANGELOG.md",
   "releases": [
     {
+      "version": "0.11.57",
+      "date": "2026-12-17",
+      "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.57",
+      "title": {
+        "zh": "修复商店 ZIP：改用规范正斜杠路径条目，避免 Edge 安装后报「This extension",
+        "en": "修复商店 ZIP：改用规范正斜杠路径条目，避免 Edge 安装后报「This extension may have been corrupted"
+      },
+      "summary": {
+        "zh": "修复商店 ZIP：改用规范正斜杠路径条目，避免 Edge 安装后报「This extension may have been corrupted」；打包脚本不再使用 PowerShell Compress-Archive（Windows 会写出反斜杠）。",
+        "en": "修复商店 ZIP：改用规范正斜杠路径条目，避免 Edge 安装后报「This extension may have been corrupted」；打包脚本不再使用 PowerShell Compress-Archive（Windows 会"
+      },
+      "specs": [
+        {
+          "id": "spec-1",
+          "zh": "修复商店 ZIP：改用规范正斜杠路径条目，避免 Edge 安装后报「This extension may have been corrupted」",
+          "en": "修复商店 ZIP：改用规范正斜杠路径条目，避免 Edge 安装后报「This extension may have been corrupted」"
+        },
+        {
+          "id": "spec-2",
+          "zh": "打包脚本不再使用 PowerShell Compress-Archive（Windows 会写出反斜杠）",
+          "en": "打包脚本不再使用 PowerShell Compress-Archive（Windows 会写出反斜杠）"
+        }
+      ]
+    },
+    {
       "version": "0.11.56",
       "date": "2026-12-17",
       "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.56",

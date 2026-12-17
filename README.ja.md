@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| バージョン | `0.11.56` · [Releases](https://github.com/psterman/lookon/releases) |
+| バージョン | `0.11.57` · [Releases](https://github.com/psterman/lookon/releases) |
 | インストール | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | プライバシー | https://www.onetone.app/lookon-privacy.html |
 | ライセンス | [Apache-2.0](./LICENSE) |
@@ -42,9 +42,9 @@
   <img src="docs/readme/local-import-banner.png" alt="ローカル取り込み · 11 ソース" width="880" />
 </p>
 
-### 最近の更新（0.11.54 → 0.11.56）
+### 最近の更新（0.11.54 → 0.11.57）
 
-- **0.11.56**：ChatGPT `/dots/` で FAB と緑の AI カタログ；Dots トークンから会話 UUID を解決し outline を取得  
+- **0.11.57**：ChatGPT `/dots/` で FAB と緑の AI カタログ；Dots トークンから会話 UUID を解決し outline を取得  
 - **0.11.54**：WorkBuddy の Windows フォルダ選択修正；ローカル同期のデュアル経路；中央寄せクリック可能な Agent カード  
 
 一覧：[更新リスト](https://www.onetone.app/lookon-updates.html)  
