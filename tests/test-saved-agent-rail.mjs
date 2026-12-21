@@ -38,6 +38,17 @@ assert.match(panel, /openPicker:\s*true/);
 assert.match(panel, /Never auto-copy path/);
 // Codex reauth / compat pick: queue path onto clipboard before opening the picker.
 assert.match(panel, /function queueCopyPathHint/);
+assert.match(panel, /\bqueueCopyPathHint\(/);
+// Windows Codex guide: open compat picker and return (do not false-no-match).
+{
+  const start = panel.indexOf('async function connectGuidePickFolder');
+  const end = panel.indexOf('function openSourceMenu', start);
+  const body = start >= 0 && end > start ? panel.slice(start, end) : '';
+  assert.match(
+    body,
+    /type === 'codex'[\s\S]*?preferJsonlCompatDirectoryPicker\(\)[\s\S]*?openJsonlDirectoryCompatPicker\('codex'\)[\s\S]*?return;/,
+  );
+}
 assert.match(panel, /codexDirCompatCopied|已复制 \{path\}/);
 assert.match(panel, /intent:\s*'change',\s*autoPick:\s*true/);
 assert.match(panel, /Wrong pick must not wipe|keep previous connection intact/i);

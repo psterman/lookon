@@ -7693,8 +7693,21 @@ async function connectGuidePickFolder() {
       connectGuidePickFiles();
       return;
     }
-    if (type === 'codex') await importCodexDirectoryFlow({ forcePick: true });
-    else if (type === 'workbuddy') {
+    if (type === 'codex') {
+      // Windows: open compat picker on this same click (do not await FS Access first).
+      // Compat returns immediately while <input webkitdirectory> is still open —
+      // never fall through to「未匹配」before the user finishes picking.
+      if (preferJsonlCompatDirectoryPicker()) {
+        if (!openJsonlDirectoryCompatPicker('codex')) {
+          setConnectGuideStatus(
+            tr('connectGuideCancelled') || '无法打开文件夹选择器 — 请再点一次',
+            { tone: 'warn', step: 1 },
+          );
+        }
+        return;
+      }
+      await importCodexDirectoryFlow({ forcePick: true });
+    } else if (type === 'workbuddy') {
       // Windows: open compat picker on this same click (do not await FS Access first).
       if (preferJsonlCompatDirectoryPicker()) {
         if (!openJsonlDirectoryCompatPicker('workbuddy')) {
@@ -8866,6 +8879,10 @@ function queueCopyPathHint(path) {
   }
 }
 
+/** Compat alias — older cached panels still call voidCopyPathHint. */
+const voidCopyPathHint = queueCopyPathHint;
+
+
 /** Status tip after compat picker opens (path ideally already on clipboard). */
 function jsonlCompatOpenedTip(type, { copied = false, path = '' } = {}) {
   const p = String(path || pathHintForJsonlType(type) || '').trim();
@@ -8974,7 +8991,7 @@ function flashCompatPasteHint({ sourceId = '', tip = '', copied = false } = {}) 
 function openJsonlDirectoryCompatPicker(type, { sourceId = '' } = {}) {
   const path = pathHintForJsonlType(type);
   // Must run before input.click() — do not await clipboard.
-  const copied = path ? voidCopyPathHint(path) : false;
+  const copied = path ? queueCopyPathHint(path) : false;
   const opened = tryOpenManualImportPicker(type, { directory: true });
   if (opened) {
     const tip = jsonlCompatOpenedTip(type, { copied, path });
@@ -9559,16 +9576,23 @@ function resolveProductDbSource(product, files) {
 function filterProductJsonlFiles(product, files) {
   const list = Array.from(files || []);
   const fromFolder = list.some((f) => f?.webkitRelativePath || f?.path);
-  if (!fromFolder) return list.filter((f) => /\.jsonl$/i.test(String(f?.name || '')));
+  // Codex/DSH use .jsonl.zst|.zstd — plain /\.jsonl$/ would drop every rollout.
+  if (!fromFolder) {
+    return list.filter((f) => isSessionJsonlName(String(f?.name || '')));
+  }
   const prod = String(product || '').toLowerCase();
   return list.filter((f) => {
     const p = filePathLabel(f);
-    if (!/\.jsonl$/i.test(p)) return false;
+    if (!isSessionJsonlName(p)) return false;
     if (prod === 'cursor') {
       return /agent-transcripts/i.test(p) || /\/transcripts\//i.test(p);
     }
     if (prod === 'marvis') {
       return /marvis[_-]?qa/i.test(p) || /\/database\//i.test(p);
+    }
+    if (prod === 'codex') {
+      const base = String(f?.name || p.split('/').pop() || '');
+      return isRolloutJsonl(base);
     }
     return true;
   });
