@@ -2,6 +2,17 @@
 
 格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本号与 `manifest.json` 对齐。
 
+## [0.11.58] — 2026-12-21
+
+### 修复 / 增强
+
+- 修复 Windows Codex「立即同步」因 voidCopyPathHint 未定义而失败
+- 更换 sessions 目录不再误报未匹配；识别 rollout-*.jsonl.zst
+
+### 维护
+
+- 版本 `0.11.58`（Chrome / Edge 商店包）
+- 发布脚本：`node scripts/release.mjs`
 ## [0.11.57] — 2026-12-17
 
 ### 修复 / 增强

@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 버전 | `0.11.57` · [Releases](https://github.com/psterman/lookon/releases) |
+| 버전 | `0.11.58` · [Releases](https://github.com/psterman/lookon/releases) |
 | 설치 | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 개인정보 | https://www.onetone.app/lookon-privacy.html |
 | 라이선스 | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="로컬 클라이언트 가져오기 · 11개 소스" width="880" />
 </p>
 
-### 최근 업데이트（0.11.56 → 0.11.57）
+### 최근 업데이트（0.11.57 → 0.11.58）
 
-- **0.11.57**: 스토어 ZIP 경로를 슬래시(`/`)로 수정해 Edge의 "This extension may have been corrupted" 오류를 방지. PowerShell Compress-Archive 사용 중단(Windows에서 백슬래시가 기록되던 문제)
-- **0.11.56**: (CHANGELOG 참고)
+- **0.11.58**: 鈥?Fix Windows Codex Sync Now failing with voidCopyPathHint is not defined; 鈥?Stop false "no match" when changing sessions folder; keep .jsonl.zst rollouts
+- **0.11.57**: (CHANGELOG 참고)
 
 
 목록: [업데이트 리스트](https://www.onetone.app/lookon-updates.html)  

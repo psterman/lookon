@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| バージョン | `0.11.57` · [Releases](https://github.com/psterman/lookon/releases) |
+| バージョン | `0.11.58` · [Releases](https://github.com/psterman/lookon/releases) |
 | インストール | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | プライバシー | https://www.onetone.app/lookon-privacy.html |
 | ライセンス | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="ローカル取り込み · 11 ソース" width="880" />
 </p>
 
-### 最近の更新（0.11.56 → 0.11.57）
+### 最近の更新（0.11.57 → 0.11.58）
 
-- **0.11.57**：ストア用 ZIP のエントリパスを正斜線に修正し、Edge の「This extension may have been corrupted」を回避。PowerShell Compress-Archive をやめて梱包（Windows ではバックスラッシュが書かれていた）
-- **0.11.56**：（CHANGELOG を参照）
+- **0.11.58**：鈥?Fix Windows Codex Sync Now failing with voidCopyPathHint is not defined; 鈥?Stop false "no match" when changing sessions folder; keep .jsonl.zst rollouts
+- **0.11.57**：（CHANGELOG を参照）
 
 
 一覧：[更新リスト](https://www.onetone.app/lookon-updates.html)  

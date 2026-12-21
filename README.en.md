@@ -43,7 +43,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | | |
 |---|---|
-| Version | `0.11.57` (`manifest.json`) · [Releases](https://github.com/psterman/lookon/releases) |
+| Version | `0.11.58` (`manifest.json`) · [Releases](https://github.com/psterman/lookon/releases) |
 | Repo | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | Install | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · load unpacked on Edge |
 | Updates | [Website update list](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md) |
@@ -66,12 +66,12 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/local-import-banner.png" alt="Local client import · 11 sources" width="880" />
 </p>
 
-### Recent updates (0.11.56 → 0.11.57)
+### Recent updates (0.11.57 → 0.11.58)
 
 | Version | Highlights |
 |---|---|
-| **0.11.57** | Fix store ZIP packaging to use forward-slash entry paths so Edge no longer shows "This extension may have been corrupted"; stop using PowerShell Compress-Archive (which wrote backslashes on Windows) |
-| **0.11.56** | (see CHANGELOG) |
+| **0.11.58** | 鈥?Fix Windows Codex Sync Now failing with voidCopyPathHint is not defined; 鈥?Stop false "no match" when changing sessions folder; keep .jsonl.zst rollouts |
+| **0.11.57** | (see CHANGELOG) |
 
 Full notes: [Website update list](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md).
 

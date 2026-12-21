@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 版本 | `0.11.57` · [Releases](https://github.com/psterman/lookon/releases) |
+| 版本 | `0.11.58` · [Releases](https://github.com/psterman/lookon/releases) |
 | 安裝 | [Chrome 應用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 隱私 | https://www.onetone.app/lookon-privacy.html |
 | 授權 | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="本機用戶端匯入 · 11 個來源" width="880" />
 </p>
 
-### 近期更新（0.11.56 → 0.11.57）
+### 近期更新（0.11.57 → 0.11.58）
 
-- **0.11.57**：修復商店 ZIP：改用規範正斜線路徑條目，避免 Edge 安裝後報「This extension may have been corrupted」；打包腳本不再使用 PowerShell Compress-Archive（Windows 會寫出反斜線）
-- **0.11.56**：（見 CHANGELOG）
+- **0.11.58**：修复 Windows Codex「立即同步」因 voidCopyPathHint 未定义而失败；更换 sessions 目录不再误报未匹配；识别 rollout-*.jsonl.zst
+- **0.11.57**：（見 CHANGELOG）
 
 
 完整列表：[網站更新列表](https://www.onetone.app/lookon-updates.html)  

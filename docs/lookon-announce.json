@@ -1,41 +1,41 @@
 {
-  "latest": "0.11.57",
-  "title": "过目 0.11.57",
-  "body": "修复商店 ZIP：改用规范正斜杠路径条目，避免 Edge 安装后报「This extension may have been corrupted」；打包脚本不再使用 PowerShell Compress-Archive（Windows 会写出反斜杠）。商店可热更；解压安装请下最新 ZIP。",
-  "highlight": "本版：修复 Edge 商店包 ZIP 路径，避免安装报损坏",
+  "latest": "0.11.58",
+  "title": "过目 0.11.58",
+  "body": "修复 Windows Codex「立即同步」因 voidCopyPathHint 未定义而失败；更换 sessions 目录不再误报未匹配；识别 rollout-*.jsonl.zst。商店可热更；解压安装请下最新 ZIP。",
+  "highlight": "本版：修复 Windows Codex「立即同步」因 voidCopyPathHint 未定义而失败",
   "ctaUrl": "https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh",
   "releaseUrl": "https://github.com/psterman/lookon/releases/latest",
   "badge": "",
   "locales": {
     "en": {
-      "title": "Lookon 0.11.57",
-      "body": "Store ZIP now uses forward-slash entry paths so Edge no longer shows \"This extension may have been corrupted\" after install. Packaging no longer uses PowerShell Compress-Archive. Store can hot-update; for unpacked installs download the latest ZIP.",
-      "highlight": "This release: fix Edge store ZIP paths (no more corrupt install)"
+      "title": "Lookon 0.11.58",
+      "body": "Fix Windows Codex Sync Now failing with voidCopyPathHint is not defined; stop false \"no match\" when changing the sessions folder; keep rollout-*.jsonl.zst. Store can hot-update; for ZIP install download the latest.",
+      "highlight": "This release: fix Windows Codex Sync Now (voidCopyPathHint)"
     },
     "zh-TW": {
-      "title": "過目 0.11.57",
-      "body": "修復商店 ZIP：改用規範正斜線路徑條目，避免 Edge 安裝後報「This extension may have been corrupted」；打包腳本不再使用 PowerShell Compress-Archive。商店可熱更新；解壓安裝請下載最新 ZIP。",
-      "highlight": "本版：修復 Edge 商店包 ZIP 路徑，避免安裝報損壞"
+      "title": "過目 0.11.58",
+      "body": "修復 Windows Codex「立即同步」因 voidCopyPathHint 未定義而失敗；更換 sessions 目錄不再誤報未匹配；識別 rollout-*.jsonl.zst。商店可熱更新；解壓安裝請下載最新 ZIP。",
+      "highlight": "本版：修復 Windows Codex「立即同步」voidCopyPathHint 錯誤"
     },
     "ja": {
-      "title": "過目 0.11.57",
-      "body": "ストア用 ZIP のエントリパスを正斜線に修正し、Edge インストール後の「This extension may have been corrupted」を回避。PowerShell Compress-Archive は使わずに梱包。ストアはホット更新可。解凍インストールは最新 ZIP を。",
-      "highlight": "本版：Edge ストア ZIP パス修正（破損表示を回避）"
+      "title": "過目 0.11.58",
+      "body": "Windows の Codex「今すぐ同期」で voidCopyPathHint is not defined になる不具合を修正。sessions フォルダ変更時の誤った「未一致」表示を解消し、rollout-*.jsonl.zst を認識。ストアはホット更新可。解凍インストールは最新 ZIP を。",
+      "highlight": "本版：Windows Codex 同期の voidCopyPathHint 修正"
     },
     "ko": {
-      "title": "과목 0.11.57",
-      "body": "스토어 ZIP 항목 경로를 슬래시(/)로 맞춰 Edge 설치 후 \"This extension may have been corrupted\"가 나오지 않게 수정. PowerShell Compress-Archive를 더 이상 쓰지 않습니다. 스토어 핫업데이트 가능. 압축 해제는 최신 ZIP.",
-      "highlight": "이번 버전: Edge 스토어 ZIP 경로 수정 (손상 오류 방지)"
+      "title": "과목 0.11.58",
+      "body": "Windows Codex 「지금 동기화」에서 voidCopyPathHint is not defined 오류 수정. sessions 폴더 변경 시 잘못된 「일치 없음」 표시 제거, rollout-*.jsonl.zst 인식. 스토어 핫업데이트 가능. 압축 해제는 최신 ZIP.",
+      "highlight": "이번 버전: Windows Codex 동기화 voidCopyPathHint 수정"
     },
     "es": {
-      "title": "Lookon 0.11.57",
-      "body": "El ZIP de la tienda usa rutas con barra / para que Edge no muestre \"This extension may have been corrupted\". Ya no se empaqueta con PowerShell Compress-Archive. La tienda puede actualizar en caliente; para ZIP descarga el último.",
-      "highlight": "Esta versión: corrige rutas del ZIP de Edge (sin instalación corrupta)"
+      "title": "Lookon 0.11.58",
+      "body": "Corrige Sync Now de Codex en Windows (voidCopyPathHint is not defined); deja de mostrar \"sin coincidencia\" al cambiar la carpeta sessions; reconoce rollout-*.jsonl.zst. La tienda puede actualizar en caliente; para ZIP descarga el último.",
+      "highlight": "Esta versión: corrige Sync Now de Codex en Windows"
     },
     "ru": {
-      "title": "Lookon 0.11.57",
-      "body": "В ZIP для магазина пути с «/», чтобы Edge не показывал «This extension may have been corrupted». Больше не используем PowerShell Compress-Archive. Магазин может обновиться сам; для ZIP скачайте последний.",
-      "highlight": "В этом выпуске: исправлены пути ZIP для Edge (без «повреждён»)"
+      "title": "Lookon 0.11.58",
+      "body": "Исправлена ошибка Sync Now Codex на Windows (voidCopyPathHint is not defined); убрано ложное «не найдено» при смене папки sessions; распознаются rollout-*.jsonl.zst. Магазин может обновиться сам; для ZIP скачайте последний.",
+      "highlight": "В этом выпуске: исправлен Sync Now Codex на Windows"
     }
   }
 }

@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| Версия | `0.11.57` · [Releases](https://github.com/psterman/lookon/releases) |
+| Версия | `0.11.58` · [Releases](https://github.com/psterman/lookon/releases) |
 | Установка | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | Конфиденциальность | https://www.onetone.app/lookon-privacy.html |
 | Лицензия | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="Локальный импорт · 11 источников" width="880" />
 </p>
 
-### Недавние обновления (0.11.56 → 0.11.57)
+### Недавние обновления (0.11.57 → 0.11.58)
 
-- **0.11.57**: Исправлены пути в ZIP для магазина (слэш `/`), чтобы Edge не показывал «This extension may have been corrupted»; больше не используем PowerShell Compress-Archive (на Windows писались `\`)
-- **0.11.56**: (см. CHANGELOG)
+- **0.11.58**: 鈥?Fix Windows Codex Sync Now failing with voidCopyPathHint is not defined; 鈥?Stop false "no match" when changing sessions folder; keep .jsonl.zst rollouts
+- **0.11.57**: (см. CHANGELOG)
 
 
 Список: [обновления](https://www.onetone.app/lookon-updates.html)  

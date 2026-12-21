@@ -50,7 +50,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | | |
 |---|---|
-| 版本 | `0.11.57`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
+| 版本 | `0.11.58`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
 | 仓库 | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | 关注 | [X @stolenothers](https://x.com/stolenothers) |
 | 安装 | [Chrome 应用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · [源码 ZIP](https://github.com/psterman/lookon/archive/refs/heads/main.zip) · Edge 可加载已解压扩展 |
@@ -76,12 +76,12 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/local-import-banner.png" alt="本机客户端导入 · 11 个源" width="880" />
 </p>
 
-### 近期更新（0.11.56 → 0.11.57）
+### 近期更新（0.11.57 → 0.11.58）
 
 | 版本 | 要点 |
 |---|---|
-| **0.11.57** | 修复商店 ZIP：改用规范正斜杠路径条目，避免 Edge 安装后报「This extension may have been corrupted」；打包脚本不再使用 PowerShell Compress-Archive（Windows 会写出反斜杠） |
-| **0.11.56** | （见 CHANGELOG） |
+| **0.11.58** | 修复 Windows Codex「立即同步」因 voidCopyPathHint 未定义而失败；更换 sessions 目录不再误报未匹配；识别 rollout-*.jsonl.zst |
+| **0.11.57** | （见 CHANGELOG） |
 
 完整条目见 [网站更新列表](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md)。
 
