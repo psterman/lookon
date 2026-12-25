@@ -705,7 +705,9 @@ async function loadTranscript({ force = false, quiet = false, resumeTranslate = 
             ? apiRef?.t('ytNeedPerm') || '未授予 YouTube 权限'
             : code === 'yt_timedtext' ||
                 code === 'yt_fetch_failed' ||
-                code === 'yt_tab_inject_failed'
+                code === 'yt_tab_inject_failed' ||
+                detail === 'empty_or_html' ||
+                detail === 'empty_body'
               ? `${apiRef?.t('ytFetchFail') || '字幕拉取失败，请刷新视频页后重试'}${
                   detail && detail !== code ? `（${detail.slice(0, 60)}）` : ''
                 }`

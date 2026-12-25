@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| Versión | `0.11.58` · [Releases](https://github.com/psterman/lookon/releases) |
+| Versión | `0.11.59` · [Releases](https://github.com/psterman/lookon/releases) |
 | Instalar | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | Privacidad | https://www.onetone.app/lookon-privacy.html |
 | Licencia | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="Importación local · 11 fuentes" width="880" />
 </p>
 
-### Novedades recientes (0.11.57 → 0.11.58)
+### Novedades recientes (0.11.58 → 0.11.59)
 
-- **0.11.58**: 鈥?Fix Windows Codex Sync Now failing with voidCopyPathHint is not defined; 鈥?Stop false "no match" when changing sessions folder; keep .jsonl.zst rollouts
-- **0.11.57**: (ver CHANGELOG)
+- **0.11.59**: Fix YouTube caption fetch failing with empty_or_html via native get_panel transcript API; On-page subtitle rail dots show again once captions load
+- **0.11.58**: (ver CHANGELOG)
 
 
 Lista: [actualizaciones](https://www.onetone.app/lookon-updates.html)  

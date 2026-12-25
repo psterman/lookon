@@ -1,41 +1,41 @@
 {
-  "latest": "0.11.58",
-  "title": "过目 0.11.58",
-  "body": "修复 Windows Codex「立即同步」因 voidCopyPathHint 未定义而失败；更换 sessions 目录不再误报未匹配；识别 rollout-*.jsonl.zst。商店可热更；解压安装请下最新 ZIP。",
-  "highlight": "本版：修复 Windows Codex「立即同步」因 voidCopyPathHint 未定义而失败",
+  "latest": "0.11.59",
+  "title": "过目 0.11.59",
+  "body": "修复 YouTube 字幕拉取失败（empty_or_html）：优先走原生 get_panel 文字记录接口；页内字幕目录光点轨在字幕恢复后可正常显示。商店可热更；解压安装请下最新 ZIP。",
+  "highlight": "本版：修复 YouTube 字幕拉取失败（empty_or_html）",
   "ctaUrl": "https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh",
   "releaseUrl": "https://github.com/psterman/lookon/releases/latest",
   "badge": "",
   "locales": {
     "en": {
-      "title": "Lookon 0.11.58",
-      "body": "Fix Windows Codex Sync Now failing with voidCopyPathHint is not defined; stop false \"no match\" when changing the sessions folder; keep rollout-*.jsonl.zst. Store can hot-update; for ZIP install download the latest.",
-      "highlight": "This release: fix Windows Codex Sync Now (voidCopyPathHint)"
+      "title": "Lookon 0.11.59",
+      "body": "Fix YouTube caption fetch failing with empty_or_html via the native get_panel transcript API; on-page subtitle rail dots show again once captions load. Store can hot-update; for ZIP install download the latest.",
+      "highlight": "This release: fix YouTube caption empty_or_html via get_panel"
     },
     "zh-TW": {
-      "title": "過目 0.11.58",
-      "body": "修復 Windows Codex「立即同步」因 voidCopyPathHint 未定義而失敗；更換 sessions 目錄不再誤報未匹配；識別 rollout-*.jsonl.zst。商店可熱更新；解壓安裝請下載最新 ZIP。",
-      "highlight": "本版：修復 Windows Codex「立即同步」voidCopyPathHint 錯誤"
+      "title": "過目 0.11.59",
+      "body": "修復 YouTube 字幕拉取失敗（empty_or_html）：優先走原生 get_panel 文字記錄介面；頁內字幕目錄光點軌在字幕恢復後可正常顯示。商店可熱更新；解壓安裝請下載最新 ZIP。",
+      "highlight": "本版：修復 YouTube 字幕 empty_or_html（get_panel）"
     },
     "ja": {
-      "title": "過目 0.11.58",
-      "body": "Windows の Codex「今すぐ同期」で voidCopyPathHint is not defined になる不具合を修正。sessions フォルダ変更時の誤った「未一致」表示を解消し、rollout-*.jsonl.zst を認識。ストアはホット更新可。解凍インストールは最新 ZIP を。",
-      "highlight": "本版：Windows Codex 同期の voidCopyPathHint 修正"
+      "title": "過目 0.11.59",
+      "body": "YouTube 字幕の取得失敗（empty_or_html）を修正。ネイティブ get_panel 文字起こし API を優先し、字幕が戻るとページ内レールの光点も再表示。ストアはホット更新可。解凍インストールは最新 ZIP を。",
+      "highlight": "本版：YouTube 字幕 empty_or_html を get_panel で修正"
     },
     "ko": {
-      "title": "과목 0.11.58",
-      "body": "Windows Codex 「지금 동기화」에서 voidCopyPathHint is not defined 오류 수정. sessions 폴더 변경 시 잘못된 「일치 없음」 표시 제거, rollout-*.jsonl.zst 인식. 스토어 핫업데이트 가능. 압축 해제는 최신 ZIP.",
-      "highlight": "이번 버전: Windows Codex 동기화 voidCopyPathHint 수정"
+      "title": "과목 0.11.59",
+      "body": "YouTube 자막 가져오기 실패(empty_or_html) 수정. 네이티브 get_panel 트랜스크립트 API를 우선 사용하며, 자막이 복구되면 페이지 레일 점이 다시 표시됩니다. 스토어 핫업데이트 가능. 압축 해제는 최신 ZIP.",
+      "highlight": "이번 버전: YouTube 자막 empty_or_html(get_panel) 수정"
     },
     "es": {
-      "title": "Lookon 0.11.58",
-      "body": "Corrige Sync Now de Codex en Windows (voidCopyPathHint is not defined); deja de mostrar \"sin coincidencia\" al cambiar la carpeta sessions; reconoce rollout-*.jsonl.zst. La tienda puede actualizar en caliente; para ZIP descarga el último.",
-      "highlight": "Esta versión: corrige Sync Now de Codex en Windows"
+      "title": "Lookon 0.11.59",
+      "body": "Corrige el fallo de subtítulos de YouTube (empty_or_html) usando la API nativa get_panel; los puntos del rail vuelven a mostrarse cuando hay subtítulos. La tienda puede actualizar en caliente; para ZIP descarga el último.",
+      "highlight": "Esta versión: corrige empty_or_html de YouTube con get_panel"
     },
     "ru": {
-      "title": "Lookon 0.11.58",
-      "body": "Исправлена ошибка Sync Now Codex на Windows (voidCopyPathHint is not defined); убрано ложное «не найдено» при смене папки sessions; распознаются rollout-*.jsonl.zst. Магазин может обновиться сам; для ZIP скачайте последний.",
-      "highlight": "В этом выпуске: исправлен Sync Now Codex на Windows"
+      "title": "Lookon 0.11.59",
+      "body": "Исправлена загрузка субтитров YouTube (empty_or_html) через нативный get_panel; точки rail снова появляются после загрузки субтитров. Магазин может обновиться сам; для ZIP скачайте последний.",
+      "highlight": "В этом выпуске: YouTube empty_or_html через get_panel"
     }
   }
 }

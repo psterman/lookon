@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 版本 | `0.11.58` · [Releases](https://github.com/psterman/lookon/releases) |
+| 版本 | `0.11.59` · [Releases](https://github.com/psterman/lookon/releases) |
 | 安裝 | [Chrome 應用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 隱私 | https://www.onetone.app/lookon-privacy.html |
 | 授權 | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="本機用戶端匯入 · 11 個來源" width="880" />
 </p>
 
-### 近期更新（0.11.57 → 0.11.58）
+### 近期更新（0.11.58 → 0.11.59）
 
-- **0.11.58**：修复 Windows Codex「立即同步」因 voidCopyPathHint 未定义而失败；更换 sessions 目录不再误报未匹配；识别 rollout-*.jsonl.zst
-- **0.11.57**：（見 CHANGELOG）
+- **0.11.59**：修复 YouTube 字幕拉取失败（empty_or_html）：优先走原生 get_panel 文字记录接口；页内字幕目录光点轨在字幕恢复后可正常显示
+- **0.11.58**：（見 CHANGELOG）
 
 
 完整列表：[網站更新列表](https://www.onetone.app/lookon-updates.html)  

@@ -5,6 +5,10 @@
  * Chrome sends Origin: chrome-extension://… and YouTube returns Google's
  * "automated queries" interstitial (empty / HTML). All caption network I/O
  * must run in the watch tab MAIN world (Origin: https://www.youtube.com).
+ *
+ * 2026: plain captionTracks[].baseUrl timedtext often returns empty/HTML
+ * without a player-minted PO token. Prefer InnerTube get_panel
+ * (PAmodern_transcript_view) from the watch tab, then fall back to timedtext.
  */
 
 import {
@@ -356,7 +360,9 @@ async function loadCaptionsViaTab(tabId, videoId) {
           const res = await fetch(url, { credentials: 'include' });
           if (!res.ok) throw new Error(`http_${res.status}`);
           const text = await res.text();
-          if (!text || text.trimStart().startsWith('<')) throw new Error('empty_or_html');
+          // Empty body → usually missing PO token; HTML → bot / interstitial page.
+          if (!text) throw new Error('empty_body');
+          if (text.trimStart().startsWith('<')) throw new Error('empty_or_html');
           const json = JSON.parse(text);
           const segments = parseJson3(json);
           if (!segments.length) throw new Error('empty_segments');
@@ -488,6 +494,161 @@ async function loadCaptionsViaTab(tabId, videoId) {
           return null;
         };
 
+        /**
+         * Native "Show transcript" panel API — does not need timedtext PO tokens.
+         * params = protobuf field 149 { 1: videoId, 3: kind } (kind 1 or 2).
+         */
+        const fetchPanelSegments = async () => {
+          const ytcfg = window.ytcfg;
+          const context =
+            (ytcfg && typeof ytcfg.get === 'function' && ytcfg.get('INNERTUBE_CONTEXT')) ||
+            {
+              client: {
+                clientName: 'WEB',
+                clientVersion: '2.20261201.00.00',
+                hl: 'zh-CN',
+                gl: 'US',
+              },
+            };
+
+          const buildParams = (kind) => {
+            const id = String(vid || '');
+            if (!/^[\w-]{11}$/.test(id)) return '';
+            // tag 149 len-delim (0xAA 0x09), len 15, field1 string(11), field3 varint
+            const bytes = [0xaa, 0x09, 15, 0x0a, 11];
+            for (let i = 0; i < 11; i += 1) bytes.push(id.charCodeAt(i));
+            bytes.push(0x18, kind & 0xff);
+            let bin = '';
+            for (const b of bytes) bin += String.fromCharCode(b);
+            return btoa(bin);
+          };
+
+          const walk = function* (o, depth = 0) {
+            if (!o || typeof o !== 'object' || depth > 24) return;
+            yield o;
+            if (Array.isArray(o)) {
+              for (const v of o) yield* walk(v, depth + 1);
+            } else {
+              for (const v of Object.values(o)) yield* walk(v, depth + 1);
+            }
+          };
+
+          const parsePanel = (data) => {
+            const out = [];
+            const seen = new Set();
+            for (const node of walk(data)) {
+              if (!node || typeof node !== 'object') continue;
+              const seg = node.transcriptSegmentRenderer || node.transcriptCueRenderer;
+              if (seg) {
+                const snippet = seg.snippet || seg.cue;
+                let text = '';
+                if (snippet && typeof snippet.simpleText === 'string') text = snippet.simpleText;
+                else if (snippet && Array.isArray(snippet.runs)) {
+                  text = snippet.runs.map((r) => String((r && r.text) || '')).join('');
+                }
+                text = clean(text);
+                const ms = Number(seg.startMs ?? seg.startOffsetMs);
+                if (!text || !Number.isFinite(ms)) continue;
+                const from = ms / 1000;
+                const key = `${from}|${text}`;
+                if (seen.has(key)) continue;
+                seen.add(key);
+                out.push({ from, to: from + 0.01, content: text });
+                continue;
+              }
+              const modern = node.transcriptSegmentViewModel;
+              if (!modern) continue;
+              const text = clean(
+                modern.simpleText ||
+                  (Array.isArray(modern.runs)
+                    ? modern.runs.map((r) => String((r && r.text) || '')).join('')
+                    : ''),
+              );
+              let from = null;
+              if (Number.isFinite(Number(modern.startMs))) from = Number(modern.startMs) / 1000;
+              else if (Number.isFinite(Number(modern.startTimeMs))) {
+                from = Number(modern.startTimeMs) / 1000;
+              } else if (typeof modern.timestamp === 'string') {
+                from = parseClock(modern.timestamp);
+              } else if (modern.startTimeText) {
+                from = parseClock(
+                  typeof modern.startTimeText === 'string'
+                    ? modern.startTimeText
+                    : modern.startTimeText.simpleText ||
+                        (Array.isArray(modern.startTimeText.runs)
+                          ? modern.startTimeText.runs.map((r) => r.text || '').join('')
+                          : ''),
+                );
+              }
+              if (!text || from == null || !Number.isFinite(from)) continue;
+              const key = `${from}|${text}`;
+              if (seen.has(key)) continue;
+              seen.add(key);
+              out.push({ from, to: from + 0.01, content: text });
+            }
+            out.sort((a, b) => a.from - b.from || a.to - b.to);
+            for (let i = 0; i < out.length; i += 1) {
+              const next = out[i + 1];
+              out[i].to = next
+                ? Math.max(out[i].from + 0.01, next.from)
+                : out[i].from + 2;
+            }
+            return out.slice(0, 2500);
+          };
+
+          let lastErr = 'get_panel_failed';
+          for (const kind of [1, 2]) {
+            try {
+              const params = buildParams(kind);
+              if (!params) {
+                lastErr = 'bad_video_id';
+                break;
+              }
+              const res = await fetch(
+                'https://www.youtube.com/youtubei/v1/get_panel?prettyPrint=false',
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  credentials: 'include',
+                  body: JSON.stringify({
+                    context,
+                    panelId: 'PAmodern_transcript_view',
+                    params,
+                  }),
+                },
+              );
+              if (!res.ok) {
+                lastErr = `get_panel_http_${res.status}`;
+                continue;
+              }
+              const text = await res.text();
+              if (!text) {
+                lastErr = 'get_panel_empty_body';
+                continue;
+              }
+              if (text.trimStart().startsWith('<')) {
+                lastErr = 'get_panel_html';
+                continue;
+              }
+              const json = JSON.parse(text);
+              const segments = parsePanel(json);
+              if (segments.length) {
+                return {
+                  ok: true,
+                  segments,
+                  track: { languageCode: '', kind: 'panel', baseUrl: '' },
+                  lan: '',
+                  tracks: [],
+                };
+              }
+              lastErr = 'get_panel_empty';
+            } catch (e) {
+              lastErr = String((e && e.message) || e || 'get_panel_failed');
+            }
+          }
+          return { ok: false, error: lastErr };
+        };
+
         let video = {
           videoId: vid,
           title: String(document.title || '').trim(),
@@ -499,7 +660,38 @@ async function loadCaptionsViaTab(tabId, videoId) {
         /** @type {Array<{ title: string, time: number }>} */
         let chapters = [];
 
-        // 1) ANDROID Innertube (page origin) — reliable signed timedtext URLs
+        // Seed meta/chapters from DOM early (get_panel has no videoDetails).
+        {
+          const early = readDomPlayer();
+          if (early) {
+            video = { ...video, ...videoFrom(early) };
+            chapters = chaptersOf(early);
+          }
+        }
+
+        // 1) get_panel — native transcript panel; works when timedtext needs PO tokens
+        try {
+          const panelGot = await fetchPanelSegments();
+          if (panelGot.ok && panelGot.segments && panelGot.segments.length) {
+            const domForChapters = readDomPlayer();
+            if (domForChapters) {
+              video = { ...video, ...videoFrom(domForChapters) };
+              const domCh = chaptersOf(domForChapters);
+              if (domCh.length >= 2 || chapters.length < 2) chapters = domCh;
+            }
+            return {
+              ok: true,
+              video,
+              via: 'tab_get_panel',
+              chapters,
+              ...panelGot,
+            };
+          }
+        } catch (e) {
+          void e;
+        }
+
+        // 2) ANDROID Innertube timedtext (may still work on some clients / networks)
         try {
           const androidPlayer = await fetchAndroidPlayer();
           video = { ...video, ...videoFrom(androidPlayer) };
@@ -508,7 +700,6 @@ async function loadCaptionsViaTab(tabId, videoId) {
           if (androidTracks.length) {
             const got = await fetchSegments(androidTracks);
             if (got.ok) {
-              // WEB player usually has richer chapter markers than ANDROID.
               const domForChapters = readDomPlayer();
               if (domForChapters) {
                 const domCh = chaptersOf(domForChapters);
@@ -529,7 +720,7 @@ async function loadCaptionsViaTab(tabId, videoId) {
           void e;
         }
 
-        // 2) DOM / WEB player response (may have tracks; timedtext often needs cookies)
+        // 3) DOM / WEB player response (timedtext often empty without pot=)
         let player = readDomPlayer();
         for (let i = 0; i < 4 && !(player && tracksOf(player).length); i += 1) {
           await sleep(300);
@@ -552,6 +743,21 @@ async function loadCaptionsViaTab(tabId, videoId) {
               ...got,
             };
           }
+          // Timedtext blocked/empty — retry get_panel once more after player is warm.
+          try {
+            const panelRetry = await fetchPanelSegments();
+            if (panelRetry.ok && panelRetry.segments && panelRetry.segments.length) {
+              return {
+                ok: true,
+                video,
+                via: 'tab_get_panel_retry',
+                chapters,
+                ...panelRetry,
+              };
+            }
+          } catch {
+            /* ignore */
+          }
           return {
             ok: false,
             code: 'yt_timedtext',
@@ -560,6 +766,22 @@ async function loadCaptionsViaTab(tabId, videoId) {
             chapters,
             tracks: got.tracks || [],
           };
+        }
+
+        // No caption tracks listed — still try panel (some videos expose panel only).
+        try {
+          const panelOnly = await fetchPanelSegments();
+          if (panelOnly.ok && panelOnly.segments && panelOnly.segments.length) {
+            return {
+              ok: true,
+              video,
+              via: 'tab_get_panel',
+              chapters,
+              ...panelOnly,
+            };
+          }
+        } catch {
+          /* ignore */
         }
 
         return {

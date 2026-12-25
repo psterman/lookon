@@ -2,6 +2,17 @@
 
 格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本号与 `manifest.json` 对齐。
 
+## [0.11.59] — 2026-12-25
+
+### 修复 / 增强
+
+- 修复 YouTube 字幕拉取失败（empty_or_html）：优先走原生 get_panel 文字记录接口
+- 页内字幕目录光点轨在字幕恢复后可正常显示
+
+### 维护
+
+- 版本 `0.11.59`（Chrome / Edge 商店包）
+- 发布脚本：`node scripts/release.mjs`
 ## [0.11.58] — 2026-12-21
 
 ### 修复 / 增强

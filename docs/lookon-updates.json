@@ -4,9 +4,34 @@
     "zh": "过目更新列表",
     "en": "Lookon updates"
   },
-  "updatedAt": "2026-12-21",
+  "updatedAt": "2026-12-25",
   "sourceChangelog": "https://github.com/psterman/lookon/blob/main/CHANGELOG.md",
   "releases": [
+    {
+      "version": "0.11.59",
+      "date": "2026-12-25",
+      "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.59",
+      "title": {
+        "zh": "修复 YouTube 字幕拉取失败（empty_or_html）：优先走原生 get_panel",
+        "en": "Fix YouTube caption fetch failing with empty_or_html via native get_pane"
+      },
+      "summary": {
+        "zh": "修复 YouTube 字幕拉取失败（empty_or_html）：优先走原生 get_panel 文字记录接口；页内字幕目录光点轨在字幕恢复后可正常显示。",
+        "en": "Fix YouTube caption fetch failing with empty_or_html via native get_panel transcript API; On-page subtitle rail dots show again once captions load"
+      },
+      "specs": [
+        {
+          "id": "spec-1",
+          "zh": "修复 YouTube 字幕拉取失败（empty_or_html）：优先走原生 get_panel 文字记录接口",
+          "en": "Fix YouTube caption fetch failing with empty_or_html via native get_panel transcript API"
+        },
+        {
+          "id": "spec-2",
+          "zh": "页内字幕目录光点轨在字幕恢复后可正常显示",
+          "en": "On-page subtitle rail dots show again once captions load"
+        }
+      ]
+    },
     {
       "version": "0.11.58",
       "date": "2026-12-21",

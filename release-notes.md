@@ -1,3 +1,2 @@
-• ChatGPT `/dots/` 会话页：可显示悬浮球与绿色 AI 目录
-• 从 Dots token（`hash~hash`）解析会话 UUID，并多 ID 尝试拉取 outline
-• 加强 DOM 轮次兜底配对；目录仍空时控制台输出诊断信息
+• 修复 YouTube 字幕拉取失败（empty_or_html）：优先走原生 get_panel 文字记录接口
+• 页内字幕目录光点轨在字幕恢复后可正常显示
