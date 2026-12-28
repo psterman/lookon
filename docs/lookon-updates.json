@@ -4,9 +4,39 @@
     "zh": "过目更新列表",
     "en": "Lookon updates"
   },
-  "updatedAt": "2026-12-25",
+  "updatedAt": "2026-12-29",
   "sourceChangelog": "https://github.com/psterman/lookon/blob/main/CHANGELOG.md",
   "releases": [
+    {
+      "version": "0.11.60",
+      "date": "2026-12-29",
+      "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.60",
+      "title": {
+        "zh": "HiPDA／4d4y 论坛虚拟目录：侧栏浏览版块与楼层，过滤／跳转／续读轨迹可控；侧栏空间优化：",
+        "en": "HiPDA/4d4y forum virtual directory: browse boards and floors in the side"
+      },
+      "summary": {
+        "zh": "HiPDA／4d4y 论坛虚拟目录：侧栏浏览版块与楼层，过滤／跳转／续读轨迹可控；侧栏空间优化：过滤图标化、滚动藏工具栏、j/k 切换；临时点评论不再改写续读书签。",
+        "en": "HiPDA/4d4y forum virtual directory: browse boards and floors in the side panel with filters, jump, and controllable resume; Sidebar space: icon filters, auto-hide chrome on scroll, j/k navigation; peeking a floor no longer overwrites the resume bookmark"
+      },
+      "specs": [
+        {
+          "id": "spec-1",
+          "zh": "HiPDA／4d4y 论坛虚拟目录：侧栏浏览版块与楼层，过滤／跳转／续读轨迹可控",
+          "en": "HiPDA/4d4y forum virtual directory: browse boards and floors in the side panel with filters, jump, and controllable resume"
+        },
+        {
+          "id": "spec-2",
+          "zh": "侧栏空间优化：过滤图标化、滚动藏工具栏、j/k 切换；临时点评论不再改写续读书签",
+          "en": "Sidebar space: icon filters, auto-hide chrome on scroll, j/k navigation; peeking a floor no longer overwrites the resume bookmark"
+        },
+        {
+          "id": "spec-3",
+          "zh": "页面轨迹条：回版块／回楼主／返回引用／续读／清除进度",
+          "en": "On-page trail: back to board/OP, return from quote, resume, clear progress"
+        }
+      ]
+    },
     {
       "version": "0.11.59",
       "date": "2026-12-25",

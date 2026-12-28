@@ -1,0 +1,1944 @@
+/**
+ * Forum virtual directory — content script for Discuz list + thread pages.
+ * Guomu outer-edge dock (not Chrome sidepanel / not a drawer).
+ */
+(() => {
+  if (globalThis.__lookonForumVdirBooted) return;
+  globalThis.__lookonForumVdirBooted = 1;
+
+  const Core = globalThis.LookonForumVdirCore;
+  const Parse = globalThis.LookonForumVdirParse;
+  const RailApi = globalThis.LookonForumVdirRail;
+  if (!Core || !Parse || !RailApi) return;
+
+  const PREF = Core.ENABLED_KEY;
+  const FREEZE_CLASS = 'lookon-vdir-list-frozen';
+  const GHOST_CLASS = 'lookon-vdir-ghost';
+  const PAGE_STYLE_ID = 'lookon-forum-vdir-page-style';
+
+  /** @type {any[]} */
+  let threads = [];
+  let graveEnabled = true;
+  let thresholds = Core.normalizeThresholds(null);
+  /** @type {Set<string>} */
+  let readSet = new Set();
+  /** @type {Set<string>} */
+  let repliedSet = new Set();
+  let prefOn = true;
+  let filterTag = null;
+  /** @type {ReturnType<typeof RailApi.createRail> | null} */
+  let rail = null;
+  /** @type {ShadowRoot | null} */
+  let shadow = null;
+  let ghostEl = null;
+  let drawerGate = false;
+  let mo = null;
+  let lastUrl = '';
+  let listPage = 1;
+  let listLastPage = 1;
+  let loadedThrough = 1;
+  let loadingMore = false;
+  /** @type {Record<number, 'ok' | 'loading' | 'error'>} */
+  let pageStates = Object.create(null);
+  /** @type {Record<string, string>} */
+  let pagerUrls = Object.create(null);
+  /** When true, observeFloors may scroll to saved lastPid (hero / hash resume). */
+  let allowAutoResume = false;
+  /** @type {'list' | 'thread' | null} */
+  let mode = null;
+  const SNAPSHOT_KEY = 'lookon_forum_vdir_snapshot';
+  const VIEW_PREF_KEY = 'lookon_forum_vdir_view_prefs';
+  const RESUME_KEY = 'lookon_forum_vdir_resume';
+  const REF_STACK_KEY = 'lookon_forum_vdir_ref_stack';
+  let resumeRecord = null;
+  let refStack = [];
+  let refBackButton = null;
+  let threadModesBar = null;
+  let galleryButton = null;
+  let galleryPanel = null;
+  let imageLightbox = null;
+  let restoredResumeTid = '';
+  let threadState = Object.create(null);
+  let floorObserver = null;
+  let floorPersistTimer = 0;
+  const floorDwellTimers = new Map();
+  let viewPrefs = { profile: 'hipda', layers: { heat: true, tags: true, read: true, new: true, star: true } };
+
+  function isVdirUrl(url) {
+    return (
+      Parse.isHipdaListUrl(url) ||
+      Parse.isHipdaSearchUrl?.(url) ||
+      Parse.isHipdaThreadUrl(url)
+    );
+  }
+
+  function detectMode(url) {
+    // Search results reuse the board-list rail + page loader.
+    if (Parse.isHipdaListUrl(url) || Parse.isHipdaSearchUrl?.(url)) return 'list';
+    if (Parse.isHipdaThreadUrl(url)) return 'thread';
+    return null;
+  }
+
+  function ensurePageStyle() {
+    if (document.getElementById(PAGE_STYLE_ID)) return;
+    const s = document.createElement('style');
+    s.id = PAGE_STYLE_ID;
+    s.textContent = `
+      .${FREEZE_CLASS} {
+        opacity: 0.42 !important;
+        pointer-events: none !important;
+        overflow: hidden !important;
+      }
+      .${GHOST_CLASS} {
+        outline: 2px dashed rgba(125, 111, 168, 0.7) !important;
+        outline-offset: 2px !important;
+      }
+      .${GHOST_CLASS}.is-cancel {
+        outline-color: #dc2626 !important;
+      }
+      body.lookon-vdir-compact .sign,
+      body.lookon-vdir-compact .signature,
+      body.lookon-vdir-compact .user-signature,
+      body.lookon-vdir-compact .rate,
+      body.lookon-vdir-compact .ratecl,
+      body.lookon-vdir-compact .ratl,
+      body.lookon-vdir-compact [id^="rate_"],
+      body.lookon-vdir-compact .poi,
+      body.lookon-vdir-compact .rateinfo { display: none !important; }
+      .lookon-vdir-floor-hide { display: none !important; }
+      .lookon-vdir-quote-badge {
+        display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px;
+        background: #fff7ed; color: #c2410c; font: 600 11px/1.4 system-ui,sans-serif;
+        vertical-align: middle;
+      }
+      .lookon-vdir-thread-modes {
+        position: fixed; right: 70px; top: 56px; z-index: 2147483004;
+        display: flex; flex-wrap: wrap; gap: 6px; max-width: min(420px, calc(100vw - 90px));
+        padding: 6px; border-radius: 12px; background: rgba(255,255,255,0.94);
+        border: 1px solid #d8d2e5; box-shadow: 0 4px 18px #0002;
+      }
+      .lookon-vdir-thread-modes button {
+        appearance: none; border: 1px solid #ddd7e9; background: #f8f6fb; color: #51456e;
+        border-radius: 999px; padding: 5px 10px; font: 600 12px system-ui,sans-serif; cursor: pointer;
+      }
+      .lookon-vdir-thread-modes button.is-on {
+        background: #245842; color: #fff; border-color: transparent;
+      }
+      .lookon-vdir-thread-modes button.is-tree {
+        background: #fff; border: 1.5px solid #a7b8ae; color: #3d5a4c;
+      }
+      .lookon-vdir-thread-modes button.is-tree.is-on {
+        background: #e8f5ef; border-color: #245842; color: #245842;
+      }
+      .lookon-vdir-mode-tip {
+        position: fixed; right: 70px; top: 100px; z-index: 2147483005;
+        max-width: min(280px, calc(100vw - 90px)); padding: 8px 12px; border-radius: 10px;
+        background: #245842; color: #fff; font: 600 12px/1.4 system-ui,sans-serif;
+        box-shadow: 0 6px 20px #0003; opacity: 0; pointer-events: none;
+        transition: opacity .2s ease;
+      }
+      .lookon-vdir-mode-tip.is-on { opacity: 1; }
+      .lookon-vdir-tree-child { margin-left: 28px !important; border-left: 2px solid #d8d2e5 !important; padding-left: 10px !important; }
+      .lookon-vdir-tree-child-2 { margin-left: 48px !important; }
+      .lookon-vdir-ref-back,
+      .lookon-vdir-trail {
+        position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+        z-index: 2147483005; display: flex; flex-wrap: wrap; gap: 6px;
+        justify-content: center; max-width: min(560px, calc(100vw - 24px));
+      }
+      .lookon-vdir-trail-btn,
+      .lookon-vdir-ref-back {
+        border: 1px solid #d8d2e5; border-radius: 999px; padding: 8px 12px;
+        background: #fff; color: #51456e; box-shadow: 0 4px 18px #0002;
+        font: 600 12px system-ui,sans-serif; cursor: pointer; white-space: nowrap;
+      }
+      .lookon-vdir-trail-btn.is-accent { background: #245842; color: #fff; border-color: #245842; }
+      .lookon-vdir-trail-btn.is-resume { background: #ecfdf5; color: #166534; border-color: #86efac; }
+      .lookon-vdir-thread-modes button.is-mark-read {
+        margin-left: 4px; background: #fff7ed; border-color: #fdba74; color: #c2410c;
+      }
+      .lookon-vdir-thread-modes button.is-mark-read.is-done {
+        background: #e8f5ef; border-color: #245842; color: #245842;
+      }
+      .lookon-vdir-gallery-open { position: fixed; right: 70px; bottom: 20px; z-index: 2147483004; border: 1px solid #d8d2e5; border-radius: 999px; padding: 8px 12px; background: #fff; color: #51456e; box-shadow: 0 4px 18px #0002; font: 600 12px system-ui,sans-serif; cursor: pointer; }
+      .lookon-vdir-gallery { position: fixed; inset: 8vh 8vw; z-index: 2147483006; overflow: auto; padding: 16px; border-radius: 14px; background: #fff; box-shadow: 0 10px 40px #0005; display: none; }
+      .lookon-vdir-gallery.is-on { display: block; }
+      .lookon-vdir-gallery-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(150px,1fr)); gap: 10px; margin-top: 12px; }
+      .lookon-vdir-gallery-item { border: 1px solid #e5e7eb; border-radius: 9px; padding: 5px; background: #fafafa; cursor: pointer; }
+      .lookon-vdir-gallery-item img { width: 100%; height: 140px; object-fit: contain; display: block; }
+      .lookon-vdir-gallery-item small { display:block; padding:4px; color:#687386; }
+      .lookon-vdir-lightbox { position: fixed; inset: 0; z-index: 2147483007; display: none; place-items: center; background: #0b1020d9; padding: 5vh 5vw; }
+      .lookon-vdir-lightbox.is-on { display: grid; }
+      .lookon-vdir-lightbox img { max-width: 90vw; max-height: 80vh; object-fit: contain; }
+      .lookon-vdir-lightbox button { border: 0; border-radius: 8px; padding: 8px 12px; margin: 8px 4px 0; cursor: pointer; }
+      body.lookon-vdir-drawer-gate {
+        overscroll-behavior-x: none;
+      }
+    `;
+    document.documentElement.appendChild(s);
+  }
+
+  function listScrollRoot() {
+    return (
+      document.querySelector('#postlist') ||
+      document.querySelector('#threadlist') ||
+      document.querySelector('div.searchlist') ||
+      document.querySelector('body#search .datatable') ||
+      document.querySelector('.bm_c') ||
+      document.querySelector('#ct') ||
+      document.scrollingElement ||
+      document.documentElement
+    );
+  }
+
+  function freezeList(on, ghost) {
+    ensurePageStyle();
+    const root = listScrollRoot();
+    if (on) {
+      root.classList.add(FREEZE_CLASS);
+      if (ghost && ghost.classList) {
+        if (ghostEl && ghostEl !== ghost) ghostEl.classList.remove(GHOST_CLASS, 'is-cancel');
+        ghostEl = ghost;
+        ghost.classList.add(GHOST_CLASS);
+      }
+    } else {
+      root.classList.remove(FREEZE_CLASS);
+      if (ghostEl) {
+        ghostEl.classList.remove(GHOST_CLASS, 'is-cancel');
+        ghostEl = null;
+      }
+    }
+  }
+
+  function gatePageDrawer(gate) {
+    drawerGate = !!gate;
+    document.body.classList.toggle('lookon-vdir-drawer-gate', drawerGate);
+  }
+
+  // Legacy: block page edge gestures while a drawer was open (rail-only now).
+  function onTouchStartCapture(e) {
+    if (!drawerGate) return;
+    const t = e.touches && e.touches[0];
+    if (!t) return;
+    if (t.clientX < 24) {
+      e.stopPropagation();
+    }
+  }
+  document.addEventListener('touchstart', onTouchStartCapture, true);
+
+  async function loadPrefs() {
+    try {
+      const data = await chrome.storage.local.get([
+        PREF,
+        Core.THRESHOLDS_KEY,
+        Core.READ_KEY,
+        Core.REPLIED_KEY,
+        VIEW_PREF_KEY,
+        RESUME_KEY,
+        Core.THREAD_STATE_KEY,
+        REF_STACK_KEY,
+      ]);
+      if (data[PREF] === false) prefOn = false;
+      else if (data[PREF] === true) prefOn = true;
+      thresholds = Core.normalizeThresholds(data[Core.THRESHOLDS_KEY]);
+      const reads = data[Core.READ_KEY];
+      readSet = new Set(Array.isArray(reads) ? reads.map(String) : []);
+      const replied = data[Core.REPLIED_KEY];
+      repliedSet = new Set(Array.isArray(replied) ? replied.map(String) : []);
+      if (data[VIEW_PREF_KEY] && typeof data[VIEW_PREF_KEY] === 'object') viewPrefs = data[VIEW_PREF_KEY];
+      resumeRecord = data[RESUME_KEY] || null;
+      threadState = data[Core.THREAD_STATE_KEY] && typeof data[Core.THREAD_STATE_KEY] === 'object' ? data[Core.THREAD_STATE_KEY] : Object.create(null);
+      for (const legacyTid of readSet) {
+        const key = stateKey(legacyTid);
+        if (!threadState[key]) threadState[key] = { read: true, lastAccess: Date.now() };
+      }
+      refStack = Array.isArray(data[REF_STACK_KEY]) ? data[REF_STACK_KEY].slice(-20) : [];
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function markRead(tid, status = 'partial') {
+    if (!tid) return;
+    const key = stateKey(tid);
+    const prev = threadState[key]?.read;
+    // Never downgrade fully-read → partial via dwell.
+    const next =
+      status === 'read' || prev === 'read'
+        ? 'read'
+        : status === 'partial' || status === true
+          ? 'partial'
+          : prev || 'partial';
+    readSet.add(String(tid));
+    updateThreadState(tid, { read: next }, true);
+    try {
+      await chrome.storage.local.set({ [Core.READ_KEY]: [...readSet].slice(-2000) });
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function currentForumHost() { return location.hostname.toLowerCase().replace(/^www\./, ''); }
+  function stateKey(tid) { return Core.forumThreadKey(currentForumHost(), tid); }
+  function activeTid() { return Parse.tidFromUrl(location.href); }
+  function updateThreadState(tid, patch, persist = false) {
+    if (!tid) return;
+    const key = stateKey(tid);
+    const prev = threadState[key] || {};
+    threadState[key] = { ...prev, ...patch, lastAccess: Date.now() };
+    if (!persist) return;
+    clearTimeout(floorPersistTimer);
+    floorPersistTimer = setTimeout(() => {
+      threadState = Core.pruneThreadState(threadState, 5000);
+      chrome.storage.local.set({ [Core.THREAD_STATE_KEY]: threadState }).catch(() => {});
+    }, 80);
+  }
+
+  function threadTitleForResume() {
+    return (
+      String(document.querySelector('#thread_subject')?.textContent || '').trim() ||
+      String(document.querySelector('h1.ts')?.textContent || '').trim() ||
+      String(threads.find((t) => t.kind === 'post' && Number(t.floor) === 1)?.threadTitle || '').trim() ||
+      String(threads.find((t) => t.kind === 'post' && t.isOp)?.excerpt || '').trim() ||
+      ''
+    ).replace(/\s+/g, ' ').trim().slice(0, 120);
+  }
+
+  /** Immediate persist of floor / resume — used on leave so debounce is not lost. */
+  function flushReadingProgress() {
+    if (mode !== 'thread') return;
+    const tid = activeTid();
+    if (!tid) return;
+    const key = stateKey(tid);
+    const state = threadState[key] || {};
+    if (Number(state.lastFloor) > 0 && state.read !== 'read') {
+      threadState[key] = { ...state, read: state.read || 'partial', lastAccess: Date.now() };
+    }
+    clearTimeout(floorPersistTimer);
+    floorPersistTimer = 0;
+    threadState = Core.pruneThreadState(threadState, 5000);
+    const saved = threadState[key] || {};
+    const resumePage = Math.max(1, Number(saved.lastPage) || listPage || 1);
+    let resumeUrl = location.href.split('#')[0];
+    try {
+      resumeUrl = Parse.buildThreadPageUrl(location.href, resumePage, { pagerUrls });
+    } catch {
+      /* keep */
+    }
+    if (saved.lastPid) {
+      resumeUrl = `${String(resumeUrl).split('#')[0]}#pid${saved.lastPid}`;
+    }
+    resumeRecord = {
+      tid: String(tid),
+      title: threadTitleForResume(),
+      url: resumeUrl,
+      page: resumePage,
+      floor: Number(saved.lastFloor) || null,
+      pid: String(saved.lastPid || ''),
+      at: Date.now(),
+    };
+    try {
+      chrome.storage.local.set({
+        [Core.THREAD_STATE_KEY]: threadState,
+        [RESUME_KEY]: resumeRecord,
+        [Core.READ_KEY]: [...readSet].slice(-2000),
+      });
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** Manual「标记已读」— confirm current thread (or list tid) as fully read. */
+  async function markThreadFullyRead(tid = activeTid()) {
+    const id = String(tid || '').trim();
+    if (!id) return { ok: false, error: 'no_tid' };
+    const posts =
+      mode === 'thread' && String(activeTid()) === id
+        ? threads.filter((t) => t.kind === 'post')
+        : [];
+    const listRow = threads.find((t) => t.kind !== 'post' && String(t.tid) === id);
+    const maxFloor = Math.max(
+      0,
+      ...posts.map((p) => Number(p.floor) || 0),
+      Number(threadState[stateKey(id)]?.lastFloor) || 0,
+    );
+    const lastPost =
+      posts.find((p) => Number(p.floor) === maxFloor) ||
+      posts[posts.length - 1] ||
+      null;
+    const replies =
+      listRow?.replies != null
+        ? Number(listRow.replies)
+        : Math.max(0, maxFloor > 0 ? maxFloor - 1 : 0);
+    await markRead(id, 'read');
+    updateThreadState(
+      id,
+      {
+        read: 'read',
+        lastFloor: maxFloor || Number(threadState[stateKey(id)]?.lastFloor) || 0,
+        lastPid: String(lastPost?.pid || threadState[stateKey(id)]?.lastPid || ''),
+        lastReplyCount: replies,
+        seenAt: Date.now(),
+      },
+      true,
+    );
+    if (mode === 'thread' && String(activeTid()) === id) flushReadingProgress();
+    else {
+      clearTimeout(floorPersistTimer);
+      floorPersistTimer = 0;
+      threadState = Core.pruneThreadState(threadState, 5000);
+      try {
+        await chrome.storage.local.set({ [Core.THREAD_STATE_KEY]: threadState });
+      } catch {
+        /* ignore */
+      }
+    }
+    publishSnapshot();
+    rail?.paint();
+    if (mode === 'thread') {
+      const live = threads.filter((t) => t.kind === 'post');
+      bindThreadHelpers(live);
+    }
+    return { ok: true, tid: id };
+  }
+
+  /**
+   * Recompute quote/OP/hot derived fields for all loaded floors, then refresh
+   * live-DOM badges/filters. Snapshot always rebuilds hotComments from this set.
+   */
+  function recomputeLoadedPostDerived() {
+    if (mode !== 'thread') return;
+    const posts = threads.filter((t) => t.kind === 'post');
+    if (!posts.length) return;
+
+    // Dedupe by pid (prefer live DOM row)
+    const byPid = new Map();
+    for (const post of posts) {
+      const id = String(post.pid || post.tid || '');
+      if (!id) continue;
+      const prev = byPid.get(id);
+      if (!prev || (post.element && !prev.element)) byPid.set(id, post);
+    }
+    const unique = Array.from(byPid.values());
+    if (unique.length !== posts.length) {
+      threads = threads.filter((t) => t.kind !== 'post').concat(unique);
+    }
+
+    if (typeof Parse.applyQuoteCounts === 'function') Parse.applyQuoteCounts(unique);
+
+    const tid = activeTid();
+    const opUid = String(
+      unique.find((p) => Number(p.floor) === 1)?.authorId ||
+        threadState[stateKey(tid)]?.opUid ||
+        '',
+    );
+    if (opUid && tid) {
+      const cur = threadState[stateKey(tid)] || {};
+      if (cur.opUid !== opUid) updateThreadState(tid, { opUid }, true);
+    }
+    for (const post of unique) {
+      post.isOp =
+        Number(post.floor) === 1 ||
+        (!!opUid && String(post.authorId || '') === opUid);
+    }
+
+    const hot = Parse.buildHotComments?.(unique, 3) || [];
+    for (const post of unique) post.hotComments = hot;
+
+    // DOM ops no-op when element is null (prefetched pages)
+    applyThreadTreeIndent(unique);
+    applyThreadFloorVisibility(unique);
+    paintQuoteBadges(unique);
+    paintThreadModesBar(unique);
+  }
+
+  /** @deprecated use recomputeLoadedPostDerived */
+  function refreshThreadQuoteCounts() {
+    recomputeLoadedPostDerived();
+  }
+
+  function detectAllowAutoResume(tid) {
+    const state = threadState[stateKey(tid)] || {};
+    const lastPid = String(state.lastPid || '');
+    if (!lastPid) return false;
+    const hash = String(location.hash || '');
+    if (hash === `#pid${lastPid}` || hash === `#post_${lastPid}`) return true;
+    try {
+      if (new URL(location.href).searchParams.get('lookon_resume') === '1') return true;
+    } catch {
+      /* ignore */
+    }
+    return false;
+  }
+
+  function observeFloors(posts) {
+    floorObserver?.disconnect();
+    for (const timer of floorDwellTimers.values()) clearTimeout(timer);
+    floorDwellTimers.clear();
+    if (mode !== 'thread' || !posts?.length) return;
+    const tid = activeTid();
+    if (!tid) return;
+    const state = threadState[stateKey(tid)] || {};
+    if (allowAutoResume && state.lastPid && restoredResumeTid !== tid) {
+      const el = document.getElementById(`pid${CSS.escape(String(state.lastPid))}`);
+      if (el) {
+        el.scrollIntoView({ block: 'center' });
+        restoredResumeTid = tid;
+        allowAutoResume = false;
+      }
+      // Missing target → do NOT mark restored; caller may load untilPage then retry
+    }
+    floorObserver = new IntersectionObserver((items) => {
+      for (const item of items) {
+        const post = posts.find((x) => x.element === item.target);
+        if (!post?.pid) continue;
+        const pid = String(post.pid);
+        if (!item.isIntersecting || item.intersectionRatio < 0.5) {
+          clearTimeout(floorDwellTimers.get(pid));
+          floorDwellTimers.delete(pid);
+          continue;
+        }
+        if (floorDwellTimers.has(pid)) continue;
+        floorDwellTimers.set(pid, setTimeout(() => {
+          floorDwellTimers.delete(pid);
+          const rect = post.element.getBoundingClientRect();
+          if (rect.bottom <= 0 || rect.top >= innerHeight || document.visibilityState === 'hidden') return;
+        // Quote/peek trail: don't move the bookmark while user is temporarily off-path.
+        if (refStack.some((x) => !x.tid || String(x.tid) === String(tid))) return;
+        const floor = Number(post.floor) || 0;
+        const oldFloor = Number(threadState[stateKey(tid)]?.lastFloor) || 0;
+        if (floor < oldFloor) return;
+        const lastPage = Number(post.listPage) || listPage;
+        updateThreadState(
+          tid,
+          { lastPid: String(post.pid), lastFloor: floor, lastPage, position: floor },
+          false,
+        );
+        markRead(tid);
+        const maxFloor = Math.max(0, ...posts.map((x) => Number(x.floor) || 0));
+        if (floor >= maxFloor && Number(parsedThreadPage()) >= Number(parsedThreadLastPage())) {
+          updateThreadState(tid, {
+            read: 'read',
+            lastReplyCount: Math.max(0, floor - 1),
+            lastPid: String(post.pid),
+            lastFloor: floor,
+            lastPage,
+            seenAt: Date.now(),
+          }, false);
+        }
+        updateThreadState(tid, {}, true);
+        setTimeout(() => { rail?.paint(); publishSnapshot(); }, 90);
+        }, 800));
+      }
+    }, { threshold: [0.5] });
+    for (const post of posts) if (post.element) floorObserver.observe(post.element);
+  }
+
+  function saveViewLayers(patch) {
+    const layers = { ...(viewPrefs.layers || {}), ...patch };
+    viewPrefs = { ...viewPrefs, layers };
+    chrome.storage.local.set({ [VIEW_PREF_KEY]: viewPrefs }).catch(() => {});
+  }
+
+  function applyThreadTreeIndent(posts) {
+    const on = !!viewPrefs.layers?.tree;
+    const byPid = new Map();
+    for (const post of posts) {
+      if (post?.pid) byPid.set(String(post.pid), post);
+      post?.element?.classList.remove('lookon-vdir-tree-child', 'lookon-vdir-tree-child-2');
+    }
+    if (!on) return;
+    for (const post of posts) {
+      if (!post?.element) continue;
+      const parentPid = String((post.quoteTargets && post.quoteTargets[0]) || '');
+      if (!parentPid || !byPid.has(parentPid)) continue;
+      const parent = byPid.get(parentPid);
+      const parentHasParent = !!(parent?.quoteTargets && parent.quoteTargets[0] && byPid.has(String(parent.quoteTargets[0])));
+      post.element.classList.add(parentHasParent ? 'lookon-vdir-tree-child-2' : 'lookon-vdir-tree-child');
+    }
+  }
+
+  /** Filter chips (楼主/热评/含图) also hide floors on the live page — not only the rail. */
+  function applyThreadFloorVisibility(posts) {
+    const layers = viewPrefs.layers || {};
+    for (const post of posts || []) {
+      if (!post?.element) continue;
+      let hide = false;
+      if (layers.opOnly && !post.isOp) hide = true;
+      if (layers.imageOnly && !post.withPic) hide = true;
+      if (layers.quoteHot && Number(post.quoteCount) <= 0 && !post.isOp) hide = true;
+      post.element.classList.toggle('lookon-vdir-floor-hide', hide);
+    }
+  }
+
+  function paintQuoteBadges(posts) {
+    for (const post of posts || []) {
+      const el = post?.element;
+      if (!el) continue;
+      el.querySelectorAll('.lookon-vdir-quote-badge').forEach((n) => n.remove());
+      const n = Number(post.quoteCount) || 0;
+      if (n <= 0) continue;
+      const badge = document.createElement('span');
+      badge.className = 'lookon-vdir-quote-badge';
+      badge.textContent = `▲ ${n}`;
+      badge.title = `被引用 ${n} 次`;
+      const anchor =
+        el.querySelector('.pi strong') ||
+        el.querySelector('a[id^="postnum"]') ||
+        el.querySelector('.plc .pi') ||
+        el.querySelector('.postinfo');
+      if (anchor) anchor.appendChild(badge);
+      else el.prepend(badge);
+    }
+  }
+
+  let modeTipEl = null;
+  let modeTipTimer = 0;
+  let hotTipShownForTid = '';
+  function flashModeTip(text) {
+    ensurePageStyle();
+    if (!modeTipEl) {
+      modeTipEl = document.createElement('div');
+      modeTipEl.className = 'lookon-vdir-mode-tip';
+      document.documentElement.appendChild(modeTipEl);
+    }
+    modeTipEl.textContent = text;
+    modeTipEl.classList.add('is-on');
+    clearTimeout(modeTipTimer);
+    modeTipTimer = setTimeout(() => modeTipEl?.classList.remove('is-on'), 3200);
+  }
+
+  /**
+   * Page floating modes bar retired — filters + jump live in the sidepanel toolbar.
+   * Keep mark-read tip once per thread when hot floors exist.
+   */
+  function paintThreadModesBar(posts) {
+    threadModesBar?.remove();
+    threadModesBar = null;
+    if (mode !== 'thread') return;
+    const tid = activeTid();
+    const hotN = (posts || []).filter((p) => Number(p.quoteCount) > 0).length;
+    if (hotN >= 2 && tid && hotTipShownForTid !== tid && !viewPrefs.layers?.quoteHot) {
+      hotTipShownForTid = tid;
+      flashModeTip('侧栏可筛「热评 / 楼主」，或点目录跳页跳楼');
+    }
+  }
+
+  function forumListUrlFromDom() {
+    const links = [...document.querySelectorAll('#pt a[href], .pgs a[href], .nvhm')];
+    for (let i = links.length - 1; i >= 0; i--) {
+      const href = links[i].getAttribute('href') || links[i].href || '';
+      try {
+        const u = new URL(href, location.href);
+        if (Parse.isHipdaListUrl?.(u.href) || /forumdisplay\.php|forum-\d+|mod=forumdisplay/i.test(u.href)) {
+          return u.href;
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    return '';
+  }
+
+  function clearRefStackForTid(tid) {
+    const id = String(tid || '');
+    refStack = refStack.filter((x) => x.tid && String(x.tid) !== id);
+    chrome.storage.local.set({ [REF_STACK_KEY]: refStack }).catch(() => {});
+  }
+
+  function scrollToOpFloor() {
+    const tid = activeTid();
+    clearRefStackForTid(tid);
+    const op =
+      threads.find((t) => t.kind === 'post' && Number(t.floor) === 1) ||
+      threads.find((t) => t.kind === 'post' && t.isOp) ||
+      null;
+    if (op?.element) {
+      op.element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      bindThreadHelpers(threads.filter((t) => t.kind === 'post'));
+      return;
+    }
+    if (typeof rail?.jumpToFloorNumber === 'function') {
+      Promise.resolve(rail.jumpToFloorNumber(1)).catch(() => {
+        const base = Parse.buildThreadPageUrl(location.href, 1, { pagerUrls });
+        location.assign(String(base).split('#')[0]);
+      });
+      return;
+    }
+    const base = Parse.buildThreadPageUrl(location.href, 1, { pagerUrls });
+    location.assign(String(base).split('#')[0]);
+  }
+
+  function goForumList() {
+    const url = forumListUrlFromDom();
+    if (url) location.assign(url);
+    else history.back();
+  }
+
+  async function clearResumeBookmark(tid = activeTid()) {
+    const id = String(tid || '').trim();
+    if (resumeRecord && (!id || String(resumeRecord.tid) === id)) {
+      resumeRecord = null;
+      try {
+        await chrome.storage.local.remove(RESUME_KEY);
+      } catch {
+        /* ignore */
+      }
+    }
+    if (id) {
+      updateThreadState(id, { lastFloor: 0, lastPid: '', lastPage: 1, position: 0 }, true);
+      clearRefStackForTid(id);
+    }
+    publishSnapshot();
+    rail?.paint();
+    bindThreadHelpers(threads.filter((t) => t.kind === 'post'));
+    return { ok: true, tid: id };
+  }
+
+  function paintTrailDock(posts) {
+    refBackButton?.remove();
+    refBackButton = null;
+    if (mode !== 'thread') return;
+    const tid = activeTid();
+    const stackForTid = refStack.filter((x) => !x.tid || String(x.tid) === String(tid));
+    const state = threadState[stateKey(tid)] || {};
+    const resumeFloor = Math.max(0, Number(state.lastFloor) || Number(resumeRecord?.floor) || 0);
+    const dock = document.createElement('div');
+    dock.className = 'lookon-vdir-trail';
+    const mk = (label, title, onClick, extraClass = '') => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `lookon-vdir-trail-btn${extraClass ? ` ${extraClass}` : ''}`;
+      btn.textContent = label;
+      if (title) btn.title = title;
+      btn.addEventListener('click', onClick);
+      dock.appendChild(btn);
+      return btn;
+    };
+    mk('← 版块', '返回版块帖子列表', () => goForumList());
+    mk('回楼主', '回到主帖 / 1 楼', () => scrollToOpFloor());
+    if (stackForTid.length) {
+      mk(`↶ 返回引用 (${stackForTid.length})`, '回到点击引用前的楼层', () => {
+        let entry = null;
+        for (let i = refStack.length - 1; i >= 0; i--) {
+          if (!refStack[i].tid || String(refStack[i].tid) === String(tid)) {
+            entry = refStack.splice(i, 1)[0];
+            break;
+          }
+        }
+        chrome.storage.local.set({ [REF_STACK_KEY]: refStack }).catch(() => {});
+        if (!entry) {
+          bindThreadHelpers(posts);
+          return;
+        }
+        const goPid = String(entry.pid || '');
+        if (goPid) {
+          const el = document.getElementById(`pid${CSS.escape(goPid)}`);
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            bindThreadHelpers(threads.filter((t) => t.kind === 'post'));
+            return;
+          }
+          const loaded = threads.find((t) => t.kind === 'post' && String(t.pid) === goPid);
+          if (loaded) {
+            jumpToThread(loaded);
+            bindThreadHelpers(threads.filter((t) => t.kind === 'post'));
+            return;
+          }
+          const page = Math.max(1, Number(entry.page) || 1);
+          const base = Parse.buildThreadPageUrl(location.href, page, { pagerUrls });
+          location.assign(`${String(base).split('#')[0]}#pid${goPid}`);
+          return;
+        }
+        window.scrollTo({ top: Number(entry.y) || 0, behavior: 'smooth' });
+        bindThreadHelpers(threads.filter((t) => t.kind === 'post'));
+      }, 'is-accent');
+    }
+    if (resumeFloor > 1) {
+      mk(`续读 ${resumeFloor}楼`, '跳到书签进度（不会因临时点评论而改）', () => {
+        const pid = String(state.lastPid || resumeRecord?.pid || '');
+        if (pid) {
+          const el = document.getElementById(`pid${CSS.escape(pid)}`);
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return;
+          }
+        }
+        if (typeof rail?.jumpToFloorNumber === 'function') {
+          Promise.resolve(rail.jumpToFloorNumber(resumeFloor)).catch(() => {});
+        }
+      }, 'is-resume');
+      mk('清除进度', '清除本帖续读书签', () => {
+        clearResumeBookmark(tid).catch(() => {});
+      });
+    }
+    refBackButton = dock;
+    document.documentElement.appendChild(dock);
+  }
+
+  function bindThreadHelpers(posts) {
+    document.body.classList.toggle('lookon-vdir-compact', !!viewPrefs.layers?.compact);
+    applyThreadTreeIndent(posts);
+    applyThreadFloorVisibility(posts);
+    paintQuoteBadges(posts);
+    paintThreadModesBar(posts);
+    paintTrailDock(posts);
+    galleryButton?.remove();
+    galleryPanel?.remove();
+    imageLightbox?.remove();
+    const images = posts.flatMap((post) => (post.imageMap || []).map((img) => ({ ...img, floor: post.floor, isOp: !!post.isOp })));
+    if (images.length) {
+      galleryButton = document.createElement('button');
+      galleryButton.className = 'lookon-vdir-gallery-open';
+      galleryButton.textContent = `图片 ${images.length}`;
+      galleryPanel = document.createElement('section');
+      galleryPanel.className = 'lookon-vdir-gallery';
+      const head = document.createElement('div');
+      head.innerHTML = '<b>主题图片</b>';
+      const close = document.createElement('button');
+      close.type = 'button'; close.textContent = '关闭'; close.style.cssText = 'float:right;border:0;background:#f1f5f9;padding:5px 10px;border-radius:7px;cursor:pointer';
+      close.onclick = () => galleryPanel?.classList.remove('is-on');
+      head.appendChild(close);
+      const filters = document.createElement('div'); filters.style.cssText = 'display:flex;gap:6px;margin:10px 0';
+      const allBtn = document.createElement('button'); allBtn.type = 'button'; allBtn.textContent = `全部 ${images.length}`;
+      const opBtn = document.createElement('button'); opBtn.type = 'button'; opBtn.textContent = `楼主 ${images.filter((x) => x.isOp).length}`;
+      for (const btn of [allBtn, opBtn]) btn.style.cssText = 'border:1px solid #ddd7e9;background:#f8f6fb;border-radius:999px;padding:5px 10px;cursor:pointer';
+      const grid = document.createElement('div'); grid.className = 'lookon-vdir-gallery-grid';
+      imageLightbox = document.createElement('div'); imageLightbox.className = 'lookon-vdir-lightbox';
+      const lightboxBody = document.createElement('div'); lightboxBody.style.cssText = 'text-align:center;color:white';
+      const largeImg = document.createElement('img');
+      const returnFloor = document.createElement('button'); returnFloor.type = 'button'; returnFloor.textContent = '回到图片楼层';
+      const closeLightbox = document.createElement('button'); closeLightbox.type = 'button'; closeLightbox.textContent = '关闭';
+      let activeImage = null;
+      returnFloor.onclick = () => { if (!activeImage) return; imageLightbox?.classList.remove('is-on'); galleryPanel?.classList.remove('is-on'); document.getElementById(`pid${CSS.escape(String(activeImage.pid))}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+      closeLightbox.onclick = () => imageLightbox?.classList.remove('is-on');
+      lightboxBody.append(largeImg, document.createElement('br'), returnFloor, closeLightbox);
+      imageLightbox.appendChild(lightboxBody);
+      function paintGallery(onlyOp = false) {
+      grid.replaceChildren();
+      for (const img of images.filter((x) => !onlyOp || x.isOp)) {
+        const item = document.createElement('button'); item.type = 'button'; item.className = 'lookon-vdir-gallery-item';
+        const image = document.createElement('img'); image.loading = 'lazy'; image.src = img.url; image.alt = `第${img.floor}楼图片`;
+        const label = document.createElement('small'); label.textContent = `第 ${img.floor} 楼 · 返回原文`;
+        item.append(image, label);
+        item.onclick = () => { activeImage = img; largeImg.src = img.url; largeImg.alt = `第${img.floor}楼图片`; imageLightbox?.classList.add('is-on'); };
+        grid.appendChild(item);
+      }
+      }
+      allBtn.onclick = () => paintGallery(false);
+      opBtn.onclick = () => paintGallery(true);
+      paintGallery(false);
+      filters.append(allBtn, opBtn);
+      galleryPanel.append(head, filters, grid);
+      galleryButton.onclick = () => galleryPanel?.classList.add('is-on');
+      document.documentElement.append(galleryButton, galleryPanel, imageLightbox);
+    }
+  }
+  function onThreadReferenceClick(e) {
+    if (mode !== 'thread' || !(e.target instanceof Element)) return;
+    const a = e.target.closest('.quote a[href], blockquote a[href], a[href*="#pid"], a[href*="pid="]');
+    if (!a) return;
+    let targetPid = '';
+    let targetPage = 0;
+    let targetHref = '';
+    try {
+      const u = new URL(a.getAttribute('href') || a.href, location.href);
+      targetPid = u.hash.match(/pid(\d+)/i)?.[1] || u.searchParams.get('pid') || '';
+      targetPage = Number(u.searchParams.get('page')) || Parse.pageFromHref?.(u.href) || 0;
+      targetHref = u.href;
+    } catch { return; }
+    if (!targetPid) return;
+    const posts = threads.filter((t) => t.kind === 'post');
+    const onPageEl = document.getElementById(`pid${CSS.escape(String(targetPid))}`);
+    const viewportCenter = innerHeight / 2;
+    const current = posts
+      .map((t) => ({ t, d: Math.abs((t.element?.getBoundingClientRect().top || 0) - viewportCenter) }))
+      .sort((a, b) => a.d - b.d)[0]?.t;
+    refStack.push({
+      tid: String(activeTid() || ''),
+      pid: current?.pid || '',
+      page: Number(current?.listPage) || listPage,
+      y: scrollY,
+      to: String(targetPid),
+      toPage: targetPage || undefined,
+      at: Date.now(),
+    });
+    refStack = refStack.slice(-20);
+    chrome.storage.local.set({ [REF_STACK_KEY]: refStack }).catch(() => {});
+
+    // Same-page: keep native hash jump; only refresh return chip.
+    if (onPageEl) {
+      setTimeout(() => bindThreadHelpers(posts), 0);
+      return;
+    }
+
+    // Cross-page quote: push stack then navigate (or jump loaded remote floor).
+    e.preventDefault();
+    e.stopPropagation();
+    const loaded = posts.find((t) => String(t.pid) === String(targetPid));
+    if (loaded) {
+      jumpToThread(loaded);
+      setTimeout(() => bindThreadHelpers(threads.filter((t) => t.kind === 'post')), 0);
+      return;
+    }
+    if (targetHref) {
+      location.assign(targetHref);
+      return;
+    }
+    const page = Math.max(1, targetPage || 1);
+    const base = Parse.buildThreadPageUrl(location.href, page, { pagerUrls });
+    location.assign(`${String(base).split('#')[0]}#pid${targetPid}`);
+  }
+  document.addEventListener('click', onThreadReferenceClick, true);
+
+  function parsedThreadPage() { return listPage; }
+  function parsedThreadLastPage() { return listLastPage; }
+
+  function applyFilterDim() {
+    for (const t of threads) {
+      if (!filterTag) {
+        t.__vdirDim = false;
+        continue;
+      }
+      const cls = Core.classifyThread(t, { thresholds, graveEnabled });
+      t.__vdirDim = !cls.tags.includes(filterTag);
+      if (t.element && t.element.style) {
+        t.element.style.opacity = t.__vdirDim ? '0.28' : '';
+      }
+    }
+  }
+
+  function clearFilterDimStyles() {
+    for (const t of threads) {
+      if (t.element && t.element.style) t.element.style.opacity = '';
+      t.__vdirDim = false;
+    }
+  }
+
+  function parseNow({ resetExtras = true } = {}) {
+    const nextMode = detectMode(location.href);
+    if (!nextMode) {
+      teardown();
+      return false;
+    }
+    mode = nextMode;
+    const currentTid = mode === 'thread' ? Parse.tidFromUrl(location.href) : '';
+    const cachedOpUid = currentTid ? String(threadState[stateKey(currentTid)]?.opUid || '') : '';
+    const parsed =
+      mode === 'thread'
+        ? Parse.parsePostList(document, { pageUrl: location.href, opAuthorId: cachedOpUid, onOpAuthor: (uid) => {
+            if (!currentTid || !uid || threadState[stateKey(currentTid)]?.opUid === uid) return;
+            updateThreadState(currentTid, { opUid: String(uid) }, true);
+          } })
+        : Parse.parseThreadList(document, { pageUrl: location.href });
+    const pageThreads = parsed.threads || parsed.posts || [];
+    graveEnabled = mode === 'list' ? parsed.graveEnabled !== false : false;
+    listPage = parsed.page || 1;
+    listLastPage = Math.max(parsed.lastPage || listPage, listLastPage || 1);
+    // Prefer live pager hrefs (Discuz search.php needs searchid+searchsubmit)
+    if (parsed.pagerUrls && typeof parsed.pagerUrls === 'object') {
+      pagerUrls = { ...pagerUrls, ...parsed.pagerUrls };
+    } else if (resetExtras) {
+      pagerUrls = Parse.collectPagerUrls?.(document, location.href) || Object.create(null);
+    }
+    for (const t of pageThreads) t.listPage = listPage;
+    if (resetExtras) {
+      threads = pageThreads;
+      loadedThrough = listPage;
+      listLastPage = parsed.lastPage || listPage;
+      pageStates = Object.create(null);
+      pageStates[listPage] = 'ok';
+      allowAutoResume = mode === 'thread' ? detectAllowAutoResume(currentTid) : false;
+      if (mode === 'thread') restoredResumeTid = '';
+    } else {
+      // Keep infinitely-loaded remote pages; refresh live DOM rows
+      const extras = threads.filter((t) => !t.element);
+      const seen = new Set(pageThreads.map((t) => String(t.tid)));
+      threads = pageThreads.concat(extras.filter((t) => !seen.has(String(t.tid))));
+      pageStates[listPage] = 'ok';
+    }
+    if (mode === 'thread') recomputeLoadedPostDerived();
+    applyFilterDim();
+    if (mode === 'thread') {
+      const posts = threads.filter((t) => t.kind === 'post');
+      observeFloors(pageThreads);
+      bindThreadHelpers(posts);
+      queueMicrotask(() => {
+        maybeResumeAcrossPages(currentTid).catch(() => {});
+      });
+    }
+    publishSnapshot();
+    return threads.length > 0;
+  }
+
+  /**
+   * Intentional resume: if lastPid is on another loaded/unloaded page, fetch then scroll.
+   * Normal opens (no hash / lookon_resume) skip this.
+   */
+  async function maybeResumeAcrossPages(tid) {
+    if (!allowAutoResume || !tid || restoredResumeTid === tid) return;
+    const state = threadState[stateKey(tid)] || {};
+    const lastPid = String(state.lastPid || '');
+    if (!lastPid) return;
+    const live = document.getElementById(`pid${CSS.escape(lastPid)}`);
+    if (live) {
+      live.scrollIntoView({ block: 'center' });
+      restoredResumeTid = tid;
+      allowAutoResume = false;
+      return;
+    }
+    const targetPage = Math.max(1, Number(state.lastPage) || 0);
+    if (targetPage >= 1 && targetPage !== listPage) {
+      await loadMoreThreads({ pages: 3, untilPage: targetPage });
+    }
+    const loaded = threads.find((t) => t.kind === 'post' && String(t.pid) === lastPid);
+    if (loaded?.element) {
+      loaded.element.scrollIntoView({ block: 'center' });
+      restoredResumeTid = tid;
+      allowAutoResume = false;
+      return;
+    }
+    if (loaded?.url || targetPage >= 1) {
+      const base = Parse.buildThreadPageUrl(location.href, targetPage || listPage, { pagerUrls });
+      location.assign(`${base.split('#')[0]}#pid${lastPid}`);
+      // Navigation will remount; don't mark restored yet
+      return;
+    }
+    // Target still missing — leave restoredResumeTid unset so a later load can retry
+  }
+
+  function getOpts() {
+    return {
+      thresholds, graveEnabled, readSet, repliedSet, viewPrefs,
+      getThreadState: (t) => {
+        const state = threadState[stateKey(t.kind === 'post' ? activeTid() : t.tid)] || {};
+        const starred = t.kind === 'post' ? (state.starredPids || []).includes(String(t.pid || t.tid)) : !!state.starred;
+        const newReplies = Number.isFinite(Number(t.replies)) && Number.isFinite(Number(state.lastReplyCount)) ? Math.max(0, Number(t.replies) - Number(state.lastReplyCount)) : 0;
+        return { ...state, starred, newReplies };
+      },
+      isStarred: (t) => {
+        const state = threadState[stateKey(t.kind === 'post' ? activeTid() : t.tid)] || {};
+        return t.kind === 'post' ? (state.starredPids || []).includes(String(t.pid || t.tid)) : !!state.starred;
+      }, mode: mode || 'list'
+    };
+  }
+
+  function railThreads() {
+    let rows = threads;
+    const layers = viewPrefs.layers || {};
+    if (mode === 'thread' && layers.opOnly) rows = rows.filter((t) => t.isOp);
+    if (mode === 'thread' && layers.imageOnly) rows = rows.filter((t) => t.withPic);
+    if (mode === 'thread' && layers.quoteHot) rows = rows.filter((t) => Number(t.quoteCount) > 0).sort((a, b) => Number(b.quoteCount) - Number(a.quoteCount));
+    return rows;
+  }
+
+  function toggleStar(thread) {
+    if (!thread) return;
+    const tid = thread.kind === 'post' ? activeTid() : thread.tid;
+    const key = stateKey(tid);
+    const before = threadState[key] || {};
+    if (thread.kind === 'post') {
+      const pid = String(thread.pid || thread.tid);
+      const ids = new Set((before.starredPids || []).map(String));
+      if (ids.has(pid)) ids.delete(pid); else ids.add(pid);
+      updateThreadState(tid, { starredPids: [...ids] }, true);
+    } else updateThreadState(tid, { starred: !before.starred }, true);
+    setTimeout(() => { rail?.paint(); publishSnapshot(); }, 100);
+  }
+
+  function toggleIgnore(thread) {
+    if (!thread || thread.kind === 'post') return;
+    const tid = String(thread.tid || '');
+    if (!tid) return;
+    const before = threadState[stateKey(tid)] || {};
+    updateThreadState(tid, { ignored: !before.ignored }, true);
+    setTimeout(() => { rail?.paint(); publishSnapshot(); }, 100);
+  }
+
+  function getPageMeta() {
+    return {
+      page: listPage,
+      lastPage: listLastPage,
+      loadedThrough,
+      pageStates: { ...pageStates },
+    };
+  }
+
+  function buildSnapshotPayload() {
+    const liveTid = mode === 'thread' ? Parse.tidFromUrl(location.href) : '';
+    const threadTitle = (() => {
+      if (mode !== 'thread') return '';
+      const fromPosts = threads.find((t) => t.kind === 'post' && Number(t.floor) === 1)?.threadTitle
+        || threads.find((t) => t.kind === 'post' && t.isOp)?.excerpt
+        || threads.find((t) => t.kind === 'post' && Number(t.floor) === 1)?.excerpt
+        || '';
+      const fromDom =
+        String(document.querySelector('#thread_subject')?.textContent || '').trim() ||
+        String(document.querySelector('h1.ts')?.textContent || '').trim();
+      return String(fromDom || fromPosts || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    })();
+    const pageHotComments = (() => {
+      if (mode !== 'thread') return [];
+      // Always rebuild from merged loaded floors — never prefer stale per-page hotComments
+      return (Parse.buildHotComments?.(threads.filter((t) => t.kind === 'post'), 3) || []).map((x) => ({
+        text: String(x.text || '').slice(0, 80),
+        likes: Number(x.likes) || 0,
+        floor: Number(x.floor) || 0,
+        pid: String(x.pid || ''),
+      }));
+    })();
+    const hotFloorCount = mode === 'thread'
+      ? threads.filter((t) => t.kind === 'post' && Number(t.quoteCount) > 0).length
+      : 0;
+    return {
+      at: Date.now(),
+      pageUrl: location.href,
+      mode: mode || 'list',
+      forumTitle: String(document.querySelector('#pt .z')?.textContent || document.querySelector('#pt')?.textContent || document.title || '论坛目录').trim(),
+      forumListUrl: mode === 'thread' ? forumListUrlFromDom() : '',
+      threadTitle,
+      hotFloorCount,
+      hotComments: pageHotComments,
+      resume: resumeRecord,
+      page: listPage,
+      lastPage: listLastPage,
+      loadedThrough,
+      threads: threads.map((t) => {
+        const cls = Core.classifyThread(t, { thresholds, graveEnabled });
+        const saved = threadState[stateKey(t.kind === 'post' ? liveTid : t.tid)] || {};
+        const added = Number.isFinite(Number(t.replies)) && Number.isFinite(Number(saved.lastReplyCount)) ? Math.max(0, Number(t.replies) - Number(saved.lastReplyCount)) : 0;
+        const cached = t.kind !== 'post' ? previewCache.get(String(t.tid || '')) : null;
+        const excerpt = String(t.excerpt || cached?.excerpt || '').slice(0, 220);
+        const hotComments = Array.isArray(t.hotComments)
+          ? t.hotComments.slice(0, 3)
+          : Array.isArray(cached?.hotComments)
+            ? cached.hotComments.slice(0, 3)
+            : [];
+        return {
+          tid: String(t.tid || ''),
+          title: String(t.title || ''),
+          excerpt,
+          author: String(t.author || ''),
+          url: String(t.url || ''),
+          avatarUrl: t.avatarUrl || '',
+          replies: t.replies,
+          views: t.views,
+          timeCreate: t.timeCreate || '',
+          timeUpdate: t.timeUpdate || '',
+          listPage: Number(t.listPage) || listPage,
+          floor: t.floor != null ? Number(t.floor) : null,
+          kind: t.kind === 'post' ? 'post' : 'thread',
+          isDigest: !!cls.isDigest,
+          isNew: !!cls.isNeu,
+          isPopular: !!cls.isPopular,
+          isGrave: !!cls.isGrave,
+          isSticky: !!t.isSticky,
+          tags: Array.isArray(cls.tags) ? cls.tags.slice() : [],
+          read: saved.read || (readSet.has(String(t.kind === 'post' ? liveTid : t.tid)) ? 'partial' : 'unread'),
+          starred: !!saved.starred,
+          ignored: !!saved.ignored,
+          tracked: !!saved.tracked,
+          newReplies: added,
+          lastFloor: Number(saved.lastFloor) || 0,
+          lastPid: String(saved.lastPid || ''),
+          isOp: !!t.isOp,
+          quoteCount: Number(t.quoteCount) || 0,
+          rateSummary: String(t.rateSummary || ''),
+          hotComments,
+          imageMap: Array.isArray(t.imageMap) ? t.imageMap.slice(0, 40) : [],
+        };
+      }),
+    };
+  }
+
+  /** List-mode hover: fetch first page of a thread for OP excerpt + hot comments. */
+  /** @type {Map<string, { status: string, excerpt?: string, hotComments?: any[], rateSummary?: string, threadTitle?: string }>} */
+  const previewCache = new Map();
+  /** @type {Map<string, Promise<any>>} */
+  const previewInflight = new Map();
+
+  async function prefetchThreadPreview(thread) {
+    if (!thread || thread.kind === 'post' || mode !== 'list') return thread;
+    const tid = String(thread.tid || '');
+    if (!tid) return thread;
+    const hit = previewCache.get(tid);
+    if (hit?.status === 'ok') {
+      if (hit.excerpt && !thread.excerpt) thread.excerpt = hit.excerpt;
+      if (hit.hotComments) thread.hotComments = hit.hotComments;
+      if (hit.rateSummary) thread.rateSummary = hit.rateSummary;
+      if (hit.threadTitle) thread.threadTitle = hit.threadTitle;
+      thread._previewStatus = 'ok';
+      return thread;
+    }
+    if (hit?.status === 'err') {
+      thread._previewStatus = 'err';
+      return thread;
+    }
+    if (previewInflight.has(tid)) {
+      thread._previewStatus = 'loading';
+      return previewInflight.get(tid);
+    }
+    const url = String(thread.url || '').trim();
+    if (!url) {
+      thread._previewStatus = 'err';
+      return thread;
+    }
+    previewCache.set(tid, { status: 'loading' });
+    thread._previewStatus = 'loading';
+    const job = (async () => {
+      try {
+        const res = await fetch(url, { credentials: 'include' });
+        if (!res.ok) throw new Error(String(res.status));
+        const html = await readFetchHtml(res);
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const parsed = Parse.parsePostList(doc, { pageUrl: url });
+        const op = parsed.posts?.find((p) => Number(p.floor) === 1) || parsed.posts?.[0];
+        const excerpt = String(op?.excerpt || '').trim();
+        const hotComments = Array.isArray(parsed.hotComments)
+          ? parsed.hotComments
+          : Parse.buildHotComments?.(parsed.posts || [], 3) || [];
+        const rateSummary = String(op?.rateSummary || '');
+        const threadTitle = String(parsed.threadTitle || op?.threadTitle || excerpt || thread.title || '').trim();
+        const pack = { status: 'ok', excerpt, hotComments, rateSummary, threadTitle };
+        previewCache.set(tid, pack);
+        const live = threads.find((t) => String(t.tid) === tid);
+        if (live) {
+          live.excerpt = excerpt || live.excerpt;
+          live.hotComments = hotComments;
+          live.rateSummary = rateSummary;
+          live.threadTitle = threadTitle;
+          live._previewStatus = 'ok';
+        }
+        thread.excerpt = excerpt || thread.excerpt;
+        thread.hotComments = hotComments;
+        thread.rateSummary = rateSummary;
+        thread.threadTitle = threadTitle;
+        thread._previewStatus = 'ok';
+        rail?.refreshFocusPreview?.();
+        return thread;
+      } catch {
+        previewCache.set(tid, { status: 'err' });
+        thread._previewStatus = 'err';
+        rail?.refreshFocusPreview?.();
+        return thread;
+      } finally {
+        previewInflight.delete(tid);
+      }
+    })();
+    previewInflight.set(tid, job);
+    return job;
+  }
+
+  function publishSnapshot(payload) {
+    const snap = payload || buildSnapshotPayload();
+    try {
+      const area = chrome.storage.session || chrome.storage.local;
+      area.set({ [SNAPSHOT_KEY]: snap }).catch(() => {});
+    } catch {
+      /* ignore */
+    }
+    try {
+      chrome.runtime.sendMessage({ type: 'forum-vdir:snapshot', payload: snap });
+    } catch {
+      /* ignore */
+    }
+    return snap;
+  }
+
+  /**
+   * Discuz/HiPDA pages are often GBK while fetch() defaults to UTF-8 → �� titles.
+   * Decode from bytes using Content-Type / meta / live document.characterSet,
+   * and prefer the candidate with fewer U+FFFD replacements.
+   */
+  async function readFetchHtml(res) {
+    const buf = await res.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    const norm = (cs) => {
+      const c = String(cs || '')
+        .trim()
+        .toLowerCase()
+        .replace(/_/g, '-');
+      if (!c) return '';
+      if (/gbk|gb2312|windows-936/.test(c)) return 'gbk';
+      if (/gb18030/.test(c)) return 'gb18030';
+      if (/utf-?8/.test(c)) return 'utf-8';
+      return c;
+    };
+    const fromHeader = (() => {
+      const ct = res.headers.get('content-type') || '';
+      const m = /charset\s*=\s*["']?([^\s;"']+)/i.exec(ct);
+      return m ? norm(m[1]) : '';
+    })();
+    const fromMeta = (() => {
+      try {
+        const head = new TextDecoder('latin1').decode(bytes.subarray(0, 4096));
+        const m =
+          /<meta[^>]+charset\s*=\s*["']?\s*([a-z0-9\-]+)/i.exec(head) ||
+          /charset\s*=\s*["']?\s*([a-z0-9\-]+)/i.exec(head);
+        return m ? norm(m[1]) : '';
+      } catch {
+        return '';
+      }
+    })();
+    const fromPage = (() => {
+      try {
+        return norm(document.characterSet || document.charset || '');
+      } catch {
+        return '';
+      }
+    })();
+    const tryDecode = (label) => {
+      try {
+        return new TextDecoder(label).decode(bytes);
+      } catch {
+        return null;
+      }
+    };
+    const score = (s) => (s ? (s.match(/\uFFFD/g) || []).length : 1e9);
+    const order = [fromPage, fromMeta, fromHeader, 'gbk', 'gb18030', 'utf-8'].filter(Boolean);
+    const seen = new Set();
+    let best = null;
+    let bestScore = 1e9;
+    for (const label of order) {
+      if (seen.has(label)) continue;
+      seen.add(label);
+      const text = tryDecode(label);
+      if (text == null) continue;
+      const sc = score(text);
+      if (sc < bestScore) {
+        best = text;
+        bestScore = sc;
+        if (sc === 0) break;
+      }
+    }
+    return best != null ? best : tryDecode('utf-8') || '';
+  }
+
+  /**
+   * Prefetch forum/thread pages in parallel, then merge.
+   * - Default: contiguous forward from loadedThrough
+   * - untilPage: fill missing pages toward a scrub target (both directions —
+   *   needed on viewthread when DOM is mid-thread and rail jumps to P1 / PN)
+   * @param {{ pages?: number, untilPage?: number }} [opts]
+   */
+  async function loadMoreThreads(opts = {}) {
+    if (loadingMore) return { ok: false, done: loadedThrough >= listLastPage };
+    const batch = Math.max(1, Math.min(8, Number(opts.pages) || 1));
+    const untilPage = Math.max(0, Number(opts.untilPage) || 0);
+    const retryPage = Math.max(0, Number(opts.retryPage) || 0);
+    const have = new Set();
+    for (const t of threads) {
+      const p = Number(t.listPage);
+      if (Number.isFinite(p) && p > 0) have.add(p);
+    }
+    have.add(listPage);
+    pageStates[listPage] = pageStates[listPage] || 'ok';
+
+    /** @type {number[]} */
+    let pageNums = [];
+    if (retryPage >= 1) {
+      pageNums = [Math.min(listLastPage, retryPage)];
+    } else if (untilPage >= 1) {
+      const target = Math.min(listLastPage, Math.max(1, untilPage));
+      const candidates = [];
+      for (let p = 1; p <= listLastPage; p++) {
+        if (!have.has(p) || pageStates[p] === 'error') candidates.push(p);
+      }
+      candidates.sort(
+        (a, b) => Math.abs(a - target) - Math.abs(b - target) || a - b,
+      );
+      pageNums = candidates.slice(0, batch);
+      if (!have.has(target) && !pageNums.includes(target) && target <= listLastPage) {
+        pageNums = [target].concat(pageNums.filter((p) => p !== target)).slice(0, batch);
+      }
+      pageNums.sort((a, b) => a - b);
+      if (!pageNums.length) {
+        return { ok: true, done: have.size >= listLastPage, added: 0 };
+      }
+    } else {
+      if (loadedThrough >= listLastPage) return { ok: true, done: true };
+      const start = loadedThrough + 1;
+      const end = Math.min(listLastPage, start + batch - 1);
+      if (end < start) return { ok: true, done: true };
+      for (let p = start; p <= end; p++) {
+        if (!have.has(p) || pageStates[p] === 'error') pageNums.push(p);
+      }
+      if (!pageNums.length) {
+        loadedThrough = Math.max(loadedThrough, end);
+        return { ok: true, done: loadedThrough >= listLastPage, added: 0 };
+      }
+    }
+
+    loadingMore = true;
+    for (const p of pageNums) pageStates[p] = 'loading';
+    rail?.paint?.();
+    // Search + thread: wrong URL often re-fetches page 1 (dupes) — don't shrink lastPage.
+    const keepLastPageOnEmpty =
+      mode === 'thread' || !!(mode === 'list' && Parse.isHipdaSearchUrl?.(location.href));
+    const opAuthorId =
+      mode === 'thread'
+        ? String(threadState[stateKey(activeTid())]?.opUid || '')
+        : '';
+    const buildUrl = (page) => {
+      if (mode === 'thread') {
+        return Parse.buildThreadPageUrl(location.href, page, { pagerUrls });
+      }
+      return Parse.buildForumPageUrl(location.href, page, { pagerUrls });
+    };
+    const startMin = pageNums[0];
+    try {
+      const results = await Promise.all(
+        pageNums.map(async (page) => {
+          const url = buildUrl(page);
+          try {
+            const res = await fetch(url, { credentials: 'include' });
+            if (!res.ok) return { page, ok: false, error: String(res.status), url };
+            const html = await readFetchHtml(res);
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const parsed =
+              mode === 'thread'
+                ? Parse.parsePostList(doc, {
+                    pageUrl: url,
+                    opAuthorId,
+                    onOpAuthor: (uid) => {
+                      const tid = activeTid();
+                      if (!tid || !uid) return;
+                      if (threadState[stateKey(tid)]?.opUid === uid) return;
+                      updateThreadState(tid, { opUid: String(uid) }, true);
+                    },
+                  })
+                : Parse.parseThreadList(doc, { pageUrl: url });
+            return { page, ok: true, parsed, url };
+          } catch (err) {
+            return {
+              page,
+              ok: false,
+              error: String(err && err.message ? err.message : err),
+              url,
+            };
+          }
+        }),
+      );
+      results.sort((a, b) => a.page - b.page);
+      const seen = new Set(threads.map((t) => String(t.tid)));
+      let added = 0;
+      let lastOk = loadedThrough;
+      let firstError = '';
+      let anyOk = false;
+      for (const r of results) {
+        if (!r.ok) {
+          firstError = r.error || 'fetch_failed';
+          pageStates[r.page] = 'error';
+          // Keep sibling successes in the same batch (P2 fail / P3 ok)
+          continue;
+        }
+        anyOk = true;
+        pageStates[r.page] = 'ok';
+        const parsed = r.parsed || {};
+        if (parsed.pagerUrls && typeof parsed.pagerUrls === 'object') {
+          pagerUrls = { ...pagerUrls, ...parsed.pagerUrls };
+        }
+        let pageAdded = 0;
+        for (const t of parsed.threads || parsed.posts || []) {
+          const id = String(t.tid);
+          if (seen.has(id)) continue;
+          seen.add(id);
+          t.element = null;
+          t.listPage = r.page;
+          threads.push(t);
+          pageAdded += 1;
+          added += 1;
+        }
+        lastOk = Math.max(lastOk, r.page);
+        have.add(r.page);
+        if (parsed.lastPage && parsed.lastPage >= r.page) {
+          if (parsed.lastPage < 500 || parsed.lastPage <= listLastPage || pageAdded > 0) {
+            listLastPage = Math.max(r.page, parsed.lastPage);
+          }
+        }
+        // Empty / all-duplicate page in forward mode → treat as end of list.
+        // Search/thread: do NOT shrink lastPage (bad URL / empty highlight= → page1 dupes).
+        if (pageAdded === 0 && !untilPage && !retryPage) {
+          if (!keepLastPageOnEmpty) {
+            listLastPage = Math.max(listPage, lastOk);
+            break;
+          }
+          if (r.page >= listLastPage) break;
+          continue;
+        }
+      }
+      // Contiguous loadedThrough from listPage — holes stay retryable
+      let cursor = listPage;
+      while (
+        have.has(cursor + 1) &&
+        pageStates[cursor + 1] !== 'error' &&
+        cursor + 1 <= listLastPage
+      ) {
+        cursor += 1;
+      }
+      loadedThrough = Math.max(listPage, cursor);
+
+      if (mode === 'thread') {
+        recomputeLoadedPostDerived();
+        bindThreadHelpers(threads.filter((t) => t.kind === 'post'));
+      }
+      applyFilterDim();
+      publishSnapshot();
+      rail && rail.paint();
+      if (!anyOk && lastOk < startMin) {
+        return { ok: false, error: firstError || 'fetch_failed', done: false, added: 0 };
+      }
+      return {
+        ok: true,
+        added,
+        pages: pageNums.length,
+        done: loadedThrough >= listLastPage,
+        pageStates: { ...pageStates },
+      };
+    } catch (err) {
+      for (const p of pageNums) {
+        if (pageStates[p] === 'loading') pageStates[p] = 'error';
+      }
+      return { ok: false, error: String(err && err.message ? err.message : err) };
+    } finally {
+      loadingMore = false;
+      rail?.paint?.();
+    }
+  }
+
+  function jumpToThread(thread, opts = {}) {
+    if (!thread) return;
+    // In-thread floor hops are browse/peek — never steal the reading bookmark.
+    // Resume advances via dwell (observeFloors) or explicit「继续阅读」only.
+    if (mode !== 'thread' && Number.isFinite(Number(thread.replies))) {
+      const old = threadState[stateKey(thread.tid)] || {};
+      if (!Number.isFinite(Number(old.lastReplyCount))) updateThreadState(thread.tid, { lastReplyCount: Number(thread.replies), lastPid: '', lastFloor: 0, seenAt: Date.now() }, true);
+    }
+    const isFloorHop = mode === 'thread' && thread.kind === 'post';
+    if (!isFloorHop && opts.updateResume !== false) {
+      const jumpPage = Number(thread.listPage) || listPage;
+      const saved = threadState[stateKey(thread.tid)] || {};
+      resumeRecord = {
+        tid: String(thread.tid || ''),
+        title: String(thread.title || thread.excerpt || threadTitleForResume() || ''),
+        url: String(thread.url || location.href.split('#')[0]),
+        page: Math.max(1, Number(saved.lastPage) || jumpPage),
+        floor: Number(saved.lastFloor) > 0 ? Number(saved.lastFloor) : null,
+        pid: String(saved.lastPid || ''),
+        at: Date.now(),
+      };
+      chrome.storage.local.set({ [RESUME_KEY]: resumeRecord }).catch(() => {});
+      publishSnapshot();
+    }
+    // Thread view: scroll to floor; list view: open thread URL
+    if (mode === 'thread' || thread.kind === 'post') {
+      const el = thread.element;
+      if (el && typeof el.scrollIntoView === 'function') {
+        freezeList(false, null);
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.add(GHOST_CLASS);
+        setTimeout(() => el.classList.remove(GHOST_CLASS), 1200);
+        return;
+      }
+      // Prefetched floor (no live DOM) → open that thread page + pid
+      if (thread.url) {
+        location.assign(thread.url);
+        return;
+      }
+      const p = Number(thread.listPage) || listPage;
+      const base = Parse.buildThreadPageUrl(location.href, p);
+      location.assign(thread.pid ? `${base.split('#')[0]}#pid${thread.pid}` : base);
+      return;
+    }
+    if (thread.url) {
+      location.assign(thread.url);
+      return;
+    }
+    const el = thread.element;
+    if (el && typeof el.scrollIntoView === 'function') {
+      freezeList(false, null);
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.add(GHOST_CLASS);
+      setTimeout(() => el.classList.remove(GHOST_CLASS), 1200);
+    }
+  }
+
+  function openBackground(thread) {
+    if (!thread || !thread.url) return;
+    try {
+      chrome.runtime.sendMessage({ type: 'forum-vdir:open-tab', url: thread.url });
+    } catch {
+      window.open(thread.url, '_blank', 'noopener');
+    }
+  }
+
+  function replyToPost(thread) {
+    if (!thread) return;
+    if (thread.element) {
+      const a =
+        thread.element.querySelector('a.fastre') ||
+        thread.element.querySelector('a[onclick*="reply"]') ||
+        thread.element.querySelector('a[href*="action=reply"]');
+      if (a) {
+        a.click();
+        return;
+      }
+    }
+    const box =
+      document.querySelector('#fastpostmessage') ||
+      document.querySelector('#f_pst textarea') ||
+      document.querySelector('textarea[name="message"]');
+    if (box) {
+      freezeList(false, null);
+      box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      try {
+        box.focus();
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    const tid = Parse.tidFromUrl(location.href);
+    if (!tid) return;
+    const page = Number(thread.listPage) || listPage || 1;
+    const pid = thread.pid || thread.tid || '';
+    const url = pid
+      ? `forum.php?mod=post&action=reply&tid=${encodeURIComponent(tid)}&repquote=${encodeURIComponent(pid)}&extra=&page=${page}`
+      : `forum.php?mod=post&action=reply&tid=${encodeURIComponent(tid)}&extra=&page=${page}`;
+    try {
+      location.assign(new URL(url, location.href).href);
+    } catch {
+      location.assign(url);
+    }
+  }
+
+  function openProfile(thread) {
+    if (!thread) return;
+    const uid = String(thread.authorId || '').trim();
+    let url = String(thread.authorUrl || '').trim();
+    // Prefer parsed author link; never resolve home.php under /forum/
+    if (!url && uid) {
+      try {
+        url = `${location.origin}/home.php?mod=space&uid=${encodeURIComponent(uid)}`;
+      } catch {
+        return;
+      }
+    }
+    if (!url) return;
+    try {
+      const u = new URL(url, location.origin);
+      if (/\/forum\/home\.php$/i.test(u.pathname)) u.pathname = '/home.php';
+      if (/\/forum\/space[-_]uid[-_]/i.test(u.pathname)) {
+        u.pathname = u.pathname.replace(/^\/forum\//i, '/');
+      }
+      url = u.href;
+    } catch {
+      /* keep */
+    }
+    try {
+      chrome.runtime.sendMessage({ type: 'forum-vdir:open-tab', url });
+    } catch {
+      window.open(url, '_blank', 'noopener');
+    }
+  }
+
+  function mount() {
+    if (!prefOn) {
+      teardown();
+      return;
+    }
+    if (!parseNow()) {
+      teardown();
+      return;
+    }
+
+    const host = RailApi.ensureHost();
+    if (!shadow) {
+      shadow = host.shadowRoot || host.attachShadow({ mode: 'open' });
+    }
+
+    // Outer-edge rail only — do not mount the right drawer panel / sidepanel list as the directory.
+    if (!rail) {
+      rail = RailApi.createRail({
+        shadow,
+        getThreads: railThreads,
+        getOpts,
+        onOpenDirectory: () => {
+          chrome.runtime.sendMessage({
+            type: 'forum-vdir:focus-sidepanel',
+            payload: buildSnapshotPayload(),
+          }).catch(() => {});
+        },
+        onJump: (t) => jumpToThread(t),
+        onBackground: (t) => openBackground(t),
+        onReply: (t) => replyToPost(t),
+        onProfile: (t) => openProfile(t),
+        onToggleStar: toggleStar,
+        onToggleIgnore: toggleIgnore,
+        // Neighbor entry / scrub pending → prefetch; rail viewPage ≠ DOM listPage
+        onLoadMore: (o) =>
+          loadMoreThreads({
+            pages: (o && o.pages) || 3,
+            untilPage: o && o.untilPage,
+            retryPage: o && o.retryPage,
+          }),
+        onRetryPage: (page) => loadMoreThreads({ pages: 1, retryPage: page }),
+        onPrefetchPreview: (t) => prefetchThreadPreview(t),
+        getPageMeta,
+        freezeList,
+      });
+    } else {
+      rail.paint();
+    }
+
+    publishSnapshot();
+    rail.scheduleIdleDim();
+    watchList();
+  }
+
+  function teardown() {
+    if (mode === 'thread') flushReadingProgress();
+    clearFilterDimStyles();
+    floorObserver?.disconnect();
+    for (const timer of floorDwellTimers.values()) clearTimeout(timer);
+    floorDwellTimers.clear();
+    refBackButton?.remove();
+    refBackButton = null;
+    threadModesBar?.remove();
+    threadModesBar = null;
+    modeTipEl?.remove();
+    modeTipEl = null;
+    clearTimeout(modeTipTimer);
+    galleryButton?.remove();
+    galleryButton = null;
+    galleryPanel?.remove();
+    galleryPanel = null;
+    imageLightbox?.remove();
+    imageLightbox = null;
+    restoredResumeTid = '';
+    document.body.classList.remove('lookon-vdir-compact');
+    document.querySelectorAll('.lookon-vdir-floor-hide').forEach((el) => el.classList.remove('lookon-vdir-floor-hide'));
+    document.querySelectorAll('.lookon-vdir-quote-badge').forEach((el) => el.remove());
+    freezeList(false, null);
+    gatePageDrawer(false);
+    // Snapshot may still feed ask/sidepanel context; browse UX is the outer rail.
+    if (mo) {
+      mo.disconnect();
+      mo = null;
+    }
+    if (rail) {
+      rail.destroy();
+      rail = null;
+    }
+    const host = document.getElementById(RailApi.HOST_ID);
+    if (host) host.remove();
+    shadow = null;
+    mode = null;
+    threads = [];
+    pagerUrls = Object.create(null);
+    pageStates = Object.create(null);
+    allowAutoResume = false;
+  }
+
+  function watchList() {
+    if (mo) mo.disconnect();
+    const root =
+      document.querySelector('#postlist') ||
+      document.querySelector('#threadlist') ||
+      document.querySelector('div.searchlist') ||
+      document.querySelector('#ct') ||
+      document.body;
+    if (!root) return;
+    let timer = 0;
+    mo = new MutationObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!isVdirUrl(location.href)) {
+          teardown();
+          return;
+        }
+        parseNow({ resetExtras: false });
+        rail && rail.paint();
+      }, 180);
+    });
+    mo.observe(root, { childList: true, subtree: true });
+  }
+
+  function onUrlMaybeChanged() {
+    const url = location.href;
+    if (url === lastUrl) return;
+    const nextMode = detectMode(url);
+    if (mode === 'thread' && nextMode !== 'thread') flushReadingProgress();
+    lastUrl = url;
+    if (isVdirUrl(url)) {
+      // Mode switch (list ↔ thread) needs a fresh rail
+      if (rail && mode && mode !== nextMode) {
+        teardown();
+      }
+      mount();
+    } else teardown();
+  }
+
+  window.addEventListener('pagehide', () => {
+    if (mode === 'thread') flushReadingProgress();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && mode === 'thread') flushReadingProgress();
+  });
+
+  // SPA-ish / Discuz rewrite navigations
+  const _push = history.pushState;
+  const _replace = history.replaceState;
+  history.pushState = function () {
+    const r = _push.apply(this, arguments);
+    queueMicrotask(onUrlMaybeChanged);
+    return r;
+  };
+  history.replaceState = function () {
+    const r = _replace.apply(this, arguments);
+    queueMicrotask(onUrlMaybeChanged);
+    return r;
+  };
+  window.addEventListener('popstate', onUrlMaybeChanged);
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    if (changes[PREF]) {
+      prefOn = changes[PREF].newValue !== false;
+      if (prefOn) mount();
+      else teardown();
+    }
+    if (changes[Core.THRESHOLDS_KEY]) {
+      thresholds = Core.normalizeThresholds(changes[Core.THRESHOLDS_KEY].newValue);
+      rail && rail.paint();
+    }
+    if (changes[VIEW_PREF_KEY]) {
+      viewPrefs = changes[VIEW_PREF_KEY].newValue || viewPrefs;
+      if (mode === 'thread') bindThreadHelpers(threads.filter((t) => t.kind === 'post'));
+      rail && rail.paint();
+    }
+  });
+
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'forum-vdir:load-more') {
+      const pages = Math.max(1, Math.min(5, Number(msg.pages) || 3));
+      loadMoreThreads({ pages })
+        .then((r) => sendResponse(r || { ok: true }))
+        .catch((err) => sendResponse({ ok: false, error: String(err) }));
+      return true;
+    }
+    if (msg.type === 'forum-vdir:get-snapshot') {
+      const snap = publishSnapshot();
+      sendResponse({
+        ok: true,
+        payload: snap,
+        count: Array.isArray(snap?.threads) ? snap.threads.length : 0,
+      });
+      return true;
+    }
+    if (msg.type === 'forum-vdir:simulate-day') {
+      // Debug: lower reply baselines so newReplies lights up without waiting a day.
+      let touched = 0;
+      for (const t of threads) {
+        if (t.kind === 'post' || t.replies == null) continue;
+        const replies = Number(t.replies) || 0;
+        if (replies <= 0) continue;
+        const drop = Math.max(1, Math.min(20, Math.floor(replies * 0.15) || 1));
+        updateThreadState(t.tid, {
+          lastReplyCount: Math.max(0, replies - drop),
+          read: threadState[stateKey(t.tid)]?.read || 'partial',
+        }, false);
+        touched += 1;
+      }
+      try {
+        threadState = Core.pruneThreadState(threadState, 5000);
+        chrome.storage.local.set({ [Core.THREAD_STATE_KEY]: threadState }).catch(() => {});
+      } catch { /* ignore */ }
+      publishSnapshot();
+      rail?.paint();
+      sendResponse({ ok: true, touched });
+      return true;
+    }
+    if (msg.type === 'forum-vdir:mark-read') {
+      const tid = String(msg.tid || msg.payload?.tid || activeTid() || '').trim();
+      markThreadFullyRead(tid)
+        .then((r) => sendResponse(r || { ok: false }))
+        .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+      return true;
+    }
+    if (msg.type === 'forum-vdir:clear-resume') {
+      const tid = String(msg.tid || msg.payload?.tid || activeTid() || '').trim();
+      clearResumeBookmark(tid)
+        .then((r) => sendResponse(r || { ok: false }))
+        .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+      return true;
+    }
+    if (msg.type === 'forum-vdir:nav') {
+      const action = String(msg.action || msg.payload?.action || '').trim();
+      try {
+        if (action === 'op') {
+          scrollToOpFloor();
+          sendResponse({ ok: true, action });
+          return true;
+        }
+        if (action === 'list') {
+          goForumList();
+          sendResponse({ ok: true, action });
+          return true;
+        }
+        sendResponse({ ok: false, error: 'bad_action' });
+      } catch (err) {
+        sendResponse({ ok: false, error: String(err?.message || err) });
+      }
+      return true;
+    }
+    if (msg.type === 'forum-vdir:jump') {
+      const jumpMode = String(msg.mode || msg.payload?.mode || 'page');
+      const value = Math.max(1, Number(msg.value ?? msg.payload?.value) || 0);
+      if (!value) {
+        sendResponse({ ok: false, error: 'bad_value' });
+        return true;
+      }
+      (async () => {
+        try {
+          if (!rail) {
+            sendResponse({ ok: false, error: 'no_rail' });
+            return;
+          }
+          if (jumpMode === 'floor' && mode === 'thread' && typeof rail.jumpToFloorNumber === 'function') {
+            await Promise.resolve(rail.jumpToFloorNumber(value));
+          } else if (typeof rail.goToPage === 'function') {
+            await rail.goToPage(value);
+          } else {
+            await loadMoreThreads({ pages: 3, untilPage: value });
+          }
+          sendResponse({ ok: true, mode: jumpMode, value });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+      })();
+      return true;
+    }
+    if (msg.type === 'forum-vdir:prefetch-previews') {
+      const tids = Array.isArray(msg.tids || msg.payload?.tids) ? msg.tids || msg.payload.tids : [];
+      (async () => {
+        let n = 0;
+        for (const tid of tids.slice(0, 8)) {
+          const thread = threads.find((t) => String(t.tid) === String(tid) && t.kind !== 'post');
+          if (!thread) continue;
+          await prefetchThreadPreview(thread);
+          n += 1;
+        }
+        if (n) publishSnapshot();
+        sendResponse({ ok: true, count: n });
+      })().catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+      return true;
+    }
+  });
+
+  loadPrefs().then(() => {
+    lastUrl = location.href;
+    if (prefOn && isVdirUrl(location.href)) mount();
+  });
+})();

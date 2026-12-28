@@ -1,0 +1,541 @@
+/**
+ * Forum virtual directory — service-worker helpers (permissions + inject).
+ * Imported by background.js as ES module; also callable from messaging.
+ */
+import './forum-vdir-core.js';
+import './forum-vdir-parse.js';
+
+const Core = globalThis.LookonForumVdirCore;
+const Parse = globalThis.LookonForumVdirParse;
+
+export const FORUM_VDIR_SCRIPT_ID = 'lookon_forum_vdir';
+export const FORUM_VDIR_ENABLED_KEY = Core?.ENABLED_KEY || 'lookon_forum_vdir_enabled';
+export const FORUM_VDIR_HOST_ORIGINS = Parse?.HIPDA_HOST_ORIGINS || [
+  'https://www.hipda.com/*',
+  'https://hipda.com/*',
+  'https://*.hipda.com/*',
+  'https://www.4d4y.com/*',
+  'https://4d4y.com/*',
+  'https://*.4d4y.com/*',
+];
+
+const MATCHES = [
+  'https://www.hipda.com/*',
+  'https://hipda.com/*',
+  'https://*.hipda.com/*',
+  'https://www.4d4y.com/*',
+  'https://4d4y.com/*',
+  'https://*.4d4y.com/*',
+];
+
+const FILES = [
+  'src/forum-vdir/forum-vdir-core.js',
+  'src/forum-vdir/forum-vdir-parse.js',
+  'src/forum-vdir/forum-vdir-rail.js',
+  'src/forum-vdir/forum-vdir-panel.js',
+  'src/forum-vdir/forum-vdir-page.js',
+];
+
+export async function hasForumVdirHostAccess() {
+  try {
+    if (await chrome.permissions.contains({ origins: ['https://*/*'] })) return true;
+    if (await chrome.permissions.contains({ origins: ['<all_urls>'] })) return true;
+    for (const o of FORUM_VDIR_HOST_ORIGINS) {
+      if (await chrome.permissions.contains({ origins: [o] })) return true;
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
+export async function ensureForumVdirHosts({ alreadyGranted = false } = {}) {
+  if (alreadyGranted || (await hasForumVdirHostAccess())) {
+    return { ok: true, granted: true };
+  }
+  // Prefer sidepanel chrome.permissions.request (keeps user gesture). SW fallback:
+  try {
+    const granted = !!(await chrome.permissions.request({ origins: FORUM_VDIR_HOST_ORIGINS }));
+    return { ok: granted, granted };
+  } catch (err) {
+    return { ok: false, granted: false, error: String(err?.message || err) };
+  }
+}
+
+export async function isForumVdirEnabled() {
+  try {
+    const data = await chrome.storage.local.get(FORUM_VDIR_ENABLED_KEY);
+    // Default ON once hosts granted; storage false forces off
+    return data[FORUM_VDIR_ENABLED_KEY] !== false;
+  } catch {
+    return true;
+  }
+}
+
+export async function setForumVdirEnabled(on) {
+  await chrome.storage.local.set({ [FORUM_VDIR_ENABLED_KEY]: !!on });
+}
+
+export async function registerForumVdirContentScript() {
+  if (!chrome.scripting?.registerContentScripts) return;
+  const granted = await hasForumVdirHostAccess().catch(() => false);
+  const enabled = await isForumVdirEnabled();
+  try {
+    await chrome.scripting.unregisterContentScripts({ ids: [FORUM_VDIR_SCRIPT_ID] }).catch(() => {});
+  } catch {
+    /* ignore */
+  }
+  if (!granted || !enabled) return;
+  try {
+    await chrome.scripting.registerContentScripts([
+      {
+        id: FORUM_VDIR_SCRIPT_ID,
+        matches: MATCHES,
+        js: FILES,
+        runAt: 'document_idle',
+        persistAcrossSessions: true,
+      },
+    ]);
+  } catch {
+    /* ignore */
+  }
+  // Inject into already-open matching tabs
+  try {
+    const tabs = await chrome.tabs.query({
+      url: [
+        '*://www.hipda.com/*',
+        '*://hipda.com/*',
+        '*://*.hipda.com/*',
+        '*://www.4d4y.com/*',
+        '*://4d4y.com/*',
+        '*://*.4d4y.com/*',
+      ],
+    });
+    for (const tab of tabs) {
+      if (tab.id == null) continue;
+      try {
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: FILES });
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export function bootForumVdirBackground() {
+  registerForumVdirContentScript().catch(() => {});
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    if (changes[FORUM_VDIR_ENABLED_KEY]) {
+      registerForumVdirContentScript().catch(() => {});
+    }
+  });
+
+  if (chrome.permissions?.onAdded) {
+    chrome.permissions.onAdded.addListener((perm) => {
+      const origins = perm?.origins || [];
+      if (origins.some((o) => /hipda\.com|4d4y\.com/i.test(o))) {
+        registerForumVdirContentScript().catch(() => {});
+      }
+    });
+  }
+  if (chrome.permissions?.onRemoved) {
+    chrome.permissions.onRemoved.addListener((perm) => {
+      const origins = perm?.origins || [];
+      if (origins.some((o) => /hipda\.com|4d4y\.com/i.test(o))) {
+        registerForumVdirContentScript().catch(() => {});
+      }
+    });
+  }
+
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (!msg || typeof msg !== 'object') return;
+    const payload = msg.payload && typeof msg.payload === 'object' ? msg.payload : msg;
+    if (msg.type === 'forum-vdir:close-tab') {
+      (async () => {
+        try {
+          const tabId =
+            (_sender && _sender.tab && _sender.tab.id) ||
+            (await chrome.tabs.query({ active: true, lastFocusedWindow: true }).then((t) =>
+              t && t[0] ? t[0].id : null,
+            ));
+          if (tabId == null) {
+            sendResponse({ ok: false, error: 'no_tab' });
+            return;
+          }
+          await chrome.tabs.remove(tabId);
+          sendResponse({ ok: true });
+        } catch (err) {
+          sendResponse({
+            ok: false,
+            error: String(err && err.message ? err.message : err),
+          });
+        }
+      })();
+      return true;
+    }
+    if (msg.type === 'forum-vdir:open-tab') {
+      const url = String(payload.url || msg.url || '');
+      const active = !!(payload.active ?? msg.active);
+      const navigate = !!(payload.navigate ?? msg.navigate);
+      if (!/^https?:\/\//i.test(url)) {
+        sendResponse({ ok: false, error: 'bad_url' });
+        return true;
+      }
+      try {
+        const host = new URL(url).hostname;
+        if (!Parse?.isHipdaHost?.(host) && !/(^|\.)(hipda\.com|4d4y\.com)$/i.test(host)) {
+          sendResponse({ ok: false, error: 'host' });
+          return true;
+        }
+      } catch {
+        sendResponse({ ok: false, error: 'bad_url' });
+        return true;
+      }
+      (async () => {
+        // 解读：优先在当前 HiPDA 标签内跳转，避免堆标签且侧栏上下文不变
+        if (navigate) {
+          const source = _sender && _sender.tab;
+          const candidates = [];
+          if (source && source.id != null) candidates.push(source);
+          try {
+            const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+            if (activeTab && activeTab.id != null) candidates.push(activeTab);
+          } catch {
+            /* ignore */
+          }
+          for (const tab of candidates) {
+            const tabHost = (() => {
+              try {
+                return new URL(String(tab.url || '')).hostname;
+              } catch {
+                return '';
+              }
+            })();
+            if (!tabHost || !/(^|\.)(hipda\.com|4d4y\.com)$/i.test(tabHost)) continue;
+            try {
+              const updated = await chrome.tabs.update(tab.id, { url, active: true });
+              sendResponse({ ok: true, tabId: updated?.id ?? tab.id, navigated: true });
+              return;
+            } catch {
+              /* try next */
+            }
+          }
+        }
+        try {
+          const tab = await chrome.tabs.create({ url, active });
+          sendResponse({ ok: true, tabId: tab?.id });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+      })();
+      return true;
+    }
+    if (msg.type === 'forum-vdir:ensure-hosts') {
+      ensureForumVdirHosts()
+        .then(async (r) => {
+          if (r.granted) {
+            await setForumVdirEnabled(true);
+            await registerForumVdirContentScript();
+          }
+          sendResponse(r);
+        })
+        .catch((err) => sendResponse({ ok: false, granted: false, error: String(err) }));
+      return true;
+    }
+    if (msg.type === 'forum-vdir:status') {
+      Promise.all([hasForumVdirHostAccess(), isForumVdirEnabled()])
+        .then(([granted, enabled]) => sendResponse({ ok: true, granted, enabled }))
+        .catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+    if (msg.type === 'forum-vdir:set-enabled') {
+      const on = !!(payload.enabled ?? msg.enabled);
+      const alreadyGranted = !!(payload.alreadyGranted ?? msg.alreadyGranted);
+      (async () => {
+        if (on) {
+          const r = await ensureForumVdirHosts({ alreadyGranted });
+          if (!r.granted) {
+            sendResponse({ ok: false, granted: false });
+            return;
+          }
+        }
+        await setForumVdirEnabled(on);
+        await registerForumVdirContentScript();
+        sendResponse({ ok: true, enabled: on, granted: await hasForumVdirHostAccess() });
+      })().catch((err) => sendResponse({ ok: false, error: String(err) }));
+      return true;
+    }
+    if (msg.type === 'forum-vdir:register') {
+      registerForumVdirContentScript()
+        .then(async () =>
+          sendResponse({
+            ok: true,
+            granted: await hasForumVdirHostAccess(),
+            enabled: await isForumVdirEnabled(),
+          }),
+        )
+        .catch((err) => sendResponse({ ok: false, error: String(err) }));
+      return true;
+    }
+    if (msg.type === 'forum-vdir:focus-sidepanel') {
+      // MUST open in the same user-gesture turn — no await before sidePanel.open.
+      const tab = _sender && _sender.tab;
+      // openSidepanelDirectory sends { payload: snap }; listener may already unwrap it.
+      const snap =
+        payload && Array.isArray(payload.threads)
+          ? payload
+          : msg.payload && Array.isArray(msg.payload.threads)
+            ? msg.payload
+            : null;
+      if (snap && typeof snap === 'object' && Array.isArray(snap.threads)) {
+        try {
+          const area = chrome.storage.session || chrome.storage.local;
+          area.set({ lookon_forum_vdir_snapshot: snap }).catch(() => {});
+        } catch {
+          /* ignore */
+        }
+        try {
+          chrome.runtime
+            .sendMessage({ type: 'forum-vdir:snapshot', payload: snap, focus: true })
+            .catch(() => {});
+        } catch {
+          /* ignore */
+        }
+      }
+      try {
+        chrome.storage.local.set({ lookon_forum_vdir_focus: Date.now() }).catch(() => {});
+      } catch {
+        /* ignore */
+      }
+      if (!tab || tab.id == null) {
+        sendResponse({ ok: false, error: 'no_tab' });
+        return true;
+      }
+      const opts =
+        tab.windowId != null ? { windowId: tab.windowId, tabId: tab.id } : { tabId: tab.id };
+      try {
+        chrome.sidePanel
+          .open(opts)
+          .then(() => sendResponse({ ok: true, opened: true }))
+          .catch((err) =>
+            sendResponse({ ok: false, error: String(err?.message || err || 'sidepanel_open_failed') }),
+          );
+      } catch (err) {
+        sendResponse({ ok: false, error: String(err?.message || err || 'sidepanel_open_failed') });
+      }
+      return true;
+    }
+    if (msg.type === 'forum-vdir:snapshot') {
+      // Sidepanel listens via runtime.onMessage + storage; ack only.
+      sendResponse({ ok: true });
+      return true;
+    }
+    if (msg.type === 'forum-vdir:pull-snapshot') {
+      (async () => {
+        try {
+          const tabs = await chrome.tabs.query({
+            url: [
+              '*://www.hipda.com/*',
+              '*://hipda.com/*',
+              '*://*.hipda.com/*',
+              '*://www.4d4y.com/*',
+              '*://4d4y.com/*',
+              '*://*.4d4y.com/*',
+            ],
+          });
+          let best = null;
+          for (const tab of tabs) {
+            if (tab.id == null) continue;
+            try {
+              const r = await chrome.tabs.sendMessage(tab.id, { type: 'forum-vdir:get-snapshot' });
+              if (r && r.ok && r.payload && Array.isArray(r.payload.threads)) {
+                if (!best || r.payload.threads.length > (best.threads?.length || 0)) {
+                  best = r.payload;
+                }
+              }
+            } catch {
+              /* tab may not be a list page */
+            }
+          }
+          if (best) {
+            try {
+              const area = chrome.storage.session || chrome.storage.local;
+              await area.set({ lookon_forum_vdir_snapshot: best });
+            } catch {
+              /* ignore */
+            }
+            try {
+              const wantFocus = !!(payload.focus ?? msg.focus);
+              chrome.runtime
+                .sendMessage({
+                  type: 'forum-vdir:snapshot',
+                  payload: best,
+                  focus: wantFocus,
+                })
+                .catch(() => {});
+            } catch {
+              /* ignore */
+            }
+            sendResponse({ ok: true, count: best.threads.length });
+            return;
+          }
+          sendResponse({ ok: false });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+      })();
+      return true;
+    }
+    if (msg.type === 'forum-vdir:load-more') {
+      // Forward to content script on the active HiPDA tab
+      (async () => {
+        try {
+          const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          if (!tab?.id) {
+            sendResponse({ ok: false, error: 'no_tab' });
+            return;
+          }
+          const pages = Math.max(
+            1,
+            Math.min(5, Number(payload.pages ?? msg.pages) || 3),
+          );
+          const r = await chrome.tabs.sendMessage(tab.id, {
+            type: 'forum-vdir:load-more',
+            pages,
+          });
+          sendResponse(r || { ok: false });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+      })();
+      return true;
+    }
+    if (msg.type === 'forum-vdir:simulate-day') {
+      (async () => {
+        try {
+          const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          if (!tab?.id) {
+            sendResponse({ ok: false, error: 'no_tab' });
+            return;
+          }
+          const r = await chrome.tabs.sendMessage(tab.id, { type: 'forum-vdir:simulate-day' });
+          sendResponse(r || { ok: false });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+      })();
+      return true;
+    }
+    if (msg.type === 'forum-vdir:mark-read') {
+      (async () => {
+        try {
+          const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          if (!tab?.id) {
+            sendResponse({ ok: false, error: 'no_tab' });
+            return;
+          }
+          const tid = String(payload?.tid ?? msg.tid ?? '').trim();
+          const r = await chrome.tabs.sendMessage(tab.id, {
+            type: 'forum-vdir:mark-read',
+            tid,
+            payload: { tid },
+          });
+          sendResponse(r || { ok: false });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+      })();
+      return true;
+    }
+    if (msg.type === 'forum-vdir:clear-resume') {
+      (async () => {
+        try {
+          const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          if (!tab?.id) {
+            sendResponse({ ok: false, error: 'no_tab' });
+            return;
+          }
+          const tid = String(payload?.tid ?? msg.tid ?? '').trim();
+          const r = await chrome.tabs.sendMessage(tab.id, {
+            type: 'forum-vdir:clear-resume',
+            tid,
+            payload: { tid },
+          });
+          sendResponse(r || { ok: false });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+      })();
+      return true;
+    }
+    if (msg.type === 'forum-vdir:nav') {
+      (async () => {
+        try {
+          const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          if (!tab?.id) {
+            sendResponse({ ok: false, error: 'no_tab' });
+            return;
+          }
+          const action = String(payload?.action ?? msg.action ?? '').trim();
+          const r = await chrome.tabs.sendMessage(tab.id, {
+            type: 'forum-vdir:nav',
+            action,
+            payload: { action },
+          });
+          sendResponse(r || { ok: false });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+      })();
+      return true;
+    }
+    if (msg.type === 'forum-vdir:jump') {
+      (async () => {
+        try {
+          const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          if (!tab?.id) {
+            sendResponse({ ok: false, error: 'no_tab' });
+            return;
+          }
+          const mode = String(payload?.mode ?? msg.mode ?? 'page');
+          const value = Math.max(1, Number(payload?.value ?? msg.value) || 0);
+          const r = await chrome.tabs.sendMessage(tab.id, {
+            type: 'forum-vdir:jump',
+            mode,
+            value,
+            payload: { mode, value },
+          });
+          sendResponse(r || { ok: false });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+      })();
+      return true;
+    }
+    if (msg.type === 'forum-vdir:prefetch-previews') {
+      (async () => {
+        try {
+          const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          if (!tab?.id) {
+            sendResponse({ ok: false, error: 'no_tab' });
+            return;
+          }
+          const tids = Array.isArray(payload?.tids ?? msg.tids) ? payload?.tids ?? msg.tids : [];
+          const r = await chrome.tabs.sendMessage(tab.id, {
+            type: 'forum-vdir:prefetch-previews',
+            tids,
+            payload: { tids },
+          });
+          sendResponse(r || { ok: false });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+      })();
+      return true;
+    }
+  });
+}

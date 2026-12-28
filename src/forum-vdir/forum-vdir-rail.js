@@ -1,0 +1,2662 @@
+/**
+ * Forum virtual directory — Guomu single-column outer rail + preview card.
+ *
+ * Layout (code_artifact.html Guomu dock):
+ *   one right column · top pill · stacked page badges + viewPage ticks
+ *   page slots keep clickable size · idle fades opacity (stays on-screen)
+ *   page change flashes top pill + active badge
+ *
+ * Scrub changes viewPage only (DOM listPage stays put).
+ * Expects LookonForumVdirCore on globalThis. Exposes LookonForumVdirRail.
+ */
+(function (root) {
+  'use strict';
+
+  const Core = () => root.LookonForumVdirCore;
+
+  const HOST_ID = 'lookon-forum-vdir-host';
+  const STYLE = `
+:host {
+  all: initial;
+  display: block !important;
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  pointer-events: none !important;
+  z-index: 2147483000 !important;
+  overflow: visible !important;
+}
+* { box-sizing: border-box; font-family: Inter, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+:host {
+  --accent: #16a34a;
+  --accent-dark: #15803d;
+  --accent-soft: #f0fdf4;
+  --accent-ring: #86efac;
+  --ink: #172019;
+  --muted: #667067;
+  --line: #dde2dc;
+  --slate: #849288;
+}
+.wrap {
+  position: absolute;
+  right: 6px;
+  top: 44px;
+  bottom: 16px;
+  width: 60px;
+  z-index: 1;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 8px 4px;
+  border-radius: 16px;
+  background: transparent;
+  overflow: visible;
+  transition:
+    opacity 0.32s ease,
+    background-color 0.25s ease,
+    box-shadow 0.25s ease;
+  opacity: 0.58;
+}
+.wrap.is-hot {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: -4px 0 24px rgba(22, 65, 42, 0.06), inset 0 0 0 1px rgba(255, 255, 255, 0.8);
+}
+.wrap.is-idle { opacity: 0.58; }
+.wrap.is-dim { opacity: 0.72; }
+.top-pill {
+  pointer-events: auto;
+  cursor: pointer;
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(203, 213, 225, 0.85);
+  padding: 3px 8px;
+  border-radius: 999px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+  margin-bottom: 6px;
+  letter-spacing: -0.02em;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+  white-space: nowrap;
+}
+.wrap.is-hot .top-pill {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.top-pill.is-flash {
+  animation: vdir-page-flash 0.7s ease;
+}
+@keyframes vdir-page-flash {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.55); }
+  35% { transform: scale(1.12); box-shadow: 0 0 0 6px rgba(22, 163, 74, 0.2); background: var(--accent); color: #fff; border-color: var(--accent); }
+  100% { transform: scale(1); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04); }
+}
+.rail-canvas {
+  pointer-events: auto;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 120px;
+  touch-action: none;
+  cursor: pointer;
+  background: transparent !important;
+  display: block;
+}
+.edge-hit {
+  pointer-events: auto;
+  position: absolute;
+  right: 0;
+  top: 44px;
+  bottom: 16px;
+  width: 10px;
+  z-index: 0;
+  background: transparent;
+}
+.preview {
+  pointer-events: none;
+  position: fixed;
+  z-index: 2147483001;
+  width: 300px;
+  max-width: min(300px, calc(100vw - 80px));
+  padding: 13px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--line);
+  box-shadow: 0 14px 36px rgba(22, 65, 42, 0.14), 0 2px 6px rgba(0, 0, 0, 0.04);
+  color: var(--ink);
+  opacity: 0;
+  transform: translateX(8px) scale(0.97);
+  transition: opacity 0.15s ease, transform 0.15s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.12s, filter 0.12s;
+  --arrow-top: 26px;
+}
+.preview.is-on {
+  opacity: 1;
+  transform: translateX(0) scale(1);
+  pointer-events: auto;
+}
+.preview::after {
+  content: '';
+  position: absolute;
+  right: -6px;
+  top: var(--arrow-top, 26px);
+  width: 11px;
+  height: 11px;
+  background: #fff;
+  border-top: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  transform: translateY(-50%) rotate(45deg);
+}
+.preview.is-tier-bg {
+  border-color: var(--accent-ring);
+  box-shadow: 0 14px 36px rgba(22, 163, 74, 0.16), 0 0 0 1px rgba(255,255,255,0.5) inset;
+}
+.preview.is-tier-cancel {
+  border: 1.5px dashed #dc2626;
+  opacity: 0.55;
+  filter: grayscale(0.7);
+  transform: scale(0.96) rotate(-1.5deg);
+}
+.preview .card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.preview .card-head-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.preview .card-page-tag {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  border: 1px solid #bbf7d0;
+}
+.preview .card-badge {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  border-radius: 6px;
+  background: #fef2f2;
+  color: #dc2626;
+}
+.preview .card-badge.is-hot {
+  background: #fffbeb;
+  color: #d97706;
+}
+.preview .card-badge[hidden] { display: none; }
+.preview .card-stats {
+  font-size: 11px;
+  color: #9ca3af;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.preview .title {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #111827;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  word-break: break-word;
+  margin-bottom: 4px;
+}
+.preview.is-tier-cancel .title { text-decoration: line-through; }
+.preview.is-pinned {
+  width: 340px;
+  max-width: min(340px, calc(100vw - 80px));
+  box-shadow: 0 16px 40px rgba(22, 65, 42, 0.18), 0 0 0 1px rgba(22, 163, 74, 0.25);
+  border-color: var(--accent-ring);
+}
+.preview .pv-rate {
+  margin: 4px 0 0;
+  padding: 0 2px;
+  font: 600 11px/1.4 system-ui, sans-serif;
+  color: #c2410c;
+}
+.preview .pv-rate[hidden] { display: none !important; }
+.preview .pv-rate .sig-hid {
+  margin-left: 6px;
+  color: #94a3b8;
+  font-weight: 500;
+}
+.preview .pv-body {
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid #e8ece8;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #374151;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 140px;
+  overflow: auto;
+}
+.preview .pv-body[hidden],
+.preview .pv-hots[hidden],
+.preview .pv-nav[hidden] { display: none !important; }
+.preview .pv-hots {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #e8ece8;
+}
+.preview .pv-hots .h {
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  margin-bottom: 4px;
+}
+.preview .pv-hots ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.preview .pv-hots li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #334155;
+  line-height: 1.35;
+}
+.preview .pv-hots .likes {
+  flex: 0 0 auto;
+  color: #b45309;
+  font-weight: 650;
+  font-size: 10.5px;
+}
+.preview .pv-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #e8ece8;
+}
+.preview .pv-nav button {
+  appearance: none;
+  border: 1px solid #bbf7d0;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.preview .pv-nav button:hover { background: #dcfce7; }
+.preview .pv-nav .cnt {
+  margin-left: auto;
+  font-size: 11px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+.preview .pv-expand {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--accent-dark);
+  font: 650 11px system-ui, sans-serif;
+  cursor: pointer;
+  padding: 2px 0;
+  margin-top: 4px;
+}
+.preview .pv-expand[hidden] { display: none !important; }
+.preview.is-page-jump .pv-body,
+.preview.is-page-jump .pv-hots,
+.preview.is-page-jump .pv-nav,
+.preview.is-page-jump .pv-expand { display: none !important; }
+.preview .meta {
+  font-size: 11px;
+  color: #6b7280;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-bottom: 4px;
+}
+.preview .meta:empty { display: none; }
+.preview .card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #f3f4f6;
+  font-size: 11px;
+  color: #6b7280;
+}
+.preview .card-foot-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.preview .av {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--accent-soft);
+  border: 1px solid #bbf7d0;
+  display: block;
+  flex: 0 0 auto;
+}
+.preview .av-fallback {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  border: 1px solid #bbf7d0;
+  font-size: 12px;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+.preview .av-fallback[hidden], .preview .av[hidden] { display: none; }
+.preview .av-author {
+  font-weight: 600;
+  color: #374151;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview .av.is-link,
+.preview .av-fallback.is-link,
+.preview .av-author.is-link {
+  cursor: pointer;
+}
+.preview .av.is-link:hover,
+.preview .av-fallback.is-link:hover {
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.35);
+}
+.preview .av-author.is-link:hover {
+  color: var(--accent-dark);
+  text-decoration: underline;
+}
+.preview .card-time { color: #9ca3af; }
+.preview .card-last {
+  color: #9ca3af;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview .card-last strong { color: #4b5563; font-weight: 600; }
+.preview:not(.is-post) .card-last::before { content: '最后: '; }
+.preview-bridge {
+  pointer-events: none;
+  position: fixed;
+  z-index: 2147483000;
+  width: 20px;
+  background: transparent;
+}
+.preview-bridge.is-on { pointer-events: auto; }
+.preview.is-page-jump .card-head,
+.preview.is-page-jump .title,
+.preview.is-page-jump .meta,
+.preview.is-page-jump .card-foot,
+.preview.is-page-jump .gesture { display: none; }
+.preview.is-page-jump .jump-panel { display: block; }
+.jump-panel {
+  display: none;
+}
+.jump-panel-head {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-dark);
+  margin-bottom: 8px;
+}
+.jump-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.jump-modes button {
+  appearance: none;
+  border: 1px solid #bbf7d0;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.jump-modes button.is-on {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.jump-modes[data-floor-off] { grid-template-columns: 1fr; }
+.jump-modes[data-floor-off] button[data-jump-mode="floor"] { display: none; }
+.jump-input-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.jump-input-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  padding: 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  background: #fff;
+  outline: none;
+}
+.jump-input-row input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.18);
+}
+.jump-input-row button[data-jump-go] {
+  flex: 0 0 auto;
+  height: 34px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.jump-tip {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  line-height: 1.4;
+}
+.jump-chrome {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #f3f4f6;
+}
+.jump-chrome button {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 6px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1.2;
+}
+.jump-chrome button:hover:not(:disabled) {
+  border-color: #bbf7d0;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+.jump-chrome button:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+  color: #9ca3af;
+}
+.gesture {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #f3f4f6;
+}
+.gesture-track {
+  position: relative;
+  height: 34px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  overflow: hidden;
+  border: 1px solid #bbf7d0;
+}
+.gesture-hand {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: calc(33.333% - 4px);
+  height: calc(100% - 6px);
+  border-radius: 10px;
+  background: var(--accent);
+  box-shadow: 0 1px 4px rgba(22, 163, 74, 0.28);
+  pointer-events: none;
+  transition: background 0.12s, transform 0.12s;
+  will-change: left;
+  z-index: 0;
+}
+.gesture-hand.is-snap {
+  transition: left 0.14s ease-out, background 0.12s, transform 0.12s;
+}
+.gesture-hand svg { display: none; }
+.preview.is-tier-bg .gesture-hand { background: var(--accent); }
+.preview.is-tier-cancel .gesture-hand {
+  background: #b91c1c;
+  transform: none;
+}
+.gesture-segs {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  align-items: stretch;
+  z-index: 1;
+}
+.gesture-segs button {
+  appearance: none;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  border-radius: 10px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-dark);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: none;
+}
+.gesture-segs button.is-on { color: #fff !important; }
+.gesture-segs button:hover:not(.is-on) { color: #166534; }
+.gesture-tip {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+}
+.preview.is-tier-bg .gesture-tip { color: var(--accent-dark); font-weight: 600; }
+.preview.is-tier-cancel .gesture-tip { color: #b91c1c; }
+`;
+
+  function tagLabel(id) {
+    if (id === 'digest') return '精华';
+    if (id === 'popular') return '热议';
+    if (id === 'neu') return '新帖';
+    if (id === 'grave') return '坟帖';
+    return id;
+  }
+
+  function tagIcon(id) {
+    if (id === 'digest') return '★';
+    if (id === 'popular') return '↑';
+    if (id === 'neu') return '新';
+    if (id === 'grave') return '坟';
+    return '';
+  }
+
+  function tagIconHtml(id) {
+    return `<span class="tag-ico" aria-hidden="true">${tagIcon(id)}</span>`;
+  }
+
+  /**
+   * @param {{
+   *   shadow: ShadowRoot,
+   *   getThreads: () => any[],
+   *   getOpts: () => { thresholds?: object, graveEnabled?: boolean, readSet?: Set<string> },
+   *   onJump: (thread: any, index: number) => void,
+   *   onBackground: (thread: any) => void,
+   *   onReply?: (thread: any) => void,
+   *   onProfile?: (thread: any) => void,
+   *   onLoadMore?: (opts?: { pages?: number, untilPage?: number, retryPage?: number }) => Promise<any> | void,
+   *   onRetryPage?: (page: number) => Promise<any> | void,
+   *   getPageMeta?: () => { page: number, lastPage: number, loadedThrough: number, pageStates?: Record<number|string, string> },
+   *   freezeList: (on: boolean, ghostEl?: Element | null) => void,
+   * }} api
+   */
+  function createRail(api) {
+    const C = Core();
+    if (!C) throw new Error('LookonForumVdirCore missing');
+
+    /** Guomu single-column width (code_artifact). */
+    const RAIL_W = 60;
+    /** Fisheye sigma in CSS px (Guomu wave). */
+    const FISH_SIGMA_PX = 38;
+    const RIGHT_INSET = 6;
+    /**
+     * Page vs directory amplitude:
+     * - View / near pages stay readable; far pages collapse so ticks own the rail.
+     * - Off-view page badges are capped to PAGE_OFF_BUDGET of total height when
+     *   the current page has directory ticks (fisheye still expands on scrub).
+     */
+    const PAGE_VIEW_WEIGHT = 2.2;
+    const PAGE_NEAR_WEIGHT = 1.05;
+    const PAGE_MID_WEIGHT = 0.55;
+    const PAGE_FAR_WEIGHT = 0.28;
+    const THREAD_SLOT_WEIGHT = 1;
+    /** Max share of rail height for non-view page pills when threads exist. */
+    const PAGE_OFF_BUDGET = 0.28;
+    const PAGE_HIT_MIN = 18;
+    const PAGE_HIT_MIN_FAR = 12;
+    const PAGE_BADGE_H = 20;
+    const PAGE_BADGE_H_COMPACT = 13;
+    const PAGE_FLASH_MS = 720;
+    /** Soft wake when pointer nears right edge. */
+    const EDGE_REVEAL_PX = 18;
+
+    const edgeHit = document.createElement('div');
+    edgeHit.className = 'edge-hit';
+    edgeHit.title = '过目目录';
+    api.shadow.appendChild(edgeHit);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'wrap';
+    wrap.innerHTML = `
+      <button type="button" class="top-pill" data-top-pill aria-label="打开过目论坛目录">过目目录 · P1/1</button>
+      <canvas class="rail-canvas" aria-label="过目虚拟页码与目录"></canvas>
+    `;
+    api.shadow.appendChild(wrap);
+    const topPill = wrap.querySelector('[data-top-pill]');
+    topPill.addEventListener('click', () => api.onOpenDirectory?.());
+
+    const keyHelp = document.createElement('div');
+    keyHelp.className = 'vdir-key-help';
+    keyHelp.innerHTML = '<b>目录快捷键</b><span>Space　固定预览卡片（再按取消）</span><span>J / K　固定后上下扫帖 · 悬停时也可移动焦点</span><span>Enter　打开或定位</span><span>Esc　取消固定 / 关预览 / 关帮助</span><span>S　收藏 · I　忽略</span><small>鼠标在轨道上或已固定时生效 · 长按 D 显示本帮助</small>';
+    keyHelp.style.cssText = 'position:fixed;right:70px;top:50%;transform:translateY(-50%);z-index:2147483002;display:none;min-width:220px;padding:12px 14px;border:1px solid #dbe3e8;border-radius:12px;background:#fff;color:#243244;box-shadow:0 8px 28px #0f172a2b;font:12px/1.6 system-ui,sans-serif;pointer-events:auto';
+    api.shadow.appendChild(keyHelp);
+    const keyStyle = document.createElement('style');
+    keyStyle.textContent = '.vdir-key-help.is-on{display:grid!important;gap:3px}.vdir-key-help b{font-size:13px;margin-bottom:3px}.vdir-key-help small{color:#778397;margin-top:4px}';
+    api.shadow.appendChild(keyStyle);
+
+    const style = document.createElement('style');
+    style.textContent = STYLE;
+    api.shadow.appendChild(style);
+
+    const canvas = wrap.querySelector('.rail-canvas');
+    canvas.tabIndex = 0;
+    const ctx = canvas.getContext('2d');
+    /** Bottom-zone / gate prefetch: one in-flight batch at a time. */
+    let prefetchBusy = false;
+    let helpTimer = 0;
+    let helpDown = false;
+    function onHelpKeyDown(e) {
+      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey ||
+          e.composedPath().some((node) => node.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(node.tagName || ''))) return;
+      const key = e.key.toLowerCase();
+      if (key === 'escape' && keyHelp.classList.contains('is-on')) {
+        keyHelp.classList.remove('is-on');
+        e.preventDefault();
+        return;
+      }
+      if (api.shadow.activeElement === canvas || pinned) {
+        if (key === 'j' || key === 'k') {
+          const indices = idxsForPage(viewPage);
+          if (!indices.length) return;
+          const index = indices.indexOf(focusIdx);
+          focusIdx = indices[index < 0 ? (key === 'j' ? 0 : indices.length - 1) :
+            Math.max(0, Math.min(indices.length - 1, index + (key === 'j' ? 1 : -1)))];
+          pageFocus = 0;
+          gateFocus = null;
+          cancelHidePreview();
+          showRail();
+          showPreview(focusIdx, 0, 0, pinned ? 3 : Math.max(2, previewLevel || 2));
+          paint();
+        } else if (key === ' ' && focusIdx >= 0 && !e.repeat) {
+          if (pinned) {
+            pinned = false;
+            previewLevel = 2;
+            showPreview(focusIdx, 0, 0, 2);
+          } else {
+            pinPreview();
+          }
+        } else if (key === 'enter' && focusIdx >= 0 && !e.repeat) actOnFocus(0);
+        else if (key === 's' && focusIdx >= 0 && !e.repeat) starButton?.click();
+        else if (key === 'i' && focusIdx >= 0 && !e.repeat) {
+          const list = threads();
+          const t = list[focusIdx];
+          if (t) api.onToggleIgnore?.(t);
+          showPreview(focusIdx, 0, 0, pinned ? 3 : Math.max(2, previewLevel || 2));
+          paint();
+        } else if (key === 'escape') {
+          if (pinned) {
+            pinned = false;
+            previewLevel = 2;
+            showPreview(focusIdx, 0, 0, 2);
+          } else {
+            hidePreview(true);
+          }
+        } else if (key !== 'd') return;
+        if (key !== 'd') {
+          e.preventDefault();
+          return;
+        }
+      }
+      if (key !== 'd' || e.repeat) return;
+      helpDown = true;
+      clearTimeout(helpTimer);
+      helpTimer = setTimeout(() => {
+        if (!helpDown) return;
+        showRail();
+        canvas.focus({ preventScroll: true });
+        keyHelp.classList.add('is-on');
+      }, 550);
+    }
+    function onHelpKeyUp(e) {
+      if (e.key.toLowerCase() === 'd') { helpDown = false; clearTimeout(helpTimer); }
+      if (e.key === 'Escape') keyHelp.classList.remove('is-on');
+    }
+    function onHelpPointer(e) { if (!keyHelp.contains(e.target)) keyHelp.classList.remove('is-on'); }
+    window.addEventListener('keydown', onHelpKeyDown, true);
+    window.addEventListener('keyup', onHelpKeyUp, true);
+    window.addEventListener('pointerdown', onHelpPointer, true);
+
+    const previewBridge = document.createElement('div');
+    previewBridge.className = 'preview-bridge';
+    api.shadow.appendChild(previewBridge);
+
+    const preview = document.createElement('div');
+    preview.className = 'preview';
+    preview.innerHTML = `
+      <div class="card-head">
+        <div class="card-head-left">
+          <span class="card-page-tag" data-page-tag>P1 · #01</span>
+          <span class="card-badge" data-badge hidden></span>
+        </div>
+        <span class="card-stats" data-stats></span>
+        <button type="button" data-star aria-label="收藏帖子" title="收藏帖子" style="border:0;background:transparent;color:#b88916;font:16px system-ui;cursor:pointer;padding:0 2px">☆</button>
+      </div>
+      <div class="title" data-title></div>
+      <div class="meta" data-meta></div>
+      <button type="button" class="pv-expand" data-expand hidden>展开正文与热评</button>
+      <div class="pv-body" data-body hidden></div>
+      <div class="pv-rate" data-rate hidden></div>
+      <div class="pv-hots" data-hots hidden>
+        <div class="h">热门回复</div>
+        <ul data-hot-list></ul>
+      </div>
+      <div class="card-foot">
+        <div class="card-foot-left">
+          <img class="av" data-av alt="" width="32" height="32" referrerpolicy="no-referrer" />
+          <div class="av-fallback" data-av-fallback hidden>U</div>
+          <span class="av-author" data-author></span>
+          <span class="card-time" data-time></span>
+        </div>
+        <div class="card-last"><strong data-last></strong></div>
+      </div>
+      <div class="pv-nav" data-nav hidden>
+        <button type="button" data-nav-prev>← 上一帖</button>
+        <button type="button" data-nav-open>打开</button>
+        <button type="button" data-nav-next>下一帖 →</button>
+        <span class="cnt" data-nav-cnt></span>
+      </div>
+      <div class="gesture">
+        <div class="gesture-track">
+          <div class="gesture-segs">
+            <button type="button" data-tier="0">跳转</button>
+            <button type="button" data-tier="1">后台打开</button>
+            <button type="button" data-tier="2">取消</button>
+          </div>
+          <div class="gesture-hand" aria-hidden="true"></div>
+        </div>
+        <div class="gesture-tip" data-gesture-tip>点按钮 · 中键后台 · 左拖切换动作</div>
+      </div>
+      <div class="jump-panel" data-jump-panel>
+        <div class="jump-panel-head" data-jump-head>快捷跳转</div>
+        <div class="jump-modes" data-jump-modes>
+          <button type="button" data-jump-mode="page" class="is-on">跳到页</button>
+          <button type="button" data-jump-mode="floor">跳到楼</button>
+        </div>
+        <div class="jump-input-row">
+          <input data-jump-input type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="输入数字" />
+          <button type="button" data-jump-go>前往</button>
+        </div>
+        <div class="jump-tip" data-jump-tip>输入页码后回车 · 帖内可切「跳到楼」</div>
+        <div class="jump-chrome" data-jump-chrome>
+          <button type="button" data-chrome="back" title="后退">后退</button>
+          <button type="button" data-chrome="forward" title="前进">前进</button>
+          <button type="button" data-chrome="reload" title="刷新">刷新</button>
+          <button type="button" data-chrome="close" title="关闭此标签">关闭</button>
+        </div>
+      </div>
+    `;
+    api.shadow.appendChild(preview);
+    const gestureHand = preview.querySelector('.gesture-hand');
+    const gestureTip = preview.querySelector('[data-gesture-tip]');
+    const gestureSegs = preview.querySelectorAll('.gesture-segs button');
+    const starButton = preview.querySelector('[data-star]');
+    const expandBtn = preview.querySelector('[data-expand]');
+    const bodyEl = preview.querySelector('[data-body]');
+    const rateEl = preview.querySelector('[data-rate]');
+    const hotsEl = preview.querySelector('[data-hots]');
+    const hotListEl = preview.querySelector('[data-hot-list]');
+    let pinTipShown = false;
+    let pinTipTimer = 0;
+    const navEl = preview.querySelector('[data-nav]');
+    const navPrevBtn = preview.querySelector('[data-nav-prev]');
+    const navOpenBtn = preview.querySelector('[data-nav-open]');
+    const navNextBtn = preview.querySelector('[data-nav-next]');
+    const navCntEl = preview.querySelector('[data-nav-cnt]');
+    const jumpModesEl = preview.querySelector('[data-jump-modes]');
+    const jumpInput = preview.querySelector('[data-jump-input]');
+    const jumpGoBtn = preview.querySelector('[data-jump-go]');
+    const jumpTip = preview.querySelector('[data-jump-tip]');
+    const jumpChrome = preview.querySelector('[data-jump-chrome]');
+    const chromeBackBtn = preview.querySelector('[data-chrome="back"]');
+    const chromeFwdBtn = preview.querySelector('[data-chrome="forward"]');
+    /** @type {'page' | 'floor'} */
+    let jumpMode = 'page';
+    /** 0 off · 1 hover summary · 2 body+hots · 3 Space-pinned scan */
+    let previewLevel = 0;
+    let pinned = false;
+
+    let scrubbing = false;
+    let focusIdx = -1;
+    /** @type {null | 'prev' | 'next'} */
+    let gateFocus = null;
+    /** Hovered page pill (directory jump — does not move DOM). */
+    let pageFocus = 0;
+    /** Directory page expanded in the dock (independent of DOM listPage). */
+    let viewPage = 0;
+    /** Pointer over dock → frost glass. */
+    let marksHot = false;
+    /** Finger Y in canvas CSS px for Gaussian fisheye. */
+    let scrubFingerY = -1;
+    let fingerY = 0;
+    let originX = 0;
+    let leftPush = 0;
+    let idleTimer = 0;
+    let hideTimer = 0;
+    let overPreview = false;
+    let raf = 0;
+    let flashRaf = 0;
+    /** performance.now() deadline for page-change pulse. */
+    let pageFlashUntil = 0;
+    let dpr = 1;
+    /** @type {Array<{ kind: string, page?: number, index?: number, top: number, h: number, mid: number, baseWidth?: number }>} */
+    let lastTicks = [];
+
+    function threads() {
+      return api.getThreads() || [];
+    }
+
+    function opts() {
+      return api.getOpts() || {};
+    }
+
+    function pageOf(t) {
+      const n = Number(t && t.listPage);
+      return Number.isFinite(n) && n > 0 ? n : 1;
+    }
+
+    function pageMeta() {
+      const m = (api.getPageMeta && api.getPageMeta()) || {};
+      return {
+        page: Number(m.page) || 1,
+        lastPage: Number(m.lastPage) || 1,
+        loadedThrough: Number(m.loadedThrough) || 1,
+        pageStates: m.pageStates && typeof m.pageStates === 'object' ? m.pageStates : {},
+      };
+    }
+
+    function pageStateOf(page) {
+      const st = pageMeta().pageStates || {};
+      return st[page] || st[String(page)] || '';
+    }
+
+    /** Sorted unique listPage values present in the loaded thread set. */
+    function loadedPageList() {
+      const set = new Set();
+      for (const t of threads()) set.add(pageOf(t));
+      return Array.from(set).sort((a, b) => a - b);
+    }
+
+    function ensureViewPage() {
+      const pages = loadedPageList();
+      const meta = pageMeta();
+      const last = Math.max(meta.lastPage, meta.loadedThrough, pages[pages.length - 1] || 1, 1);
+      if (!viewPage || viewPage < 1) {
+        viewPage = pages.includes(meta.page) ? meta.page : pages[0] || meta.page || 1;
+      } else if (viewPage > last) {
+        viewPage = last;
+      }
+      // Allow viewPage on not-yet-loaded scrub targets (thread/list page management)
+      return pages;
+    }
+
+    /** Focus page only (outer-rail: 1 full page + neighbor entries). */
+    function windowPages() {
+      const pages = ensureViewPage();
+      if (!pages.length) return [viewPage || 1];
+      if (pages.includes(viewPage)) return [viewPage];
+      return [pages[0]];
+    }
+
+    /**
+     * Page pills: window around viewPage + first/last anchors.
+     * Keep the set small so directory ticks keep most of the rail.
+     */
+    function scrubPageList() {
+      ensureViewPage();
+      const meta = pageMeta();
+      const last = Math.max(meta.lastPage, meta.loadedThrough, viewPage, 1);
+      const out = [];
+      for (let p = 1; p <= last; p++) out.push(p);
+      const postMode = isPostMode();
+      // Compact window: neighbors + anchors; scrub/fisheye still reaches intermediates.
+      const MAX = postMode ? 11 : 9;
+      if (out.length <= MAX) return out;
+      const focus = Math.max(0, out.indexOf(viewPage));
+      const keep = new Set([1, last, viewPage]);
+      // Prefer ±1…±3 around the focused page before filling the rest of the window.
+      for (let d = 1; d <= 3 && keep.size < MAX; d++) {
+        if (focus - d >= 0) keep.add(out[focus - d]);
+        if (focus + d < out.length) keep.add(out[focus + d]);
+      }
+      let start = Math.max(0, focus - Math.floor(MAX / 2));
+      let end = start + MAX;
+      if (end > out.length) {
+        end = out.length;
+        start = Math.max(0, end - MAX);
+      }
+      for (let i = start; i < end && keep.size < MAX + 2; i++) keep.add(out[i]);
+      return Array.from(keep).sort((a, b) => a - b);
+    }
+
+    /** Slot weight for a page badge — far pages collapse to free directory amplitude. */
+    function pageSlotWeight(page) {
+      const d = Math.abs(Number(page) - Number(viewPage));
+      if (d === 0) return PAGE_VIEW_WEIGHT;
+      if (d <= 1) return PAGE_NEAR_WEIGHT;
+      if (d <= 3) return PAGE_MID_WEIGHT;
+      return PAGE_FAR_WEIGHT;
+    }
+
+    function idxsForPage(page) {
+      const list = threads();
+      const idxs = [];
+      for (let i = 0; i < list.length; i++) {
+        if (pageOf(list[i]) === page) idxs.push(i);
+      }
+      return idxs;
+    }
+
+    /**
+     * Tick base width from content length.
+     * Posts: log-scale of full body textLen (short ≈12px, long ≈48px).
+     * List threads: title length (existing rhythm).
+     */
+    function tickBaseWidth(t) {
+      if (t && (t.kind === 'post' || t.floor != null || t.textLen != null)) {
+        const n = Math.max(
+          0,
+          Number(t.textLen) || String(t.excerpt || t.title || '').length,
+        );
+        // 20→~16, 120→~26, 500→~34, 2k→~42, 8k+→~48
+        const norm = Math.min(1, Math.log10(1 + n) / Math.log10(1 + 5000));
+        return Math.round(12 + 36 * norm);
+      }
+      const titleLen = String((t && t.title) || '').length;
+      return Math.min(34, Math.max(14, Math.floor(titleLen * 0.85)));
+    }
+
+    /** "2026-12-28 12:52" → "12-28 12:52" (forum-list style). */
+    function formatShortTime(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      const m = s.match(
+        /^(\d{4})-(\d{1,2})-(\d{1,2})(?:\s+(\d{1,2}):(\d{1,2})(?::\d{1,2})?)?$/,
+      );
+      if (!m) {
+        // Already short / relative — keep as-is, trim seconds if present
+        return s.replace(/^(\d{1,2}-\d{1,2}\s+\d{1,2}:\d{1,2}):\d{1,2}$/, '$1');
+      }
+      const mm = String(Number(m[2])).padStart(2, '0');
+      const dd = String(Number(m[3])).padStart(2, '0');
+      if (m[4] == null) return `${mm}-${dd}`;
+      const hh = String(Number(m[4])).padStart(2, '0');
+      const mi = String(Number(m[5])).padStart(2, '0');
+      return `${mm}-${dd} ${hh}:${mi}`;
+    }
+
+    function setRailWidth() {
+      wrap.style.right = RIGHT_INSET + 'px';
+      wrap.style.width = RAIL_W + 'px';
+      wrap.classList.toggle('is-hot', marksHot);
+      wrap.classList.toggle('is-idle', !marksHot);
+    }
+
+    function showRail() {
+      setRailWidth();
+    }
+
+    function hideRail() {
+      if (scrubbing || overPreview || pinned || focusIdx >= 0 || gateFocus || pageFocus) return;
+      marksHot = false;
+      setRailWidth();
+      paint();
+    }
+
+    function flashPageChange() {
+      pageFlashUntil = performance.now() + PAGE_FLASH_MS;
+      if (topPill) {
+        topPill.classList.remove('is-flash');
+        // restart CSS animation
+        void topPill.offsetWidth;
+        topPill.classList.add('is-flash');
+      }
+      if (flashRaf) cancelAnimationFrame(flashRaf);
+      const tick = () => {
+        paint();
+        if (performance.now() < pageFlashUntil) flashRaf = requestAnimationFrame(tick);
+        else {
+          flashRaf = 0;
+          if (topPill) topPill.classList.remove('is-flash');
+        }
+      };
+      flashRaf = requestAnimationFrame(tick);
+    }
+
+    function resize() {
+      setRailWidth();
+      wrap.style.top = '44px';
+      wrap.style.bottom = '16px';
+      wrap.style.height = '';
+      canvas.style.width = '100%';
+      canvas.style.height = '100%';
+      canvas.style.flex = '1 1 auto';
+
+      const rect = canvas.getBoundingClientRect();
+      dpr = Math.min(2, window.devicePixelRatio || 1);
+      const cssW = Math.max(rect.width || 0, RAIL_W - 8);
+      const cssH = Math.max(rect.height || 0, Math.floor(window.innerHeight * 0.55));
+      canvas.width = Math.max(1, Math.floor(cssW * dpr));
+      canvas.height = Math.max(1, Math.floor(cssH * dpr));
+      paint();
+    }
+
+    /**
+     * Guomu stack (CSS px): page badges + threads under viewPage, one column.
+     * Far page pills collapse so the current-page directory keeps amplitude.
+     */
+    function layoutTicks() {
+      const cssW = Math.max(1, canvas.width / dpr);
+      const h = Math.max(1, canvas.height / dpr);
+      const pages = ensureViewPage();
+      const meta = pageMeta();
+      const scrub = scrubPageList();
+      const list = threads();
+      const threadIdxs = idxsForPage(viewPage);
+
+      /** @type {Array<{ kind: string, page?: number, index?: number, indexInPage?: number, loaded?: boolean, baseWidth?: number, pageDist?: number }>} */
+      const items = [];
+      for (const p of scrub) {
+        const st = pageStateOf(p);
+        items.push({
+          kind: 'page',
+          page: p,
+          loaded: pages.includes(p) || st === 'ok',
+          error: st === 'error',
+          loading: st === 'loading',
+          baseWidth: 26,
+          pageDist: Math.abs(p - viewPage),
+        });
+        if (p === viewPage) {
+          for (let i = 0; i < threadIdxs.length; i++) {
+            const gi = threadIdxs[i];
+            items.push({
+              kind: 'thread',
+              page: viewPage,
+              index: gi,
+              indexInPage: i + 1,
+              baseWidth: tickBaseWidth(list[gi]),
+            });
+          }
+        }
+      }
+
+      const n = items.length;
+      const pad = 4;
+      const span = Math.max(40, h - pad * 2);
+      const slotWeights = items.map((it) =>
+        it.kind === 'page' ? pageSlotWeight(it.page) : THREAD_SLOT_WEIGHT,
+      );
+
+      // Cap off-view page share so directory ticks own most of the rail.
+      if (threadIdxs.length > 0) {
+        let offW = 0;
+        let restW = 0;
+        for (let i = 0; i < n; i++) {
+          const it = items[i];
+          if (it.kind === 'page' && it.page !== viewPage) offW += slotWeights[i];
+          else restW += slotWeights[i];
+        }
+        if (offW > 0 && restW > 0) {
+          const maxOff = restW * (PAGE_OFF_BUDGET / Math.max(0.05, 1 - PAGE_OFF_BUDGET));
+          if (offW > maxOff) {
+            const scale = maxOff / offW;
+            for (let i = 0; i < n; i++) {
+              if (items[i].kind === 'page' && items[i].page !== viewPage) {
+                slotWeights[i] *= scale;
+              }
+            }
+          }
+        }
+      }
+
+      let wSum = 0;
+      for (const w of slotWeights) wSum += w;
+      if (!wSum) wSum = 1;
+
+      /** @type {typeof lastTicks} */
+      const ticks = [];
+      let y = pad;
+      for (let i = 0; i < n; i++) {
+        const it = items[i];
+        const slotH = (slotWeights[i] / wSum) * span;
+        const mid = y + slotH / 2;
+        const fishY = scrubFingerY >= 0 ? scrubFingerY : -1;
+        const dist = fishY < 0 ? 999 : Math.abs(fishY - mid);
+        const weight =
+          fishY < 0 ? 0 : Math.exp(-(dist * dist) / (2 * FISH_SIGMA_PX * FISH_SIGMA_PX));
+        const pageDist = it.kind === 'page' ? (it.pageDist || 0) : 0;
+        const hitMin =
+          it.kind === 'page'
+            ? pageDist > 3
+              ? PAGE_HIT_MIN_FAR
+              : PAGE_HIT_MIN
+            : 0;
+        const hitH = it.kind === 'page' ? Math.max(slotH, hitMin) : slotH;
+        ticks.push({
+          kind: it.kind,
+          page: it.page,
+          index: it.index,
+          indexInPage: it.indexInPage,
+          loaded: it.loaded,
+          error: !!it.error,
+          loading: !!it.loading,
+          pageDist,
+          top: mid - hitH / 2,
+          h: hitH,
+          mid,
+          baseWidth: it.baseWidth,
+          gain: weight,
+        });
+        y += slotH;
+      }
+
+      lastTicks = ticks;
+      if (topPill) {
+        const total = Math.max(meta.lastPage, meta.loadedThrough, viewPage, 1);
+        topPill.textContent = `目录 · P${viewPage}/${total}`;
+        topPill.title = '打开过目侧栏，查看版块统计与帖子目录';
+      }
+      return {
+        h,
+        cssW,
+        pages,
+        meta,
+        scrub,
+        ticks,
+        threadIdxs,
+        domPage: meta.page,
+        marksHot,
+      };
+    }
+
+    function paint() {
+      const list = threads();
+      const o = opts();
+      const th = C.normalizeThresholds(o.thresholds);
+      const hPx = canvas.height;
+      ctx.clearRect(0, 0, canvas.width, hPx);
+      if (hPx < 8) return;
+
+      setRailWidth();
+      const bands = layoutTicks();
+      const { cssW } = bands;
+      const now = performance.now();
+      const flashT = pageFlashUntil > now ? (pageFlashUntil - now) / PAGE_FLASH_MS : 0;
+      const idleDim = !marksHot;
+      const pageProgress = new Map();
+      const pageUpdates = new Map();
+      const layersAll = o.viewPrefs?.layers || {};
+      if (o.mode === 'list' && (layersAll.progress !== false || layersAll.pageNew !== false)) {
+        for (const thread of list) {
+          const page = pageOf(thread);
+          const state = o.getThreadState?.(thread) || {};
+          if (layersAll.progress !== false) {
+            const counts = pageProgress.get(page) || { read: 0, total: 0 };
+            counts.total += 1;
+            if (state.read === 'read') counts.read += 1;
+            pageProgress.set(page, counts);
+          }
+          if (layersAll.pageNew !== false && Number(state.newReplies || thread.newReplies) > 0) {
+            pageUpdates.set(page, (pageUpdates.get(page) || 0) + 1);
+          }
+        }
+      }
+
+      for (const tick of bands.ticks) {
+        const weight = tick.gain || 0;
+
+        if (tick.kind === 'page') {
+          const isView = tick.page === viewPage;
+          const hover = pageFocus === tick.page && !isView;
+          const isDom = bands.domPage === tick.page;
+          const label = String(tick.page);
+          const pageDist = Number(tick.pageDist) || Math.abs(tick.page - viewPage);
+          const compact = !isView && !hover && weight < 0.25 && pageDist > 2;
+          const scale = 1 + weight * 0.14;
+          const baseH = compact ? PAGE_BADGE_H_COMPACT : PAGE_BADGE_H;
+          const pw = Math.max(compact ? 18 : 26, (compact ? 11 : 14) + label.length * (compact ? 5.5 : 7)) * scale;
+          const ph = baseH * Math.min(1.12, scale);
+          const right = cssW - 2;
+          const left = right - pw - weight * 3;
+          const top = tick.mid - ph / 2;
+          const rx = ph / 2;
+
+          if (isView && flashT > 0) {
+            const pulse = Math.sin(flashT * Math.PI);
+            ctx.strokeStyle = `rgba(22, 163, 74, ${0.25 + pulse * 0.55})`;
+            ctx.lineWidth = (1.5 + pulse * 2) * dpr;
+            ctx.beginPath();
+            if (ctx.roundRect) {
+              ctx.roundRect(
+                (left - 3) * dpr,
+                (top - 3) * dpr,
+                (pw + 6) * dpr,
+                (ph + 6) * dpr,
+                (rx + 2) * dpr,
+              );
+            } else {
+              ctx.rect((left - 3) * dpr, (top - 3) * dpr, (pw + 6) * dpr, (ph + 6) * dpr);
+            }
+            ctx.stroke();
+          }
+
+          if (tick.error) {
+            ctx.fillStyle = hover || isView ? '#dc2626' : '#fca5a5';
+          } else if (tick.loading) {
+            ctx.fillStyle = hover || isView ? '#ca8a04' : '#fde68a';
+          } else if (isView || hover) {
+            const grd = ctx.createLinearGradient(left * dpr, 0, (left + pw) * dpr, 0);
+            grd.addColorStop(0, hover ? '#22c55e' : '#16a34a');
+            grd.addColorStop(1, hover ? '#16a34a' : '#15803d');
+            ctx.fillStyle = grd;
+          } else {
+            ctx.fillStyle = tick.loaded
+              ? idleDim
+                ? 'rgba(241, 245, 249, 0.95)'
+                : 'rgba(226, 232, 240, 0.95)'
+              : 'rgba(226, 232, 240, 0.65)';
+          }
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(left * dpr, top * dpr, pw * dpr, ph * dpr, rx * dpr);
+          else ctx.rect(left * dpr, top * dpr, pw * dpr, ph * dpr);
+          ctx.fill();
+          if (!isView && !hover) {
+            ctx.strokeStyle = isDom ? 'rgba(22, 163, 74, 0.75)' : 'rgba(255,255,255,0.95)';
+            ctx.lineWidth = (isDom ? 1.5 : 1) * dpr;
+            ctx.stroke();
+          }
+          if (isView && flashT > 0) {
+            ctx.shadowColor = 'rgba(22, 163, 74, 0.55)';
+            ctx.shadowBlur = (6 + flashT * 10) * dpr;
+            ctx.fill();
+            ctx.shadowBlur = 0;
+          }
+          ctx.fillStyle = isView || hover ? '#fff' : isDom ? '#15803d' : '#334155';
+          const fontPx = compact
+            ? Math.max(8, 9 * dpr * Math.min(1.05, scale))
+            : Math.max(10, 11 * dpr * Math.min(1.08, scale));
+          ctx.font = `700 ${fontPx}px Inter, system-ui, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, (left + pw / 2) * dpr, tick.mid * dpr + 0.5 * dpr);
+          const progress = pageProgress.get(tick.page);
+          if (tick.loaded && progress?.read) {
+            const height = ph * progress.read / progress.total;
+            ctx.fillStyle = '#8468bf';
+            ctx.fillRect(Math.max(1, left - 4) * dpr, (top + ph - height) * dpr, 2 * dpr, height * dpr);
+          }
+          if (tick.loaded && pageUpdates.get(tick.page)) {
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = '#ef5d58';
+            ctx.beginPath();
+            ctx.arc((left - 7) * dpr, (top + 3) * dpr, 2.2 * dpr, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          continue;
+        }
+
+        const t = list[tick.index];
+        if (!t) continue;
+        const state = o.getThreadState?.(t) || {};
+        const cls = C.classifyThread(t, { thresholds: th, graveEnabled: o.graveEnabled });
+        const layers = o.viewPrefs?.layers || {};
+        const focused = focusIdx === tick.index && !pageFocus;
+        const barW = (tick.baseWidth || 18) + (layers.heat === false ? 0 : weight * 22);
+        const barH = focused || weight > 0.45 ? 3.5 : 2.5;
+        const right = cssW - 2;
+        const left = right - barW;
+        let fill = '#94a3b8';
+        let alpha = (idleDim ? 0.28 : 0.55) + weight * 0.45;
+        if (t.isSticky) {
+          fill = '#ef4444';
+          alpha = focused || weight > 0.3 ? 0.9 : idleDim ? 0.45 : 0.75;
+        } else if (cls.isPopular) {
+          fill = '#f59e0b';
+          alpha = focused || weight > 0.3 ? 0.9 : idleDim ? 0.4 : 0.75;
+        } else if (focused || weight > 0.35) {
+          fill = '#16a34a';
+          alpha = 0.95;
+        }
+        if (t.__vdirDim) alpha *= 0.3;
+        if (state.ignored) alpha *= 0.22;
+        if (layers.tags === false && !focused) {
+          fill = '#94a3b8';
+          alpha = idleDim ? 0.28 : 0.55;
+        }
+        if (layers.read !== false && (state.read || o.readSet?.has(String(t.tid)))) alpha *= 0.48;
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(left * dpr, (tick.mid - barH / 2) * dpr, barW * dpr, barH * dpr, barH * dpr);
+        } else {
+          ctx.rect(left * dpr, (tick.mid - barH / 2) * dpr, barW * dpr, barH * dpr);
+        }
+        ctx.fill();
+        if (layers.star !== false && o.isStarred?.(t)) {
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = '#d49a14';
+          ctx.beginPath();
+          ctx.arc(Math.max(2, left - 4) * dpr, tick.mid * dpr, 2.2 * dpr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (layers.new !== false && Number(state.newReplies || t.newReplies) > 0) {
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = '#ef5d58';
+          ctx.beginPath();
+          ctx.arc(Math.max(2, left - 4) * dpr, (tick.mid + 4) * dpr, 2.1 * dpr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (focused) {
+          ctx.shadowColor = 'rgba(22, 163, 74, 0.45)';
+          ctx.shadowBlur = 8 * dpr;
+          ctx.fill();
+          ctx.shadowBlur = 0;
+        }
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    /**
+     * @returns {{ kind: 'gate', dir: 'prev'|'next', page: number } | { kind: 'page', page: number } | { kind: 'thread', index: number } | { kind: 'none' }}
+     */
+    function hitAtClient(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      const cssH = Math.max(1, canvas.height / dpr);
+      const scaleY = cssH / Math.max(1, rect.height);
+      const y = (clientY - rect.top) * scaleY;
+      scrubFingerY = y;
+      const bands = layoutTicks();
+
+      // Prefer page badges (expanded hit) over nearby thread ticks
+      let bestPage = null;
+      let bestPageD = 1e9;
+      let bestThread = null;
+      let bestThreadD = 1e9;
+      for (const tick of bands.ticks) {
+        const d = Math.abs(tick.mid - y);
+        if (tick.kind === 'page') {
+          if (y >= tick.top && y < tick.top + tick.h) return { kind: 'page', page: tick.page };
+          if (d < bestPageD) {
+            bestPageD = d;
+            bestPage = tick;
+          }
+        } else {
+          if (y >= tick.top && y < tick.top + tick.h) {
+            bestThread = tick;
+            bestThreadD = 0;
+          } else if (d < bestThreadD) {
+            bestThreadD = d;
+            bestThread = tick;
+          }
+        }
+      }
+      if (bestPage && bestPageD < PAGE_HIT_MIN) {
+        return { kind: 'page', page: bestPage.page };
+      }
+      if (bestThread && bestThreadD < 16) {
+        return { kind: 'thread', index: bestThread.index };
+      }
+      if (bestPage && bestPageD < 28) {
+        return { kind: 'page', page: bestPage.page };
+      }
+      return { kind: 'none' };
+    }
+
+    function syncCursor(hit) {
+      if (hit.kind === 'page' || hit.kind === 'gate') canvas.style.cursor = 'pointer';
+      else if (hit.kind === 'thread') canvas.style.cursor = 'pointer';
+      else canvas.style.cursor = 'default';
+    }
+
+    function applyHit(hit) {
+      if (hit.kind === 'gate') {
+        gateFocus = hit.dir;
+        pageFocus = 0;
+        focusIdx = -1;
+      } else if (hit.kind === 'page') {
+        gateFocus = null;
+        pageFocus = hit.page;
+        focusIdx = -1;
+      } else if (hit.kind === 'thread') {
+        gateFocus = null;
+        pageFocus = 0;
+        focusIdx = hit.index;
+      } else {
+        gateFocus = null;
+        pageFocus = 0;
+        focusIdx = -1;
+      }
+      syncCursor(hit);
+    }
+
+    async function goToPage(page, { fromWheel = false } = {}) {
+      const target = Math.max(1, Number(page) || 1);
+      const prevView = viewPage;
+      pageFocus = target;
+      gateFocus = null;
+      focusIdx = -1;
+      fingerY = fingerY || window.innerHeight * 0.45;
+      showRail();
+      marksHot = true;
+      setRailWidth();
+      showPageJumpPreview(target);
+      paint();
+
+      const pages = loadedPageList();
+      const failed = pageStateOf(target) === 'error';
+      if ((failed || !pages.includes(target)) && (api.onRetryPage || api.onLoadMore)) {
+        prefetchBusy = true;
+        try {
+          if (failed && api.onRetryPage) {
+            await Promise.resolve(api.onRetryPage(target));
+          } else if (api.onLoadMore) {
+            const meta = pageMeta();
+            const need = Math.max(1, Math.abs(target - (meta.loadedThrough || meta.page || 1)));
+            await Promise.resolve(
+              api.onLoadMore({
+                pages: Math.max(1, Math.min(8, need + 2)),
+                untilPage: target,
+              }),
+            );
+          }
+        } catch {
+          /* ignore */
+        } finally {
+          prefetchBusy = false;
+        }
+      }
+      // Keep scrub target even if fetch still pending — layout shows empty ticks
+      viewPage = target;
+      const nextPages = loadedPageList();
+      if (!nextPages.includes(target) && nextPages.length && target > pageMeta().lastPage) {
+        viewPage = nextPages[nextPages.length - 1];
+      }
+
+      if (viewPage !== prevView) flashPageChange();
+
+      // Keep browsing: land on first thread of the directory page when available
+      const idxs = idxsForPage(viewPage);
+      if (idxs.length) {
+        pageFocus = 0;
+        focusIdx = idxs[0];
+        showPreview(focusIdx, 0, 0);
+      } else {
+        pageFocus = viewPage;
+        showPageJumpPreview(viewPage);
+      }
+      paint();
+      scheduleIdleDim();
+    }
+
+    function setAvatar(url, author) {
+      const av = preview.querySelector('[data-av]') || preview.querySelector('.av');
+      const fb = preview.querySelector('[data-av-fallback]') || preview.querySelector('.av-fallback');
+      const letter = String(author || '?').trim().slice(0, 1).toUpperCase() || '?';
+      const showFallback = () => {
+        av.hidden = true;
+        av.removeAttribute('src');
+        fb.hidden = false;
+        fb.textContent = letter;
+      };
+      if (!url) {
+        showFallback();
+        return;
+      }
+      av.onload = () => {
+        av.hidden = false;
+        fb.hidden = true;
+      };
+      av.onerror = showFallback;
+      av.hidden = false;
+      fb.hidden = true;
+      if (av.src !== url) av.src = url;
+    }
+
+    function setAuthorProfileLink(thread) {
+      const av = preview.querySelector('[data-av]');
+      const fb = preview.querySelector('[data-av-fallback]');
+      const authorEl = preview.querySelector('[data-author]');
+      const can =
+        !!(thread && api.onProfile && (thread.authorUrl || thread.authorId));
+      [av, fb, authorEl].forEach((el) => {
+        if (!el) return;
+        el.classList.toggle('is-link', can);
+        if (can) {
+          el.setAttribute('role', 'link');
+          el.setAttribute('title', '查看资料');
+          el.tabIndex = 0;
+        } else {
+          el.removeAttribute('role');
+          el.removeAttribute('title');
+          el.removeAttribute('tabIndex');
+        }
+      });
+    }
+
+    function openPreviewProfile() {
+      const list = threads();
+      const t = list[focusIdx];
+      if (!t || !api.onProfile) return;
+      if (!(t.authorUrl || t.authorId)) return;
+      api.onProfile(t);
+    }
+
+    function updateGesture(tier, leftPx) {
+      const t = Math.max(0, Math.min(2, Number(tier) || 0));
+      const track = preview.querySelector('.gesture-track');
+      const trackW = track?.clientWidth || 300;
+      const segW = trackW / 3;
+      const handW = Math.max(24, segW - 6);
+      gestureHand.style.width = `${handW}px`;
+
+      let handLeft = 3 + t * segW;
+      let activeTier = t;
+      const dragging = scrubbing && leftPx != null;
+      if (dragging) {
+        const th = C.normalizeThresholds(opts().thresholds);
+        const max = th.releaseCancelPx || 104;
+        const p = Math.min(1, Math.max(0, (Number(leftPx) || 0) / max));
+        handLeft = 3 + p * (trackW - handW - 6);
+        // Text highlight follows the hand center — never lag behind the pill
+        const center = handLeft + handW / 2;
+        activeTier = Math.max(0, Math.min(2, Math.floor(center / Math.max(1, segW))));
+        gestureHand.classList.remove('is-snap');
+      } else {
+        gestureHand.classList.add('is-snap');
+      }
+      gestureHand.style.left = `${handLeft}px`;
+      gestureSegs.forEach((seg) => {
+        seg.classList.toggle('is-on', Number(seg.getAttribute('data-tier')) === activeTier);
+      });
+      if (isPostMode()) {
+        if (activeTier === 0) gestureTip.textContent = scrubbing ? '松手 → 跳转楼层' : '跳转楼层';
+        else if (activeTier === 1) gestureTip.textContent = scrubbing ? '松手 → 回复' : '回复';
+        else gestureTip.textContent = scrubbing ? '松手 → 查看资料' : '查看资料';
+      } else if (activeTier === 0) gestureTip.textContent = scrubbing ? '松手 → 打开此帖' : '打开此帖';
+      else if (activeTier === 1) gestureTip.textContent = scrubbing ? '松手 → 后台打开' : '后台打开';
+      else gestureTip.textContent = scrubbing ? '松手 → 取消' : '取消';
+    }
+
+    function placePreview() {
+      const rect = canvas.getBoundingClientRect();
+      const cardW = preview.offsetWidth || 300;
+      const cardH = preview.offsetHeight || 160;
+      // Keep a tight gap so the pointer can cross into the card
+      let left = rect.left - cardW - 4;
+      if (left < 8) left = 8;
+
+      // Align action row (gesture / chrome) with the cursor for horizontal click-through
+      const isPageJump = preview.classList.contains('is-page-jump');
+      const rowEl = isPageJump
+        ? preview.querySelector('.jump-chrome') || preview.querySelector('.jump-input-row')
+        : preview.querySelector('.gesture-track');
+      let rowMid = 28;
+      if (rowEl) {
+        rowMid = rowEl.offsetTop + rowEl.offsetHeight / 2;
+      }
+      let idealTop = fingerY - rowMid;
+      const maxTop = window.innerHeight - cardH - 12;
+      const top = Math.max(52, Math.min(idealTop, maxTop));
+      // Arrow still aims at the rail tick under the finger
+      const arrowOffset = Math.max(16, Math.min(cardH - 16, fingerY - top));
+      preview.style.left = left + 'px';
+      preview.style.top = top + 'px';
+      preview.style.setProperty('--arrow-top', `${arrowOffset}px`);
+      // Invisible bridge between card and rail (fills the gap for hover enter)
+      const bridgeLeft = left + cardW;
+      const bridgeW = Math.max(8, rect.left - bridgeLeft + 2);
+      previewBridge.style.left = bridgeLeft + 'px';
+      previewBridge.style.top = Math.min(fingerY - 20, top + cardH - 40) + 'px';
+      previewBridge.style.width = bridgeW + 'px';
+      previewBridge.style.height = '40px';
+      previewBridge.classList.toggle('is-on', preview.classList.contains('is-on'));
+    }
+
+    function isPostMode() {
+      const o = opts();
+      if (o.mode === 'thread') return true;
+      const list = threads();
+      return !!(list[0] && (list[0].kind === 'post' || list[0].floor != null));
+    }
+
+    function syncChromeButtons() {
+      let canBack = true;
+      let canFwd = true;
+      try {
+        const nav = typeof navigation !== 'undefined' ? navigation : null;
+        if (nav && typeof nav.canGoBack === 'boolean') {
+          canBack = !!nav.canGoBack;
+          canFwd = !!nav.canGoForward;
+        } else {
+          // Fallback: history.length alone can't prove forward; keep forward enabled
+          canBack = (window.history && window.history.length > 1) || window.history.state != null;
+        }
+      } catch {
+        /* keep defaults */
+      }
+      if (chromeBackBtn) chromeBackBtn.disabled = !canBack;
+      if (chromeFwdBtn) chromeFwdBtn.disabled = !canFwd;
+    }
+
+    function syncJumpPanel(seedPage) {
+      const postMode = isPostMode();
+      if (jumpModesEl) {
+        if (postMode) jumpModesEl.removeAttribute('data-floor-off');
+        else {
+          jumpModesEl.setAttribute('data-floor-off', '');
+          jumpMode = 'page';
+        }
+        jumpModesEl.querySelectorAll('button[data-jump-mode]').forEach((btn) => {
+          btn.classList.toggle('is-on', btn.getAttribute('data-jump-mode') === jumpMode);
+        });
+      }
+      if (jumpTip) {
+        jumpTip.textContent = postMode
+          ? jumpMode === 'floor'
+            ? '输入楼层号后回车 · 未载入楼层会先预读'
+            : '输入页码后回车 · 可切「跳到楼」'
+          : '输入页码后回车前往该页目录';
+      }
+      if (jumpInput) {
+        const seed = Number(seedPage) || viewPage || 1;
+        if (!jumpInput.value || document.activeElement !== jumpInput) {
+          jumpInput.value = String(seed);
+          jumpInput.select?.();
+        }
+        jumpInput.placeholder = jumpMode === 'floor' ? '楼层号' : '页码';
+      }
+      syncChromeButtons();
+    }
+
+    function showPageJumpPreview(page) {
+      const postMode = isPostMode();
+      if (!postMode) jumpMode = 'page';
+      preview.classList.add('is-on', 'is-page-jump');
+      preview.classList.remove('is-tier-bg', 'is-tier-cancel', 'is-post');
+      setAuthorProfileLink(null);
+      syncJumpPanel(page);
+      placePreview();
+      // Second pass after layout so chrome row aligns to cursor; then focus input
+      requestAnimationFrame(() => {
+        placePreview();
+        try {
+          jumpInput && jumpInput.focus({ preventScroll: true });
+        } catch {
+          /* ignore */
+        }
+      });
+    }
+
+    function commitJumpInput() {
+      const raw = String((jumpInput && jumpInput.value) || '').trim();
+      const n = Math.max(1, parseInt(raw.replace(/[^\d]/g, ''), 10) || 0);
+      if (!n) return;
+      if (jumpMode === 'floor' && isPostMode()) {
+        jumpToFloorNumber(n);
+        return;
+      }
+      goToPage(n).catch(() => {});
+    }
+
+    function jumpToFloorNumber(floorNo) {
+      const want = Math.max(1, Number(floorNo) || 1);
+      const list = threads();
+      let bestIdx = -1;
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        if (!t) continue;
+        const f = t.floor != null ? Number(t.floor) : -1;
+        if (f === want) {
+          bestIdx = i;
+          break;
+        }
+      }
+      if (bestIdx < 0) {
+        // Rough page guess then load — Discuz often ~10–15 floors/page
+        const guess = Math.max(1, Math.ceil(want / 12));
+        goToPage(guess)
+          .then(() => {
+            const again = threads();
+            for (let i = 0; i < again.length; i++) {
+              if (Number(again[i].floor) === want) {
+                focusIdx = i;
+                pageFocus = 0;
+                viewPage = pageOf(again[i]);
+                api.onJump(again[i], i);
+                hidePreview(true);
+                paint();
+                return;
+              }
+            }
+            showPageJumpPreview(viewPage);
+          })
+          .catch(() => {});
+        return;
+      }
+      focusIdx = bestIdx;
+      pageFocus = 0;
+      gateFocus = null;
+      viewPage = pageOf(list[bestIdx]);
+      api.onJump(list[bestIdx], bestIdx);
+      overPreview = false;
+      hidePreview(true);
+      paint();
+      scheduleIdleDim();
+    }
+
+    function previewBodyText(t, postMode, level) {
+      const base = String(t.excerpt || t.title || '').trim();
+      if (!base) return postMode ? '（本楼暂无摘要）' : '悬停摘要 · 展开可看更多';
+      if (level < 3) return base.length > 220 ? base.slice(0, 218) + '…' : base;
+      return base;
+    }
+
+    function fillHotList(t, postMode) {
+      if (!hotListEl) return;
+      hotListEl.replaceChildren();
+      const real = Array.isArray(t.hotComments)
+        ? t.hotComments
+            .slice(0, 3)
+            .map((x) => ({
+              text: String(x.text || x || '').trim(),
+              likes: Number(x.likes) || 0,
+            }))
+            .filter((x) => x.text)
+        : [];
+      /** @type {Array<{ text: string, likes: number }>} */
+      let lines = real;
+      if (!lines.length) {
+        if (postMode) {
+          const qc = Number(t.quoteCount) || 0;
+          lines = [
+            {
+              text: qc > 0 ? `本楼被引用 ${qc} 次` : '本页暂无被引用楼层',
+              likes: qc,
+            },
+          ];
+        } else if (t._previewStatus === 'loading') {
+          lines = [{ text: '加载摘要中…', likes: 0 }];
+        } else if (t._previewStatus === 'err') {
+          lines = [{ text: '摘要加载失败', likes: 0 }];
+        } else {
+          lines = [{ text: '暂无热评摘要', likes: 0 }];
+        }
+      }
+      for (const row of lines) {
+        if (!row.text) continue;
+        const li = document.createElement('li');
+        const span = document.createElement('span');
+        span.textContent = row.text;
+        const likes = document.createElement('span');
+        likes.className = 'likes';
+        likes.textContent = row.likes ? `▲ ${row.likes}` : '';
+        li.append(span, likes);
+        hotListEl.appendChild(li);
+      }
+    }
+
+    function flashPinTip() {
+      if (pinTipShown) return;
+      pinTipShown = true;
+      const tip = document.createElement('div');
+      tip.textContent = '已固定 · J/K 连续扫帖';
+      tip.style.cssText =
+        'position:fixed;right:70px;bottom:28px;z-index:2147483003;padding:8px 12px;border-radius:10px;background:#245842;color:#fff;font:600 12px/1.4 system-ui,sans-serif;box-shadow:0 6px 20px #0003;pointer-events:none';
+      api.shadow.appendChild(tip);
+      clearTimeout(pinTipTimer);
+      pinTipTimer = setTimeout(() => tip.remove(), 2400);
+    }
+
+    function movePinnedFocus(dir) {
+      const indices = idxsForPage(viewPage);
+      if (!indices.length) return;
+      const index = indices.indexOf(focusIdx);
+      const next = indices[
+        index < 0
+          ? dir > 0
+            ? 0
+            : indices.length - 1
+          : Math.max(0, Math.min(indices.length - 1, index + dir))
+      ];
+      focusIdx = next;
+      pageFocus = 0;
+      gateFocus = null;
+      showPreview(focusIdx, 0, 0, 3);
+      paint();
+    }
+
+    function pinPreview() {
+      if (focusIdx < 0) return;
+      pinned = true;
+      previewLevel = 3;
+      cancelHidePreview();
+      showRail();
+      canvas.focus({ preventScroll: true });
+      showPreview(focusIdx, 0, 0, 3);
+      flashPinTip();
+      paint();
+    }
+
+    function refreshFocusPreview() {
+      if (focusIdx < 0 && !pinned) return;
+      showPreview(focusIdx, 0, 0, pinned ? 3 : Math.max(2, previewLevel || 2));
+    }
+
+    function showPreview(idx, tier, leftPx, level) {
+      if (gateFocus) {
+        pinned = false;
+        previewLevel = 0;
+        const page = gateFocus === 'prev' ? viewPage - 1 : viewPage + 1;
+        showPageJumpPreview(page);
+        return;
+      }
+      if (pageFocus) {
+        pinned = false;
+        previewLevel = 0;
+        showPageJumpPreview(pageFocus);
+        return;
+      }
+      const list = threads();
+      const t = list[idx];
+      if (!t) {
+        preview.classList.remove('is-on', 'is-tier-bg', 'is-tier-cancel', 'is-page-jump', 'is-pinned');
+        previewLevel = 0;
+        return;
+      }
+      const wantLevel = pinned ? 3 : Math.max(2, Number(level) || previewLevel || 2);
+      previewLevel = wantLevel;
+      const o = opts();
+      const state = o.getThreadState?.(t) || {};
+      const cls = C.classifyThread(t, {
+        thresholds: o.thresholds,
+        graveEnabled: o.graveEnabled,
+      });
+      const title = preview.querySelector('[data-title]');
+      const metaEl = preview.querySelector('[data-meta]');
+      const pageTag = preview.querySelector('[data-page-tag]');
+      const badge = preview.querySelector('[data-badge]');
+      const stats = preview.querySelector('[data-stats]');
+      const authorEl = preview.querySelector('[data-author]');
+      const timeEl = preview.querySelector('[data-time]');
+      const lastEl = preview.querySelector('[data-last]');
+      if (starButton) {
+        const starred = !!o.isStarred?.(t);
+        starButton.textContent = starred ? '★' : '☆';
+        starButton.title = starred ? '取消收藏' : '收藏帖子';
+        starButton.onclick = (e) => { e.preventDefault(); e.stopPropagation(); api.onToggleStar?.(t); paint(); };
+      }
+
+      const page = pageOf(t);
+      const idxs = idxsForPage(page);
+      const local = idxs.indexOf(idx);
+      const postMode = t.kind === 'post' || t.floor != null || o.mode === 'thread';
+      const floorNo = t.floor != null ? Number(t.floor) : local >= 0 ? local + 1 : 1;
+      if (!postMode && api.onPrefetchPreview) {
+        api.onPrefetchPreview(t);
+      }
+      setAvatar(t.avatarUrl, t.author);
+      setAuthorProfileLink(t);
+      if (pageTag) {
+        pageTag.textContent = postMode
+          ? `P${page} · #${String(floorNo).padStart(2, '0')}`
+          : `P${page} · #${String(local >= 0 ? local + 1 : 1).padStart(2, '0')}`;
+      }
+      if (badge) {
+        if (postMode && (t.isSticky || floorNo === 1)) {
+          badge.hidden = false;
+          badge.textContent = '楼主';
+          badge.classList.remove('is-hot');
+        } else if (t.isSticky) {
+          badge.hidden = false;
+          badge.textContent = '置顶';
+          badge.classList.remove('is-hot');
+        } else if (cls.isPopular) {
+          badge.hidden = false;
+          badge.textContent = '热议';
+          badge.classList.add('is-hot');
+        } else if (cls.isDigest) {
+          badge.hidden = false;
+          badge.textContent = '精华';
+          badge.classList.remove('is-hot');
+        } else {
+          badge.hidden = true;
+        }
+      }
+      if (stats) {
+        if (postMode) {
+          stats.textContent = `#${floorNo}`;
+        } else {
+          const r = cls.replies != null ? cls.replies : '–';
+          const v = cls.views != null ? cls.views : '–';
+          stats.textContent = `💬 ${r}  ·  👁 ${v}`;
+        }
+      }
+      if (title) {
+        title.textContent = postMode
+          ? t.excerpt || t.title || ''
+          : t.title || '';
+      }
+      if (metaEl) {
+        const bits = [];
+        if (!postMode && cls.isNeu) bits.push('新帖');
+        if (state.read === 'read' || (o.readSet && o.readSet.has(t.tid))) bits.push('已读');
+        else if (state.read === 'partial' || Number(state.lastFloor) > 0) {
+          bits.push(`读到 ${Number(state.lastFloor) || '?'} 楼`);
+        }
+        if (Number(state.newReplies || t.newReplies) > 0) {
+          bits.push(`+${Number(state.newReplies || t.newReplies)} 新回复`);
+        }
+        if (state.ignored) bits.push('已忽略');
+        if (o.repliedSet && o.repliedSet.has(t.tid)) bits.push('你回复过');
+        metaEl.textContent = bits.join(' · ');
+      }
+      if (authorEl) authorEl.textContent = t.author || '';
+      if (timeEl) timeEl.textContent = formatShortTime(t.timeCreate || t.timeUpdate || '');
+      if (lastEl) {
+        lastEl.textContent = postMode
+          ? `第 ${page} 页`
+          : t.lastPostAuthor || t.author || '';
+      }
+
+      const showBody = wantLevel >= 2;
+      const showNav = wantLevel >= 3;
+      if (bodyEl) {
+        bodyEl.hidden = !showBody;
+        if (showBody) bodyEl.textContent = previewBodyText(t, postMode, wantLevel);
+      }
+      if (rateEl) {
+        const rate = String(t.rateSummary || '').trim();
+        const compactOn = !!o.viewPrefs?.layers?.compact;
+        if (showBody && (rate || compactOn)) {
+          rateEl.hidden = false;
+          rateEl.replaceChildren();
+          if (rate) {
+            const main = document.createElement('span');
+            main.textContent = `评分 · ${rate}`;
+            rateEl.appendChild(main);
+          }
+          if (compactOn) {
+            const hid = document.createElement('span');
+            hid.className = 'sig-hid';
+            hid.textContent = rate ? '签名已隐藏' : '签名与评分已隐藏';
+            rateEl.appendChild(hid);
+          }
+        } else {
+          rateEl.hidden = true;
+          rateEl.replaceChildren();
+        }
+      }
+      if (hotsEl) {
+        hotsEl.hidden = !showBody;
+        if (showBody) fillHotList(t, postMode);
+      }
+      if (expandBtn) {
+        // Body shows at hover level 2 by default — expand is only a fallback.
+        expandBtn.hidden = true;
+      }
+      if (navEl) {
+        navEl.hidden = !showNav;
+        if (showNav && navCntEl) {
+          navCntEl.textContent = `${Math.max(1, local + 1)}/${Math.max(1, idxs.length)}`;
+        }
+      }
+      if (navPrevBtn) navPrevBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); movePinnedFocus(-1); };
+      if (navNextBtn) navNextBtn.onclick = (e) => { e.preventDefault(); e.stopPropagation(); movePinnedFocus(1); };
+      if (navOpenBtn) {
+        navOpenBtn.onclick = (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          actOnFocus(0);
+        };
+      }
+
+      preview.classList.add('is-on');
+      preview.classList.remove('is-page-jump');
+      preview.classList.toggle('is-post', postMode);
+      preview.classList.toggle('is-pinned', pinned || wantLevel >= 3);
+      preview.classList.toggle('is-tier-bg', !postMode && tier === 1);
+      preview.classList.toggle('is-tier-cancel', !postMode && tier === 2);
+      updateGesture(tier, leftPx);
+      const gestureBox = preview.querySelector('.gesture');
+      if (gestureBox) gestureBox.hidden = wantLevel >= 3;
+      const b0 = preview.querySelector('.gesture-segs button[data-tier="0"]');
+      const b1 = preview.querySelector('.gesture-segs button[data-tier="1"]');
+      const b2 = preview.querySelector('.gesture-segs button[data-tier="2"]');
+      if (postMode) {
+        if (b0) b0.textContent = '跳转';
+        if (b1) b1.textContent = '回复';
+        if (b2) b2.textContent = '查看资料';
+        if (!scrubbing) {
+          gestureTip.textContent = pinned
+            ? 'J/K 上下扫 · Space 取消固定 · Enter 打开'
+            : 'Space 固定卡片，再用 J/K 上下扫';
+        }
+      } else {
+        if (b0) b0.textContent = '跳转';
+        if (b1) b1.textContent = '后台打开';
+        if (b2) b2.textContent = '取消';
+        if (!scrubbing) {
+          gestureTip.textContent = pinned
+            ? 'J/K 上下扫 · Space 取消固定 · Enter 打开'
+            : 'Space 固定卡片，再用 J/K 上下扫';
+        }
+      }
+      try {
+        canvas.focus({ preventScroll: true });
+      } catch {
+        /* ignore */
+      }
+      placePreview();
+      requestAnimationFrame(() => placePreview());
+    }
+
+    function hidePreview(force) {
+      if (pinned && !force) return;
+      pinned = false;
+      previewLevel = 0;
+      preview.classList.remove('is-on', 'is-tier-bg', 'is-tier-cancel', 'is-page-jump', 'is-post', 'is-pinned');
+      previewBridge.classList.remove('is-on');
+      if (bodyEl) bodyEl.hidden = true;
+      if (rateEl) {
+        rateEl.hidden = true;
+        rateEl.replaceChildren();
+      }
+      if (hotsEl) hotsEl.hidden = true;
+      if (navEl) navEl.hidden = true;
+      if (expandBtn) expandBtn.hidden = true;
+      const gestureBox = preview.querySelector('.gesture');
+      if (gestureBox) gestureBox.hidden = false;
+    }
+
+    function scheduleIdleDim() {
+      clearTimeout(idleTimer);
+      const ms = C.normalizeThresholds(opts().thresholds).idleFadeMs;
+      idleTimer = setTimeout(() => {
+        if (!scrubbing && !pinned && focusIdx < 0 && !gateFocus && !pageFocus && !overPreview) {
+          marksHot = false;
+          hideRail();
+        }
+      }, ms);
+    }
+
+    function schedulePaintPreview(tier, leftPx) {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        paint();
+        if (gateFocus || pageFocus || focusIdx >= 0 || overPreview || pinned) {
+          showPreview(focusIdx, tier, leftPx, pinned ? 3 : Math.max(2, previewLevel || 2));
+        } else hidePreview();
+      });
+    }
+
+    function cancelHidePreview() {
+      if (hideTimer) {
+        clearTimeout(hideTimer);
+        hideTimer = 0;
+      }
+    }
+
+    function scheduleHidePreview() {
+      cancelHidePreview();
+      // Longer grace so the pointer can cross the gap into the preview card
+      hideTimer = setTimeout(() => {
+        hideTimer = 0;
+        if (scrubbing || overPreview || pinned) return;
+        focusIdx = -1;
+        gateFocus = null;
+        pageFocus = 0;
+        hidePreview(true);
+        paint();
+        scheduleIdleDim();
+      }, 420);
+    }
+
+    /**
+     * Near next gate / scrubbing unloaded pages → prefetch upcoming pages.
+     */
+    function maybePrefetchMore() {
+      if (!api.onLoadMore || prefetchBusy) return;
+      const meta = pageMeta();
+      if (meta.loadedThrough >= meta.lastPage) return;
+      const wantingNext =
+        gateFocus === 'next' ||
+        (pageFocus && pageFocus > meta.loadedThrough) ||
+        viewPage >= meta.loadedThrough;
+      if (!wantingNext) return;
+      prefetchBusy = true;
+      Promise.resolve(api.onLoadMore({ pages: 3 }))
+        .catch(() => {})
+        .finally(() => {
+          prefetchBusy = false;
+        });
+    }
+
+    /** Reveal frost dock on pointer contact. */
+    function updateMarksHot() {
+      showRail();
+      if (marksHot) return false;
+      marksHot = true;
+      setRailWidth();
+      return true;
+    }
+
+    function onHoverMove(e) {
+      if (scrubbing) return;
+      cancelHidePreview();
+      fingerY = e.clientY;
+      updateMarksHot();
+      applyHit(hitAtClient(e.clientX, e.clientY));
+      schedulePaintPreview(0, 0);
+      maybePrefetchMore();
+    }
+
+    function onHoverLeave() {
+      if (scrubbing) return;
+      scrubFingerY = -1;
+      canvas.style.cursor = 'default';
+      scheduleHidePreview();
+      scheduleIdleDim();
+    }
+
+    function onEdgeReveal() {
+      showRail();
+      marksHot = true;
+      setRailWidth();
+      scheduleIdleDim();
+    }
+
+    function onWindowEdgeMove(e) {
+      if (scrubbing || overPreview) return;
+      if (e.clientX < window.innerWidth - EDGE_REVEAL_PX) return;
+      onEdgeReveal();
+    }
+
+    function actOnFocus(tier) {
+      if (gateFocus) {
+        const page = gateFocus === 'prev' ? viewPage - 1 : viewPage + 1;
+        goToPage(page).catch(() => {});
+        return;
+      }
+      if (pageFocus) {
+        goToPage(pageFocus).catch(() => {});
+        return;
+      }
+      const list = threads();
+      const t = list[focusIdx];
+      if (!t) return;
+      viewPage = pageOf(t);
+      const postMode = isPostMode() || t.kind === 'post' || t.floor != null;
+      if (postMode) {
+        if (tier === 0) api.onJump(t, focusIdx);
+        else if (tier === 1 && api.onReply) api.onReply(t);
+        else if (tier === 2 && api.onProfile) api.onProfile(t);
+      } else {
+        if (tier === 0) api.onJump(t, focusIdx);
+        else if (tier === 1) api.onBackground(t);
+      }
+      overPreview = false;
+      focusIdx = -1;
+      gateFocus = null;
+      pageFocus = 0;
+      hidePreview(true);
+      paint();
+      scheduleIdleDim();
+    }
+
+    gestureSegs.forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const tier = Number(btn.getAttribute('data-tier'));
+        // List mode: tier 2 = cancel. Thread mode: tier 2 = 查看资料
+        if (tier === 2 && !isPostMode()) {
+          overPreview = false;
+          focusIdx = -1;
+          gateFocus = null;
+          pageFocus = 0;
+          hidePreview(true);
+          paint();
+          scheduleIdleDim();
+          return;
+        }
+        actOnFocus(tier);
+      });
+    });
+
+    if (jumpModesEl) {
+      jumpModesEl.querySelectorAll('button[data-jump-mode]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const mode = btn.getAttribute('data-jump-mode') === 'floor' ? 'floor' : 'page';
+          if (!isPostMode() && mode === 'floor') return;
+          jumpMode = mode;
+          syncJumpPanel(pageFocus || viewPage);
+          try {
+            jumpInput && jumpInput.focus({ preventScroll: true });
+          } catch {
+            /* ignore */
+          }
+        });
+      });
+    }
+    if (jumpGoBtn) {
+      jumpGoBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        commitJumpInput();
+      });
+    }
+    if (jumpInput) {
+      jumpInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.stopPropagation();
+          commitJumpInput();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          overPreview = false;
+          pageFocus = 0;
+          hidePreview(true);
+          paint();
+        }
+      });
+      jumpInput.addEventListener('pointerdown', (e) => e.stopPropagation());
+    }
+    const profileHit = (e) => {
+      const el = e.target && e.target.closest
+        ? e.target.closest('.av.is-link, .av-fallback.is-link, .av-author.is-link')
+        : null;
+      if (!el) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openPreviewProfile();
+    };
+    preview.addEventListener('click', profileHit);
+    preview.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const el = e.target && e.target.closest
+        ? e.target.closest('.av.is-link, .av-fallback.is-link, .av-author.is-link')
+        : null;
+      if (!el) return;
+      e.preventDefault();
+      openPreviewProfile();
+    });
+
+    if (jumpChrome) {
+      jumpChrome.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('[data-chrome]') : null;
+        if (!btn || btn.disabled) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const act = btn.getAttribute('data-chrome');
+        if (act === 'back') {
+          try {
+            history.back();
+          } catch {
+            /* ignore */
+          }
+          setTimeout(syncChromeButtons, 80);
+        } else if (act === 'forward') {
+          try {
+            history.forward();
+          } catch {
+            /* ignore */
+          }
+          setTimeout(syncChromeButtons, 80);
+        } else if (act === 'reload') {
+          try {
+            location.reload();
+          } catch {
+            /* ignore */
+          }
+        } else if (act === 'close') {
+          try {
+            chrome.runtime.sendMessage({ type: 'forum-vdir:close-tab' }, () => {
+              try {
+                window.close();
+              } catch {
+                /* ignore */
+              }
+            });
+          } catch {
+            try {
+              window.close();
+            } catch {
+              /* ignore */
+            }
+          }
+        }
+      });
+    }
+
+    function armPreviewHover() {
+      overPreview = true;
+      cancelHidePreview();
+      showRail();
+      marksHot = true;
+      setRailWidth();
+    }
+
+    preview.addEventListener('pointerenter', armPreviewHover);
+    previewBridge.addEventListener('pointerenter', armPreviewHover);
+    preview.addEventListener('pointerleave', (e) => {
+      const to = e.relatedTarget;
+      if (to && (preview.contains(to) || to === previewBridge || previewBridge.contains(to))) return;
+      overPreview = false;
+      if (!scrubbing) scheduleHidePreview();
+    });
+    previewBridge.addEventListener('pointerleave', (e) => {
+      const to = e.relatedTarget;
+      if (to && (to === preview || preview.contains(to))) return;
+      overPreview = false;
+      if (!scrubbing) scheduleHidePreview();
+    });
+
+    edgeHit.addEventListener('pointerenter', onEdgeReveal);
+    edgeHit.addEventListener('pointerdown', onEdgeReveal);
+    window.addEventListener('mousemove', onWindowEdgeMove, { passive: true });
+
+    function onPointerDown(e) {
+      if (e.button != null && e.button !== 0) return;
+      e.preventDefault();
+      canvas.setPointerCapture(e.pointerId);
+      fingerY = e.clientY;
+      updateMarksHot();
+      applyHit(hitAtClient(e.clientX, e.clientY));
+      // Page gates / scrubber: tap to jump — no list freeze / scrub tiers
+      if (gateFocus || pageFocus) {
+        scrubbing = true;
+        originX = e.clientX;
+        leftPush = 0;
+        showPreview(focusIdx, 0, 0);
+        paint();
+        return;
+      }
+      scrubbing = true;
+      originX = e.clientX;
+      leftPush = 0;
+      const list = threads();
+      const ghost = list[focusIdx] && list[focusIdx].element;
+      api.freezeList(true, ghost || null);
+      showPreview(focusIdx, 0, 0);
+      paint();
+    }
+
+    function onPointerMove(e) {
+      fingerY = e.clientY;
+      if (!scrubbing) {
+        updateMarksHot();
+        applyHit(hitAtClient(e.clientX, e.clientY));
+        schedulePaintPreview(0, 0);
+        maybePrefetchMore();
+        return;
+      }
+      // Scrubber vertical drag: retarget page under finger (only while edge-armed)
+      if (pageFocus) {
+        const hit = hitAtClient(e.clientX, e.clientY);
+        if (hit.kind === 'page') {
+          pageFocus = hit.page;
+          schedulePaintPreview(0, 0);
+        }
+        return;
+      }
+      if (gateFocus) {
+        leftPush = Math.max(0, originX - e.clientX);
+        schedulePaintPreview(0, leftPush);
+        return;
+      }
+      applyHit(hitAtClient(e.clientX, e.clientY));
+      leftPush = Math.max(0, originX - e.clientX);
+      const tier = C.releaseTier(leftPush, opts().thresholds);
+      schedulePaintPreview(tier, leftPush);
+      maybePrefetchMore();
+    }
+
+    function onPointerUp(e) {
+      if (!scrubbing) return;
+      scrubbing = false;
+      try {
+        canvas.releasePointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+      const wasGate = gateFocus;
+      const wasPage = pageFocus;
+      const gatePage = wasGate === 'prev' ? viewPage - 1 : wasGate === 'next' ? viewPage + 1 : 0;
+      const list = threads();
+      const idx = focusIdx;
+      const t = list[idx];
+      const tier = C.releaseTier(leftPush, opts().thresholds);
+      api.freezeList(false, null);
+
+      if (wasGate || wasPage) {
+        if (tier !== 2) {
+          goToPage(wasGate ? gatePage : wasPage).catch(() => {});
+        } else {
+          gateFocus = null;
+          pageFocus = 0;
+          paint();
+          scheduleIdleDim();
+        }
+        return;
+      }
+
+      // Keep hover preview if pointer still over rail / pinned
+      const over = canvas.matches(':hover') || overPreview || pinned;
+      if (!over) {
+        focusIdx = -1;
+        gateFocus = null;
+        pageFocus = 0;
+        hidePreview(true);
+      } else {
+        applyHit(hitAtClient(e.clientX, e.clientY));
+        showPreview(focusIdx, 0, 0, pinned ? 3 : Math.max(2, previewLevel || 2));
+      }
+      paint();
+      scheduleIdleDim();
+      if (!t) return;
+      viewPage = pageOf(t);
+      const postMode = isPostMode() || t.kind === 'post' || t.floor != null;
+      if (postMode) {
+        if (tier === 0) api.onJump(t, idx);
+        else if (tier === 1 && api.onReply) api.onReply(t);
+        else if (tier === 2 && api.onProfile) api.onProfile(t);
+      } else {
+        if (tier === 0) api.onJump(t, idx);
+        else if (tier === 1) api.onBackground(t);
+      }
+    }
+
+    function onAuxClick(e) {
+      if (e.button !== 1) return;
+      e.preventDefault();
+      const hit = hitAtClient(e.clientX, e.clientY);
+      if (hit.kind === 'gate' || hit.kind === 'page') {
+        goToPage(hit.page).catch(() => {});
+        return;
+      }
+      if (hit.kind !== 'thread') return;
+      const t = threads()[hit.index];
+      if (!t) return;
+      if (isPostMode() || t.kind === 'post') {
+        if (api.onReply) api.onReply(t);
+      } else {
+        api.onBackground(t);
+      }
+    }
+
+    function onMouseDownMiddle(e) {
+      if (e.button === 1) e.preventDefault();
+    }
+
+    function onWheel(e) {
+      const hit = hitAtClient(e.clientX, e.clientY);
+      // Scrubber or gates: wheel flips center page / jumps scrub target
+      if (hit.kind === 'gate' || hit.kind === 'page') {
+        e.preventDefault();
+        fingerY = e.clientY;
+        applyHit(hit);
+        if (hit.kind === 'page' && e.deltaY) {
+          const scrub = scrubPageList();
+          const i = scrub.indexOf(hit.page);
+          if (i >= 0) {
+            const next = scrub[Math.max(0, Math.min(scrub.length - 1, i + (e.deltaY > 0 ? 1 : -1)))];
+            goToPage(next, { fromWheel: true }).catch(() => {});
+            return;
+          }
+        }
+        if (e.deltaY < 0) goToPage(viewPage - 1, { fromWheel: true }).catch(() => {});
+        else goToPage(viewPage + 1, { fromWheel: true }).catch(() => {});
+      }
+    }
+
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerUp);
+    canvas.addEventListener('pointerenter', onHoverMove);
+    canvas.addEventListener('pointerleave', onHoverLeave);
+    canvas.addEventListener('auxclick', onAuxClick);
+    canvas.addEventListener('mousedown', onMouseDownMiddle);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+
+    const ro = new ResizeObserver(() => resize());
+    ro.observe(canvas);
+    ro.observe(wrap);
+    const onWinResize = () => resize();
+    window.addEventListener('resize', onWinResize);
+    resize();
+    // Second pass after host/layout settles (Discuz late CSS can collapse first paint)
+    requestAnimationFrame(() => resize());
+    setTimeout(() => resize(), 120);
+    scheduleIdleDim();
+
+    return {
+      wrap,
+      paint,
+      resize,
+      scheduleIdleDim,
+      refreshFocusPreview,
+      goToPage,
+      jumpToFloorNumber,
+      setDimFilter(active) {
+        wrap.classList.toggle('is-dim', !!active);
+      },
+      destroy() {
+        clearTimeout(idleTimer);
+        clearTimeout(helpTimer);
+        clearTimeout(pinTipTimer);
+        window.removeEventListener('keydown', onHelpKeyDown, true);
+        window.removeEventListener('keyup', onHelpKeyUp, true);
+        window.removeEventListener('pointerdown', onHelpPointer, true);
+        cancelHidePreview();
+        if (flashRaf) cancelAnimationFrame(flashRaf);
+        pageFlashUntil = 0;
+        window.removeEventListener('resize', onWinResize);
+        window.removeEventListener('mousemove', onWindowEdgeMove);
+        ro.disconnect();
+        wrap.remove();
+        keyHelp.remove();
+        keyStyle.remove();
+        edgeHit.remove();
+        previewBridge.remove();
+        preview.remove();
+      },
+    };
+  }
+
+  function ensureHost() {
+    let host = document.getElementById(HOST_ID);
+    if (!host) {
+      host = document.createElement('div');
+      host.id = HOST_ID;
+      host.className = 'lookon-forum-vdir-host';
+      document.documentElement.appendChild(host);
+    }
+    // Belt-and-suspenders: page CSS must not collapse the host
+    host.style.cssText = [
+      'all:unset',
+      'display:block',
+      'position:fixed',
+      'inset:0',
+      'width:100vw',
+      'height:100vh',
+      'pointer-events:none',
+      'z-index:2147483000',
+      'overflow:visible',
+      'margin:0',
+      'padding:0',
+      'border:0',
+      'background:transparent',
+    ].join(';');
+    return host;
+  }
+
+  root.LookonForumVdirRail = {
+    HOST_ID,
+    STYLE,
+    tagLabel,
+    tagIcon,
+    tagIconHtml,
+    createRail,
+    ensureHost,
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

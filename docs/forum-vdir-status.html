@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>论坛虚拟目录 · 验收面板</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f4;color:#20372d;font:15px/1.55 system-ui,sans-serif}main{max-width:1150px;margin:48px auto;padding:0 22px}h1{font-size:clamp(26px,5vw,42px);margin:0}h2{font-size:1.15rem;margin:28px 0 8px}p{color:#54665d}a{color:#12613f}nav,.controls{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}button,input,select{font:inherit;padding:7px 10px;border:1px solid #bdcbc3;border-radius:7px;background:white;color:inherit}button,select{cursor:pointer}button[aria-pressed=true]{background:#245842;color:white}section{overflow:auto;border:1px solid #d6e0da;border-radius:12px;background:white;margin-bottom:20px}table{width:100%;min-width:790px;border-collapse:collapse;text-align:left}caption{text-align:left;padding:10px 14px}th,td{padding:12px 14px;border-bottom:1px solid #e5ebe6;vertical-align:top}th{background:#eaf1ec}.badge{display:inline-block;padding:2px 8px;border-radius:12px;background:#eceff0;white-space:nowrap}.badge[data-state="已实现"]{background:#dcefe2}.badge[data-state="部分"]{background:#fff0cf}.badge[data-state="端到端"]{background:#dbeafe}.note{background:#eef6f1;border:1px solid #cfe0d6;border-radius:10px;padding:12px 14px;margin:16px 0}
+</style>
+<main>
+  <h1>论坛虚拟目录验收面板</h1>
+  <p>功能实现状态基于当前代码。端到端组用于 4d4y / hipda 实站勾选；标记保存在本浏览器。</p>
+  <div class="note">
+    <strong>本轮代码已交付（待实站回归勾选）：</strong>
+    untilPage 透传 · 逐页失败/重试 · 已加载楼层引用重算 · 跨页续读 lastPage/PID ·
+    P2 楼主误判修复 · 自动化见 <code>tests/test-forum-vdir-crosspage.mjs</code>。
+    页级更新点与精简阅读评分按现有实现验收（正文藏评分块，预览保留摘要）。
+  </div>
+  <div class="note" id="e2eSummary" aria-live="polite"></div>
+  <nav aria-label="演示入口">
+    <a href="forum-vdir-outer-rail-preview.html">完整原型</a>
+    <a href="forum-vdir-markers-preview.html">信息刻度小样</a>
+    <a href="forum-vdir-multipage-preview.html">多页导航小样</a>
+  </nav>
+
+  <h2>端到端实站（P0 基线）</h2>
+  <p>在真实 HiPDA 页逐项勾选。每项必须有「通过 / 有问题」；失败请记下 URL 形态。</p>
+  <div class="controls">
+    <label>验收筛选 <select id="e2eReviewFilter"><option>全部</option><option>待验收</option><option>通过</option><option>有问题</option></select></label>
+    <button type="button" id="e2eReset">重置端到端标记</button>
+  </div>
+  <section>
+    <table>
+      <caption id="e2eCount" aria-live="polite"></caption>
+      <thead><tr><th>验收项</th><th>场景</th><th>期望</th><th>我的验收</th></tr></thead>
+      <tbody id="e2eRows"></tbody>
+    </table>
+  </section>
+
+  <h2>功能清单</h2>
+  <div class="controls" id="filters"></div>
+  <div class="controls">
+    <input type="search" id="search" placeholder="搜索功能或缺口" aria-label="搜索功能或缺口">
+    <label>验收筛选 <select id="reviewFilter"><option>全部</option><option>待验收</option><option>通过</option><option>有问题</option></select></label>
+  </div>
+  <section>
+    <table>
+      <caption id="count" aria-live="polite"></caption>
+      <thead><tr><th>功能</th><th>实现状态</th><th>当前进度</th><th>剩余缺口</th><th>我的验收</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+  <p id="feedback" role="status"></p>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const storageKey = 'lookon-vdir-acceptance-v1';
+const e2eKey = 'lookon-vdir-e2e-v1';
+
+/** 端到端关键路径：目录能否用 */
+const e2eItems = [
+  ['e2e-list-rail', '版块列表', 'forumdisplay / forum-N-N.html', '轨出现；刻度；Space/J/K；收藏/忽略'],
+  ['e2e-list-prefetch', '版块预取', '多页版块', '拖到较远页码时实际请求含目标页（untilPage）'],
+  ['e2e-search', '搜索页', 'search.php', '页码与 searchsubmit；标题无乱码'],
+  ['e2e-thread-rail', '帖内轨道', 'viewthread / thread-N', '楼层轨、热评滤、引用角标、图库'],
+  ['e2e-hot-cross', '跨页热评', '多页长帖', '后页引用抬高前页角标与热评/快照'],
+  ['e2e-page-retry', '页失败重试', '模拟/偶发失败', '失败页可见；可单独重试；邻页成功保留'],
+  ['e2e-keyboard', '键盘扫帖', '列表或帖内', '长按 D；J/K/Space/Enter/Esc；输入框不抢键'],
+  ['e2e-resume', '续读 Hero', '离帖再进', '主动续读落到 lastPid；打开指定页不被强拉'],
+  ['e2e-compact-rate', '精简阅读', '帖内开精简', '正文藏签名/评分块；预览仍有评分摘要'],
+  ['e2e-page-updates', '页级更新点', '版块列表有更新帖', '已加载页码侧橙点（已实现，核对即可）'],
+  ['e2e-gbk', '编码', 'GBK 列表/帖', 'fetch 预取标题不出现 ��'],
+].map(row => ({ id: row[0], name: row[1], scene: row[2], expect: row[3] }));
+
+const features = "2|论坛画像|部分|4d4y + 边界 fixture（楼主跨页）|实站皮肤边角\n3|信息刻度|已实现|热度、已读、新增、收藏、页级更新点|密集轨道与开关联动验收\n4|页码阅读进度|已实现|已加载页显示读完比例|核对真实阅读记录\n5|信息层开关|已实现|独立偏好与精简三件套(read/new/progress)|逐项核对实际效果\n6|加载状态|已实现|逐页 ok/loading/error + 失败重试|实站偶发失败核对\n7|三级预览|已实现|悬停摘要、展开正文/热评、Space 固定扫帖|实站热评摘要质量\n8|键盘扫帖|已实现|长按 D，J/K、Space、Enter、Esc、S、I|浏览器焦点与输入框避让\n9|阅读记忆与 Hero|已实现|lastPage+PID、主动续读、缺目标不误标恢复|实站离帖再进\n10|时间推进模拟|已实现|设置内「模拟一天（调试）」|正式产品可隐藏入口\n11|跨页聚合|延期|原型可筛选排序|本期移出\n12|双结果视图|延期|原型有原位与列表视图|本期移出\n13|帖内楼层轨道|已实现|帖内芯片 + 已加载跨页引用重算|热评排序与缩进验收\n14|引用返回|部分|同页 PID + tid 隔离|跨页跳转续做\n15|图片图库|已实现|当前页图片、筛选、放大回楼|真实附件与懒加载验收\n16|用户管理|延期|尚未接入|本期移出\n17|精简阅读|已实现|正文藏签名评分；预览保留摘要|按此口径验收".split('\n').map(line => line.split('|'));
+
+let reviews = {};
+let e2eReviews = {};
+try { reviews = JSON.parse(localStorage.getItem(storageKey)) || {}; } catch {}
+try { e2eReviews = JSON.parse(localStorage.getItem(e2eKey)) || {}; } catch {}
+
+let current = '全部';
+for (const state of ['全部','已实现','部分','仅原型','延期']) {
+  const button = document.createElement('button');
+  button.dataset.state = state;
+  button.textContent = state + ' ' + features.filter(row => state === '全部' || row[2] === state).length;
+  button.onclick = () => { current = state; render(); };
+  byId('filters').append(button);
+}
+
+function saveE2e() {
+  try { localStorage.setItem(e2eKey, JSON.stringify(e2eReviews)); } catch {}
+  updateE2eSummary();
+}
+
+function updateE2eSummary() {
+  const total = e2eItems.length;
+  let pass = 0, fail = 0, pending = 0;
+  for (const item of e2eItems) {
+    const v = e2eReviews[item.id] || '待验收';
+    if (v === '通过') pass += 1;
+    else if (v === '有问题') fail += 1;
+    else pending += 1;
+  }
+  const done = fail === 0 && pending === 0;
+  byId('e2eSummary').textContent = done
+    ? `端到端基线：全部 ${total} 项通过（可进入回归）。`
+    : `端到端基线：通过 ${pass} · 有问题 ${fail} · 待验收 ${pending} / ${total}。真实 4d4y 请在本表勾选后再改文案为「已验收」。`;
+}
+
+function renderE2e() {
+  const reviewFilter = byId('e2eReviewFilter').value;
+  const matches = e2eItems.filter(item => reviewFilter === '全部' || reviewFilter === (e2eReviews[item.id] || '待验收'));
+  byId('e2eCount').textContent = '显示 ' + matches.length + ' / ' + e2eItems.length + ' 项';
+  byId('e2eRows').replaceChildren();
+  for (const item of matches) {
+    const row = byId('e2eRows').insertRow();
+    row.insertCell().textContent = item.name;
+    row.insertCell().textContent = item.scene;
+    row.insertCell().textContent = item.expect;
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', item.name + '端到端验收');
+    for (const label of ['待验收','通过','有问题']) select.add(new Option(label));
+    select.value = e2eReviews[item.id] || '待验收';
+    select.onchange = () => {
+      e2eReviews[item.id] = select.value;
+      saveE2e();
+      byId('feedback').textContent = '已保存端到端 · ' + item.name;
+      if (reviewFilter !== '全部') renderE2e();
+    };
+    row.insertCell().append(select);
+  }
+  updateE2eSummary();
+}
+
+function render() {
+  const query = byId('search').value.trim().toLowerCase();
+  const reviewFilter = byId('reviewFilter').value;
+  for (const button of byId('filters').children) button.setAttribute('aria-pressed', button.dataset.state === current);
+  const matches = features.filter(row => (current === '全部' || current === row[2]) &&
+    row.join(' ').toLowerCase().includes(query) &&
+    (reviewFilter === '全部' || reviewFilter === (reviews[row[0]] || '待验收')));
+  byId('count').textContent = '显示 ' + matches.length + ' / ' + features.length + ' 项';
+  byId('rows').replaceChildren();
+  for (const [id,name,state,progress,gap] of matches) {
+    const row = byId('rows').insertRow();
+    row.insertCell().textContent = id + ' · ' + name;
+    const badge = document.createElement('span');
+    badge.className = 'badge';
+    badge.dataset.state = state;
+    badge.textContent = state;
+    row.insertCell().append(badge);
+    row.insertCell().textContent = progress;
+    row.insertCell().textContent = gap;
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', name + '验收结果');
+    for (const label of ['待验收','通过','有问题']) select.add(new Option(label));
+    select.value = reviews[id] || '待验收';
+    select.onchange = () => {
+      reviews[id] = select.value;
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(reviews));
+        byId('feedback').textContent = '已保存 ' + name + ' 的验收结果';
+      } catch { byId('feedback').textContent = '当前浏览器无法保存，记录仅在本次打开时有效'; }
+      if (reviewFilter !== '全部') render();
+    };
+    row.insertCell().append(select);
+  }
+}
+
+byId('search').oninput = render;
+byId('reviewFilter').onchange = render;
+byId('e2eReviewFilter').onchange = renderE2e;
+byId('e2eReset').onclick = () => {
+  e2eReviews = {};
+  saveE2e();
+  renderE2e();
+  byId('feedback').textContent = '已重置端到端标记';
+};
+render();
+renderE2e();
+</script>
+</html>

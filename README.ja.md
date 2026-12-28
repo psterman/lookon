@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| バージョン | `0.11.59` · [Releases](https://github.com/psterman/lookon/releases) |
+| バージョン | `0.11.60` · [Releases](https://github.com/psterman/lookon/releases) |
 | インストール | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | プライバシー | https://www.onetone.app/lookon-privacy.html |
 | ライセンス | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="ローカル取り込み · 11 ソース" width="880" />
 </p>
 
-### 最近の更新（0.11.58 → 0.11.59）
+### 最近の更新（0.11.59 → 0.11.60）
 
-- **0.11.59**：Fix YouTube caption fetch failing with empty_or_html via native get_panel transcript API; On-page subtitle rail dots show again once captions load
-- **0.11.58**：（CHANGELOG を参照）
+- **0.11.60**：HiPDA/4d4y forum virtual directory: browse boards and floors in the side panel with filters, jump, and controllable resume; Sidebar space: icon filters, auto-hide chrome on scroll, j/k navigation; peeking a floor no longer overwrites the resume bookmark
+- **0.11.59**：（CHANGELOG を参照）
 
 
 一覧：[更新リスト](https://www.onetone.app/lookon-updates.html)  

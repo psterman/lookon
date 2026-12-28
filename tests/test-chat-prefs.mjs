@@ -97,6 +97,7 @@ assert.equal(ttsRateValue(1.25), 1.3);
 assert.equal(ttsRateValue(0.2), 0.5);
 assert.equal(ttsRateValue(9), 2);
 assert.equal(ttsRateValue(undefined), 1);
+assert.equal(MAX_OUT_TOKENS_DEFAULT, 8192);
 assert.equal(normalizeMaxOutTokens(undefined), MAX_OUT_TOKENS_DEFAULT);
 assert.equal(normalizeMaxOutTokens(4096), 4096);
 assert.equal(normalizeMaxOutTokens(999), MAX_OUT_TOKENS_DEFAULT);
@@ -104,6 +105,7 @@ assert.equal(nextMaxOutTokens(1024), 2048);
 assert.equal(nextMaxOutTokens(8192), 16384);
 assert.equal(nextMaxOutTokens(32768), 32768);
 assert.equal(formatMaxOutLabel(4096), '4K');
+assert.equal(formatMaxOutLabel(8192), '8K');
 assert.equal(formatMaxOutLabel(16384), '16K');
 
 const ids = ['a', 'b', 'c', 'd', 'e'];

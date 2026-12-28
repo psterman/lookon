@@ -4,7 +4,7 @@
   "name": "__MSG_extName__",
   "short_name": "__MSG_extShortName__",
   "description": "__MSG_extDescription__",
-  "version": "0.11.59",
+  "version": "0.11.60",
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
   },
@@ -122,7 +122,24 @@
     "http://*/*",
     "<all_urls>",
     "https://my.onetone.app/*",
-    "https://onetone.pages.dev/*"
+    "https://onetone.pages.dev/*",
+    "https://www.hipda.com/*",
+    "https://hipda.com/*",
+    "https://*.hipda.com/*",
+    "https://www.4d4y.com/*",
+    "https://4d4y.com/*",
+    "https://*.4d4y.com/*",
+    "https://*.douyin.com/*",
+    "https://*.iesdouyin.com/*",
+    "https://*.bilibili.com/*",
+    "https://api.bilibili.com/*",
+    "https://b23.tv/*",
+    "https://*.xiaohongshu.com/*",
+    "https://xhslink.cn/*",
+    "https://xhslink.com/*",
+    "https://*.xhscdn.com/*",
+    "https://*.youtube.com/*",
+    "https://youtu.be/*"
   ],
   "web_accessible_resources": [
     {

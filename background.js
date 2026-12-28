@@ -66,6 +66,8 @@ import {
   stripSecrets,
 } from './src/sync/lookon-data-domains.js';
 import { normalizeOverview } from './src/video/bili-core.js';
+import { bootForumVdirBackground } from './src/forum-vdir/forum-vdir-background.js';
+import { bootForumVideoBackground } from './src/forum-video/forum-video-background.js';
 
 async function resolveUiLang(payload) {
   const fromPayload = normalizeUiLang(payload && payload.uiLang);
@@ -6219,6 +6221,8 @@ registerPageFabContentScript().catch(() => {});
 registerBiliRailContentScript().catch(() => {});
 registerYtRailContentScript().catch(() => {});
 registerOpenvidRailContentScript().catch(() => {});
+bootForumVdirBackground();
+bootForumVideoBackground();
 
 try {
   chrome.storage.onChanged.addListener((changes, area) => {
@@ -7146,6 +7150,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // saved:* is owned by saved-background.js — do not answer unknown_type here
   // or the first sendResponse wins and page save always looks like "操作失败".
   if (type && String(type).startsWith('saved:')) return;
+  // forum-vdir:* is owned by forum-vdir-background.js
+  if (type && String(type).startsWith('forum-vdir:')) return;
   const denied = rejectContentScriptType(type, sender);
   if (denied) {
     sendResponse({ id, ...denied });
@@ -7154,15 +7160,38 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (type === 'page_fab_action') {
     const tab = sender && sender.tab;
     const action = String((msg.payload && msg.payload.action) || '');
-    // open → 切换；其余动作仍确保侧栏打开
-    const panelP =
-      action === 'open'
-        ? toggleSidePanelForTab(tab)
-        : action === 'list_prompts' || action === 'list_tabs' || action === 'ask'
-          ? Promise.resolve({ ok: true })
-          : tab && tab.windowId != null
-            ? openSidePanelForTab(tab)
-            : Promise.resolve({ ok: false });
+    const tabUrl = String((tab && tab.url) || '');
+    const onForumList =
+      /(^|\.)(hipda\.com|4d4y\.com)$/i.test((() => {
+        try {
+          return new URL(tabUrl).hostname;
+        } catch {
+          return '';
+        }
+      })()) &&
+      (/forumdisplay\.php/i.test(tabUrl) ||
+        /\/forum[-_]\d+/i.test(tabUrl) ||
+        (/forum\.php/i.test(tabUrl) && /mod=forumdisplay/i.test(tabUrl)));
+    // Always toggle — forum list used to force-open only, so FAB could never close.
+    let panelP = Promise.resolve({ ok: true });
+    if (action === 'open') {
+      pruneDeadSidePanelPorts();
+      const closing = sidePanelPorts.size > 0;
+      panelP = toggleSidePanelForTab(tab);
+      if (!closing && onForumList) {
+        try {
+          chrome.storage.local.set({ lookon_forum_vdir_focus: Date.now() }).catch(() => {});
+        } catch {
+          /* ignore */
+        }
+      }
+    } else if (action === 'list_prompts' || action === 'list_tabs' || action === 'ask') {
+      panelP = Promise.resolve({ ok: true });
+    } else if (tab && tab.windowId != null) {
+      panelP = openSidePanelForTab(tab);
+    } else {
+      panelP = Promise.resolve({ ok: false });
+    }
     (async () => {
       const out = await handlePageFabAction(msg.payload || {}, sender);
       const panel = await panelP;

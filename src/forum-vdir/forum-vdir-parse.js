@@ -1,0 +1,1011 @@
+/**
+ * Discuz forum list DOM parser — generic interface + HiPDA selectors.
+ * Side-effect: sets globalThis.LookonForumVdirParse.
+ */
+(function (root) {
+  'use strict';
+
+  const HIPDA_HOST_RE = /(^|\.)(hipda\.com|4d4y\.com)$/i;
+
+  const HIPDA_HOST_ORIGINS = [
+    'https://www.hipda.com/*',
+    'https://hipda.com/*',
+    'https://*.hipda.com/*',
+    'https://www.4d4y.com/*',
+    'https://4d4y.com/*',
+    'https://*.4d4y.com/*',
+  ];
+
+  const STICKY_SRC = '/pin_';
+  const NEW_SRC = 'new';
+  const DIGEST_SRC = /digest/i;
+  const ATTACH_IMAGE_SUFFIX = 'image_s.gif';
+
+  function isHipdaHost(hostname) {
+    try {
+      return HIPDA_HOST_RE.test(String(hostname || ''));
+    } catch {
+      return false;
+    }
+  }
+
+  function isHipdaListUrl(url) {
+    try {
+      const u = new URL(String(url || ''));
+      if (!isHipdaHost(u.hostname)) return false;
+      const p = u.pathname || '';
+      // Classic Discuz forumdisplay; also forum-N-N.html rewrite
+      if (/forumdisplay\.php/i.test(p)) return true;
+      if (/\/forum[-_]\d+/i.test(p)) return true;
+      if (/forum\.php/i.test(p) && /mod=forumdisplay/i.test(u.search)) return true;
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Discuz search result pages (title / fulltext) — same row shape as board lists. */
+  function isHipdaSearchUrl(url) {
+    try {
+      const u = new URL(String(url || ''));
+      if (!isHipdaHost(u.hostname)) return false;
+      const p = u.pathname || '';
+      if (/search\.php/i.test(p)) return true;
+      if (/forum\.php/i.test(p) && /mod=search/i.test(u.search)) return true;
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  function isHipdaThreadUrl(url) {
+    try {
+      const u = new URL(String(url || ''));
+      if (!isHipdaHost(u.hostname)) return false;
+      const p = u.pathname || '';
+      if (/viewthread\.php/i.test(p)) return true;
+      if (/\/thread[-_]\d+/i.test(p)) return true;
+      if (/forum\.php/i.test(p) && /mod=viewthread/i.test(u.search)) return true;
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  function queryParam(href, key) {
+    try {
+      const u = new URL(href, 'https://example.invalid/');
+      return u.searchParams.get(key) || '';
+    } catch {
+      const m = String(href || '').match(new RegExp('[?&]' + key + '=([^&#]*)', 'i'));
+      return m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : '';
+    }
+  }
+
+  function decodeEntities(text) {
+    const s = String(text || '');
+    if (!s.includes('&')) return s;
+    // Lightweight: numeric + common named; avoid DOM for Node tests
+    return s
+      .replace(/&#(\d+);/g, (_, n) => {
+        const c = Number(n);
+        return Number.isFinite(c) ? String.fromCodePoint(c) : _;
+      })
+      .replace(/&#x([0-9a-f]+);/gi, (_, h) => {
+        const c = parseInt(h, 16);
+        return Number.isFinite(c) ? String.fromCodePoint(c) : _;
+      })
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .replace(/&nbsp;/g, ' ');
+  }
+
+  function first(el, sel) {
+    if (!el || !el.querySelector) return null;
+    return el.querySelector(sel);
+  }
+
+  function textOf(el) {
+    return el ? String(el.textContent || '').trim() : '';
+  }
+
+  function parseIntLoose(text) {
+    const n = String(text || '')
+      .trim()
+      .replace(/,/g, '');
+    if (!n || n === '-') return null;
+    // Reject non-numeric labels like "下一页"
+    if (!/^\d+$/.test(n)) return null;
+    const v = Number.parseInt(n, 10);
+    return Number.isFinite(v) ? v : null;
+  }
+
+  /**
+   * Extract forum list page number from a Discuz href.
+   * Supports ?page=N and rewrite forum-FID-PAGE.html.
+   */
+  function pageFromHref(href) {
+    const fromQ = parseIntLoose(queryParam(href, 'page'));
+    if (fromQ != null && fromQ > 0) return fromQ;
+    const m = String(href || '').match(/forum[-_]\d+[-_](\d+)(?:\.html?)?(?:[#?]|$)/i);
+    if (m) return parseIntLoose(m[1]);
+    // Thread rewrite: thread-TID-PAGE-1.html
+    const tm = String(href || '').match(/thread[-_]\d+[-_](\d+)(?:[-_]\d+)?(?:\.html?)?(?:[#?]|$)/i);
+    if (tm) return parseIntLoose(tm[1]);
+    return null;
+  }
+
+  /** Tid from viewthread / rewrite URL. */
+  function tidFromUrl(url) {
+    const fromQ = queryParam(url, 'tid');
+    if (fromQ) return String(fromQ);
+    const m = String(url || '').match(/thread[-_](\d+)/i);
+    return m ? m[1] : '';
+  }
+
+  /** Candidate multipage containers — search / viewthread often have top + bottom pagers. */
+  function findPagesDivs(root) {
+    if (!root || !root.querySelectorAll) return [];
+    const sels = [
+      'div.pages_btns div.pages',
+      '.pages_btns > .pages',
+      '#ct .pages_btns .pages',
+      '.forumcontrol .pages',
+      '#pgt .pages',
+      '#pgt .pg',
+      '.pgs .pages',
+      '#postlist .pages',
+      'body#search div.pages_btns div.pages',
+      'body#search div.pages',
+      '.searchlist ~ div.pages_btns div.pages',
+      '.searchlist ~ div.pages',
+      '#postlist ~ .pages_btns .pages',
+      '#postlist ~ div.pages',
+    ];
+    const out = [];
+    const seen = new Set();
+    for (const sel of sels) {
+      for (const el of root.querySelectorAll(sel)) {
+        if (seen.has(el)) continue;
+        seen.add(el);
+        out.push(el);
+      }
+    }
+    // Classic HiPDA / Discuz 7: bare div.pages with real thread/list page links
+    if (root.querySelector('#postlist, table[id^="pid"], div.searchlist, #threadlist')) {
+      for (const el of root.querySelectorAll('div.pages, div.pg')) {
+        if (seen.has(el)) continue;
+        if (
+          !el.querySelector(
+            'a[href*="page="], a[href*="thread-"], a[href*="forum-"], a[href*="viewthread"], a[href*="forumdisplay"], a[href*="search.php"]',
+          )
+        ) {
+          continue;
+        }
+        seen.add(el);
+        out.push(el);
+      }
+    }
+    return out;
+  }
+
+  /** Drop empty query values like highlight= that break Discuz multipage fetches. */
+  function scrubEmptyParams(u) {
+    try {
+      const drop = [];
+      u.searchParams.forEach((v, k) => {
+        if (v == null || String(v).trim() === '') drop.push(k);
+      });
+      for (const k of drop) u.searchParams.delete(k);
+    } catch {
+      /* ignore */
+    }
+    return u;
+  }
+
+  /**
+   * Map page number → absolute href from Discuz pager links (best source for search.php).
+   * @param {Document | Element | null} root
+   * @param {string} [pageUrl]
+   * @returns {Record<string, string>}
+   */
+  function collectPagerUrls(root, pageUrl) {
+    /** @type {Record<string, string>} */
+    const map = Object.create(null);
+    if (!root || !root.querySelectorAll) return map;
+    const base = pageUrl || (typeof location !== 'undefined' ? location.href : '');
+    for (const pagesDiv of findPagesDivs(root)) {
+      for (const a of pagesDiv.querySelectorAll('a[href]')) {
+        const href = a.getAttribute('href') || '';
+        if (!href || /^javascript:/i.test(href)) continue;
+        let p = pageFromHref(href);
+        const label = textOf(a);
+        if (p == null && /^\d+$/.test(label)) p = parseIntLoose(label);
+        if (p == null || p < 1) continue;
+        const abs = absUrl(href, base);
+        if (abs) map[String(p)] = abs;
+      }
+    }
+    return map;
+  }
+
+  /**
+   * Parse Discuz multipage controls carefully — bare `div.pages` can match
+   * unrelated widgets and invent absurd lastPage (e.g. 1000).
+   * Prefer the pager that exposes the most page numbers (bottom search pager).
+   * @param {Element | null} root
+   */
+  function parseForumPages(root) {
+    let page = 1;
+    let lastPage = 1;
+    if (!root || !root.querySelector) return { page, lastPage };
+
+    const pagesDivs = findPagesDivs(root);
+    if (!pagesDivs.length) return { page, lastPage };
+
+    let best = { page: 1, lastPage: 1, score: -1 };
+    for (const pagesDiv of pagesDivs) {
+      let cur = 1;
+      const strong = pagesDiv.querySelector('strong');
+      const strongN = parseIntLoose(textOf(strong));
+      if (strongN != null && strongN > 0) cur = strongN;
+
+      const found = [cur];
+      const blob = textOf(pagesDiv);
+      const mTotal = blob.match(/共\s*(\d+)\s*页/);
+      if (mTotal) {
+        const total = parseIntLoose(mTotal[1]);
+        if (total != null) found.push(total);
+      }
+
+      for (const a of pagesDiv.querySelectorAll('a[href]')) {
+        const href = a.getAttribute('href') || '';
+        let p = pageFromHref(href);
+        const label = textOf(a);
+        if (p == null && /^\d+$/.test(label)) p = parseIntLoose(label);
+        if (p != null && p > 0) found.push(p);
+      }
+
+      let last = Math.max(...found);
+      // Lone spike (e.g. only current + a bogus 1000) → distrust without 共N页
+      if (!mTotal && last >= 500) {
+        const modest = found.filter((n) => n < 500);
+        const highNear = found.filter((n) => n >= last - 15).length;
+        if (modest.length >= 1 && highNear <= 1 && found.length <= 8) {
+          last = Math.max(...modest);
+        }
+      }
+      if (!mTotal && last >= 200) {
+        const modest = found.filter((n) => n < 200);
+        if (modest.length) last = Math.max(cur, ...modest);
+      }
+
+      const score = found.length * 10 + last;
+      if (score > best.score) {
+        best = { page: Math.max(1, cur), lastPage: Math.max(1, last), score };
+      }
+    }
+
+    return { page: best.page, lastPage: best.lastPage };
+  }
+
+  /** HiPDA CDN default (Discuz uc_server middle avatar). */
+  const HIPDA_AVATAR_BASE = 'https://img02.4d4y.com/forum/uc_server/data/avatar/';
+
+  function avatarFromUid(uid, base) {
+    const id = String(uid || '').replace(/\D/g, '');
+    if (!id) return null;
+    const pad = id.padStart(9, '0');
+    const path = `${pad.slice(0, 3)}/${pad.slice(3, 5)}/${pad.slice(5, 7)}/${pad.slice(7)}_avatar_middle.jpg`;
+    const b = String(base || HIPDA_AVATAR_BASE).replace(/\/?$/, '/');
+    return b + path;
+  }
+
+  /**
+   * Resolve avatar base from page imgs, or HiPDA default.
+   * @param {Document | Element | null} doc
+   * @param {string} [pageUrl]
+   */
+  function resolveAvatarBase(doc, pageUrl) {
+    try {
+      const root = doc && doc.querySelectorAll ? doc : null;
+      if (root) {
+        const img = root.querySelector('img[src*="uc_server/data/avatar"]');
+        const src = img && (img.getAttribute('src') || '');
+        const m = String(src).match(/^(https?:\/\/[^"'?\s]+)\/\d{3}\/\d{2}\/\d{2}\/\d{2}_avatar_/i);
+        if (m) {
+          const base = m[1];
+          return base.endsWith('/') ? base : `${base}/`;
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    try {
+      const host = new URL(pageUrl || (typeof location !== 'undefined' ? location.href : '')).hostname;
+      if (isHipdaHost(host)) return HIPDA_AVATAR_BASE;
+    } catch {
+      /* ignore */
+    }
+    return HIPDA_AVATAR_BASE;
+  }
+
+  function absUrl(href, pageUrl) {
+    try {
+      return new URL(String(href || ''), pageUrl || location?.href || 'https://www.4d4y.com/').href;
+    } catch {
+      return String(href || '');
+    }
+  }
+
+  /**
+   * Detect digest icon with multiple candidates (Discuz templates vary).
+   * @param {Element} subjectTh
+   * @param {Element} [row]
+   */
+  function detectDigest(subjectTh, row) {
+    const roots = [subjectTh, row].filter(Boolean);
+    for (const root of roots) {
+      const imgs = root.querySelectorAll('img');
+      for (const img of imgs) {
+        const src = img.getAttribute('src') || '';
+        const alt = img.getAttribute('alt') || '';
+        const title = img.getAttribute('title') || '';
+        const cls = img.className || '';
+        if (DIGEST_SRC.test(src) || DIGEST_SRC.test(alt) || DIGEST_SRC.test(title)) return true;
+        if (/digest/i.test(cls)) return true;
+        if (/精华/.test(alt) || /精华/.test(title)) return true;
+      }
+      // Text badge fallback
+      if (/精华/.test(root.textContent || '') && root.querySelector('.digest, .badge, em')) {
+        /* too noisy — skip bare text */
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Parse one tbody[id] row (Discuz classic).
+   * @param {Element} tbody
+   * @param {{ pageUrl?: string, avatarBaseUrl?: string | null }} [opts]
+   */
+  function parseThreadRow(tbody, opts = {}) {
+    if (!tbody) return null;
+    const id = tbody.id || '';
+    if (/separator/i.test(id)) return null;
+
+    const folderImg = first(tbody, 'td.folder img');
+    const folderSrc = folderImg ? folderImg.getAttribute('src') || '' : '';
+    const isSticky = folderSrc.includes(STICKY_SRC);
+    const isNew = /new/i.test(folderSrc) || folderSrc.includes(NEW_SRC);
+
+    const subjectTh = first(tbody, 'th.subject') || first(tbody, 'th');
+    if (!subjectTh) return null;
+
+    const titleLink =
+      first(subjectTh, 'span a[href*="tid="]') ||
+      first(subjectTh, 'a[href*="tid="]') ||
+      first(subjectTh, 'span a') ||
+      first(subjectTh, 'a');
+    if (!titleLink) return null;
+
+    const href = titleLink.getAttribute('href') || '';
+    const tid = queryParam(href, 'tid') || tidFromUrl(href);
+    if (!tid) return null;
+
+    const title = decodeEntities(textOf(titleLink));
+    const isDigest = detectDigest(subjectTh, tbody);
+
+    const authorTd = first(tbody, 'td.author');
+    if (!authorTd) return null;
+    const authorLink = first(authorTd, 'cite a') || first(authorTd, 'a');
+    if (!authorLink) return null;
+    const pageUrl = opts.pageUrl || (typeof location !== 'undefined' ? location.href : '');
+    const author = textOf(authorLink);
+    const authorHref = authorLink.getAttribute('href') || '';
+    const authorId =
+      queryParam(authorHref, 'uid') ||
+      (String(authorHref).match(/space[-_]uid[-_](\d+)/i) || [])[1] ||
+      '';
+    let authorUrl = '';
+    if (authorHref) {
+      authorUrl = absUrl(authorHref, pageUrl);
+      try {
+        const u = new URL(authorUrl);
+        if (/\/forum\/home\.php$/i.test(u.pathname)) u.pathname = '/home.php';
+        if (/\/forum\/space[-_]uid[-_]/i.test(u.pathname)) {
+          u.pathname = u.pathname.replace(/^\/forum\//i, '/');
+        }
+        authorUrl = u.href;
+      } catch {
+        /* keep */
+      }
+    }
+    const timeCreate = textOf(first(authorTd, 'em')) || null;
+    if (!timeCreate) return null;
+
+    const lastPostTd = first(tbody, 'td.lastpost');
+    const timeUpdateEl = lastPostTd ? first(lastPostTd, 'em a') || first(lastPostTd, 'em') : null;
+    // Prefer linked last-post time; plain em without link may be empty
+    let timeUpdate = null;
+    if (lastPostTd) {
+      const linked = first(lastPostTd, 'em a');
+      if (linked) timeUpdate = textOf(linked);
+    }
+
+    const numsTd = first(tbody, 'td.nums');
+    if (!numsTd) return null;
+    const replyText = textOf(first(numsTd, 'strong'));
+    const viewText = textOf(first(numsTd, 'em'));
+    if (!replyText && replyText !== '0') {
+      // strong missing — try whole nums "12/340"
+      const raw = textOf(numsTd);
+      const parts = raw.split('/');
+      if (parts.length >= 2) {
+        /* handled below via fallbacks */
+      } else if (!raw) return null;
+    }
+
+    const replies =
+      parseIntLoose(replyText) ??
+      parseIntLoose(String(textOf(numsTd)).split('/')[0]);
+    const views =
+      parseIntLoose(viewText) ??
+      parseIntLoose(String(textOf(numsTd)).split('/')[1]);
+
+    const lastPostAuthor = lastPostTd
+      ? textOf(first(lastPostTd, 'cite a') || first(lastPostTd, 'cite'))
+      : '';
+
+    const withPic = Array.from(tbody.querySelectorAll('img.attach')).some((img) => {
+      const src = img.getAttribute('src') || '';
+      return src.endsWith(ATTACH_IMAGE_SUFFIX);
+    });
+
+    const url = absUrl(href, pageUrl);
+    // Prefer in-row avatar img if Discuz skin already rendered one
+    let avatarUrl = null;
+    const rowAv =
+      first(tbody, 'img[src*="avatar"]') ||
+      first(authorTd, 'img') ||
+      first(tbody, 'td.icon img[src*="http"]');
+    if (rowAv) {
+      const src = rowAv.getAttribute('src') || '';
+      if (/avatar|uc_server/i.test(src) && !/noavatar|folder|pin_|digest|poll|attach/i.test(src)) {
+        avatarUrl = absUrl(src, pageUrl);
+      }
+    }
+    if (!avatarUrl && authorId) {
+      avatarUrl = avatarFromUid(authorId, opts.avatarBaseUrl || resolveAvatarBase(null, pageUrl));
+    }
+
+    return {
+      tid: String(tid),
+      title,
+      author,
+      authorId: authorId || '',
+      authorUrl,
+      avatarUrl,
+      timeCreate,
+      timeUpdate,
+      replies: replies,
+      views: views,
+      replyCountText: replyText || String(replies ?? ''),
+      viewCountText: viewText || String(views ?? ''),
+      isDigest,
+      isNew,
+      isSticky,
+      withPic,
+      lastPostAuthor,
+      url,
+      element: tbody,
+    };
+  }
+
+  /**
+   * Parse list page document.
+   * @param {Document | Element} doc
+   * @param {{ pageUrl?: string, avatarBaseUrl?: string | null }} [opts]
+   */
+  function parseThreadList(doc, opts = {}) {
+    const root = doc && doc.querySelectorAll ? doc : null;
+    if (!root) {
+      return {
+        threads: [],
+        hasThreadRows: false,
+        graveEnabled: false,
+        missingTimeUpdate: 0,
+        page: 1,
+        lastPage: 1,
+      };
+    }
+
+    const pageUrl = opts.pageUrl || (typeof location !== 'undefined' ? location.href : '');
+    const avatarBaseUrl = opts.avatarBaseUrl || resolveAvatarBase(root, pageUrl);
+    const rowOpts = { ...opts, pageUrl, avatarBaseUrl };
+
+    /** Prefer board list rows with ids; search pages use div.searchlist / datatable. */
+    let tbodies = Array.from(root.querySelectorAll('tbody[id]'));
+    if (!tbodies.length || isHipdaSearchUrl(pageUrl)) {
+      const searchRows = Array.from(
+        root.querySelectorAll(
+          'div.searchlist tbody, body#search table.datatable tbody, table.datatable tbody',
+        ),
+      );
+      if (searchRows.length) tbodies = searchRows;
+    }
+    const threads = [];
+    const seen = new Set();
+    let missingTimeUpdate = 0;
+    for (const tb of tbodies) {
+      const row = parseThreadRow(tb, rowOpts);
+      if (!row || seen.has(row.tid)) continue;
+      seen.add(row.tid);
+      if (!row.timeUpdate) missingTimeUpdate += 1;
+      threads.push(row);
+    }
+
+    const graveEnabled = threads.length > 0 && missingTimeUpdate < threads.length;
+    const { page, lastPage } = parseForumPages(root);
+    const pagerUrls = collectPagerUrls(root, pageUrl);
+
+    return {
+      threads,
+      hasThreadRows: threads.length > 0 || tbodies.length > 0,
+      graveEnabled,
+      missingTimeUpdate,
+      page,
+      lastPage,
+      pagerUrls,
+    };
+  }
+
+  /**
+   * Parse one Discuz viewthread floor into a rail-compatible row
+   * (same shape as list threads so the Guomu dock can reuse paint/hit).
+   * @param {Element} root
+   * @param {{ pageUrl?: string, avatarBaseUrl?: string | null, page?: number }} [opts]
+   */
+  function parsePostRow(root, opts = {}) {
+    if (!root || !root.querySelector) return null;
+    const pageUrl = opts.pageUrl || '';
+    const idAttr = root.id || '';
+    let pid =
+      queryParam(pageUrl, 'pid') ||
+      (idAttr.match(/^pid(\d+)$/i) || [])[1] ||
+      (idAttr.match(/^post_(\d+)$/i) || [])[1] ||
+      '';
+    if (!pid) {
+      const msg = first(root, '[id^="postmessage_"]');
+      const mm = msg && (msg.id || '').match(/postmessage_(\d+)/i);
+      if (mm) pid = mm[1];
+    }
+    if (!pid) {
+      const a = first(root, 'a[href*="pid="]');
+      if (a) pid = queryParam(a.getAttribute('href') || '', 'pid') || '';
+    }
+    if (!pid) return null;
+
+    // Floor number: "1#", "#2", "电梯直达" etc.
+    let floor = null;
+    const floorCandidates = [
+      first(root, '.postinfo strong a'),
+      first(root, '.pi strong a'),
+      first(root, 'a[id^="postnum"]'),
+      first(root, '.plc .pi strong'),
+    ];
+    for (const el of floorCandidates) {
+      const raw = textOf(el).replace(/[#＃号楼楼层\s]/g, '');
+      const n = parseIntLoose(raw);
+      if (n != null && n > 0) {
+        floor = n;
+        break;
+      }
+    }
+
+    const authorLink =
+      first(root, '.authi .xw1') ||
+      first(root, 'td.pls .authi a') ||
+      first(root, '.postauthor cite a') ||
+      first(root, '.pls .pi a') ||
+      first(root, 'a[href*="uid="]');
+    const author = textOf(authorLink) || '匿名';
+    const authorHref = (authorLink && authorLink.getAttribute('href')) || '';
+    const authorId =
+      queryParam(authorHref, 'uid') ||
+      (String(authorHref).match(/space[-_]uid[-_](\d+)/i) || [])[1] ||
+      '';
+    // HiPDA home lives at site root, not under /forum/
+    let authorUrl = '';
+    if (authorHref) {
+      authorUrl = absUrl(authorHref, pageUrl);
+      try {
+        const u = new URL(authorUrl);
+        if (/\/forum\/home\.php$/i.test(u.pathname)) u.pathname = '/home.php';
+        if (/\/forum\/space[-_]uid[-_]/i.test(u.pathname)) {
+          u.pathname = u.pathname.replace(/^\/forum\//i, '/');
+        }
+        authorUrl = u.href;
+      } catch {
+        /* keep */
+      }
+    }
+
+    let timeCreate = null;
+    const timeEl =
+      first(root, '[id^="authorposton"]') ||
+      first(root, '.authi em') ||
+      first(root, '.pti em') ||
+      first(root, '.postinfo em');
+    if (timeEl) {
+      const raw = textOf(timeEl).replace(/^发表于\s*/i, '').trim();
+      timeCreate = raw || null;
+    }
+
+    const msgEl =
+      first(root, `[id="postmessage_${pid}"]`) ||
+      first(root, 'td.t_f') ||
+      first(root, '.t_f') ||
+      first(root, '.pcb');
+    let excerpt = '';
+    /** Full body length (before truncate) — drives Guomu tick width. */
+    let textLen = 0;
+    if (msgEl) {
+      const clone = msgEl.cloneNode(true);
+      for (const junk of clone.querySelectorAll(
+        'script, style, .quote, .blockcode, .pstatus, .tip, noscript',
+      )) {
+        junk.remove();
+      }
+      const full = textOf(clone).replace(/\s+/g, ' ').trim();
+      textLen = full.length;
+      excerpt = textLen > 120 ? full.slice(0, 118) + '…' : full;
+    }
+
+    let avatarUrl = null;
+    const avImg =
+      first(root, '.avatar img') ||
+      first(root, 'td.pls img[src*="avatar"]') ||
+      first(root, 'img[src*="uc_server/data/avatar"]');
+    if (avImg) {
+      const src = avImg.getAttribute('src') || '';
+      if (src && !/noavatar|icon|smilies/i.test(src)) avatarUrl = absUrl(src, pageUrl);
+    }
+    if (!avatarUrl && authorId) {
+      avatarUrl = avatarFromUid(authorId, opts.avatarBaseUrl || resolveAvatarBase(null, pageUrl));
+    }
+
+    const href =
+      (first(root, `a[href*="pid=${pid}"]`) &&
+        first(root, `a[href*="pid=${pid}"]`).getAttribute('href')) ||
+      `viewthread.php?tid=${tidFromUrl(pageUrl)}&page=${opts.page || 1}#pid${pid}`;
+    const url = absUrl(href, pageUrl);
+
+    const title =
+      excerpt ||
+      (floor != null ? `#${floor} ${author}` : `${author} 的回复`);
+    const imageMap = msgEl ? Array.from(msgEl.querySelectorAll('img')).map((img) => ({ url: absUrl(img.getAttribute('src') || img.getAttribute('file') || '', pageUrl), pid: String(pid) })).filter((x) => x.url) : [];
+    const quoteTargets = msgEl ? Array.from(msgEl.querySelectorAll('.quote a[href], blockquote a[href], a[href*="#pid"], a[href*="pid="]')).map((a) => {
+      try { const u = new URL(a.href, pageUrl); return u.hash.match(/pid(\d+)/i)?.[1] || u.searchParams.get('pid') || ''; } catch { return ''; }
+    }).filter(Boolean) : [];
+
+    return {
+      tid: String(pid),
+      pid: String(pid),
+      floor: floor != null ? floor : null,
+      title,
+      excerpt,
+      textLen,
+      author,
+      authorId,
+      authorUrl,
+      avatarUrl,
+      timeCreate,
+      timeUpdate: null,
+      replies: null,
+      views: null,
+      isDigest: false,
+      isNew: false,
+      isSticky: floor === 1,
+      withPic: !!(msgEl && msgEl.querySelector('img')),
+      imageMap,
+      quoteTargets,
+      quoteCount: 0,
+      rateSummary: parseRateSummary(root),
+      lastPostAuthor: '',
+      url,
+      element: root,
+      kind: 'post',
+    };
+  }
+
+  /**
+   * Discuz rate / score block → short preview line (e.g. "+12").
+   * @param {Element} root
+   */
+  function parseRateSummary(root) {
+    if (!root || !root.querySelector) return '';
+    const rateEl =
+      first(root, '.rate') ||
+      first(root, '.rateinfo') ||
+      first(root, '.ratecl') ||
+      first(root, '.ratl') ||
+      first(root, '[id^="rate_"]');
+    if (!rateEl) return '';
+    const raw = textOf(rateEl).replace(/\s+/g, ' ').trim();
+    if (!raw) return '';
+    const scored = raw.match(/([+\-]\d+)/);
+    if (scored) return scored[1];
+    const labeled = raw.match(/(?:总评分|评分|威望|金钱|魅力)[^\d+\-]*([+\-]?\d+)/);
+    if (labeled) {
+      const n = Number(labeled[1]);
+      if (Number.isFinite(n)) return n > 0 ? `+${n}` : String(n);
+    }
+    return raw.length > 28 ? `${raw.slice(0, 26)}…` : raw;
+  }
+
+  /**
+   * Recompute quoteCount across a post set (same page or multipage merge).
+   * @param {Array<{ pid?: string, quoteTargets?: string[], quoteCount?: number }>} posts
+   */
+  function applyQuoteCounts(posts) {
+    const rows = Array.isArray(posts) ? posts : [];
+    const quoteCounts = new Map();
+    for (const post of rows) {
+      for (const target of post.quoteTargets || []) {
+        const key = String(target || '');
+        if (!key) continue;
+        quoteCounts.set(key, (quoteCounts.get(key) || 0) + 1);
+      }
+    }
+    for (const post of rows) {
+      post.quoteCount = quoteCounts.get(String(post.pid || '')) || 0;
+    }
+    return rows;
+  }
+
+  /**
+   * Top quoted floors on the current page → preview hot-comment rows.
+   * @param {Array<{ excerpt?: string, title?: string, quoteCount?: number, floor?: number|null, pid?: string }>} posts
+   * @param {number} [limit]
+   */
+  function buildHotComments(posts, limit = 3) {
+    const cap = Math.max(1, Number(limit) || 3);
+    return (Array.isArray(posts) ? posts : [])
+      .filter((p) => Number(p?.quoteCount) > 0)
+      .sort((a, b) => Number(b.quoteCount) - Number(a.quoteCount) || Number(a.floor) - Number(b.floor))
+      .slice(0, cap)
+      .map((p) => ({
+        text: String(p.excerpt || p.title || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+        likes: Number(p.quoteCount) || 0,
+        floor: Number(p.floor) || 0,
+        pid: String(p.pid || ''),
+      }))
+      .filter((row) => row.text);
+  }
+
+  /**
+   * Parse Discuz viewthread post list into rail rows.
+   * @param {Document | Element} doc
+   * @param {{ pageUrl?: string, avatarBaseUrl?: string | null }} [opts]
+   */
+  function parsePostList(doc, opts = {}) {
+    const root = doc && doc.querySelectorAll ? doc : null;
+    if (!root) {
+      return {
+        posts: [],
+        threads: [],
+        hasPosts: false,
+        page: 1,
+        lastPage: 1,
+        tid: '',
+        graveEnabled: false,
+      };
+    }
+    const pageUrl = opts.pageUrl || (typeof location !== 'undefined' ? location.href : '');
+    const avatarBaseUrl = opts.avatarBaseUrl || resolveAvatarBase(root, pageUrl);
+    const { page, lastPage } = parseForumPages(root);
+    const tid = tidFromUrl(pageUrl);
+
+    /** @type {Element[]} */
+    let nodes = Array.from(root.querySelectorAll('#postlist > table[id^="pid"]'));
+    if (!nodes.length) {
+      nodes = Array.from(root.querySelectorAll('#postlist table[id^="pid"]'));
+    }
+    if (!nodes.length) {
+      nodes = Array.from(root.querySelectorAll('#postlist [id^="post_"]'));
+    }
+    if (!nodes.length) {
+      nodes = Array.from(root.querySelectorAll('table[id^="pid"]'));
+    }
+
+    const seen = new Set();
+    const posts = [];
+    for (const node of nodes) {
+      const row = parsePostRow(node, { pageUrl, avatarBaseUrl, page });
+      if (!row || seen.has(row.tid)) continue;
+      seen.add(row.tid);
+      row.listPage = page;
+      posts.push(row);
+    }
+    // Fill missing floors by document order.
+    // Never invent floor 1 on page > 1 — that would mis-tag the first reply as OP.
+    const pageNum = Math.max(1, Number(page) || 1);
+    let auto = pageNum > 1 ? null : 1;
+    for (const p of posts) {
+      if (p.floor == null) {
+        if (auto != null) {
+          p.floor = auto;
+          auto += 1;
+        }
+      } else {
+        auto = Math.max(auto || 0, Number(p.floor) || 0) + 1;
+      }
+      if (p.floor != null && (!p.title || p.title === `${p.author} 的回复`)) {
+        p.title = `#${p.floor} ${p.author}${p.excerpt ? ' · ' + p.excerpt : ''}`;
+      }
+    }
+    const floor1Author = String(posts.find((post) => Number(post.floor) === 1)?.authorId || '');
+    const firstAuthorId = String(floor1Author || opts.opAuthorId || '');
+    if (firstAuthorId && opts.onOpAuthor) opts.onOpAuthor(firstAuthorId);
+    for (const post of posts) {
+      // Floor-1 OP only when we actually saw floor 1 (not an auto-fill on later pages)
+      post.isOp =
+        (!!floor1Author && Number(post.floor) === 1) ||
+        (!!firstAuthorId && String(post.authorId || '') === firstAuthorId);
+    }
+    applyQuoteCounts(posts);
+    const hotComments = buildHotComments(posts, 3);
+    const threadTitle = (() => {
+      const op = posts.find((p) => Number(p.floor) === 1) || posts[0];
+      if (!op) return '';
+      const fromSubject =
+        textOf(root.querySelector('#thread_subject')) ||
+        textOf(root.querySelector('h1.ts')) ||
+        textOf(root.querySelector('#ct h1'));
+      return String(fromSubject || op.excerpt || op.title || '').replace(/\s+/g, ' ').trim();
+    })();
+    for (const post of posts) {
+      post.hotComments = hotComments;
+      if (!post.threadTitle) post.threadTitle = threadTitle;
+    }
+
+    const pagerUrls = collectPagerUrls(root, pageUrl);
+
+    return {
+      posts,
+      // Alias so list rail / snapshot code can treat floors as "threads"
+      threads: posts,
+      hasPosts: posts.length > 0,
+      hasThreadRows: posts.length > 0,
+      page,
+      lastPage,
+      tid,
+      threadTitle,
+      hotComments,
+      graveEnabled: false,
+      pagerUrls,
+    };
+  }
+
+  /**
+   * Generic adapter registry — HiPDA first; more Discuz skins later.
+   */
+  function detectAdapter(url) {
+    if (isHipdaListUrl(url)) return 'hipda-list';
+    if (isHipdaSearchUrl(url)) return 'hipda-search';
+    if (isHipdaThreadUrl(url)) return 'hipda-thread';
+    return null;
+  }
+
+  function parsePage(doc, url, opts = {}) {
+    const kind = detectAdapter(url);
+    if (kind === 'hipda-list' || kind === 'hipda-search') {
+      return { kind, ...parseThreadList(doc, { ...opts, pageUrl: url }) };
+    }
+    if (kind === 'hipda-thread') {
+      return { kind, ...parsePostList(doc, { ...opts, pageUrl: url }) };
+    }
+    return { kind: null, threads: [], hasThreadRows: false, graveEnabled: false };
+  }
+
+  /**
+   * Build Discuz forumdisplay / search URL for a given page number.
+   * Search results need searchid + searchsubmit=yes; prefer collectPagerUrls when available.
+   * @param {string} pageUrl
+   * @param {number} page
+   * @param {{ pagerUrls?: Record<string, string> }} [opts]
+   */
+  function buildForumPageUrl(pageUrl, page, opts = {}) {
+    const p = Math.max(1, Number(page) || 1);
+    const fromPager = opts.pagerUrls && opts.pagerUrls[String(p)];
+    if (fromPager) return fromPager;
+    try {
+      const u = new URL(String(pageUrl || ''), 'https://www.4d4y.com/');
+      const path = u.pathname || '';
+      // Rewrite: forum-2-3.html → forum-2-{page}.html
+      const m = path.match(/^(.*\/)?forum[-_](\d+)[-_]\d+(\.html?)?$/i);
+      if (m) {
+        const ext = m[3] || '.html';
+        u.pathname = `${m[1] || ''}forum-${m[2]}-${p}${ext}`;
+        return u.href;
+      }
+      u.searchParams.set('page', String(p));
+      // Discuz search multipage often ignores page without searchsubmit
+      if (isHipdaSearchUrl(u.href)) {
+        if (!u.searchParams.get('searchsubmit')) {
+          u.searchParams.set('searchsubmit', 'yes');
+        }
+      }
+      return u.href;
+    } catch {
+      return String(pageUrl || '');
+    }
+  }
+
+  /**
+   * Build Discuz viewthread URL for a given page number.
+   * Prefer live pager hrefs; strip empty highlight= etc. that break multipage.
+   * @param {string} pageUrl
+   * @param {number} page
+   * @param {{ pagerUrls?: Record<string, string> }} [opts]
+   */
+  function buildThreadPageUrl(pageUrl, page, opts = {}) {
+    const p = Math.max(1, Number(page) || 1);
+    const fromPager = opts.pagerUrls && opts.pagerUrls[String(p)];
+    if (fromPager) return fromPager;
+    try {
+      const u = scrubEmptyParams(new URL(String(pageUrl || ''), 'https://www.4d4y.com/'));
+      const path = u.pathname || '';
+      // Rewrite: thread-12345-1-1.html → thread-12345-{page}-1.html
+      const m = path.match(/^(.*\/)?thread[-_](\d+)[-_]\d+(?:[-_](\d+))?(\.html?)?$/i);
+      if (m) {
+        const ext = m[4] || '.html';
+        const extra = m[3] != null ? `-${m[3]}` : '-1';
+        u.pathname = `${m[1] || ''}thread-${m[2]}-${p}${extra}${ext}`;
+        u.hash = '';
+        return u.href;
+      }
+      u.searchParams.set('page', String(p));
+      u.hash = '';
+      return u.href;
+    } catch {
+      return String(pageUrl || '');
+    }
+  }
+
+  root.LookonForumVdirParse = {
+    HIPDA_HOST_ORIGINS,
+    HIPDA_HOST_RE,
+    isHipdaHost,
+    isHipdaListUrl,
+    isHipdaSearchUrl,
+    isHipdaThreadUrl,
+    detectAdapter,
+    parseThreadList,
+    parseThreadRow,
+    parsePostList,
+    parsePostRow,
+    parseRateSummary,
+    applyQuoteCounts,
+    buildHotComments,
+    parsePage,
+    buildForumPageUrl,
+    buildThreadPageUrl,
+    tidFromUrl,
+    pageFromHref,
+    parseForumPages,
+    collectPagerUrls,
+    findPagesDivs,
+    detectDigest,
+    parseIntLoose,
+    queryParam,
+    decodeEntities,
+    avatarFromUid,
+    resolveAvatarBase,
+    HIPDA_AVATAR_BASE,
+  };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

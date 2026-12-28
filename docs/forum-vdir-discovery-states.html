@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Discovery · 论坛状态对照</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff2ef;color:#192e24;font:14px/1.5 system-ui,sans-serif}main{max-width:1200px;margin:auto;padding:28px 18px}h1{margin:0;font-size:30px}p{color:#52645a}nav{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}button{font:inherit;cursor:pointer;color:#135633;background:#fff;border:1px solid #a6cdb5;border-radius:8px;padding:6px 10px}button[aria-pressed=true]{background:#167541;color:white}.screen{display:grid;grid-template-columns:minmax(0,1fr) 340px;border:1px solid #c7d3cb;border-radius:12px;overflow:hidden;background:#fff}.site{min-width:0;position:relative;padding:0 66px 0 0}.bar{background:#edf1f4;padding:12px 15px;border-bottom:1px solid #ccd6de;color:#354c60}.row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:57px;border-bottom:1px solid #e8ece9;padding:9px 14px}.row small,.card small{color:#627267}.rail{position:absolute;inset:0 0 0 auto;width:63px;background:#f2f5f2;border-left:1px solid #dce5df;display:flex;flex-direction:column;align-items:flex-end;padding:7px 5px;gap:3px}.rail button{font-size:11px;padding:3px;width:52px}.tick{width:var(--w)!important;height:4px;padding:0!important;border:0;border-radius:6px;background:#8ea5b2;position:relative}.tick.read{opacity:.5}.tick.partial{opacity:.75}.tick.active{background:#17914b}.tick.update:before{content:'';position:absolute;left:-7px;top:0;width:4px;height:4px;border-radius:50%;background:#cb4d3b}.rail .pill{margin-bottom:5px}.pages{display:flex;gap:4px;align-items:center}.progress{height:19px;width:2px;background:#ddd;display:flex;align-items:end}.progress i{width:100%;background:#7955ae}.peek{position:absolute;right:72px;top:67px;background:white;border:1px solid #c9ded0;border-radius:9px;box-shadow:0 6px 16px #0002;padding:10px;z-index:3;max-width:240px}.side{background:#f5f8f5;border-left:1px solid #dce6dd;padding:10px;min-width:0}.hero,.card{background:white;border:1px solid #d9e5dc;border-radius:10px;padding:10px;margin:8px 0}.hero{background:#eef9f1;border-color:#b0d9bc}.hero button{margin:6px 4px 0 0}.tag{display:inline-block;border-radius:10px;background:#e6f4ec;color:#16603c;padding:1px 6px;font-size:11px;margin:3px 4px 0 0}.tag.update{background:#fcece7;color:#9d3426}.pagebreak{text-align:center;color:#206b43;margin-top:12px}.empty{padding:10px;color:#52645a}#hint{min-height:24px}@media(max-width:720px){.screen{grid-template-columns:1fr}.side{border-left:0;border-top:1px solid #dce6dd}}
+</style>
+<main><h1>Discovery · 论坛状态对照</h1><p>用模拟数据对照正式扩展的预期表现。论坛列表保留原顺序，阅读标签放在过目侧栏和轨道预览中。</p>
+<nav aria-label="访问状态" id="modes"></nav><p id="hint" role="status"></p>
+<div class="screen"><section class="site" aria-label="论坛原页"><div class="bar">4D4Y › Discovery　　主题 / 作者 / 回复</div><div id="original"></div><aside id="rail" class="rail" aria-label="网页虚拟目录"></aside><div id="peek" class="peek" hidden></div></section>
+<aside class="side" aria-label="过目侧栏"><strong>过目 · Discovery</strong><section class="hero" id="hero"></section><div id="cards"></div></aside></div>
+</main>
+<script>
+const titles=['HiPDA 客户端使用交流','分享一个桌面整理工具','最近买的随身设备','周末随拍与设备分享','求一个备份方案','聊聊日常阅读习惯'];
+const modes=['首次访问','阅读中','回访有更新','读到最新'];
+let mode=0, filter=false, focus=-1;
+const el=id=>document.getElementById(id);
+for (const [i,name] of modes.entries()){
+  const button=document.createElement('button');button.textContent=name;
+  button.onclick=()=>{mode=i;filter=false;focus=-1;render();};el('modes').append(button);
+}
+function state(i){
+  if (mode===0) return '';
+  if (i===1) return mode===3?'已读完':'读到一半';
+  return i===0?'已读完':'';
+}
+function updates(i){return mode===2&&i===1?4:0;}
+function label(i){return [state(i),updates(i)?'+'+updates(i)+' 条新回复':''].filter(Boolean).join(' · ');}
+function showPeek(i){
+  el('peek').hidden=false;
+  el('peek').textContent=titles[i]+(label(i)?'｜'+label(i):'｜回复 '+(8+i*11));
+}
+function render(){
+  [...el('modes').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===mode)));
+  el('hint').textContent=['没有阅读记录时，保留原有帖子刻度，并在侧栏显示首访提示。','楼层停留后，该帖显示「读到一半」，侧栏提供继续阅读。','已有阅读基线的主题收到回复后，刻度出现圆点，侧栏可筛出有更新的帖子。','确认读到最新楼层后，该主题显示已读完，新增回复提示消失。'][mode];
+  el('original').innerHTML=titles.map((title,i)=>'<div class="row"><span>'+title+'</span><small>回复 '+(8+i*11+updates(i))+'</small></div>').join('');
+  el('rail').innerHTML='<button class="pill" id="openSide">目录 · P1</button><div class="pages">'+(mode?'<span class="progress"><i style="height:'+(mode===3?33:17)+'%"></i></span>':'')+'<button aria-current="page">第 1 页</button></div>';
+  for(let i=0;i<42;i++){
+    const index=i%titles.length,b=document.createElement('button');
+    b.className='tick '+(state(index)==='已读完'?'read ':state(index)?'partial ':'')+(updates(index)&&i===1?'update ':'')+(focus===index&&i<6?'active':'');
+    b.style.setProperty('--w',(14+(i*17)%35)+'px');b.setAttribute('aria-label',titles[index]+' '+label(index));
+    b.onmouseenter=()=>showPeek(index);b.onfocus=()=>showPeek(index);b.onclick=()=>{focus=index;render();showPeek(index);};el('rail').append(b);
+  }
+  el('openSide').onclick=()=>{el('hero').scrollIntoView({block:'nearest'});el('hero').setAttribute('tabindex','-1');el('hero').focus();};
+  el('peek').hidden=true;
+  el('hero').innerHTML='<strong>Discovery</strong><div>已加载 1 页 · 示例 6 帖</div><div>'+(mode===0?'这个目录还没有阅读记录':mode===3?'读完 2 帖 · 读到一半 0 帖':'读完 1 帖 · 读到一半 1 帖')+'</div>'+(mode===1||mode===2?'<button id="resume">继续阅读 · 第 33 楼</button>':'')+(mode===2?'<button id="updates">'+(filter?'查看全部帖子':'查看有更新的 1 帖')+'</button>':'');
+  if(el('resume'))el('resume').onclick=()=>{focus=1;showPeek(1);el('hint').textContent='演示定位：第 33 楼 · '+titles[1];};
+  if(el('updates'))el('updates').onclick=()=>{filter=!filter;render();};
+  el('cards').innerHTML='<div class="pagebreak">第 1 页</div>'+titles.map((title,i)=>filter&&!updates(i)?'':'<article class="card"><strong>'+title+'</strong><div>'+(state(i)?'<span class="tag">'+state(i)+'</span>':'')+(updates(i)?'<span class="tag update">+'+updates(i)+' 新回复</span>':'')+'<small>回复 '+(8+i*11+updates(i))+'</small></div></article>').join('');
+}
+render();
+</script></html>

@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>版块虚拟目录 · 样式预览</title>
+    <style>
+      :root {
+        --ink: #172019;
+        --muted: #667067;
+        --line: #dde2dc;
+        --bg: #f7f9f7;
+        --card: #fff;
+        --accent: #16a34a;
+        --accent-hover: #15803d;
+        --accent-soft: #f0fdf4;
+        --ring: #86efac;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font: 14px/1.45 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        color: var(--ink);
+        background:
+          radial-gradient(900px 420px at 10% -10%, #dcfce7 0%, transparent 55%),
+          linear-gradient(180deg, #eef5f0, #f7f9f7 40%, #f3f6f3);
+        min-height: 100vh;
+        padding: 28px 20px 48px;
+      }
+      h1 {
+        margin: 0 0 6px;
+        font-size: 22px;
+        font-weight: 750;
+        letter-spacing: -0.02em;
+      }
+      .lead {
+        margin: 0 0 22px;
+        color: var(--muted);
+        max-width: 52rem;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 18px;
+        align-items: start;
+      }
+      .option {
+        background: rgba(255,255,255,.72);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 14px;
+        box-shadow: 0 10px 30px rgba(22, 65, 42, 0.07);
+      }
+      .option h2 {
+        margin: 0 0 4px;
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .option p {
+        margin: 0 0 12px;
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+      .pick {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 10px;
+        padding: 6px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: #fff;
+        font-size: 12px;
+        font-weight: 650;
+        color: var(--accent);
+        cursor: default;
+      }
+      .phone {
+        width: 100%;
+        max-width: 340px;
+        margin: 0 auto;
+        height: 560px;
+        border-radius: 14px;
+        border: 1px solid var(--line);
+        background: var(--card);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.8);
+      }
+      .composer {
+        flex: none;
+        border-top: 1px solid var(--line);
+        padding: 10px 12px;
+        background: #fbfcfb;
+      }
+      .composer .box {
+        height: 38px;
+        border-radius: 10px;
+        border: 1px solid var(--line);
+        background: #fff;
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        padding: 0 12px;
+        font-size: 12px;
+      }
+
+      /* Shared sample content helpers */
+      .av {
+        flex: none;
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--accent-hover);
+        background: var(--accent-soft);
+      }
+      .title { font-weight: 650; font-size: 13px; color: var(--ink); }
+      .meta { margin-top: 3px; font-size: 11px; color: var(--muted); }
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 6px;
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 650;
+        margin-right: 4px;
+      }
+      .tag.neu { background: #ecfdf5; color: #15803d; }
+      .tag.pop { background: #fee2e2; color: #b91c1c; }
+      .tag.digest { background: #fef9c3; color: #a16207; }
+
+      /* A — Editorial */
+      .a-list { flex: 1; overflow: auto; padding: 8px 0; }
+      .a-row {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        padding: 11px 34px 11px 14px;
+        border-left: 3px solid transparent;
+        cursor: default;
+      }
+      .a-row.is-on {
+        background: var(--accent-soft);
+        border-left-color: var(--accent);
+      }
+      .a-row .main { min-width: 0; flex: 1; }
+      .a-row .title {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .a-acts {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .a-acts button {
+        appearance: none;
+        border-radius: 7px;
+        padding: 3px 8px;
+        font: inherit;
+        font-size: 11px;
+        font-weight: 650;
+        cursor: default;
+      }
+      .a-acts .bg {
+        border: 1px solid #bbf7d0;
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+      .a-acts .ask {
+        border: 1px solid var(--accent);
+        background: var(--accent);
+        color: #fff;
+      }
+      .a-x {
+        position: absolute;
+        top: 8px; right: 8px;
+        width: 28px; height: 28px;
+        border: 0;
+        border-radius: 8px;
+        background: #fff;
+        box-shadow: 0 0 0 1px var(--line);
+        color: var(--muted);
+      }
+      .phone.a { position: relative; background: #fbfcfb; }
+
+      /* B — Soft cards */
+      .b-list {
+        flex: 1; overflow: auto;
+        padding: 12px;
+        display: flex; flex-direction: column; gap: 10px;
+        background: var(--bg);
+      }
+      .b-card {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 12px;
+        box-shadow: 0 4px 14px rgba(22, 65, 42, 0.05);
+      }
+      .b-card.is-on {
+        border-color: var(--ring);
+        box-shadow: 0 0 0 2px rgba(134, 239, 172, 0.45);
+      }
+      .b-top { display: flex; gap: 10px; align-items: flex-start; }
+      .b-top .main { min-width: 0; flex: 1; }
+      .b-foot {
+        margin-top: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .b-foot .link {
+        font-size: 12px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .b-foot .ask {
+        appearance: none;
+        border: 0;
+        background: var(--accent);
+        color: #fff;
+        border-radius: 999px;
+        padding: 6px 12px;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      /* C — Dense index + tick rail */
+      .c-shell {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        overflow: hidden;
+      }
+      .c-rail {
+        flex: none;
+        width: 10px;
+        margin: 10px 0 10px 8px;
+        border-radius: 99px;
+        background: #eef5f0;
+        position: relative;
+        overflow: hidden;
+      }
+      .c-rail i {
+        position: absolute;
+        right: 1px;
+        height: 2px;
+        border-radius: 2px;
+        background: var(--accent);
+        opacity: .35;
+      }
+      .c-rail i.hi { opacity: 1; width: 8px; }
+      .c-rail i.md { opacity: .7; width: 6px; }
+      .c-rail i.lo { opacity: .35; width: 4px; }
+      .c-list { flex: 1; overflow: auto; padding: 6px 8px 6px 6px; }
+      .c-row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 8px 10px;
+        border-radius: 10px;
+      }
+      .c-row.is-on { background: var(--accent-soft); }
+      .c-row .av { width: 28px; height: 28px; font-size: 11px; }
+      .c-row .main { min-width: 0; flex: 1; }
+      .c-row .title {
+        font-size: 12.5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .c-row .ask {
+        appearance: none;
+        border: 0;
+        background: var(--accent);
+        color: #fff;
+        border-radius: 999px;
+        padding: 4px 9px;
+        font: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        opacity: 0;
+      }
+      .c-row.is-on .ask,
+      .c-row:hover .ask { opacity: 1; }
+
+      .note {
+        margin-top: 22px;
+        padding: 12px 14px;
+        border-radius: 12px;
+        background: #fff;
+        border: 1px dashed #bbf7d0;
+        color: var(--muted);
+        font-size: 13px;
+        max-width: 52rem;
+      }
+      code {
+        font-family: ui-monospace, Consolas, monospace;
+        font-size: 12px;
+        background: var(--accent-soft);
+        padding: 1px 5px;
+        border-radius: 5px;
+        color: var(--accent-hover);
+      }
+    </style>
+  </head>
+  <body>
+    <h1>版块虚拟目录 · 三套样式预览</h1>
+    <p class="lead">
+      都贴合过目绿系（去掉旧紫色残留）。无顶部「版块目录 / 页码 / 筛选」，保留标题列表 +
+      后台 / 解读。选一套告诉我编号，我再落到扩展里。
+    </p>
+
+    <div class="grid">
+      <!-- A -->
+      <section class="option">
+        <div class="pick">方案 A · 编辑列表</div>
+        <h2>Editorial Clean</h2>
+        <p>最接近现在结构，但换成绿系、更疏、更干净。适合快速扫标题。</p>
+        <div class="phone a">
+          <button class="a-x" type="button" aria-label="收起">×</button>
+          <div class="a-list">
+            <div class="a-row is-on">
+              <div class="av">折</div>
+              <div class="main">
+                <div class="title">折叠屏还是墨水屏？</div>
+                <div class="meta"><span class="tag neu">新帖</span>lolo8 · 今天 11:00 · 回 12</div>
+              </div>
+              <div class="a-acts">
+                <button class="bg" type="button">后台</button>
+                <button class="ask" type="button">解读</button>
+              </div>
+            </div>
+            <div class="a-row">
+              <div class="av">求</div>
+              <div class="main">
+                <div class="title">求推荐轻薄本，预算 6k</div>
+                <div class="meta"><span class="tag pop">人气</span>GKingZ · 今天 10:42 · 回 36</div>
+              </div>
+              <div class="a-acts">
+                <button class="bg" type="button">后台</button>
+                <button class="ask" type="button">解读</button>
+              </div>
+            </div>
+            <div class="a-row">
+              <div class="av">外</div>
+              <div class="main">
+                <div class="title">外设分享：静音轴体验</div>
+                <div class="meta"><span class="tag digest">精华</span>lcsoton · 昨天 · 回 88</div>
+              </div>
+              <div class="a-acts">
+                <button class="bg" type="button">后台</button>
+                <button class="ask" type="button">解读</button>
+              </div>
+            </div>
+            <div class="a-row">
+              <div class="av">Hi</div>
+              <div class="main">
+                <div class="title">HiPDA 客户端更新讨论</div>
+                <div class="meta"><span class="tag neu">新帖</span>nemo · 今天 09:18 · 回 7</div>
+              </div>
+              <div class="a-acts">
+                <button class="bg" type="button">后台</button>
+                <button class="ask" type="button">解读</button>
+              </div>
+            </div>
+          </div>
+          <div class="composer"><div class="box">输入框保留在底部…</div></div>
+        </div>
+      </section>
+
+      <!-- B -->
+      <section class="option">
+        <div class="pick">方案 B · 卡片流</div>
+        <h2>Soft Cards</h2>
+        <p>每帖一张圆角卡片，「解读」做成主按钮。更像 App 信息流，层次更强。</p>
+        <div class="phone">
+          <div class="b-list">
+            <article class="b-card is-on">
+              <div class="b-top">
+                <div class="av">折</div>
+                <div class="main">
+                  <div class="title">折叠屏还是墨水屏？</div>
+                  <div class="meta"><span class="tag neu">新帖</span>lolo8 · 今天 11:00 · 回 12</div>
+                </div>
+              </div>
+              <div class="b-foot">
+                <span class="link">后台打开</span>
+                <button class="ask" type="button">解读</button>
+              </div>
+            </article>
+            <article class="b-card">
+              <div class="b-top">
+                <div class="av">求</div>
+                <div class="main">
+                  <div class="title">求推荐轻薄本，预算 6k</div>
+                  <div class="meta"><span class="tag pop">人气</span>GKingZ · 今天 10:42 · 回 36</div>
+                </div>
+              </div>
+              <div class="b-foot">
+                <span class="link">后台打开</span>
+                <button class="ask" type="button">解读</button>
+              </div>
+            </article>
+            <article class="b-card">
+              <div class="b-top">
+                <div class="av">外</div>
+                <div class="main">
+                  <div class="title">外设分享：静音轴体验</div>
+                  <div class="meta"><span class="tag digest">精华</span>lcsoton · 昨天 · 回 88</div>
+                </div>
+              </div>
+              <div class="b-foot">
+                <span class="link">后台打开</span>
+                <button class="ask" type="button">解读</button>
+              </div>
+            </article>
+          </div>
+          <div class="composer"><div class="box">输入框保留在底部…</div></div>
+        </div>
+      </section>
+
+      <!-- C -->
+      <section class="option">
+        <div class="pick">方案 C · 索引条</div>
+        <h2>Dense Index</h2>
+        <p>更密、更偏「目录感」：左侧绿点轨对应页内虚拟目录，悬停才露解读。</p>
+        <div class="phone">
+          <div class="c-shell">
+            <div class="c-rail" aria-hidden="true">
+              <i class="lo" style="top:8%"></i>
+              <i class="md" style="top:14%"></i>
+              <i class="hi" style="top:22%"></i>
+              <i class="lo" style="top:30%"></i>
+              <i class="md" style="top:38%"></i>
+              <i class="hi" style="top:46%"></i>
+              <i class="lo" style="top:55%"></i>
+              <i class="md" style="top:63%"></i>
+              <i class="lo" style="top:72%"></i>
+              <i class="hi" style="top:80%"></i>
+            </div>
+            <div class="c-list">
+              <div class="c-row is-on">
+                <div class="av">折</div>
+                <div class="main">
+                  <div class="title">折叠屏还是墨水屏？</div>
+                  <div class="meta">lolo8 · 回 12</div>
+                </div>
+                <button class="ask" type="button">解读</button>
+              </div>
+              <div class="c-row">
+                <div class="av">求</div>
+                <div class="main">
+                  <div class="title">求推荐轻薄本，预算 6k</div>
+                  <div class="meta">GKingZ · 回 36</div>
+                </div>
+                <button class="ask" type="button">解读</button>
+              </div>
+              <div class="c-row">
+                <div class="av">外</div>
+                <div class="main">
+                  <div class="title">外设分享：静音轴体验</div>
+                  <div class="meta">lcsoton · 回 88</div>
+                </div>
+                <button class="ask" type="button">解读</button>
+              </div>
+              <div class="c-row">
+                <div class="av">Hi</div>
+                <div class="main">
+                  <div class="title">HiPDA 客户端更新讨论</div>
+                  <div class="meta">nemo · 回 7</div>
+                </div>
+                <button class="ask" type="button">解读</button>
+              </div>
+              <div class="c-row">
+                <div class="av">键</div>
+                <div class="main">
+                  <div class="title">键帽高度对比实测</div>
+                  <div class="meta">orbit · 回 21</div>
+                </div>
+                <button class="ask" type="button">解读</button>
+              </div>
+            </div>
+          </div>
+          <div class="composer"><div class="box">输入框保留在底部…</div></div>
+        </div>
+      </section>
+    </div>
+
+    <p class="note">
+      已选用混搭：<strong>B 卡片外壳 + A 排版与双按钮</strong>，并已落到扩展侧栏样式。
+      重新加载扩展后在版块页点「目录」即可看到。
+    </p>
+  </body>
+</html>

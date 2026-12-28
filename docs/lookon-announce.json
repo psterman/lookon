@@ -1,41 +1,41 @@
 {
-  "latest": "0.11.59",
-  "title": "过目 0.11.59",
-  "body": "修复 YouTube 字幕拉取失败（empty_or_html）：优先走原生 get_panel 文字记录接口；页内字幕目录光点轨在字幕恢复后可正常显示。商店可热更；解压安装请下最新 ZIP。",
-  "highlight": "本版：修复 YouTube 字幕拉取失败（empty_or_html）",
+  "latest": "0.11.60",
+  "title": "过目 0.11.60",
+  "body": "HiPDA／4d4y 论坛虚拟目录：侧栏浏览版块与楼层，过滤／跳转／续读轨迹可控；侧栏空间优化：过滤图标化、滚动藏工具栏、j/k 切换；临时点评论不再改写续读书签。商店可热更；解压安装请下最新 ZIP。",
+  "highlight": "本版：HiPDA／4d4y 论坛虚拟目录：侧栏浏览版块与楼层，过滤／跳转／续读轨迹可控",
   "ctaUrl": "https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh",
   "releaseUrl": "https://github.com/psterman/lookon/releases/latest",
   "badge": "",
   "locales": {
     "en": {
-      "title": "Lookon 0.11.59",
-      "body": "Fix YouTube caption fetch failing with empty_or_html via the native get_panel transcript API; on-page subtitle rail dots show again once captions load. Store can hot-update; for ZIP install download the latest.",
-      "highlight": "This release: fix YouTube caption empty_or_html via get_panel"
+      "title": "Lookon 0.11.60",
+      "body": "HiPDA/4d4y forum virtual directory in the side panel with filters, jump, and controllable resume; icon filters, auto-hide chrome, j/k nav; peeking a floor no longer overwrites the resume bookmark. Store can hot-update; unzip install uses the latest ZIP.",
+      "highlight": "This release: HiPDA/4d4y forum virtual directory with controllable resume"
     },
     "zh-TW": {
-      "title": "過目 0.11.59",
-      "body": "修復 YouTube 字幕拉取失敗（empty_or_html）：優先走原生 get_panel 文字記錄介面；頁內字幕目錄光點軌在字幕恢復後可正常顯示。商店可熱更新；解壓安裝請下載最新 ZIP。",
-      "highlight": "本版：修復 YouTube 字幕 empty_or_html（get_panel）"
+      "title": "過目 0.11.60",
+      "body": "HiPDA／4d4y 論壇虛擬目錄：側欄瀏覽版塊與樓層，過濾／跳轉／續讀軌跡可控；側欄空間優化：過濾圖示化、滾動藏工具列、j/k 切換；臨時點評論不再改寫續讀書籤。商店可熱更新；解壓安裝請下載最新 ZIP。",
+      "highlight": "本版：HiPDA／4d4y 論壇虛擬目錄與可控續讀"
     },
     "ja": {
-      "title": "過目 0.11.59",
-      "body": "YouTube 字幕の取得失敗（empty_or_html）を修正。ネイティブ get_panel 文字起こし API を優先し、字幕が戻るとページ内レールの光点も再表示。ストアはホット更新可。解凍インストールは最新 ZIP を。",
-      "highlight": "本版：YouTube 字幕 empty_or_html を get_panel で修正"
+      "title": "過目 0.11.60",
+      "body": "HiPDA／4d4y フォーラム仮想ディレクトリ：サイドバーで板と階を閲覧、フィルタ／ジャンプ／続きから読むを制御可能。アイコンフィルタ、スクロールで chrome 自動隠し、j/k 移動。一時的な階クリックでしおりを上書きしません。ストアはホット更新可。解凍は最新 ZIP。",
+      "highlight": "本版：HiPDA／4d4y フォーラム仮想ディレクトリと続き読み制御"
     },
     "ko": {
-      "title": "과목 0.11.59",
-      "body": "YouTube 자막 가져오기 실패(empty_or_html) 수정. 네이티브 get_panel 트랜스크립트 API를 우선 사용하며, 자막이 복구되면 페이지 레일 점이 다시 표시됩니다. 스토어 핫업데이트 가능. 압축 해제는 최신 ZIP.",
-      "highlight": "이번 버전: YouTube 자막 empty_or_html(get_panel) 수정"
+      "title": "과목 0.11.60",
+      "body": "HiPDA/4d4y 포럼 가상 디렉터리: 사이드바에서 게시판·층 탐색, 필터/점프/이어읽기 제어. 아이콘 필터, 스크롤 시 chrome 자동 숨김, j/k 이동. 임시로 층을 눌러도 이어읽기 북마크를 덮어쓰지 않습니다. 스토어 핫업데이트 가능. 압축 해제는 최신 ZIP.",
+      "highlight": "이번 버전: HiPDA/4d4y 포럼 가상 디렉터리와 이어읽기 제어"
     },
     "es": {
-      "title": "Lookon 0.11.59",
-      "body": "Corrige el fallo de subtítulos de YouTube (empty_or_html) usando la API nativa get_panel; los puntos del rail vuelven a mostrarse cuando hay subtítulos. La tienda puede actualizar en caliente; para ZIP descarga el último.",
-      "highlight": "Esta versión: corrige empty_or_html de YouTube con get_panel"
+      "title": "Lookon 0.11.60",
+      "body": "Directorio virtual de foros HiPDA/4d4y en el panel lateral con filtros, salto y reanudación controlable; filtros con iconos, ocultar chrome al desplazarse, navegación j/k; mirar un piso no sobrescribe el marcador. La tienda puede actualizar en caliente; para ZIP descarga el último.",
+      "highlight": "Esta versión: directorio virtual HiPDA/4d4y con reanudación controlable"
     },
     "ru": {
-      "title": "Lookon 0.11.59",
-      "body": "Исправлена загрузка субтитров YouTube (empty_or_html) через нативный get_panel; точки rail снова появляются после загрузки субтитров. Магазин может обновиться сам; для ZIP скачайте последний.",
-      "highlight": "В этом выпуске: YouTube empty_or_html через get_panel"
+      "title": "Lookon 0.11.60",
+      "body": "Виртуальный каталог форума HiPDA/4d4y в боковой панели: фильтры, переход и управляемое продолжение чтения; иконки фильтров, автоскрытие chrome, навигация j/k; просмотр этажа не перезаписывает закладку. Магазин может обновиться сам; для ZIP скачайте последний.",
+      "highlight": "В этом выпуске: виртуальный каталог HiPDA/4d4y и контроль продолжения"
     }
   }
 }

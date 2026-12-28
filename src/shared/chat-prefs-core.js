@@ -69,7 +69,8 @@ export function autoQuoteEnabled(raw) {
 /** OpenAI-compatible max_tokens for page/chat replies. */
 export const MAX_OUT_TOKENS_KEY = 'lookon_max_out_tokens';
 export const MAX_OUT_TOKEN_STEPS = Object.freeze([1024, 2048, 4096, 8192, 16384, 32768]);
-export const MAX_OUT_TOKENS_DEFAULT = 4096;
+/** 8K default — 4K truncated page/forum interprets too often (esp. Chinese). */
+export const MAX_OUT_TOKENS_DEFAULT = 8192;
 
 /** @param {unknown} raw @returns {number} */
 export function normalizeMaxOutTokens(raw) {
