@@ -16240,7 +16240,8 @@ const ForumContextManager = {
     }
     // Normalize legacy snapshots that called HiPDA 'discuz'.
     if (snap) snap = { ...snap, siteId: globalThis.LookonForumSites?.normalizeSiteId(snap.siteId) || snap.siteId };
-    if (!snap || snap.siteId !== site || snap.pageUrl?.split('#')[0] !== url) {
+    if (!snap || typeof snap !== 'object' || !Array.isArray(snap.threads)
+        || snap.siteId !== site || snap.pageUrl?.split('#')[0] !== url) {
       if (!forumVdirSnap) { this.state.status = 'loading'; this.render(null); }
       return;
     }

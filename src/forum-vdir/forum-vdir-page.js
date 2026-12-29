@@ -264,7 +264,7 @@
       // never the current site's (that was the cross-forum read leak).
       readSet = new Set((Array.isArray(reads) ? reads : []).map((k) => Sites.canonicalTopicKey(k)).filter(Boolean));
       const replied = data[Core.REPLIED_KEY];
-      repliedSet = new Set((Array.isArray(replied) ? replied : []).map((k) => Sites.canonicalTopicKey(k)).filter(Boolean));
+      repliedSet = new Set((Array.isArray(replied) ? replied : []).map((k) => Sites.canonicalTopicKey(k)).filter(Boolean).slice(-2000));
       if (data[VIEW_PREF_KEY] && typeof data[VIEW_PREF_KEY] === 'object') viewPrefs = data[VIEW_PREF_KEY];
       resumeRecord = data[RESUME_KEY] || null;
       threadState = Object.create(null);

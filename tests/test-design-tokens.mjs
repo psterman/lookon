@@ -32,3 +32,19 @@ for (const rel of ['../src/forum-vdir/forum-vdir-rail.js',
 assert.doesNotMatch(read('../src/saved/saved-panel.css'), /#007aff/i);
 
 console.log('test-design-tokens: ok');
+
+// Every var(--x) used by sidepanel/popup must be defined in tokens or locally.
+{
+  const defined = new Set([...tokens.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
+  for (const rel of ['../sidepanel.html', '../popup.html']) {
+    const html = read(rel);
+    const local = new Set([...html.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
+    const used = new Set([...html.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]));
+    const missing = [...used].filter((v) => !defined.has(v) && !local.has(v));
+    assert.deepEqual(missing, [], `${rel} uses undefined tokens: ${missing}`);
+  }
+  // Docs must point at the token source and gallery, not stale copies.
+  const doc = read('../docs/design-system.md');
+  assert.ok(doc.includes('design-tokens.css') && doc.includes('design-gallery.html'));
+  assert.ok(read('../docs/design-gallery.html').includes('design-tokens.css'));
+}
