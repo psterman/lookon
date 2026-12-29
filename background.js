@@ -7152,6 +7152,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (type && String(type).startsWith('saved:')) return;
   // forum-vdir:* is owned by forum-vdir-background.js
   if (type && String(type).startsWith('forum-vdir:')) return;
+  // forum-video:* is owned by forum-video-background.js (Douyin/B站/XHS/YT resolve).
+  // Without this skip, resolve gets { error: 'unknown_type' } and the card never plays.
+  if (type && String(type).startsWith('forum-video:')) return;
   const denied = rejectContentScriptType(type, sender);
   if (denied) {
     sendResponse({ id, ...denied });

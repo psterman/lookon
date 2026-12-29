@@ -62,7 +62,32 @@ async function resolveForumSourceTab(preferredSourceId) {
   // Fallback: active tab in last focused window (legacy path)
   try {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-    if (tab?.id != null) return tab;
+    if (tab?.id != null) {
+      try {
+        const host = new URL(String(tab.url || '')).hostname;
+        if (/(^|\.)(hipda\.com|4d4y\.com)$/i.test(host)) return tab;
+      } catch {
+        /* not a forum tab */
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  // Sidepanel focus often leaves a non-forum tab "active" — pick any HiPDA tab.
+  try {
+    const tabs = await chrome.tabs.query({
+      url: [
+        '*://www.hipda.com/*',
+        '*://hipda.com/*',
+        '*://*.hipda.com/*',
+        '*://www.4d4y.com/*',
+        '*://4d4y.com/*',
+        '*://*.4d4y.com/*',
+      ],
+    });
+    for (const tab of tabs) {
+      if (tab?.id != null) return tab;
+    }
   } catch {
     /* ignore */
   }
@@ -229,18 +254,26 @@ export function bootForumVdirBackground() {
         return true;
       }
       (async () => {
-        // 解读：优先在当前 HiPDA 标签内跳转，避免堆标签且侧栏上下文不变
+        // Prefer the registered forum source tab (sidepanel has no sender.tab).
         if (navigate) {
-          const source = _sender && _sender.tab;
           const candidates = [];
-          if (source && source.id != null) candidates.push(source);
+          try {
+            const sourceTab = await resolveForumSourceTab(payload?.sourceId ?? msg.sourceId);
+            if (sourceTab?.id != null) candidates.push(sourceTab);
+          } catch {
+            /* ignore */
+          }
+          if (_sender?.tab?.id != null) candidates.push(_sender.tab);
           try {
             const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
             if (activeTab && activeTab.id != null) candidates.push(activeTab);
           } catch {
             /* ignore */
           }
+          const seen = new Set();
           for (const tab of candidates) {
+            if (!tab?.id || seen.has(tab.id)) continue;
+            seen.add(tab.id);
             const tabHost = (() => {
               try {
                 return new URL(String(tab.url || '')).hostname;
@@ -251,6 +284,7 @@ export function bootForumVdirBackground() {
             if (!tabHost || !/(^|\.)(hipda\.com|4d4y\.com)$/i.test(tabHost)) continue;
             try {
               const updated = await chrome.tabs.update(tab.id, { url, active: true });
+              rememberForumSource(updated?.id ?? tab.id, payload?.sourceId ?? msg.sourceId);
               sendResponse({ ok: true, tabId: updated?.id ?? tab.id, navigated: true });
               return;
             } catch {
@@ -545,7 +579,7 @@ export function bootForumVdirBackground() {
     if (msg.type === 'forum-vdir:nav') {
       (async () => {
         try {
-          const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          const tab = await resolveForumSourceTab(payload?.sourceId ?? msg.sourceId);
           if (!tab?.id) {
             sendResponse({ ok: false, error: 'no_tab' });
             return;
@@ -566,7 +600,7 @@ export function bootForumVdirBackground() {
     if (msg.type === 'forum-vdir:jump') {
       (async () => {
         try {
-          const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          const tab = await resolveForumSourceTab(payload?.sourceId ?? msg.sourceId);
           if (!tab?.id) {
             sendResponse({ ok: false, error: 'no_tab' });
             return;
@@ -578,6 +612,52 @@ export function bootForumVdirBackground() {
             mode,
             value,
             payload: { mode, value },
+          });
+          sendResponse(r || { ok: false });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+      })();
+      return true;
+    }
+    if (msg.type === 'forum-vdir:search') {
+      (async () => {
+        try {
+          const tab = await resolveForumSourceTab(payload?.sourceId ?? msg.sourceId);
+          if (!tab?.id) {
+            sendResponse({ ok: false, error: 'no_tab' });
+            return;
+          }
+          const srchtxt = String(payload?.srchtxt ?? msg.srchtxt ?? '').trim();
+          const srchuname = String(payload?.srchuname ?? msg.srchuname ?? '').trim();
+          const srchtype = String(payload?.srchtype ?? msg.srchtype ?? '').trim();
+          const r = await chrome.tabs.sendMessage(tab.id, {
+            type: 'forum-vdir:search',
+            srchtxt,
+            srchuname,
+            srchtype,
+            payload: { srchtxt, srchuname, srchtype },
+          });
+          sendResponse(r || { ok: false });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+      })();
+      return true;
+    }
+    if (msg.type === 'forum-vdir:add-friend') {
+      (async () => {
+        try {
+          const tab = await resolveForumSourceTab(payload?.sourceId ?? msg.sourceId);
+          if (!tab?.id) {
+            sendResponse({ ok: false, error: 'no_tab' });
+            return;
+          }
+          const uid = String(payload?.uid ?? msg.uid ?? '').trim();
+          const r = await chrome.tabs.sendMessage(tab.id, {
+            type: 'forum-vdir:add-friend',
+            uid,
+            payload: { uid },
           });
           sendResponse(r || { ok: false });
         } catch (err) {

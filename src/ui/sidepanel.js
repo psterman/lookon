@@ -1727,7 +1727,14 @@ function send(type, payload) {
           ? 20000
           : type === 'region_capture_begin' || type === 'region_capture_result'
             ? 15000
-            : 5000;
+            : type === 'forum-video:fetch-media'
+              ? 90000
+              : type === 'forum-video:resolve' ||
+                  type === 'forum-video:focus-page-player' ||
+                  type === 'forum-video:open-window' ||
+                  type === 'forum-video:play-floating'
+                ? 25000
+                : 5000;
     return Promise.race([
       call,
       new Promise((resolve) =>
@@ -12996,8 +13003,15 @@ const FORUM_VIDEO_HOST_ORIGINS = [
   'https://www.hipda.com/*',
   'https://hipda.com/*',
   'https://*.hipda.com/*',
+  'https://v.douyin.com/*',
   'https://*.douyin.com/*',
+  'https://www.iesdouyin.com/*',
   'https://*.iesdouyin.com/*',
+  'https://*.douyinvod.com/*',
+  'https://*.byteicdn.com/*',
+  'https://*.douyinpic.com/*',
+  'https://*.snssdk.com/*',
+  'https://*.amemv.com/*',
   'https://*.bilibili.com/*',
   'https://api.bilibili.com/*',
   'https://b23.tv/*',
@@ -13007,6 +13021,7 @@ const FORUM_VIDEO_HOST_ORIGINS = [
   'https://*.xhscdn.com/*',
   'https://*.youtube.com/*',
   'https://youtu.be/*',
+  'https://*.youtube-nocookie.com/*',
 ];
 
 async function forumVideoHostsGranted() {
@@ -13114,6 +13129,9 @@ const FORUM_VDIR_FOCUS_KEY = 'lookon_forum_vdir_focus';
 const FORUM_VDIR_VIEW_PREF_KEY = 'lookon_forum_vdir_view_prefs';
 const forumVdirPane = document.getElementById('forumVdirPane');
 const forumVdirList = document.getElementById('forumVdirList');
+const forumVdirFabs = document.getElementById('forumVdirFabs');
+const forumVdirFabSearch = document.getElementById('forumVdirFabSearch');
+const forumVdirFabTop = document.getElementById('forumVdirFabTop');
 const forumVdirHeroTitle = document.getElementById('forumVdirHeroTitle');
 const forumVdirHeroMeta = document.getElementById('forumVdirHeroMeta');
 const forumVdirHeroAction = document.getElementById('forumVdirHeroAction');
@@ -13137,6 +13155,13 @@ const forumVdirJumpGo = document.getElementById('forumVdirJumpGo');
 const forumVdirJumpTip = document.getElementById('forumVdirJumpTip');
 let forumVdirSnap = null;
 let forumVdirSelTid = '';
+/**
+ * Pin before forum search so null teardown / search results don't lose the
+ * prior thread|list URL — hero shows「返回帖子」until we land back.
+ * `away` flips once we leave the pinned URL (blank teardown or other page).
+ * @type {{ pageUrl: string, title: string, mode: string, at: number, away: boolean } | null}
+ */
+let forumVdirReturnPin = null;
 /** When true, list collapses to a dock tab so chat can use the column. */
 let forumVdirDocked = false;
 let forumVdirLoadingMore = false;
@@ -13219,18 +13244,11 @@ document.getElementById('forumVdirSimulateDay')?.addEventListener('click', async
 });
 
 function forumVdirTagLabel(id) {
-  if (id === 'digest') return '精华';
-  if (id === 'popular') return '热门';
-  if (id === 'neu') return '新帖';
+  if (id === 'digest') return '精';
+  if (id === 'popular') return '热';
+  if (id === 'neu') return '新';
   if (id === 'grave') return '坟';
   return id;
-}
-function forumVdirTagIcon(id) {
-  if (id === 'digest') return '★';
-  if (id === 'popular') return '↑';
-  if (id === 'neu') return '✦';
-  if (id === 'grave') return '坟';
-  return '';
 }
 function forumVdirThreadTags(t) {
   if (Array.isArray(t.tags) && t.tags.length) return t.tags;
@@ -13255,6 +13273,14 @@ function cleanForumVdirBody(text) {
     /(?:下载附件|本帖最后由[\s\S]{0,40}?编辑|附件\s*[:：]|文件大小\s*[:：]|下载次数\s*[:：]|售价\s*[:：]|需要支付|点击文件名下载|免费下载|保存到相册)/g,
     '',
   );
+  // Strip page-embed player chrome that leaks into excerpt/title text.
+  s = s.replace(
+    /(?:YouTube|B站|抖音|小红书)?\s*点击视频中的播放键播放\s*[（(]?声音已开启[）)]?/gi,
+    '',
+  );
+  s = s.replace(/在\s*(?:YouTube|B站|抖音|小红书)\s*打开/gi, '');
+  s = s.replace(/正在解析(?:视频|分享链接)[….…]*/gi, '');
+  s = s.replace(/图文笔记，点击[「""]?在小红书打开[」""]?查看全文/gi, '');
   try {
     s = s.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, '');
   } catch {
@@ -13263,6 +13289,901 @@ function cleanForumVdirBody(text) {
   s = s.replace(/[□■◆◇★☆▶▷●○]+/g, '');
   s = s.replace(/\s+/g, ' ').trim();
   return s;
+}
+
+function forumVdirOpenVideoLabel(platform) {
+  if (platform === 'bilibili') return '在B站打开';
+  if (platform === 'xhs') return '在小红书打开';
+  if (platform === 'youtube') return '在 YouTube 打开';
+  return '在抖音打开';
+}
+
+const FORUM_VDIR_VIDEO_MAX = 4;
+
+function forumVdirFindVideoShares(t, isThreadMode) {
+  const api = globalThis.LookonForumVideo;
+  if (!api || !t) return [];
+  const found = [];
+  const seen = Object.create(null);
+  const push = (info) => {
+    if (!info?.url) return;
+    const key = api.dedupeKey ? api.dedupeKey(info) : info.url;
+    if (!key || seen[key] || seen[info.url]) return;
+    seen[key] = true;
+    seen[info.url] = true;
+    found.push(info);
+  };
+  // Prefer full URLs captured before excerpt truncate (anchors + body).
+  if (Array.isArray(t.videoUrls) && api.extract) {
+    for (const raw of t.videoUrls) {
+      push(api.extract(raw));
+    }
+  }
+  if (api.findInText) {
+    const text = [t.excerpt, t.title, t.threadTitle, isThreadMode ? '' : t.url]
+      .filter(Boolean)
+      .join('\n');
+    for (const info of api.findInText(text)) push(info);
+  }
+  // At most one Douyin per row — short + full of the same clip often co-exist
+  // (v.douyin.com/… vs www.douyin.com/video/…) and used to mount two players.
+  const preferDy =
+    found.find((info) => info.platform === 'douyin' && info.id) ||
+    found.find((info) => info.platform === 'douyin') ||
+    null;
+  const out = [];
+  let dyPicked = false;
+  for (const info of found) {
+    if (info.platform === 'douyin') {
+      if (dyPicked || info !== preferDy) continue;
+      dyPicked = true;
+    }
+    out.push(info);
+  }
+  return out.slice(0, FORUM_VDIR_VIDEO_MAX);
+}
+
+async function ensureForumVdirVideoPerm() {
+  if (!forumVideoOn) {
+    toast(t('forumVideoOff') || '论坛视频内嵌已关闭，请到设置开启');
+    try {
+      openPrefsPage('catalog');
+    } catch {
+      /* ignore */
+    }
+    await paintForumVideoPrefs().catch(() => {});
+    return false;
+  }
+  if (await forumVideoHostsGranted()) return true;
+  toast(t('forumVideoNeedPerm') || '需要授权论坛与视频域名');
+  try {
+    openPrefsPage('catalog');
+  } catch {
+    /* ignore */
+  }
+  await paintForumVideoPrefs().catch(() => {});
+  const auth = document.getElementById('btnForumVideoAuth');
+  if (auth) {
+    auth.hidden = false;
+    try {
+      auth.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    } catch {
+      /* ignore */
+    }
+  }
+  return false;
+}
+
+function setForumVdirVideoStatus(box, text, isErr) {
+  const status = box?.querySelector('.fv-video-status');
+  if (!status) return;
+  status.textContent = text || '';
+  status.classList.toggle('is-err', !!isErr && !!text);
+}
+
+/** HTTPS middle player on Cloudflare Pages (www.onetone.app). */
+const LOOKON_YT_PLAYER_ORIGIN = 'https://www.onetone.app';
+const LOOKON_YT_PLAYER_PATH = '/lookon-yt-player.html';
+/** @type {boolean | null} null = not probed yet */
+let lookonYtMiddleReady = null;
+let lookonYtMiddleProbeAt = 0;
+
+function lookonYtMiddleUrl(videoId, autoplay = true) {
+  const id = String(videoId || '').trim();
+  if (!/^[A-Za-z0-9_-]{6,}$/.test(id)) return '';
+  const u = new URL(LOOKON_YT_PLAYER_PATH, LOOKON_YT_PLAYER_ORIGIN);
+  u.searchParams.set('v', id);
+  u.searchParams.set('autoplay', autoplay ? '1' : '0');
+  return u.href;
+}
+
+/** Avoid framing www.onetone.app homepage (SPA/404) which shows OneTone ads. */
+async function probeLookonYtMiddle() {
+  const now = Date.now();
+  if (lookonYtMiddleReady != null && now - lookonYtMiddleProbeAt < 5 * 60 * 1000) {
+    return lookonYtMiddleReady;
+  }
+  lookonYtMiddleProbeAt = now;
+  try {
+    const res = await fetch(LOOKON_YT_PLAYER_ORIGIN + LOOKON_YT_PLAYER_PATH + '?probe=1', {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'omit',
+    });
+    if (!res.ok) {
+      lookonYtMiddleReady = false;
+      return false;
+    }
+    const text = await res.text();
+    // Must be our player page, not the OneTone marketing SPA.
+    lookonYtMiddleReady =
+      /lookon-yt-player|onYouTubeIframeAPIReady|source:\s*['"]lookon-yt-player['"]/.test(text) &&
+      !/说一声，开口就开工|一声 OneTone — /.test(text);
+    return lookonYtMiddleReady;
+  } catch {
+    lookonYtMiddleReady = false;
+    return false;
+  }
+}
+
+function mountForumVdirCover(stage, cover, alt) {
+  if (!cover) return false;
+  const image = document.createElement('img');
+  image.alt = alt || '';
+  image.referrerPolicy = 'no-referrer';
+  image.src = cover;
+  image.addEventListener('error', () => image.remove());
+  stage.appendChild(image);
+  return true;
+}
+
+function clearForumVdirVideoStage(box, vid, alt) {
+  const stage = box?.querySelector('.fv-video-stage');
+  if (!stage) return;
+  stage.hidden = false;
+  stage.replaceChildren();
+  if (vid) {
+    mountForumVdirCover(
+      stage,
+      `https://i.ytimg.com/vi/${encodeURIComponent(vid)}/hqdefault.jpg`,
+      alt || 'YouTube',
+    );
+  }
+}
+
+/** Sidepanel → HTTPS middle page → YouTube. Falls back to floating / popup on error. */
+async function mountForumVdirYoutubeMiddle(box, share, info) {
+  const stage = box.querySelector('.fv-video-stage');
+  const idle = box.querySelector('.fv-video-idle');
+  if (!stage) return;
+  if (idle) idle.hidden = true;
+  stage.hidden = false;
+  stage.replaceChildren();
+
+  const vid = info?.videoId || share.videoId;
+  if (!vid) {
+    setForumVdirVideoStatus(box, '无效的 YouTube 链接', true);
+    return;
+  }
+
+  setForumVdirVideoStatus(box, '检查 Lookon 播放页…');
+  const available = await probeLookonYtMiddle();
+  if (!available) {
+    // Player HTML not deployed yet (404 → homepage ads). Skip iframe entirely.
+    setForumVdirVideoStatus(box, '播放页未部署，改用论坛贴边播放…');
+    await fallbackForumVdirYoutube(box, share, info, 'middle_missing');
+    return;
+  }
+
+  const middle = lookonYtMiddleUrl(vid, true);
+  const frame = document.createElement('iframe');
+  frame.src = middle;
+  frame.title = 'YouTube 视频';
+  frame.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
+  frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+  stage.appendChild(frame);
+  setForumVdirVideoStatus(box, '正在通过 Lookon 播放页加载…');
+
+  let settled = false;
+  const finishErr = (code) => {
+    if (settled) return;
+    settled = true;
+    window.removeEventListener('message', onMsg);
+    clearForumVdirVideoStage(box, vid, 'YouTube');
+    setForumVdirVideoStatus(box, `中间页播放失败（${code ?? '?'}），尝试论坛贴边…`, true);
+    fallbackForumVdirYoutube(box, share, info, code).catch(() => {});
+  };
+  const onMsg = (ev) => {
+    if (settled) return;
+    if (ev.origin !== LOOKON_YT_PLAYER_ORIGIN) return;
+    const data = ev.data;
+    if (!data || data.source !== 'lookon-yt-player') return;
+    if (data.videoId && vid && data.videoId !== vid) return;
+    if (data.type === 'ready') {
+      settled = true;
+      window.removeEventListener('message', onMsg);
+      setForumVdirVideoStatus(box, '播放中（Lookon 中间页）');
+      return;
+    }
+    if (data.type === 'error') finishErr(data.code);
+  };
+  window.addEventListener('message', onMsg);
+  setTimeout(() => {
+    if (!settled) setForumVdirVideoStatus(box, '等待播放页响应…');
+  }, 2500);
+  setTimeout(() => finishErr('timeout'), 6000);
+}
+
+async function fallbackForumVdirYoutube(box, share, info, reason) {
+  const vid = info?.videoId || share.videoId;
+  // Always tear down middle iframe (may be OneTone homepage 404).
+  clearForumVdirVideoStage(box, vid, 'YouTube');
+
+  try {
+    const floated = await send('forum-video:play-floating', {
+      videoId: vid || '',
+      url: share.url,
+      reason: String(reason || ''),
+    });
+    // Treat missing ok as success if no explicit error — page may have mounted already.
+    if (floated && floated.ok !== false && !floated.error) {
+      setForumVdirVideoStatus(box, '已在左侧论坛页贴边播放');
+      return;
+    }
+  } catch {
+    /* next */
+  }
+  const opened = await openForumVdirPlayerWindow(share, info);
+  if (opened?.ok) {
+    setForumVdirVideoStatus(box, '已弹出播放窗口');
+    return;
+  }
+  setForumVdirVideoStatus(box, '无法播放，请点「在 YouTube 打开」', true);
+}
+
+/** Build a top-level player URL (popup/tab). Extension iframes fail for YT/Douyin. */
+function forumVdirPlayerWindowUrl(share, info) {
+  const api = globalThis.LookonForumVideo;
+  if (share.platform === 'youtube') {
+    const vid = info?.videoId || share.videoId;
+    if (vid) {
+      return {
+        url:
+          'https://www.youtube.com/embed/' +
+          encodeURIComponent(vid) +
+          '?autoplay=1&rel=0&modestbranding=1',
+        width: 640,
+        height: 400,
+      };
+    }
+    return { url: share.url, width: 640, height: 400 };
+  }
+  if (share.platform === 'douyin') {
+    // Prefer extension portrait player when we have a direct URL; else mobile watch page.
+    const dySrc = info?.videoUrl || info?.playUrl;
+    if (dySrc) {
+      return {
+        url:
+          chrome.runtime.getURL('src/forum-video/douyin-player.html') +
+          '?src=' +
+          encodeURIComponent(dySrc) +
+          (info?.cover ? '&poster=' + encodeURIComponent(info.cover) : ''),
+        width: 390,
+        height: 720,
+      };
+    }
+    const id = info?.id || share.id;
+    const watch =
+      (id && 'https://www.douyin.com/video/' + encodeURIComponent(id)) ||
+      info?.watchUrl ||
+      info?.url ||
+      share.url;
+    return { url: watch, width: 390, height: 720 };
+  }
+  if (share.platform === 'bilibili') {
+    const src = api?.playerUrl?.(info || share);
+    return { url: src || share.url, width: 720, height: 480 };
+  }
+  if (share.platform === 'xhs') {
+    return { url: info?.url || share.url, width: 480, height: 720 };
+  }
+  return { url: share.url, width: 560, height: 420 };
+}
+
+async function openForumVdirPlayerWindow(share, info) {
+  const spec = forumVdirPlayerWindowUrl(share, info);
+  if (!spec?.url) return { ok: false, error: 'no_url' };
+  try {
+    const res = await send('forum-video:open-window', spec);
+    if (res && res.ok) return res;
+  } catch {
+    /* fall through */
+  }
+  try {
+    await chrome.tabs.create({ url: spec.url, active: true });
+    return { ok: true, via: 'tab' };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}
+
+/** Embed Douyin as portrait &lt;video&gt; in the sidepanel (blob proxy if CDN redirect blocked). */
+async function mountForumVdirDouyin(box, share, info) {
+  const idle = box.querySelector('.fv-video-idle');
+  const stage = box.querySelector('.fv-video-stage');
+  if (!stage) return;
+  if (idle) idle.hidden = true;
+  stage.hidden = false;
+  stage.replaceChildren();
+  stage.classList.add('is-portrait');
+
+  const dySrc = info?.videoUrl || info?.playUrl;
+  if (!dySrc) {
+    mountForumVdirCover(stage, info?.cover, info?.title || '抖音');
+    setForumVdirVideoStatus(
+      box,
+      '未解析到可播放直链。请重新授权论坛视频域名后点「播放」重试；或点「在抖音打开」。',
+      true,
+    );
+    return;
+  }
+
+  const video = document.createElement('video');
+  video.controls = true;
+  video.playsInline = true;
+  video.setAttribute('playsinline', '');
+  video.preload = 'metadata';
+  if (info.cover) video.poster = info.cover;
+  stage.appendChild(video);
+
+  let objectUrl = '';
+  const revoke = () => {
+    if (objectUrl) {
+      try {
+        URL.revokeObjectURL(objectUrl);
+      } catch {
+        /* ignore */
+      }
+      objectUrl = '';
+    }
+  };
+
+  const loadViaBackground = async () => {
+    setForumVdirVideoStatus(box, '正在侧栏加载抖音视频…');
+    const res = await send('forum-video:fetch-media', { url: dySrc });
+    if (!res?.ok || !res.buffer) {
+      throw new Error(res?.error || 'fetch_failed');
+    }
+    revoke();
+    const blob = new Blob([res.buffer], { type: res.type || 'video/mp4' });
+    objectUrl = URL.createObjectURL(blob);
+    video.src = objectUrl;
+    setForumVdirVideoStatus(box, '点击播放键播放（竖屏 · 侧栏内嵌）');
+  };
+
+  video.addEventListener('error', () => {
+    loadViaBackground().catch(() => {
+      setForumVdirVideoStatus(box, '侧栏加载失败，尝试论坛贴边…', true);
+      send('forum-video:play-floating', { url: dySrc, reason: 'douyin_sidepanel' })
+        .then((res) => {
+          if (res?.ok) {
+            setForumVdirVideoStatus(box, '已在论坛页贴边播放（竖屏）');
+            return;
+          }
+          return openForumVdirPlayerWindow(share, info).then((opened) => {
+            setForumVdirVideoStatus(
+              box,
+              opened?.ok ? '已弹出竖屏播放窗口' : '请点击「在抖音打开」',
+              !opened?.ok,
+            );
+          });
+        })
+        .catch(() => {
+          setForumVdirVideoStatus(box, '请点击「在抖音打开」', true);
+        });
+    });
+  });
+
+  // Prefer background blob: extension &lt;video src&gt; often cannot follow CDN redirects.
+  try {
+    await loadViaBackground();
+  } catch {
+    video.src = dySrc;
+    setForumVdirVideoStatus(box, '点击播放键播放；若失败会自动改用侧栏直链');
+  }
+}
+
+function mountForumVdirVideoPlayer(box, share, info) {
+  const api = globalThis.LookonForumVideo;
+  const idle = box.querySelector('.fv-video-idle');
+  const stage = box.querySelector('.fv-video-stage');
+  if (!stage) return;
+  if (idle) idle.hidden = true;
+  stage.hidden = false;
+  stage.replaceChildren();
+  stage.classList.remove('is-portrait');
+
+  if (info?.kind === 'live' || api?.isDouyinLiveUrl?.(info?.url) || api?.isDouyinLiveUrl?.(share?.url)) {
+    setForumVdirVideoStatus(
+      box,
+      api?.LIVE_UNSUPPORTED || '这是抖音直播链接，暂不支持内嵌播放，请点击「在抖音打开」',
+      true,
+    );
+    return;
+  }
+
+  // YouTube: HTTPS middle page on www.onetone.app (Cloudflare) → official embed.
+  if (share.platform === 'youtube') {
+    mountForumVdirYoutubeMiddle(box, share, info).catch(() => {
+      fallbackForumVdirYoutube(box, share, info, 'mount_err').catch(() => {});
+    });
+    return;
+  }
+
+  if (share.platform === 'douyin') {
+    mountForumVdirDouyin(box, share, info).catch(() => {
+      setForumVdirVideoStatus(box, '抖音侧栏播放失败', true);
+    });
+    return;
+  }
+
+  if (share.platform === 'xhs') {
+    const xhsSrc = info?.videoUrl || info?.masterUrl;
+    if (info?.kind === 'video' && xhsSrc) {
+      const video = document.createElement('video');
+      video.controls = true;
+      video.playsInline = true;
+      video.preload = 'metadata';
+      video.src = xhsSrc;
+      if (info.cover) video.poster = info.cover;
+      video.addEventListener('error', () => {
+        setForumVdirVideoStatus(box, '视频加载失败，请点击“在小红书打开”查看', true);
+      });
+      stage.appendChild(video);
+      setForumVdirVideoStatus(box, '点击播放键播放（声音已开启）');
+      return;
+    }
+    if (info?.cover) {
+      mountForumVdirCover(stage, info.cover, info.title || '小红书笔记');
+      setForumVdirVideoStatus(box, '图文笔记，点击“在小红书打开”查看全文');
+      return;
+    }
+    setForumVdirVideoStatus(box, '该笔记是图文内容，没有可播放的视频。', true);
+    return;
+  }
+
+  if (info?.kind === 'note') {
+    setForumVdirVideoStatus(box, '该分享是图文作品，暂不支持内嵌播放。', true);
+    return;
+  }
+
+  // Bilibili embed still works in sidepanel.
+  const src = api?.playerUrl?.(info || share);
+  if (!src) {
+    setForumVdirVideoStatus(box, '暂不支持该视频链接', true);
+    return;
+  }
+
+  const frame = document.createElement('iframe');
+  frame.src = src;
+  frame.title = share.platform === 'bilibili' ? 'B站视频' : '视频';
+  frame.setAttribute('allow', 'fullscreen; encrypted-media; picture-in-picture');
+  frame.setAttribute('referrerpolicy', 'unsafe-url');
+  frame.setAttribute('frameborder', '0');
+  stage.appendChild(frame);
+  setForumVdirVideoStatus(box, '点击视频中的播放键播放（声音已开启）');
+}
+
+async function playForumVdirVideo(box, share) {
+  const api = globalThis.LookonForumVideo;
+  if (!box || !share || !api) return;
+  if (!(await ensureForumVdirVideoPerm())) return;
+
+  const playBtn = box.querySelector('.fv-video-play');
+  if (playBtn) playBtn.disabled = true;
+  setForumVdirVideoStatus(box, '正在打开播放…');
+
+  const finish = (info) => {
+    if (playBtn) playBtn.disabled = false;
+    if (!info || info.error || info.ok === false) {
+      setForumVdirVideoStatus(box, info?.error || '解析失败', true);
+      return;
+    }
+    mountForumVdirVideoPlayer(box, share, info);
+  };
+
+  try {
+    let info = share;
+    if (api.needsResolve(share) || share.platform === 'douyin') {
+      const res = await send('forum-video:resolve', { url: share.url });
+      if (!res || res.error || res.ok === false) {
+        // YouTube can still open from videoId without resolve.
+        if (!(share.platform === 'youtube' && share.videoId)) {
+          finish(res || { error: '解析失败' });
+          return;
+        }
+      } else {
+        info = res;
+      }
+    }
+
+    const open = box.querySelector('.fv-video-open');
+    if (open && (info.watchUrl || info.url)) open.href = info.watchUrl || info.url;
+
+    // YouTube / Douyin: always mount inside the sidepanel stage (portrait for Douyin).
+    finish(info);
+  } catch (err) {
+    finish({ error: '播放失败：' + (err?.message || '扩展已失效') });
+  }
+}
+
+function buildForumVdirVideoBox(share) {
+  const api = globalThis.LookonForumVideo;
+  const box = document.createElement('div');
+  box.className = 'fv-video';
+  box.dataset.videoUrl = share.url;
+  box.dataset.dedupeKey = api?.dedupeKey?.(share) || share.url;
+
+  const idle = document.createElement('div');
+  idle.className = 'fv-video-idle';
+  const badge = document.createElement('span');
+  badge.className = 'fv-video-badge';
+  badge.textContent = api?.platformLabel?.(share) || '视频';
+  const playBtn = document.createElement('button');
+  playBtn.type = 'button';
+  playBtn.className = 'fv-video-play';
+  playBtn.textContent = '播放';
+  playBtn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    playForumVdirVideo(box, share).catch(() => {});
+  });
+  const open = document.createElement('a');
+  open.className = 'fv-video-open';
+  open.href = share.url;
+  open.target = '_blank';
+  open.rel = 'noopener noreferrer';
+  open.textContent = forumVdirOpenVideoLabel(share.platform);
+  open.addEventListener('click', (e) => e.stopPropagation());
+  idle.append(badge, playBtn, open);
+
+  const stage = document.createElement('div');
+  stage.className = 'fv-video-stage';
+  stage.hidden = true;
+  const status = document.createElement('div');
+  status.className = 'fv-video-status';
+  box.append(idle, stage, status);
+  return box;
+}
+
+function fillForumVdirRowVideo(row, t, isThreadMode) {
+  const wrap = row?.querySelector('.fv-videos');
+  if (!wrap) return;
+  const shares = forumVdirFindVideoShares(t, isThreadMode);
+  if (!shares.length) {
+    wrap.replaceChildren();
+    return;
+  }
+
+  const api = globalThis.LookonForumVideo;
+  const prevKeys = [...wrap.querySelectorAll('.fv-video')]
+    .map((el) => el.dataset.dedupeKey || el.dataset.videoUrl || '')
+    .join('\n');
+  const nextKeys = shares
+    .map((s) => (api?.dedupeKey ? api.dedupeKey(s) : '') || s.url)
+    .join('\n');
+  // Drop stale Douyin/YouTube iframes (unknown_type / Error 150) from older builds.
+  const staleEmbed = !!wrap.querySelector('.fv-video-stage iframe');
+  // Keep already-expanded native players when the link set is unchanged.
+  if (prevKeys === nextKeys && wrap.querySelector('.fv-video') && !staleEmbed) return;
+
+  wrap.replaceChildren();
+  for (const share of shares) {
+    wrap.appendChild(buildForumVdirVideoBox(share));
+  }
+}
+
+/** HiPDA / 4d4y origin for Discuz social + search URLs. */
+function forumVdirSiteOrigin() {
+  const candidates = [
+    forumVdirSnap?.pageUrl,
+    forumVdirSnap?.forumListUrl,
+    forumVdirSnap?.threads?.[0]?.url,
+    forumVdirSnap?.threads?.[0]?.authorUrl,
+  ];
+  for (const raw of candidates) {
+    try {
+      const u = new URL(String(raw || ''));
+      if (u.protocol === 'http:' || u.protocol === 'https:') return u.origin;
+    } catch {
+      /* next */
+    }
+  }
+  return 'https://www.4d4y.com';
+}
+
+/**
+ * Forum script root — HiPDA lives under /forum/ (Discuz 7), not site-root home.php.
+ * e.g. https://www.4d4y.com/forum
+ */
+function forumVdirForumBase() {
+  const candidates = [
+    forumVdirSnap?.pageUrl,
+    forumVdirSnap?.forumListUrl,
+    forumVdirSnap?.threads?.[0]?.url,
+    forumVdirSnap?.threads?.[0]?.authorUrl,
+  ];
+  for (const raw of candidates) {
+    try {
+      const u = new URL(String(raw || ''));
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') continue;
+      if (/^\/forum(\/|$)/i.test(u.pathname)) return `${u.origin}/forum`;
+      return u.origin;
+    } catch {
+      /* next */
+    }
+  }
+  return `${forumVdirSiteOrigin()}/forum`;
+}
+
+/** Resolve Discuz uid from snapshot fields (authorId, authorUrl, or avatar path). */
+function forumVdirAuthorId(t) {
+  const direct = String(t?.authorId || '').trim();
+  if (direct) return direct;
+  const url = String(t?.authorUrl || '').trim();
+  if (url) {
+    try {
+      const u = new URL(url, forumVdirSiteOrigin());
+      const fromQ = u.searchParams.get('uid');
+      if (fromQ) return String(fromQ);
+    } catch {
+      /* fall through */
+    }
+    const m =
+      url.match(/[?&]uid=(\d+)/i) ||
+      url.match(/space[-_]uid[-_](\d+)/i) ||
+      url.match(/\/uid[-_\/](\d+)/i);
+    if (m) return m[1];
+  }
+  // Recover uid from Discuz avatar path …/000/05/43/21_avatar_middle.jpg → 54321
+  const av = String(t?.avatarUrl || '');
+  const am = av.match(/\/(\d{3})\/(\d{2})\/(\d{2})\/(\d{2})_avatar_/i);
+  if (am) {
+    const id = String(Number(`${am[1]}${am[2]}${am[3]}${am[4]}`));
+    if (id && id !== '0') return id;
+  }
+  return '';
+}
+
+/**
+ * HiPDA / Discuz 7 user actions (profile / friend / PM).
+ * Do not use Discuz X home.php?mod=spacecp — those 404 on 4d4y.
+ * @param {object} t
+ * @param {'profile'|'friend'|'pm'} kind
+ */
+function forumVdirUserActionUrl(t, kind) {
+  const base = forumVdirForumBase();
+  const uid = forumVdirAuthorId(t);
+  const name = String(t?.author || '').trim();
+  const direct = String(t?.authorUrl || '').trim();
+  if (kind === 'profile') {
+    if (direct) return direct;
+    if (uid) return `${base}/space.php?uid=${encodeURIComponent(uid)}`;
+    if (name) return `${base}/space.php?username=${encodeURIComponent(name)}`;
+    return '';
+  }
+  if (!uid) return '';
+  // Friend uses forum-vdir:add-friend (POST); GET buddylist only opens the list.
+  if (kind === 'friend') {
+    return uid;
+  }
+  // Discuz 7 PM compose (hipda-cue uses the same URL).
+  if (kind === 'pm') {
+    return `${base}/pm.php?action=new&uid=${encodeURIComponent(uid)}`;
+  }
+  return '';
+}
+
+/** Add Discuz 7 buddy via content-script POST (not the buddy-list page). */
+async function addForumVdirFriend(t) {
+  const uid = forumVdirAuthorId(t);
+  if (!uid) {
+    toast('缺少用户 uid，无法加友（请刷新论坛页后再试）');
+    return;
+  }
+  toast(`正在加友「${String(t?.author || uid).trim()}」…`);
+  try {
+    const r = await send('forum-vdir:add-friend', { uid });
+    if (r && r.ok === false) {
+      // Fallback: open profile where the native「加为好友」lives.
+      const profile = forumVdirUserActionUrl(t, 'profile');
+      if (profile) {
+        toast('无法直接加友，已打开资料页，请点页面上的「加为好友」');
+        openForumVdirUserUrl(profile);
+      } else {
+        toast(r.error === 'no_tab' ? '请先打开 HiPDA / 4d4y 标签页' : '加友失败，请重试');
+      }
+    }
+  } catch {
+    const profile = forumVdirUserActionUrl(t, 'profile');
+    if (profile) {
+      toast('无法直接加友，已打开资料页，请点页面上的「加为好友」');
+      openForumVdirUserUrl(profile);
+    } else {
+      toast('加友失败，请确认论坛页已打开');
+    }
+  }
+}
+
+function forumVdirSelectionIn(root) {
+  try {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return '';
+    const node = sel.anchorNode;
+    if (!root || !node || !root.contains(node)) return '';
+    return String(sel.toString() || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80);
+  } catch {
+    return '';
+  }
+}
+
+function openForumVdirUserUrl(url) {
+  const href = String(url || '').trim();
+  if (!href) {
+    toast('缺少用户信息，无法打开');
+    return;
+  }
+  send('forum-vdir:open-tab', { url: href, active: true }).catch(() => {
+    chrome.tabs.create({ url: href, active: true }).catch(() => {});
+  });
+}
+
+/** Normalize forum URLs for pin match (drop hash / trailing slash noise). */
+function forumVdirUrlKey(url) {
+  try {
+    const u = new URL(String(url || ''));
+    u.hash = '';
+    let path = u.pathname || '/';
+    if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1);
+    u.pathname = path;
+    return u.href;
+  } catch {
+    return String(url || '').replace(/#.*$/, '');
+  }
+}
+
+function pinForumVdirReturnFromSnap(snap) {
+  const pageUrl = String(snap?.pageUrl || '').trim();
+  if (!pageUrl) return;
+  const title =
+    String(snap.threadTitle || '').trim() ||
+    String(snap.forumTitle || '')
+      .replace(/\s*[|-]\s*(?:HiPDA|4d4y).*$/i, '')
+      .trim() ||
+    (snap.mode === 'thread' ? '帖子' : '目录');
+  forumVdirReturnPin = {
+    pageUrl,
+    title: title.slice(0, 40),
+    mode: String(snap.mode || ''),
+    at: Date.now(),
+    away: false,
+  };
+}
+
+function clearForumVdirReturnPin() {
+  forumVdirReturnPin = null;
+}
+
+function markForumVdirReturnPinAway() {
+  if (forumVdirReturnPin) forumVdirReturnPin.away = true;
+}
+
+function forumVdirReturnPinActive() {
+  // Show as soon as pinned; clear only after leaving and landing back.
+  return !!String(forumVdirReturnPin?.pageUrl || '').trim();
+}
+
+function openForumVdirReturnPin() {
+  const url = String(forumVdirReturnPin?.pageUrl || '').trim();
+  if (!url) return;
+  send('forum-vdir:open-tab', { url, active: true, navigate: true }).catch(() =>
+    chrome.tabs.create({ url, active: true }).catch(() => {}),
+  );
+}
+
+/**
+ * Run Discuz search in the forum tab via content-script form POST (page charset).
+ * UTF-8 query URLs on HiPDA/GBK become 乱码 and show an empty search form.
+ * @param {{ srchtxt?: string, srchuname?: string }} opts
+ */
+async function navigateForumVdirSearch(opts = {}) {
+  const srchtxt = String(opts.srchtxt || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+  const srchuname = String(opts.srchuname || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40);
+  if (!srchtxt && !srchuname) {
+    toast('没有可搜索的内容');
+    return;
+  }
+  // Keep prior thread/list reachable after form navigate wipes the live snapshot.
+  pinForumVdirReturnFromSnap(forumVdirSnap);
+  setForumVdirDocked(false);
+  if (forumVdirSnap && forumVdirReturnPin) paintForumVdirPane(forumVdirSnap);
+  toast(srchuname && !srchtxt ? `正在搜索用户「${srchuname}」的帖子…` : '正在左侧论坛搜索…');
+  try {
+    const r = await send('forum-vdir:search', { srchtxt, srchuname });
+    if (r && r.ok === false) {
+      toast(r.error === 'no_tab' ? '请先打开 HiPDA / 4d4y 标签页' : '搜索失败，请重试');
+      if (r.error === 'no_tab') clearForumVdirReturnPin();
+    }
+  } catch {
+    toast('搜索失败，请确认论坛页已打开');
+  }
+}
+
+/** Floating「搜索」— selection in list, else selected/on row excerpt/title. */
+function runForumVdirFabSearch() {
+  if (!forumVdirList) return;
+  const isThreadMode =
+    forumVdirSnap?.mode === 'thread' ||
+    !!(forumVdirSnap?.threads || []).some((x) => x && (x.kind === 'post' || Number(x.floor) > 0));
+  const selected = forumVdirSelectionIn(forumVdirList);
+  if (selected) {
+    navigateForumVdirSearch({ srchtxt: selected.slice(0, 80) }).catch(() => {});
+    return;
+  }
+  const row =
+    forumVdirList.querySelector('.forum-vdir-row.is-on') ||
+    forumVdirList.querySelector('.forum-vdir-row');
+  if (!row) {
+    toast('先打开目录，或选中要搜索的文字');
+    return;
+  }
+  const tid = row.dataset.tid || '';
+  const t =
+    (forumVdirSnap?.threads || []).find((x) => String(x?.tid) === String(tid)) || null;
+  const fallback = cleanForumVdirBody(
+    isThreadMode
+      ? t?.excerpt || t?.title || row.querySelector('.fv-body')?.textContent || ''
+      : t?.title || t?.excerpt || row.querySelector('.fv-title')?.textContent || '',
+  ).slice(0, 80);
+  if (!fallback) {
+    toast(isThreadMode ? '先选中评论里的文字，再点搜索' : '先选中卡片文字，再点搜索');
+    return;
+  }
+  navigateForumVdirSearch({ srchtxt: fallback }).catch(() => {});
+}
+
+function scrollForumVdirListTop() {
+  if (!forumVdirList) return;
+  try {
+    forumVdirList.scrollTo({ top: 0, behavior: 'smooth' });
+  } catch {
+    forumVdirList.scrollTop = 0;
+  }
+}
+
+if (forumVdirFabSearch) {
+  forumVdirFabSearch.addEventListener('mousedown', (e) => e.preventDefault());
+  forumVdirFabSearch.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    runForumVdirFabSearch();
+  });
+}
+if (forumVdirFabTop) {
+  forumVdirFabTop.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    scrollForumVdirListTop();
+  });
 }
 
 function forumVdirNativeTitle(t, isThreadMode) {
@@ -13337,47 +14258,82 @@ function paintForumVdirFilters(isThreadMode, rows) {
         { id: 'op', label: '楼主' },
         { id: 'hot', label: hotN > 0 ? `热评${hotN}` : '热评' },
         { id: 'pics', label: '含图' },
-        { id: 'tree', label: '讨论串', tree: true },
+        {
+          id: 'tree',
+          label: '有引用',
+          tip: '只看引用了别人楼层的回复；页面上会缩进显示引用关系',
+          tree: true,
+        },
       ]
     : [
         { id: '', label: '全部' },
-        { id: 'popular', label: '热门', icon: forumVdirTagIcon('popular') },
-        { id: 'neu', label: '新帖', icon: forumVdirTagIcon('neu') },
-        { id: 'digest', label: '精华', icon: forumVdirTagIcon('digest') },
-        { id: 'grave', label: '坟', icon: forumVdirTagIcon('grave') },
+        { id: 'popular', label: '热' },
+        { id: 'neu', label: '新' },
+        { id: 'digest', label: '精' },
+        { id: 'grave', label: '坟' },
       ];
   if (!items.some((x) => x.id === forumVdirFilterId)) forumVdirFilterId = '';
+  // In-place update when the chip set is unchanged — avoids killing mid-click targets
+  // when snapshot/preview paints rebuild the pane.
+  const sig = `${isThreadMode ? 't' : 'l'}|${items.map((x) => `${x.id}:${x.label}`).join(',')}`;
+  const sameSet = forumVdirFilters.dataset.filterSig === sig;
+  if (sameSet && forumVdirFilters.childElementCount === items.length) {
+    [...forumVdirFilters.children].forEach((btn, i) => {
+      const item = items[i];
+      if (!item || !(btn instanceof HTMLElement)) return;
+      btn.classList.toggle('is-on', forumVdirFilterId === item.id);
+      if (btn.textContent !== item.label) btn.textContent = item.label;
+      const tip = item.tip || item.label;
+      btn.title = tip;
+      btn.setAttribute('aria-label', tip);
+      btn.setAttribute('data-filter-id', item.id);
+    });
+    return;
+  }
+  forumVdirFilters.dataset.filterSig = sig;
   forumVdirFilters.replaceChildren();
   for (const item of items) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    if (item.icon) {
-      btn.classList.add('is-icon');
-      btn.textContent = item.icon;
-      btn.title = item.label;
-      btn.setAttribute('aria-label', item.label);
-    } else {
-      btn.textContent = item.label;
-      btn.title = item.label;
-      btn.setAttribute('aria-label', item.label);
-    }
+    btn.textContent = item.label;
+    const tip = item.tip || item.label;
+    btn.title = tip;
+    btn.setAttribute('aria-label', tip);
+    btn.setAttribute('data-filter-id', item.id);
     if (item.tree) btn.classList.add('is-tree');
     btn.classList.toggle('is-on', forumVdirFilterId === item.id);
-    btn.addEventListener('click', () => {
-      forumVdirFilterId = forumVdirFilterId === item.id ? '' : item.id;
-      if (isThreadMode) {
-        const layers = {
-          opOnly: forumVdirFilterId === 'op',
-          quoteHot: forumVdirFilterId === 'hot',
-          imageOnly: forumVdirFilterId === 'pics',
-          tree: forumVdirFilterId === 'tree',
-        };
-        patchForumVdirThreadLayers(layers).catch(() => {});
-      }
-      paintForumVdirPane(forumVdirSnap);
-    });
     forumVdirFilters.appendChild(btn);
   }
+}
+
+function bindForumVdirFilterClicks() {
+  if (!forumVdirFilters || forumVdirFilters.dataset.filterBound) return;
+  forumVdirFilters.dataset.filterBound = '1';
+  // Delegation survives replaceChildren; reveal chrome so taps aren't lost while toolbar is hidden.
+  forumVdirFilters.addEventListener('pointerdown', () => setForumVdirChromeHidden(false));
+  forumVdirFilters.addEventListener('click', (e) => {
+    const btn = e.target?.closest?.('button[data-filter-id]');
+    if (!btn || !forumVdirFilters.contains(btn)) return;
+    e.preventDefault();
+    setForumVdirChromeHidden(false);
+    const id = btn.getAttribute('data-filter-id') || '';
+    const isThreadMode = forumVdirSnap?.mode === 'thread';
+    const turningOn = forumVdirFilterId !== id;
+    forumVdirFilterId = turningOn ? id : '';
+    if (isThreadMode) {
+      const layers = {
+        opOnly: forumVdirFilterId === 'op',
+        quoteHot: forumVdirFilterId === 'hot',
+        imageOnly: forumVdirFilterId === 'pics',
+        tree: forumVdirFilterId === 'tree',
+      };
+      patchForumVdirThreadLayers(layers).catch(() => {});
+      if (turningOn && id === 'tree') {
+        toast('有引用：只显示引用了别人的楼，页面上会缩进串起来');
+      }
+    }
+    paintForumVdirPane(forumVdirSnap);
+  });
 }
 
 function syncForumVdirJumpUi(isThreadMode) {
@@ -13448,6 +14404,7 @@ function syncForumVdirShell() {
   }
   if (forumVdirDock) forumVdirDock.hidden = !(has && forumVdirDocked);
   if (forumVdirPane) forumVdirPane.hidden = !has || forumVdirDocked;
+  if (forumVdirFabs) forumVdirFabs.hidden = !has || forumVdirDocked;
   if (has && forumVdirDockMeta) {
     const n = forumVdirSnap.threads.length;
     if (n > 0) {
@@ -13521,7 +14478,53 @@ function forumVdirNearBottom(el, pad = 120) {
   return el.scrollTop + el.clientHeight >= el.scrollHeight - pad;
 }
 
+function selectForumVdirRow(tid) {
+  forumVdirSelTid = String(tid || '');
+  if (!forumVdirList) return;
+  forumVdirList.querySelectorAll('.forum-vdir-row.is-on').forEach((el) => el.classList.remove('is-on'));
+  if (!forumVdirSelTid) return;
+  try {
+    const row = forumVdirList.querySelector(`.forum-vdir-row[data-tid="${CSS.escape(forumVdirSelTid)}"]`);
+    row?.classList.add('is-on');
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Jump to a floor in the forum tab; fall back to permalink if rail jump fails. */
+async function jumpForumVdirFloor(t) {
+  const floor = Math.max(1, Number(t?.floor) || 0);
+  if (!floor) return false;
+  setForumVdirChromeHidden(false);
+  try {
+    const r = await send('forum-vdir:jump', { mode: 'floor', value: floor });
+    if (r && r.ok !== false && r.error !== 'no_tab' && r.error !== 'no_rail' && r.error !== 'send_timeout') {
+      return true;
+    }
+  } catch {
+    /* fall through */
+  }
+  const url = String(t?.url || '').trim();
+  if (url) {
+    try {
+      const r = await send('forum-vdir:open-tab', { url, active: true, navigate: true });
+      if (r && r.ok !== false) return true;
+    } catch {
+      /* ignore */
+    }
+    try {
+      await chrome.tabs.create({ url, active: true });
+      return true;
+    } catch {
+      /* ignore */
+    }
+  }
+  toast(`无法跳到 ${floor} 楼，请确认论坛页已打开`);
+  return false;
+}
+
 function bindForumVdirInfiniteScroll() {
+  bindForumVdirFilterClicks();
   if (!forumVdirList || forumVdirList.dataset.infiniteBound) return;
   forumVdirList.dataset.infiniteBound = '1';
   let lastScrollTop = forumVdirList.scrollTop;
@@ -13663,7 +14666,9 @@ function consumeForumVdirSnapshot(snap, opts = {}) {
   const focus = !!opts.focus;
   const next = snap && Array.isArray(snap.threads) && snap.threads.length ? snap : null;
   if (!next) {
-    if (forumVdirDocked && forumVdirSnap) {
+    // Docked ask OR search-pin: keep last good directory through teardown blanks.
+    if ((forumVdirDocked || forumVdirReturnPin) && forumVdirSnap) {
+      markForumVdirReturnPinAway();
       syncForumVdirShell();
       return { paint: false, focusOnly: false };
     }
@@ -13719,6 +14724,16 @@ function consumeForumVdirSnapshot(snap, opts = {}) {
     rev: Number(next.rev) || 0,
     at: Number(next.at) || Date.now(),
   };
+  if (forumVdirReturnPin) {
+    const same =
+      forumVdirUrlKey(forumVdirReturnPin.pageUrl) === forumVdirUrlKey(next.pageUrl || '');
+    if (!same) {
+      markForumVdirReturnPinAway();
+    } else if (forumVdirReturnPin.away) {
+      // Only clear after we actually left — ignore same-URL republish before navigate.
+      clearForumVdirReturnPin();
+    }
+  }
   return { paint: true, focusOnly: false };
 }
 
@@ -13833,17 +14848,31 @@ function paintForumVdirPane(snap, opts = {}) {
     );
   })();
   if (forumVdirBackList) {
-    const listUrl = String(forumVdirSnap.forumListUrl || '').trim();
-    forumVdirBackList.hidden = !isThreadMode;
-    forumVdirBackList.onclick = () => {
-      if (listUrl) {
-        send('forum-vdir:open-tab', { url: listUrl, active: true, navigate: true }).catch(() =>
-          chrome.tabs.create({ url: listUrl, active: true }).catch(() => {}),
-        );
-        return;
-      }
-      send('forum-vdir:nav', { action: 'list' }).catch(() => {});
-    };
+    const showSearchReturn = forumVdirReturnPinActive();
+    if (showSearchReturn) {
+      const pinTitle = String(forumVdirReturnPin?.title || '').trim();
+      const pinIsThread = forumVdirReturnPin?.mode === 'thread';
+      forumVdirBackList.hidden = false;
+      forumVdirBackList.textContent = pinIsThread ? '← 返回帖子' : '← 返回目录';
+      forumVdirBackList.title = pinTitle
+        ? `回到搜索前：${pinTitle}`
+        : '回到搜索前的论坛页';
+      forumVdirBackList.onclick = () => openForumVdirReturnPin();
+    } else {
+      const listUrl = String(forumVdirSnap.forumListUrl || '').trim();
+      forumVdirBackList.hidden = !isThreadMode;
+      forumVdirBackList.textContent = '← 版块';
+      forumVdirBackList.title = '返回版块帖子列表';
+      forumVdirBackList.onclick = () => {
+        if (listUrl) {
+          send('forum-vdir:open-tab', { url: listUrl, active: true, navigate: true }).catch(() =>
+            chrome.tabs.create({ url: listUrl, active: true }).catch(() => {}),
+          );
+          return;
+        }
+        send('forum-vdir:nav', { action: 'list' }).catch(() => {});
+      };
+    }
   }
   if (forumVdirBackOp) {
     forumVdirBackOp.hidden = !isThreadMode;
@@ -14051,13 +15080,26 @@ function paintForumVdirPane(snap, opts = {}) {
       <img class="fv-av" alt="" width="32" height="32" referrerpolicy="no-referrer" />
       <div class="fv-av-fallback" hidden></div>
       <div class="fv-main">
-        <div class="fv-title"></div>
+        <div class="fv-title-row">
+          <div class="fv-title"></div>
+          <div class="fv-user-acts">
+            <button type="button" data-act="pm" title="发短消息" class="fv-user-act is-pm">
+              <span class="fv-user-ico" aria-hidden="true"></span>发短消息
+            </button>
+            <button type="button" data-act="friend" title="加为好友" class="fv-user-act is-friend">
+              <span class="fv-user-ico" aria-hidden="true"></span>加为好友
+            </button>
+          </div>
+        </div>
         <div class="fv-body"></div>
+        <div class="fv-videos"></div>
         <div class="fv-hots"></div>
         <div class="fv-sub"></div>
         <div class="fv-acts">
+          <button type="button" data-act="profile" title="打开用户空间">资料</button>
+          <button type="button" data-act="author-search" title="搜索该用户发过的帖">搜帖</button>
           <button type="button" data-act="bg">后台</button>
-          <button type="button" data-act="ask">解读</button>
+          <button type="button" data-act="ask" title="过目解读">解读</button>
         </div>
       </div>
     `;
@@ -14122,15 +15164,39 @@ function paintForumVdirPane(snap, opts = {}) {
     meta.textContent = bits.join(' · ');
     sub.appendChild(meta);
 
+    // Track drag distance so body text can still be selected without jumping.
+    let press = null;
+    row.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button, .fv-videos, a')) {
+        press = null;
+        return;
+      }
+      press = { x: e.clientX, y: e.clientY };
+    });
     row.addEventListener('click', (e) => {
-      if (e.target.closest('button')) return;
-      forumVdirSelTid = t.tid;
+      if (e.target.closest('button, .fv-videos, a')) return;
+      const moved =
+        press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6;
+      press = null;
+      // Selecting text in body/hots → don't jump; plain tap still jumps to floor.
+      if (e.target.closest('.fv-body, .fv-hots') && (moved || forumVdirSelectionIn(row))) {
+        return;
+      }
+      // Avoid full pane rebuild (was racing snapshot paints and swallowing jumps).
+      selectForumVdirRow(t.tid);
       requestForumVdirFocusPrefetch(t.tid);
-      paintForumVdirPane(forumVdirSnap);
-      if (t.url)
+      if (isThreadMode && (t.kind === 'post' || Number(t.floor) > 0)) {
+        const floor = Math.max(1, Number(t.floor) || 0);
+        if (floor) {
+          jumpForumVdirFloor(t).catch(() => {});
+          return;
+        }
+      }
+      if (t.url) {
         send('forum-vdir:open-tab', { url: t.url, active: true, navigate: true }).catch(() => {
           chrome.tabs.create({ url: t.url, active: true }).catch(() => {});
         });
+      }
     });
     if (!isThreadMode && t.kind !== 'post') {
       row.addEventListener('pointerenter', () => {
@@ -14150,16 +15216,42 @@ function paintForumVdirPane(snap, opts = {}) {
         }
       });
     }
-    row.querySelector('[data-act="bg"]').addEventListener('click', (e) => {
-      e.stopPropagation();
+    const bindAct = (act, handler) => {
+      const btn = row.querySelector(`[data-act="${act}"]`);
+      if (!btn) return;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handler(e);
+      });
+    };
+    bindAct('bg', () => {
       if (!t.url) return;
       send('forum-vdir:open-tab', { url: t.url }).catch(() => {
         chrome.tabs.create({ url: t.url, active: false }).catch(() => {});
       });
     });
-    row.querySelector('[data-act="ask"]').addEventListener('click', (e) => {
-      e.stopPropagation();
+    bindAct('ask', () => {
       runForumVdirAsk(t).catch((err) => note(String((err && err.message) || err), 'err'));
+    });
+    bindAct('profile', () => openForumVdirUserUrl(forumVdirUserActionUrl(t, 'profile')));
+    bindAct('author-search', () => {
+      const name = String(t.author || '').trim();
+      if (!name) {
+        toast('没有可用的用户名，无法搜帖');
+        return;
+      }
+      navigateForumVdirSearch({ srchuname: name }).catch(() => {});
+    });
+    bindAct('friend', () => {
+      addForumVdirFriend(t).catch(() => {});
+    });
+    bindAct('pm', () => {
+      const url = forumVdirUserActionUrl(t, 'pm');
+      if (!url) {
+        toast('缺少用户 uid，无法发短信（请刷新论坛页后再试）');
+        return;
+      }
+      openForumVdirUserUrl(url);
     });
     forumVdirList.appendChild(row);
     if (!isThreadMode && t.kind !== 'post' && forumVdirRowIo) {
@@ -14187,6 +15279,7 @@ function fillForumVdirRowPreview(row, t, isThreadMode) {
   const bodyEl = row.querySelector('.fv-body');
   const hotsEl = row.querySelector('.fv-hots');
   if (bodyEl) bodyEl.textContent = forumVdirCardBody(t, isThreadMode);
+  fillForumVdirRowVideo(row, t, isThreadMode);
   if (!hotsEl) return;
   hotsEl.replaceChildren();
   if (!isThreadMode && Array.isArray(t.hotComments)) {

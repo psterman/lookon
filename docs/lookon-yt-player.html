@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>Lookon YouTube Player</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; background: #0f0f0f; overflow: hidden; }
+    #player, #fallback {
+      position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #0f0f0f;
+    }
+    #fallback {
+      display: none; place-items: center; color: #e8e8e8;
+      font: 13px/1.5 system-ui, sans-serif; text-align: center; padding: 16px; box-sizing: border-box;
+    }
+    #fallback a { color: #7fb2ff; }
+    #fallback.is-on { display: grid; }
+  </style>
+</head>
+<body>
+  <div id="player"></div>
+  <div id="fallback">
+    <div>
+      <p id="errMsg">无法在此播放</p>
+      <p><a id="openYt" href="#" target="_blank" rel="noopener noreferrer">在 YouTube 打开</a></p>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var params = new URLSearchParams(location.search);
+      var id = String(params.get('v') || '').trim();
+      var autoplay = params.get('autoplay') !== '0';
+      var fallback = document.getElementById('fallback');
+      var errMsg = document.getElementById('errMsg');
+      var openYt = document.getElementById('openYt');
+      var watch = id ? 'https://www.youtube.com/watch?v=' + encodeURIComponent(id) : 'https://www.youtube.com/';
+      openYt.href = watch;
+
+      function post(type, extra) {
+        var msg = Object.assign({ source: 'lookon-yt-player', type: type, videoId: id }, extra || {});
+        try {
+          if (window.parent && window.parent !== window) {
+            window.parent.postMessage(msg, '*');
+          }
+        } catch (e) { /* ignore */ }
+      }
+
+      function showError(code) {
+        errMsg.textContent = code != null ? ('播放失败（' + code + '）') : '播放失败';
+        fallback.classList.add('is-on');
+        post('error', { code: code == null ? -1 : code });
+      }
+
+      if (!/^[A-Za-z0-9_-]{6,}$/.test(id)) {
+        showError('bad_id');
+        return;
+      }
+
+      // Lookon client identity for YouTube embed terms.
+      var origin = location.origin;
+      window.onYouTubeIframeAPIReady = function () {
+        try {
+          // eslint-disable-next-line no-undef
+          var player = new YT.Player('player', {
+            width: '100%',
+            height: '100%',
+            videoId: id,
+            host: 'https://www.youtube.com',
+            playerVars: {
+              autoplay: autoplay ? 1 : 0,
+              playsinline: 1,
+              rel: 0,
+              modestbranding: 1,
+              origin: origin,
+              enablejsapi: 1,
+            },
+            events: {
+              onReady: function () {
+                post('ready');
+                try {
+                  if (autoplay && player && player.playVideo) player.playVideo();
+                } catch (e) { /* autoplay may be blocked */ }
+              },
+              onError: function (ev) {
+                showError(ev && ev.data);
+              },
+              onStateChange: function (ev) {
+                post('state', { state: ev && ev.data });
+              },
+            },
+          });
+        } catch (e) {
+          showError('api');
+        }
+      };
+
+      var tag = document.createElement('script');
+      tag.src = 'https://www.youtube.com/iframe_api';
+      tag.onerror = function () { showError('api_load'); };
+      document.head.appendChild(tag);
+    })();
+  </script>
+</body>
+</html>

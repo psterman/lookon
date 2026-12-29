@@ -146,6 +146,40 @@
     return m ? m[1] : '';
   }
 
+  /**
+   * Floor permalink for a post. Prefer #pid / viewthread anchors; skip report/misc
+   * links that also contain pid= (those open Discuz 报告 instead of the floor).
+   * @param {Element} root
+   * @param {string} pid
+   * @param {string} pageUrl
+   * @param {number} [page]
+   */
+  function pickPostFloorHref(root, pid, pageUrl, page = 1) {
+    const want = String(pid || '');
+    const fallback = `viewthread.php?tid=${tidFromUrl(pageUrl)}&page=${page || 1}#pid${want}`;
+    if (!want || !root?.querySelectorAll) return fallback;
+    const bad = /misc\.php|mod=report|action=report|mod=post&action=edit|moderator/i;
+    /** @type {string[]} */
+    const ranked = [];
+    for (const a of root.querySelectorAll(`a[href*="pid=${want}"], a[href*="#pid${want}"]`)) {
+      const h = String(a.getAttribute('href') || '').trim();
+      if (!h || bad.test(h)) continue;
+      // Prefer in-thread floor anchors over quote / cross links.
+      if (/#pid/i.test(h) && /viewthread|thread[-_]|tid=/i.test(h)) ranked.unshift(h);
+      else if (/viewthread|thread[-_]|tid=/i.test(h)) ranked.push(h);
+      else if (/forum\.php/i.test(h) && !bad.test(h)) ranked.push(h);
+    }
+    if (ranked.length) return ranked[0];
+    // Safe default: current thread page + hash (no navigation to a foreign pid= URL).
+    try {
+      const base = String(pageUrl || '').split('#')[0];
+      if (base && tidFromUrl(pageUrl)) return `${base}#pid${want}`;
+    } catch {
+      /* ignore */
+    }
+    return fallback;
+  }
+
   /** Candidate multipage containers — search / viewthread often have top + bottom pagers. */
   function findPagesDivs(root) {
     if (!root || !root.querySelectorAll) return [];
@@ -563,6 +597,58 @@
     };
   }
 
+  const VIDEO_URL_HOST_RE =
+    /(youtube\.com|youtu\.be|youtube-nocookie\.com|douyin\.com|iesdouyin\.com|bilibili\.com|b23\.tv|xiaohongshu\.com|xhslink\.(?:cn|com))/i;
+  const VIDEO_URL_IN_TEXT_RE = new RegExp(
+    '(?:https?:\\/\\/)?(?:' +
+      'v\\.douyin\\.com\\/[A-Za-z0-9_-]+\\/?' +
+      '|(?:(?:www|m)\\.)?(?:douyin|iesdouyin)\\.com\\/[^\\s"\'<>]+' +
+      '|(?:(?:www|m)\\.)?bilibili\\.com\\/[^\\s"\'<>]+' +
+      '|b23\\.tv\\/[A-Za-z0-9]+' +
+      '|(?:(?:www|m|music)\\.)?youtube\\.com\\/[^\\s"\'<>]+' +
+      '|youtu\\.be\\/[A-Za-z0-9_-]+' +
+      '|(?:(?:www|m)\\.)?xiaohongshu\\.com\\/[^\\s"\'<>]+' +
+      '|xhslink\\.(?:cn|com)\\/[^\\s"\'<>]+' +
+      ')',
+    'gi',
+  );
+
+  /** Pull share URLs from anchors + body text before excerpt truncate. */
+  function collectVideoUrls(msgEl, fullText) {
+    const out = [];
+    const seen = Object.create(null);
+    const push = (raw) => {
+      let value = String(raw || '').trim();
+      if (!value) return;
+      value = value.replace(/[.,;:!?'")\]}，。；：、！？）】》”’…]+$/g, '');
+      if (!/^https?:\/\//i.test(value)) value = 'https://' + value;
+      let url;
+      try {
+        url = new URL(value);
+      } catch {
+        return;
+      }
+      if (!VIDEO_URL_HOST_RE.test(url.hostname)) return;
+      const href = url.href;
+      if (seen[href]) return;
+      seen[href] = true;
+      out.push(href);
+    };
+    if (msgEl && msgEl.querySelectorAll) {
+      for (const a of msgEl.querySelectorAll('a[href]')) {
+        push(a.getAttribute('href') || a.href || '');
+      }
+    }
+    if (fullText) {
+      VIDEO_URL_IN_TEXT_RE.lastIndex = 0;
+      let match;
+      while ((match = VIDEO_URL_IN_TEXT_RE.exec(fullText)) !== null) {
+        push(match[0]);
+      }
+    }
+    return out.slice(0, 4);
+  }
+
   /**
    * Parse one Discuz viewthread floor into a rail-compatible row
    * (same shape as list threads so the Guomu dock can reuse paint/hit).
@@ -653,6 +739,8 @@
     let excerpt = '';
     /** Full body length (before truncate) — drives Guomu tick width. */
     let textLen = 0;
+    /** Full video share URLs (anchors + body) — excerpt truncate must not drop these. */
+    let videoUrls = [];
     if (msgEl) {
       const clone = msgEl.cloneNode(true);
       for (const junk of clone.querySelectorAll(
@@ -663,6 +751,7 @@
       const full = textOf(clone).replace(/\s+/g, ' ').trim();
       textLen = full.length;
       excerpt = textLen > 120 ? full.slice(0, 118) + '…' : full;
+      videoUrls = collectVideoUrls(msgEl, full);
     }
 
     let avatarUrl = null;
@@ -678,10 +767,9 @@
       avatarUrl = avatarFromUid(authorId, opts.avatarBaseUrl || resolveAvatarBase(null, pageUrl));
     }
 
-    const href =
-      (first(root, `a[href*="pid=${pid}"]`) &&
-        first(root, `a[href*="pid=${pid}"]`).getAttribute('href')) ||
-      `viewthread.php?tid=${tidFromUrl(pageUrl)}&page=${opts.page || 1}#pid${pid}`;
+    // Never take the first a[href*="pid="] — Discuz report/misc links also carry pid=
+    // and would send sidepanel clicks to the 报告 page.
+    const href = pickPostFloorHref(root, pid, pageUrl, opts.page || 1);
     const url = absUrl(href, pageUrl);
 
     const title =
@@ -699,6 +787,7 @@
       title,
       excerpt,
       textLen,
+      videoUrls,
       author,
       authorId,
       authorUrl,

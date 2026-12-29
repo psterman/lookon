@@ -2,6 +2,18 @@
 
 格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本号与 `manifest.json` 对齐。
 
+## [0.11.62] — 2026-12-29
+
+### 修复 / 增强
+
+- 论坛帖内／侧栏：抖音／YouTube／B站／小红书可内嵌播放；抖音走直链解析，避免 open.douyin unknown_type，同帖去重
+- 论坛目录搜索后可「返回帖子」；加友／发短消息移到用户名旁（Discuz 样式图标）
+- 浮动搜索／回顶按钮；窄栏操作按钮可换行
+
+### 维护
+
+- 版本 `0.11.62`（Chrome / Edge 商店包）
+- 发布脚本：`node scripts/release.mjs`
 ## [0.11.61] — 2026-12-29
 
 ### 修复 / 增强

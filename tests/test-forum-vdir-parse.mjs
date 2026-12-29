@@ -160,6 +160,9 @@ assert.equal(p2.author, '回帖乙');
 assert.equal(p2.quoteCount, 0);
 assert.ok((p2.quoteTargets || []).includes('10001'));
 assert.ok(op.textLen > p2.textLen, 'longer floor → larger textLen');
+assert.match(String(p2.url || ''), /#pid10002|viewthread.*pid=10002/i);
+assert.ok(!/misc\.php|mod=report/i.test(String(p2.url || '')), 'floor url must not be 报告 link');
+assert.match(String(op.url || ''), /#pid10001/);
 
 const pageViaAdapter = Parse.parsePage(threadDoc, 'https://www.4d4y.com/thread-9001-1-1.html');
 assert.equal(pageViaAdapter.kind, 'hipda-thread');

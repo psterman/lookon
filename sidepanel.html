@@ -849,8 +849,49 @@
       }
       .forum-vdir-pane-list {
         flex: 1; min-height: 0; overflow: auto;
-        padding: 12px 12px 10px;
+        padding: 12px 12px 12px;
+        /* Room for left-edge circular FABs so row acts aren't covered. */
+        padding-left: 52px;
         display: flex; flex-direction: column; gap: 10px;
+      }
+      /* Circular icon FABs on the left — clear of 资料/解读 row on the right. */
+      .forum-vdir-fabs {
+        position: absolute;
+        left: 8px;
+        bottom: 14px;
+        z-index: 4;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        pointer-events: none;
+      }
+      .forum-vdir-fabs[hidden] { display: none !important; }
+      .forum-vdir-fab {
+        pointer-events: auto;
+        appearance: none;
+        border: 1px solid color-mix(in srgb, var(--accent) 36%, #bbf7d0);
+        background: color-mix(in srgb, #fff 92%, var(--accent-soft));
+        color: var(--accent);
+        border-radius: 50%;
+        width: 40px;
+        height: 40px;
+        min-width: 40px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+      }
+      .forum-vdir-fab:hover {
+        background: color-mix(in srgb, var(--accent-soft) 75%, #fff);
+        border-color: var(--accent);
+      }
+      .forum-vdir-fab svg {
+        width: 18px;
+        height: 18px;
+        display: block;
+        flex: none;
       }
       .forum-vdir-hero {
         flex: none; margin: 6px 10px 0; padding: 6px 10px;
@@ -1020,17 +1061,112 @@
       .forum-vdir-row .fv-av-fallback[hidden],
       .forum-vdir-row .fv-av[hidden] { display: none; }
       .forum-vdir-row .fv-main { min-width: 0; flex: 1; }
+      .forum-vdir-row .fv-title-row {
+        display: flex; flex-wrap: wrap; align-items: center;
+        gap: 4px 8px; min-width: 0;
+      }
       .forum-vdir-row .fv-title {
+        flex: 1 1 8rem; min-width: 0;
         font-size: 14px; font-weight: 700; color: var(--ink); line-height: 1.35;
         display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
         overflow: hidden;
+      }
+      .forum-vdir-row .fv-user-acts {
+        flex: 0 1 auto; display: flex; flex-wrap: wrap;
+        gap: 2px 10px; align-items: center; margin-left: auto;
+      }
+      /* Discuz-style：图标 + 文案，无描边按钮框 */
+      .forum-vdir-row .fv-user-acts .fv-user-act {
+        appearance: none; border: 0; background: transparent;
+        display: inline-flex; align-items: center; gap: 4px;
+        padding: 0; margin: 0;
+        font: inherit; font-size: 12px; font-weight: 400;
+        color: #333; line-height: 1.2; cursor: pointer;
+        white-space: nowrap;
+      }
+      .forum-vdir-row .fv-user-acts .fv-user-act:hover {
+        color: #069; text-decoration: underline;
+      }
+      .forum-vdir-row .fv-user-acts .fv-user-ico {
+        flex: none; width: 14px; height: 14px;
+        background-repeat: no-repeat; background-position: center;
+        background-size: 14px 14px;
+      }
+      .forum-vdir-row .fv-user-acts .is-pm .fv-user-ico {
+        /* 仅蓝色信封，无方底 */
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath fill='%2369a8e8' d='M1.5 3.2h11c.4 0 .7.3.7.7v6.2c0 .4-.3.7-.7.7h-11c-.4 0-.7-.3-.7-.7V3.9c0-.4.3-.7.7-.7zm.5 1.1l5 3.4 5-3.4H2zm10.3 5.7V5.5L7.3 8.9c-.2.1-.4.1-.6 0L1.7 5.5v4.5h10.6z'/%3E%3C/svg%3E");
+      }
+      .forum-vdir-row .fv-user-acts .is-friend .fv-user-ico {
+        /* Discuz 加友：绿色加号 */
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 14 14'%3E%3Cpath fill='%2339a844' d='M6.1 1.4h1.8v4.7h4.7v1.8H7.9v4.7H6.1V7.9H1.4V6.1h4.7z'/%3E%3C/svg%3E");
       }
       .forum-vdir-row .fv-body {
         margin-top: 6px; font-size: 12.5px; line-height: 1.5; color: #3d4a43;
         display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
         overflow: hidden; white-space: pre-wrap; word-break: break-word;
+        user-select: text; -webkit-user-select: text; cursor: text;
       }
       .forum-vdir-row .fv-body:empty { display: none; }
+      .forum-vdir-row .fv-videos {
+        margin-top: 8px; display: flex; flex-direction: column; gap: 8px;
+      }
+      .forum-vdir-row .fv-videos:empty { display: none; }
+      .forum-vdir-row .fv-video {
+        border-radius: 10px; overflow: hidden;
+        border: 1px solid color-mix(in srgb, var(--accent) 28%, #bbf7d0);
+        background: color-mix(in srgb, var(--surface-2) 70%, #fff);
+      }
+      .forum-vdir-row .fv-video[hidden] { display: none !important; }
+      .forum-vdir-row .fv-video-idle {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+        padding: 8px 10px;
+      }
+      .forum-vdir-row .fv-video-idle[hidden] { display: none !important; }
+      .forum-vdir-row .fv-video-badge {
+        display: inline-flex; align-items: center;
+        padding: 2px 8px; border-radius: 999px;
+        background: color-mix(in srgb, var(--accent-soft) 55%, #bbf7d0);
+        color: var(--accent); font-size: 11px; font-weight: 700;
+      }
+      .forum-vdir-row .fv-video-play {
+        appearance: none; border: 1px solid color-mix(in srgb, var(--accent) 35%, #bbf7d0);
+        background: #fff; color: var(--accent);
+        border-radius: 7px; padding: 4px 12px;
+        font: inherit; font-size: 11px; font-weight: 650; cursor: pointer;
+      }
+      .forum-vdir-row .fv-video-play:hover {
+        background: color-mix(in srgb, var(--accent-soft) 55%, #bbf7d0);
+        border-color: var(--accent);
+      }
+      .forum-vdir-row .fv-video-play:disabled { opacity: 0.55; cursor: wait; }
+      .forum-vdir-row .fv-video-open {
+        margin-left: auto; font-size: 11px; font-weight: 650;
+        color: var(--accent); text-decoration: none;
+      }
+      .forum-vdir-row .fv-video-open:hover { text-decoration: underline; }
+      .forum-vdir-row .fv-video-stage {
+        position: relative; width: 100%; aspect-ratio: 16 / 9;
+        background: #0f172a; overflow: hidden;
+      }
+      /* Douyin / XHS shorts — portrait stage inside the sidebar */
+      .forum-vdir-row .fv-video-stage.is-portrait {
+        aspect-ratio: 9 / 16;
+        width: min(100%, 280px);
+        max-height: min(62vh, 520px);
+        margin: 0 auto;
+      }
+      .forum-vdir-row .fv-video-stage[hidden] { display: none !important; }
+      .forum-vdir-row .fv-video-stage iframe,
+      .forum-vdir-row .fv-video-stage video,
+      .forum-vdir-row .fv-video-stage img {
+        position: absolute; inset: 0; width: 100%; height: 100%;
+        border: 0; object-fit: contain; background: #0f172a;
+      }
+      .forum-vdir-row .fv-video-status {
+        padding: 6px 10px; font-size: 11px; color: var(--muted); line-height: 1.4;
+      }
+      .forum-vdir-row .fv-video-status:empty { display: none; }
+      .forum-vdir-row .fv-video-status.is-err { color: #b91c1c; }
       .forum-vdir-row .fv-hots {
         margin-top: 8px; padding: 8px 10px;
         border-radius: 10px; background: color-mix(in srgb, #fff7ed 70%, #fff);
@@ -1059,24 +1195,18 @@
       .forum-vdir-row .fv-tag.is-grave { background: var(--surface-2); color: var(--muted); }
       .forum-vdir-row .fv-acts {
         margin-top: 8px; display: flex; flex-direction: row; flex-wrap: wrap;
-        gap: 6px; align-items: center;
+        gap: 6px; align-items: center; min-width: 0; width: 100%;
       }
       .forum-vdir-row .fv-acts button {
         appearance: none; border: 1px solid color-mix(in srgb, var(--accent) 35%, #bbf7d0);
-        background: var(--accent-soft); color: var(--accent);
+        background: #fff; color: var(--accent);
         border-radius: 7px; padding: 4px 10px;
         font: inherit; font-size: 11px; font-weight: 650; cursor: pointer;
-        white-space: nowrap;
+        white-space: nowrap; flex: 0 0 auto;
       }
       .forum-vdir-row .fv-acts button:hover {
         background: color-mix(in srgb, var(--accent-soft) 55%, #bbf7d0);
         border-color: var(--accent);
-      }
-      .forum-vdir-row .fv-acts button[data-act="ask"] {
-        border-color: var(--accent); background: var(--accent); color: #fff;
-      }
-      .forum-vdir-row .fv-acts button[data-act="ask"]:hover {
-        background: var(--accent-hover); border-color: var(--accent-hover); color: #fff;
       }
       .forum-vdir-pane-foot {
         flex: none; padding: 8px 12px 12px; text-align: center;
@@ -5847,6 +5977,14 @@
           </div>
         </div>
         <div class="forum-vdir-pane-list scroll-auto" id="forumVdirList" role="list"></div>
+        <div class="forum-vdir-fabs" id="forumVdirFabs" hidden>
+          <button type="button" class="forum-vdir-fab" id="forumVdirFabSearch" title="用选中文字搜索；未选中则搜当前卡片" aria-label="搜索">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          </button>
+          <button type="button" class="forum-vdir-fab" id="forumVdirFabTop" title="返回目录顶部" aria-label="返回顶部">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg>
+          </button>
+        </div>
         <div class="forum-vdir-pane-foot" id="forumVdirFoot" hidden></div>
       </div>
       <div id="log" class="scroll-auto" aria-live="polite"></div>
@@ -7669,6 +7807,7 @@
     <link rel="stylesheet" href="src/saved/saved-panel.css?v=0.11.57" />
     <script src="src/providers/raccoon-qr.js?v=0.11.57"></script>
     <script src="src/forum-vdir/forum-vdir-preview.js?v=0.11.61"></script>
+    <script src="src/forum-video/forum-video-link.js"></script>
     <script type="module" src="src/ui/sidepanel.js"></script>
     <script type="module" src="src/saved/saved-panel.js?v=0.11.57"></script>
   </body>

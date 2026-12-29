@@ -8,6 +8,36 @@
   "sourceChangelog": "https://github.com/psterman/lookon/blob/main/CHANGELOG.md",
   "releases": [
     {
+      "version": "0.11.62",
+      "date": "2026-12-29",
+      "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.62",
+      "title": {
+        "zh": "论坛帖内／侧栏：抖音／YouTube／B站／小红书可内嵌播放；抖音走直链解析，避免 open.d",
+        "en": "Forum post/sidepanel: embed Douyin/YouTube/Bilibili/XHS; Douyin uses dir"
+      },
+      "summary": {
+        "zh": "论坛帖内／侧栏：抖音／YouTube／B站／小红书可内嵌播放；抖音走直链解析，避免 open.douyin unknown_type，同帖去重；论坛目录搜索后可「返回帖子」；加友／发短消息移到用户名旁（Discuz 样式图标）。",
+        "en": "Forum post/sidepanel: embed Douyin/YouTube/Bilibili/XHS; Douyin uses direct URL resolve (no open.douyin unknown_type) with per-post dedupe; After forum search, return-to-thread keeps the prior page; add-friend/PM sit beside the username (Discuz-style icons)"
+      },
+      "specs": [
+        {
+          "id": "spec-1",
+          "zh": "论坛帖内／侧栏：抖音／YouTube／B站／小红书可内嵌播放；抖音走直链解析，避免 open.douyin unknown_type，同帖去重",
+          "en": "Forum post/sidepanel: embed Douyin/YouTube/Bilibili/XHS; Douyin uses direct URL resolve (no open.douyin unknown_type) with per-post dedupe"
+        },
+        {
+          "id": "spec-2",
+          "zh": "论坛目录搜索后可「返回帖子」；加友／发短消息移到用户名旁（Discuz 样式图标）",
+          "en": "After forum search, return-to-thread keeps the prior page; add-friend/PM sit beside the username (Discuz-style icons)"
+        },
+        {
+          "id": "spec-3",
+          "zh": "浮动搜索／回顶按钮；窄栏操作按钮可换行",
+          "en": "Floating search/top FABs; action buttons wrap in a narrow sidebar"
+        }
+      ]
+    },
+    {
       "version": "0.11.61",
       "date": "2026-12-29",
       "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.61",

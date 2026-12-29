@@ -18,8 +18,15 @@ export const FORUM_VIDEO_PAGE_ORIGINS = [
 ];
 
 export const FORUM_VIDEO_RESOLVE_ORIGINS = [
+  'https://v.douyin.com/*',
   'https://*.douyin.com/*',
+  'https://www.iesdouyin.com/*',
   'https://*.iesdouyin.com/*',
+  'https://*.douyinvod.com/*',
+  'https://*.byteicdn.com/*',
+  'https://*.douyinpic.com/*',
+  'https://*.snssdk.com/*',
+  'https://*.amemv.com/*',
   'https://*.bilibili.com/*',
   'https://api.bilibili.com/*',
   'https://b23.tv/*',
@@ -29,13 +36,14 @@ export const FORUM_VIDEO_RESOLVE_ORIGINS = [
   'https://*.xhscdn.com/*',
   'https://*.youtube.com/*',
   'https://youtu.be/*',
+  'https://*.youtube-nocookie.com/*',
 ];
 
 const MATCHES = FORUM_VIDEO_PAGE_ORIGINS.slice();
 const FILES = ['src/forum-video/forum-video-link.js', 'src/forum-video/forum-video-card.js'];
 
-// v2: invalidate entries that wrongly cached live room ids as video aweme ids
-const VIDEO_CACHE_KEY = 'lookon_forum_video_cache_v2';
+// v6: DNR mobile UA for iesdouyin SSR; only cache Douyin when videoUrl present
+const VIDEO_CACHE_KEY = 'lookon_forum_video_cache_v6';
 const VIDEO_CACHE_TTL = 30 * 24 * 60 * 60 * 1000;
 const VIDEO_CACHE_LIMIT = 200;
 
@@ -43,8 +51,14 @@ const XHS_MOBILE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 const XHS_UA_RULE = 77301;
 const XHS_REFERER_RULE = 77302;
+/** Rewrite Referer so YouTube embeds work from chrome-extension:// sidepanel (Error 150/153). */
+const YT_EMBED_REFERER_RULE = 77303;
+const YT_NOCOOKIE_EMBED_REFERER_RULE = 77304;
+const DOUYIN_MEDIA_REFERER_RULE = 77305;
+/** Extension fetch cannot set User-Agent — DNR injects mobile UA so iesdouyin returns _ROUTER_DATA. */
+const DOUYIN_UA_RULE = 77306;
 
-let xhsRuleReady;
+let videoRuleReady;
 
 /** Chrome 88+ compatible timeout (AbortSignal.timeout needs 103+). */
 function abortAfter(ms) {
@@ -149,6 +163,12 @@ export async function registerForumVideoContentScript() {
     for (const tab of tabs) {
       if (tab.id == null) continue;
       try {
+        // Skip pages that already booted the card script (avoids duplicate players).
+        const probe = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: () => !!globalThis.__lookonForumVideoLoaded,
+        });
+        if (probe?.[0]?.result) continue;
         await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: FILES });
       } catch {
         /* ignore */
@@ -193,97 +213,388 @@ function douyinLiveError() {
   return { error: Link.LIVE_UNSUPPORTED || '这是抖音直播链接，暂不支持内嵌播放，请点击「在抖音打开」' };
 }
 
+function decodeJsonishString(raw) {
+  const value = String(raw || '');
+  if (!value) return '';
+  try {
+    return JSON.parse('"' + value + '"');
+  } catch {
+    return value
+      .replace(/\\u002F/gi, '/')
+      .replace(/\\\//g, '/')
+      .replace(/\\n/g, ' ')
+      .replace(/&amp;/g, '&');
+  }
+}
+
+function firstHttpUrl(...candidates) {
+  for (const raw of candidates) {
+    const value = decodeJsonishString(raw);
+    if (/^https?:\/\//i.test(value)) return value;
+  }
+  return '';
+}
+
+/** GitHub: FanhuaAwA/douyin-direct-parser — iesdouyin SSR → play_addr.uri → snssdk. */
+function buildDouyinPlayUrl(uriOrUrl, ratio = '720p') {
+  let value = decodeJsonishString(uriOrUrl);
+  if (!value) return '';
+  if (/^https?:\/\//i.test(value)) {
+    return value.replace(/\/playwm\b/gi, '/play').replace(/playwm/gi, 'play');
+  }
+  // Internal media uri (v0d00fg…), not the numeric aweme id.
+  return (
+    'https://aweme.snssdk.com/aweme/v1/play/?video_id=' +
+    encodeURIComponent(value) +
+    '&ratio=' +
+    encodeURIComponent(ratio) +
+    '&line=0'
+  );
+}
+
+function findDictWithKey(value, key) {
+  if (!value || typeof value !== 'object') return null;
+  if (Object.prototype.hasOwnProperty.call(value, key)) return value;
+  if (Array.isArray(value)) {
+    for (const child of value) {
+      const found = findDictWithKey(child, key);
+      if (found) return found;
+    }
+    return null;
+  }
+  for (const child of Object.values(value)) {
+    const found = findDictWithKey(child, key);
+    if (found) return found;
+  }
+  return null;
+}
+
+function firstResourceUrl(resource) {
+  if (!resource) return '';
+  if (typeof resource === 'string') return firstHttpUrl(resource);
+  if (Array.isArray(resource)) return firstResourceUrl(resource[0]);
+  if (typeof resource === 'object') {
+    const list = resource.url_list;
+    if (Array.isArray(list) && list[0]) return firstHttpUrl(list[0]);
+    if (resource.url) return firstHttpUrl(resource.url);
+  }
+  return '';
+}
+
+/** Parse window._ROUTER_DATA → videoInfoRes.item_list[0] (share SSR). */
+function extractDouyinRouterItem(html) {
+  const marker = html.indexOf('window._ROUTER_DATA');
+  if (marker < 0) return null;
+  const eq = html.indexOf('=', marker);
+  if (eq < 0) return null;
+  let i = eq + 1;
+  while (html[i] === ' ' || html[i] === '\n' || html[i] === '\r' || html[i] === '\t') i++;
+  const end = html.indexOf('</script>', i);
+  if (end < 0) return null;
+  let raw = html.slice(i, end).trim();
+  if (raw.endsWith(';')) raw = raw.slice(0, -1);
+  try {
+    const data = JSON.parse(raw);
+    const page = findDictWithKey(data, 'videoInfoRes');
+    const items = page?.videoInfoRes?.item_list;
+    if (!Array.isArray(items) || !items[0] || typeof items[0] !== 'object') return null;
+    return items[0];
+  } catch {
+    return null;
+  }
+}
+
+function parseDouyinPageMedia(html, finalUrl, id) {
+  const item = extractDouyinRouterItem(html);
+  let cover = '';
+  let title = '';
+  let playUri = '';
+  let playUrl = '';
+
+  if (item) {
+    const video = item.video || {};
+    const playAddr = video.play_addr || {};
+    playUri = String(playAddr.uri || '');
+    title = String(item.desc || item.share_info?.share_title || '');
+    cover =
+      firstResourceUrl(video.origin_cover) ||
+      firstResourceUrl(video.cover) ||
+      firstResourceUrl(video.dynamic_cover) ||
+      '';
+    if (playUri && !/^\d{10,}$/.test(playUri)) {
+      playUrl = buildDouyinPlayUrl(playUri);
+    } else {
+      const listed = firstResourceUrl(playAddr) || firstResourceUrl(video.download_addr);
+      if (listed) playUrl = buildDouyinPlayUrl(listed);
+    }
+  }
+
+  if (!cover) {
+    cover = firstHttpUrl(
+      (/property=["']og:image["']\s+content=["']([^"']+)["']/i.exec(html) || [])[1],
+      (/content=["']([^"']+)["']\s+property=["']og:image["']/i.exec(html) || [])[1],
+      (/"origin_cover"\s*:\s*\{\s*"url_list"\s*:\s*\[\s*"((?:\\.|[^"\\])*)"/i.exec(html) || [])[1],
+      (/"cover"\s*:\s*\{\s*"url_list"\s*:\s*\[\s*"((?:\\.|[^"\\])*)"/i.exec(html) || [])[1],
+    );
+  }
+  if (!title) {
+    title = decodeJsonishString(
+      (/property=["']og:title["']\s+content=["']([^"']+)["']/i.exec(html) ||
+        /content=["']([^"']+)["']\s+property=["']og:title["']/i.exec(html) ||
+        /"desc"\s*:\s*"((?:\\.|[^"\\])*)"/i.exec(html) ||
+        [])[1] || '',
+    );
+  }
+
+  // Regex fallback when _ROUTER_DATA is missing / truncated.
+  if (!playUrl) {
+    playUrl = firstHttpUrl(
+      (/"play_addr"\s*:\s*\{[^]{0,4000}?"url_list"\s*:\s*\[\s*"((?:\\.|[^"\\])*)"/i.exec(html) ||
+        [])[1],
+      (/"download_addr"\s*:\s*\{[^]{0,4000}?"url_list"\s*:\s*\[\s*"((?:\\.|[^"\\])*)"/i.exec(html) ||
+        [])[1],
+      (/"playAddr"\s*:\s*"((?:\\.|[^"\\])*)"/i.exec(html) || [])[1],
+    );
+    if (playUrl) playUrl = buildDouyinPlayUrl(playUrl);
+  }
+  if (!playUrl) {
+    const uri = decodeJsonishString(
+      (/"play_addr"\s*:\s*\{[^]{0,2000}?"uri"\s*:\s*"([^"]+)"/i.exec(html) || [])[1] || '',
+    );
+    if (uri && !/^\d{10,}$/.test(uri)) playUrl = buildDouyinPlayUrl(uri);
+  }
+
+  const watchUrl = id
+    ? 'https://www.douyin.com/video/' + encodeURIComponent(id)
+    : finalUrl || '';
+  return {
+    cover: cover || '',
+    title: title || '',
+    videoUrl: playUrl || '',
+    watchUrl,
+  };
+}
+
+/** Prefer a CDN host we already request permission for; else keep snssdk play URL. */
+function isPermittedDouyinMediaHost(hostname) {
+  return /(^|\.)(douyinvod|byteicdn|snssdk|amemv|douyin|iesdouyin)\.com$/i.test(
+    String(hostname || ''),
+  );
+}
+
+/** Follow snssdk play URL → signed CDN MP4 when the host is in our permission set. */
+async function resolveDouyinCdnUrl(playUrl) {
+  if (!playUrl || !/snssdk\.com|douyinvod\.com|byteicdn\.com/i.test(playUrl)) {
+    return playUrl || '';
+  }
+  try {
+    const res = await fetch(playUrl, {
+      redirect: 'follow',
+      cache: 'no-store',
+      credentials: 'omit',
+      method: 'GET',
+      headers: {
+        accept: '*/*',
+        referer: 'https://www.iesdouyin.com/',
+        range: 'bytes=0-1',
+      },
+      signal: abortAfter(12000),
+    });
+    const finalUrl = res.url || playUrl;
+    try {
+      res.body?.cancel?.();
+    } catch {
+      /* ignore */
+    }
+    if (!(res.ok || res.status === 206)) return playUrl;
+    try {
+      const host = new URL(finalUrl).hostname;
+      // Sidepanel &lt;video&gt; cannot follow redirects onto random CDN aliases.
+      if (isPermittedDouyinMediaHost(host)) return finalUrl;
+    } catch {
+      /* keep playUrl */
+    }
+    return playUrl;
+  } catch {
+    return playUrl;
+  }
+}
+
+async function douyinResult(id, kind, url, html = '') {
+  const media = parseDouyinPageMedia(html, url, id);
+  let videoUrl = media.videoUrl;
+  if (videoUrl) {
+    const cdn = await resolveDouyinCdnUrl(videoUrl);
+    if (cdn) videoUrl = cdn;
+  }
+  return {
+    platform: 'douyin',
+    id: id || '',
+    kind: kind || 'video',
+    url: url || '',
+    watchUrl: media.watchUrl || url || '',
+    cover: media.cover,
+    title: media.title,
+    videoUrl,
+  };
+}
+
+async function fetchDouyinShareHtml(id) {
+  const pageUrl = 'https://www.iesdouyin.com/share/video/' + encodeURIComponent(id) + '/';
+  // Do not set User-Agent here (forbidden header). DOUYIN_UA_RULE injects mobile UA.
+  const page = await fetch(pageUrl, {
+    redirect: 'follow',
+    cache: 'no-store',
+    credentials: 'omit',
+    headers: {
+      accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
+      referer: 'https://www.iesdouyin.com/',
+    },
+    signal: abortAfter(15000),
+  });
+  const html = page.ok ? (await page.text()).slice(0, 500000) : '';
+  return { html, url: page.url || pageUrl };
+}
+
+/** Resolve aweme id → share SSR → playable videoUrl. */
+async function resolveDouyinById(id, kind, fallbackUrl) {
+  const packed = await fetchDouyinShareHtml(id);
+  let result = await douyinResult(id, kind || 'video', packed.url || fallbackUrl, packed.html);
+  if (!result.videoUrl || !result.cover) {
+    try {
+      const pageUrl = 'https://www.douyin.com/video/' + encodeURIComponent(id);
+      const page = await fetch(pageUrl, {
+        redirect: 'follow',
+        cache: 'no-store',
+        credentials: 'omit',
+        headers: {
+          accept: 'text/html,application/xhtml+xml',
+        },
+        signal: abortAfter(12000),
+      });
+      if (page.ok) {
+        const extra = await douyinResult(
+          id,
+          kind || 'video',
+          page.url || pageUrl,
+          (await page.text()).slice(0, 400000),
+        );
+        result = {
+          ...result,
+          videoUrl: result.videoUrl || extra.videoUrl,
+          cover: result.cover || extra.cover,
+          title: result.title || extra.title,
+          watchUrl: result.watchUrl || extra.watchUrl,
+        };
+      }
+    } catch {
+      /* keep share-page result */
+    }
+  }
+  if (!result.videoUrl && !packed.html) {
+    return {
+      error:
+        '无法读取抖音分享页（请到设置里重新授权论坛视频域名，含 iesdouyin / snssdk）',
+    };
+  }
+  return result;
+}
+
+function pickAwemeIdFromText(text, finalUrl) {
+  if (!text) return '';
+  const matched =
+    text.match(/"aweme_id"\s*:\s*"(\d{15,})"/) ||
+    text.match(/\/(?:share\/)?video\/(\d{15,})/i) ||
+    (/\.douyin\.com|iesdouyin\.com/i.test(finalUrl || '') &&
+      text.match(/\/video\/(\d{6,})/));
+  return matched ? matched[1] : '';
+}
+
 async function resolveDouyinShare(share) {
   if (share.kind === 'live' || Link.isDouyinLiveUrl?.(share.url)) {
     return douyinLiveError();
   }
-  if (share.id) return { platform: 'douyin', id: share.id, kind: share.kind || 'video', url: share.url };
+  await ensureVideoRules();
 
-  let result = null;
+  // Full /video/{id} or /share/video/{id} — skip short-link hop.
+  if (share.id) {
+    try {
+      return await resolveDouyinById(share.id, share.kind || 'video', share.url);
+    } catch (error) {
+      return { error: normalizeError(error, '无法解析抖音作品：') };
+    }
+  }
+
+  // Short links (v.douyin.com/xxx): follow redirects — redirect:manual often yields
+  // opaqueredirect with empty Location in MV3, which falsely became「短链已失效」.
   try {
-    // Inspect 302 Location first — live shares go to webcast.amemv.com (may lack host permission).
-    const head = await fetch(share.url, {
-      redirect: 'manual',
+    const page = await fetch(share.url, {
+      redirect: 'follow',
       cache: 'no-store',
       credentials: 'omit',
-      headers: { accept: 'text/html,application/xhtml+xml' },
-      signal: abortAfter(12000),
+      headers: {
+        accept: 'text/html,application/xhtml+xml',
+        referer: 'https://www.douyin.com/',
+      },
+      signal: abortAfter(15000),
     });
-    const location = head.headers.get('location') || '';
-    if (Link.isDouyinLiveUrl?.(location) || Link.isDouyinLiveUrl?.(head.url)) {
-      return douyinLiveError();
-    }
+    const finalUrl = page.url || share.url;
+    if (Link.isDouyinLiveUrl?.(finalUrl)) return douyinLiveError();
 
-    let finalUrl = location || head.url || share.url;
     let html = '';
+    try {
+      if (page.ok) html = (await page.text()).slice(0, 500000);
+    } catch {
+      html = '';
+    }
 
-    if (location && /^https?:\/\//i.test(location) && !Link.isDouyinLiveUrl(location)) {
-      const target = Link.extract(location);
-      if (target && target.platform === 'douyin') {
-        if (target.kind === 'live') return douyinLiveError();
-        if (target.id) {
-          return { platform: 'douyin', id: target.id, kind: target.kind || 'video', url: location };
-        }
-      }
-      // Follow only onto douyin / iesdouyin hosts we already have permission for.
-      try {
-        const locHost = new URL(location).hostname;
-        if (/(^|\.)(douyin|iesdouyin)\.com$/i.test(locHost)) {
-          const followed = await fetch(location, {
-            redirect: 'follow',
-            cache: 'no-store',
-            credentials: 'omit',
-            headers: { accept: 'text/html,application/xhtml+xml' },
-            signal: abortAfter(12000),
-          });
-          finalUrl = followed.url || location;
-          if (Link.isDouyinLiveUrl?.(finalUrl)) return douyinLiveError();
-          if (followed.ok) html = (await followed.text()).slice(0, 300000);
-          const extracted = Link.extract(finalUrl);
-          if (extracted && extracted.platform === 'douyin') {
-            if (extracted.kind === 'live') return douyinLiveError();
-            if (extracted.id) {
-              return {
-                platform: 'douyin',
-                id: extracted.id,
-                kind: extracted.kind || 'video',
-                url: finalUrl,
-              };
-            }
-          }
-        }
-      } catch {
-        /* fall through to HTML / short-body parse */
+    const extracted = Link.extract(finalUrl);
+    if (extracted?.platform === 'douyin') {
+      if (extracted.kind === 'live') return douyinLiveError();
+      if (extracted.id) {
+        return await resolveDouyinById(
+          extracted.id,
+          extracted.kind || 'video',
+          finalUrl,
+        );
       }
     }
 
-    if (!html && head.ok) {
-      html = (await head.text()).slice(0, 300000);
-      // 302 bodies often only contain the Location as an <a href>
-      const hrefMatch = html.match(/href=["'](https?:\/\/[^"']+)["']/i);
-      if (hrefMatch && Link.isDouyinLiveUrl?.(hrefMatch[1])) return douyinLiveError();
+    // Location may still be readable on some Chrome builds; try one manual hop.
+    try {
+      const head = await fetch(share.url, {
+        redirect: 'manual',
+        cache: 'no-store',
+        credentials: 'omit',
+        headers: { accept: 'text/html,application/xhtml+xml' },
+        signal: abortAfter(10000),
+      });
+      const location = head.headers.get('location') || '';
+      if (location && Link.isDouyinLiveUrl?.(location)) return douyinLiveError();
+      const fromLoc = Link.extract(location);
+      if (fromLoc?.platform === 'douyin' && fromLoc.id) {
+        return await resolveDouyinById(fromLoc.id, fromLoc.kind || 'video', location);
+      }
+      if (!html && head.ok) {
+        html = (await head.text()).slice(0, 300000);
+      }
+    } catch {
+      /* follow path already tried */
     }
 
-    if (!result && html) {
-      // Prefer explicit aweme_id; avoid loose /video/ matches on unrelated hosts.
-      const matched =
-        html.match(/"aweme_id"\s*:\s*"(\d{6,})"/) ||
-        (/\.douyin\.com|iesdouyin\.com/i.test(finalUrl) && html.match(/\/video\/(\d{6,})/));
-      if (matched) {
-        result = {
-          platform: 'douyin',
-          id: matched[1],
-          kind: 'video',
-          url: finalUrl || share.url,
-        };
-      }
+    const awemeId = pickAwemeIdFromText(html, finalUrl);
+    if (awemeId) {
+      return await resolveDouyinById(awemeId, 'video', finalUrl || share.url);
     }
+
+    return {
+      error:
+        '无法解析该抖音短链（请确认已授权 *.douyin.com / *.iesdouyin.com，并重新加载扩展）',
+    };
   } catch (error) {
     return { error: normalizeError(error, '无法访问抖音短链：') };
   }
-
-  if (!result) return { error: '短链已失效，或作品已被删除' };
-  return result;
 }
 
 async function fetchBilibiliJson(url) {
@@ -461,8 +772,8 @@ function parseXhsNote(html) {
 }
 
 async function ensureVideoRules() {
-  if (xhsRuleReady) return xhsRuleReady;
-  xhsRuleReady = (async () => {
+  if (videoRuleReady) return videoRuleReady;
+  videoRuleReady = (async () => {
     try {
       const dnr = chrome.declarativeNetRequest;
       if (!dnr?.updateSessionRules) return;
@@ -499,9 +810,81 @@ async function ensureVideoRules() {
           },
         });
       }
+      // Only rewrite Referer for embeds initiated by this extension (sidepanel).
+      // Unscoped rules previously broke HiPDA/4d4y page embeds (YouTube 152-4).
+      // Prefer Lookon HTTPS origin as client identity (YouTube embed terms).
+      const ytRefererAction = () => ({
+        type: 'modifyHeaders',
+        requestHeaders: [
+          { header: 'Referer', operation: 'set', value: 'https://www.onetone.app/' },
+        ],
+      });
+      const ytInitiator = { initiatorDomains: [chrome.runtime.id] };
+      // Always refresh YT / Douyin media rules so prior unscoped rules cannot linger.
+      pending.push(
+        {
+          id: YT_EMBED_REFERER_RULE,
+          priority: 2,
+          action: ytRefererAction(),
+          condition: {
+            urlFilter: '||youtube.com/embed/',
+            resourceTypes: ['sub_frame'],
+            ...ytInitiator,
+          },
+        },
+        {
+          id: YT_NOCOOKIE_EMBED_REFERER_RULE,
+          priority: 2,
+          action: ytRefererAction(),
+          condition: {
+            urlFilter: '||youtube-nocookie.com/embed/',
+            resourceTypes: ['sub_frame'],
+            ...ytInitiator,
+          },
+        },
+        {
+          id: DOUYIN_UA_RULE,
+          priority: 2,
+          action: {
+            type: 'modifyHeaders',
+            requestHeaders: [{ header: 'user-agent', operation: 'set', value: XHS_MOBILE_UA }],
+          },
+          condition: {
+            requestDomains: ['iesdouyin.com', 'douyin.com', 'snssdk.com', 'amemv.com'],
+            resourceTypes: ['xmlhttprequest', 'other'],
+            // Service worker / extension fetches (tabId -1).
+            tabIds: [-1],
+          },
+        },
+        {
+          id: DOUYIN_MEDIA_REFERER_RULE,
+          priority: 2,
+          action: {
+            type: 'modifyHeaders',
+            requestHeaders: [
+              { header: 'Referer', operation: 'set', value: 'https://www.iesdouyin.com/' },
+            ],
+          },
+          condition: {
+            requestDomains: [
+              'douyinvod.com',
+              'byteicdn.com',
+              'douyinpic.com',
+              'ibyteimg.com',
+              'douyin.com',
+              'iesdouyin.com',
+              'snssdk.com',
+              'amemv.com',
+            ],
+            resourceTypes: ['media', 'xmlhttprequest', 'image', 'other'],
+            // Sidepanel (extension) + forum post cards (hipda/4d4y).
+            initiatorDomains: [chrome.runtime.id, '4d4y.com', 'hipda.com'],
+          },
+        },
+      );
       if (!pending.length) return;
       await dnr.updateSessionRules({
-        removeRuleIds: [XHS_UA_RULE, XHS_REFERER_RULE],
+        removeRuleIds: pending.map((rule) => rule.id),
         addRules: pending,
       });
     } catch (error) {
@@ -509,9 +892,9 @@ async function ensureVideoRules() {
     }
   })();
   try {
-    await xhsRuleReady;
+    await videoRuleReady;
   } finally {
-    xhsRuleReady = undefined;
+    videoRuleReady = undefined;
   }
 }
 
@@ -554,6 +937,7 @@ async function resolveXhsShare(share) {
 }
 
 async function resolveYoutubeShare(share) {
+  await ensureVideoRules();
   if (share.videoId) {
     return {
       platform: 'youtube',
@@ -580,7 +964,12 @@ export async function resolveForumVideoShare(rawUrl) {
   else if (share.platform === 'youtube') result = await resolveYoutubeShare(share);
   else result = { error: '暂不支持该平台' };
 
-  if (result && !result.error) await writeVideoCache(share.url, result);
+  // Don't cache incomplete Douyin (no videoUrl) — sidepanel would keep falling back to popup.
+  const cacheable =
+    result &&
+    !result.error &&
+    (share.platform !== 'douyin' || !!result.videoUrl);
+  if (cacheable) await writeVideoCache(share.url, result);
   return result;
 }
 
@@ -628,6 +1017,112 @@ export function bootForumVideoBackground() {
       resolveForumVideoShare(url)
         .then((r) => sendResponse(r))
         .catch((err) => sendResponse({ error: String(err?.message || err) }));
+      return true;
+    }
+
+    // Sidepanel <video> cannot follow redirects onto random CDN hosts — SW fetch can.
+    if (msg.type === 'forum-video:fetch-media') {
+      const url = String(payload.url || msg.url || '');
+      if (!/^https?:\/\//i.test(url)) {
+        sendResponse({ ok: false, error: 'bad_url' });
+        return true;
+      }
+      (async () => {
+        await ensureVideoRules();
+        const res = await fetch(url, {
+          redirect: 'follow',
+          cache: 'no-store',
+          credentials: 'omit',
+          headers: {
+            accept: '*/*',
+            referer: 'https://www.iesdouyin.com/',
+          },
+          signal: abortAfter(90000),
+        });
+        if (!(res.ok || res.status === 206)) {
+          sendResponse({ ok: false, error: 'http_' + res.status });
+          return;
+        }
+        const buf = await res.arrayBuffer();
+        if (buf.byteLength > 90 * 1024 * 1024) {
+          sendResponse({ ok: false, error: 'too_large' });
+          return;
+        }
+        sendResponse({
+          ok: true,
+          type: res.headers.get('content-type') || 'video/mp4',
+          buffer: buf,
+        });
+      })().catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+      return true;
+    }
+
+    if (msg.type === 'forum-video:open-window') {
+      const url = String(payload.url || msg.url || '');
+      const width = Math.max(360, Number(payload.width || msg.width) || 560);
+      const height = Math.max(320, Number(payload.height || msg.height) || 420);
+      if (!url) {
+        sendResponse({ ok: false, error: 'no_url' });
+        return true;
+      }
+      (async () => {
+        try {
+          if (chrome.windows?.create) {
+            const win = await chrome.windows.create({
+              url,
+              type: 'popup',
+              width,
+              height,
+              focused: true,
+            });
+            sendResponse({ ok: true, windowId: win?.id, via: 'window' });
+            return;
+          }
+          const tab = await chrome.tabs.create({ url, active: true });
+          sendResponse({ ok: true, tabId: tab?.id, via: 'tab' });
+        } catch (err) {
+          try {
+            const tab = await chrome.tabs.create({ url, active: true });
+            sendResponse({ ok: true, tabId: tab?.id, via: 'tab' });
+          } catch (err2) {
+            sendResponse({ ok: false, error: String(err2?.message || err?.message || err2) });
+          }
+        }
+      })();
+      return true;
+    }
+
+    if (
+      msg.type === 'forum-video:focus-page-player' ||
+      msg.type === 'forum-video:play-floating'
+    ) {
+      const url = String(payload.url || msg.url || '');
+      const videoId = String(payload.videoId || msg.videoId || '');
+      const pageType =
+        msg.type === 'forum-video:play-floating'
+          ? 'forum-video:play-floating'
+          : 'forum-video:focus-player';
+      (async () => {
+        try {
+          const tabs = await chrome.tabs.query({
+            url: ['*://*.4d4y.com/*', '*://4d4y.com/*', '*://*.hipda.com/*', '*://hipda.com/*'],
+          });
+          const active = tabs.find((t) => t.active) || tabs[0];
+          if (!active?.id) {
+            sendResponse({ ok: false, error: 'no_forum_tab' });
+            return;
+          }
+          const res = await chrome.tabs.sendMessage(active.id, {
+            type: pageType,
+            url,
+            videoId,
+            reason: payload.reason || msg.reason || '',
+          });
+          sendResponse(res || { ok: true });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+      })();
       return true;
     }
 

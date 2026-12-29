@@ -26,7 +26,8 @@
   const SKIP_SELECTOR = 'script,style,noscript,textarea,code,pre,.lookon-forum-video';
   const HINT_RE = /douyin|bilibili|b23\.tv|xiaohongshu|xhslink|youtube|youtu\.be/i;
   const MAX_FALLBACK_TEXT = 4000;
-  const mounted = new WeakMap();
+  // Document-level keys (not per-container) — Discuz nests the same URL under different wrappers.
+  const mountedKeys = globalThis.__lookonForumVideoKeys || (globalThis.__lookonForumVideoKeys = Object.create(null));
 
   function isEnabled(done) {
     try {
@@ -79,6 +80,7 @@
       '.lookon-forum-video[data-state="error"] .lookon-forum-video-status{color:#ff8a8a}',
       '.lookon-forum-video-link{flex:none;color:#7fb2ff;text-decoration:none}',
       '.lookon-forum-video-link:hover{text-decoration:underline}',
+      '.lookon-forum-video-focus{outline:2px solid #fe2c55;outline-offset:2px}',
     ].join('');
     (document.head || document.documentElement).appendChild(style);
   }
@@ -200,6 +202,8 @@
     const card = document.createElement('div');
     card.className = 'lookon-forum-video' + modifier;
     card.setAttribute('data-state', 'loading');
+    if (share.platform) card.setAttribute('data-platform', share.platform);
+    if (share.url) card.setAttribute('data-url', share.url);
 
     const head = document.createElement('div');
     head.className = 'lookon-forum-video-head';
@@ -306,6 +310,55 @@
     }
   }
 
+  function showDouyin(card, share, info) {
+    const stage = card.querySelector('.lookon-forum-video-stage');
+    const hint = card.querySelector('.lookon-forum-video-hint');
+    if (hint) hint.remove();
+    stage.textContent = '';
+    setTitle(card, info.title || share.desc || '');
+    if (info.id) card.setAttribute('data-vid', info.id);
+    card.setAttribute('data-state', 'ready');
+
+    const open = card.querySelector('.lookon-forum-video-link');
+    if (open && (info.watchUrl || info.url)) {
+      open.href = info.watchUrl || info.url;
+    }
+
+    // Never use open.douyin.com/player — it frequently shows unknown_type.
+    if (info.videoUrl || info.playUrl) {
+      const video = document.createElement('video');
+      video.className = 'lookon-forum-video-native';
+      video.controls = true;
+      video.playsInline = true;
+      video.setAttribute('playsinline', '');
+      video.preload = 'metadata';
+      video.src = info.videoUrl || info.playUrl;
+      if (info.cover) video.poster = info.cover;
+      video.addEventListener('error', () => {
+        showError(card, '直链播放失败，请点击「在抖音打开」');
+      });
+      stage.appendChild(video);
+      setStatus(card, '点击播放键播放');
+      return;
+    }
+
+    if (info.cover) {
+      const image = document.createElement('img');
+      image.className = 'lookon-forum-video-image';
+      image.loading = 'lazy';
+      image.alt = info.title || '抖音视频';
+      image.setAttribute('referrerpolicy', 'no-referrer');
+      image.src = info.cover;
+      stage.appendChild(image);
+    } else {
+      const noteHint = document.createElement('p');
+      noteHint.className = 'lookon-forum-video-hint';
+      noteHint.textContent = '抖音内嵌播放器不可用，请点击「在抖音打开」观看';
+      stage.appendChild(noteHint);
+    }
+    setStatus(card, '请点击「在抖音打开」观看');
+  }
+
   function showPlayer(card, share, info) {
     if (share.platform === 'xhs') {
       showXhs(card, info);
@@ -320,6 +373,11 @@
       const noteHint = card.querySelector('.lookon-forum-video-hint');
       if (noteHint) noteHint.textContent = '该分享是图文作品，暂不支持内嵌播放，可点击下方链接查看。';
       setStatus(card, '图文作品');
+      return;
+    }
+
+    if (share.platform === 'douyin') {
+      showDouyin(card, share, info);
       return;
     }
 
@@ -344,9 +402,8 @@
         ? 'B站视频'
         : share.platform === 'youtube'
           ? 'YouTube 视频'
-          : '抖音视频';
+          : '视频';
     frame.setAttribute('allow', 'fullscreen; encrypted-media; picture-in-picture');
-    frame.setAttribute('allowfullscreen', '');
     frame.setAttribute('referrerpolicy', 'unsafe-url');
     frame.setAttribute('frameborder', '0');
     box.appendChild(frame);
@@ -368,7 +425,8 @@
   }
 
   function resolve(share, done) {
-    if (!api.needsResolve(share)) {
+    // Douyin always resolve so we can fetch cover / direct play URL (iframe is broken).
+    if (!api.needsResolve(share) && share.platform !== 'douyin') {
       done(share);
       return;
     }
@@ -385,17 +443,85 @@
     }
   }
 
+  function markMounted(share, extraId) {
+    const key = api.dedupeKey ? api.dedupeKey(share) : share.url;
+    if (key) mountedKeys[key] = true;
+    if (share.url) mountedKeys['url:' + share.url] = true;
+    if (extraId) {
+      const prefix =
+        share.platform === 'youtube'
+          ? 'yt:'
+          : share.platform === 'bilibili'
+            ? 'bv:'
+            : share.platform === 'xhs'
+              ? 'xhs:'
+              : 'dy:';
+      mountedKeys[prefix + extraId] = true;
+    }
+  }
+
+  function alreadyMounted(share) {
+    const key = api.dedupeKey ? api.dedupeKey(share) : '';
+    if (key && mountedKeys[key]) return true;
+    if (share.url && mountedKeys['url:' + share.url]) return true;
+    if (share.url) {
+      const esc = share.url.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      if (document.querySelector('.lookon-forum-video[data-url="' + esc + '"]')) return true;
+    }
+    if (share.id || share.videoId || share.bvid || share.noteId) {
+      const vid = String(share.id || share.videoId || share.bvid || share.noteId);
+      const safe = vid.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      if (document.querySelector('.lookon-forum-video[data-vid="' + safe + '"]')) return true;
+    }
+    return false;
+  }
+
+  function pruneDuplicateCards() {
+    const seen = Object.create(null);
+    const shortDyParent = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+    const cards = Array.from(document.querySelectorAll('.lookon-forum-video'));
+    for (const card of cards) {
+      const platform = card.getAttribute('data-platform') || '';
+      const vid = card.getAttribute('data-vid') || '';
+      const url = card.getAttribute('data-url') || '';
+      const key = (vid && 'vid:' + vid) || (url && 'url:' + url) || '';
+      if (key) {
+        if (seen[key]) {
+          card.remove();
+          continue;
+        }
+        seen[key] = true;
+      }
+      // Unresolved Douyin shorts often appear as short + full URL in one post —
+      // keep a single Douyin card per post container until ids resolve.
+      if (platform === 'douyin' && !vid && shortDyParent) {
+        const parent =
+          card.closest('[id^="postmessage_"], td.t_f, .t_f, .pcb, .pct') ||
+          card.parentElement;
+        if (parent) {
+          if (shortDyParent.has(parent)) {
+            card.remove();
+            continue;
+          }
+          shortDyParent.add(parent);
+        }
+      }
+    }
+  }
+
   function mount(share, node, copiedText) {
     const container = findContainer(node);
     if (!container) return;
-
-    let keys = mounted.get(container);
-    if (!keys) {
-      keys = Object.create(null);
-      mounted.set(container, keys);
+    if (alreadyMounted(share)) return;
+    // Same post: don't mount a second unresolved Douyin while one is already loading.
+    if (share.platform === 'douyin' && !share.id) {
+      const post =
+        (node.parentElement &&
+          node.parentElement.closest('[id^="postmessage_"], td.t_f, .t_f, .pcb, .pct')) ||
+        container;
+      if (post && post.querySelector('.lookon-forum-video[data-platform="douyin"]')) return;
     }
-    if (keys[share.url]) return;
-    keys[share.url] = true;
+    markMounted(share);
 
     let copy = api.parseShareCopy(copiedText);
     if (!copy.author) copy = api.parseShareCopy(container.textContent || '');
@@ -403,16 +529,17 @@
     if (!insertAtLink(card, node, share)) container.appendChild(card);
 
     resolve(share, (info) => {
+      if (!card.isConnected) return;
       if (!info || info.error) {
         showError(card, info && info.error);
         return;
       }
       const vid = info.id || info.bvid || info.aid || info.noteId || info.videoId || '';
-      if (vid) card.setAttribute('data-vid', vid);
-      const scope = card.parentElement || container;
       if (vid) {
+        card.setAttribute('data-vid', vid);
+        markMounted(share, vid);
         const safeVid = String(vid).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-        const same = scope.querySelectorAll('.lookon-forum-video[data-vid="' + safeVid + '"]');
+        const same = document.querySelectorAll('.lookon-forum-video[data-vid="' + safeVid + '"]');
         for (let i = 0; i < same.length; i++) {
           if (same[i] !== card) same[i].remove();
         }
@@ -427,6 +554,7 @@
 
   function scan() {
     if (!document.body) return;
+    pruneDuplicateCards();
 
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
@@ -450,7 +578,229 @@
         mount(share, node, text);
       });
     });
+    pruneDuplicateCards();
   }
+
+  function focusPlayer(url, videoId) {
+    const cards = Array.from(document.querySelectorAll('.lookon-forum-video'));
+    const urlStr = String(url || '');
+    const idStr = String(videoId || '');
+    let card =
+      (urlStr &&
+        cards.find((el) => {
+          const dataUrl = el.getAttribute('data-url') || '';
+          const link = el.querySelector('.lookon-forum-video-link');
+          const href = link ? link.href || link.getAttribute('href') || '' : '';
+          return dataUrl === urlStr || href === urlStr || (urlStr && dataUrl.includes(urlStr.slice(0, 32)));
+        })) ||
+      (idStr && cards.find((el) => el.getAttribute('data-vid') === idStr)) ||
+      null;
+    if (!card && urlStr) {
+      try {
+        const share = api.extract(urlStr);
+        if (share) {
+          let anchor = null;
+          for (const a of document.querySelectorAll('a[href]')) {
+            const href = a.getAttribute('href') || a.href || '';
+            if (href === urlStr || href.includes(share.url) || share.url.includes(href)) {
+              anchor = a;
+              break;
+            }
+          }
+          mount(share, anchor || document.body, urlStr);
+          card =
+            cards.find((el) => (el.getAttribute('data-url') || '') === share.url) ||
+            Array.from(document.querySelectorAll('.lookon-forum-video')).find(
+              (el) => (el.getAttribute('data-url') || '') === share.url,
+            ) ||
+            null;
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    if (!card) return { ok: false, error: 'not_found' };
+    try {
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      card.classList.add('lookon-forum-video-focus');
+      setTimeout(() => card.classList.remove('lookon-forum-video-focus'), 1800);
+    } catch {
+      /* ignore */
+    }
+    return { ok: true };
+  }
+
+  function ensureFloatingStyle() {
+    if (document.getElementById('lookon-forum-video-float-style')) return;
+    const style = document.createElement('style');
+    style.id = 'lookon-forum-video-float-style';
+    style.textContent = [
+      '.lookon-forum-video-float{position:fixed;right:16px;bottom:16px;width:min(420px,92vw);',
+      'z-index:2147483646;background:#101010;border:1px solid #333;border-radius:10px;',
+      'box-shadow:0 8px 28px rgba(0,0,0,.45);overflow:hidden;color:#eee;',
+      'font:12px/1.4 system-ui,sans-serif}',
+      '.lookon-forum-video-float-hd{display:flex;align-items:center;justify-content:space-between;',
+      'gap:8px;padding:6px 8px;background:#1a1a1a;cursor:move;user-select:none}',
+      '.lookon-forum-video-float-hd b{font-weight:700}',
+      '.lookon-forum-video-float-hd button{appearance:none;border:0;background:transparent;',
+      'color:#ccc;font-size:16px;line-height:1;cursor:pointer;padding:2px 6px}',
+      '.lookon-forum-video-float-hd button:hover{color:#fff}',
+      '.lookon-forum-video-float-stage{position:relative;width:100%;aspect-ratio:16/9;background:#000}',
+      '.lookon-forum-video-float-stage iframe,.lookon-forum-video-float-stage video{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000}',
+      '.lookon-forum-video-float-stage.portrait{aspect-ratio:9/16;max-height:min(70vh,560px)}',
+    ].join('');
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  function bindFloatDrag(root, hd, close) {
+    let drag = null;
+    hd.addEventListener('pointerdown', (e) => {
+      if (e.target === close) return;
+      drag = {
+        x: e.clientX,
+        y: e.clientY,
+        left: root.offsetLeft,
+        top: root.offsetTop,
+      };
+      root.style.right = 'auto';
+      root.style.bottom = 'auto';
+      root.style.left = drag.left + 'px';
+      root.style.top = drag.top + 'px';
+      try {
+        hd.setPointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+    });
+    hd.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      root.style.left = Math.max(8, drag.left + dx) + 'px';
+      root.style.top = Math.max(8, drag.top + dy) + 'px';
+    });
+    hd.addEventListener('pointerup', () => {
+      drag = null;
+    });
+  }
+
+  /** Native &lt;video&gt; float for Douyin / XHS direct URLs (page origin can follow CDN redirects). */
+  function playFloatingNative(mediaUrl, label) {
+    const src = String(mediaUrl || '').trim();
+    if (!/^https?:\/\//i.test(src)) return { ok: false, error: 'bad_url' };
+
+    ensureFloatingStyle();
+    document.querySelectorAll('.lookon-forum-video-float').forEach((el) => el.remove());
+
+    const root = document.createElement('div');
+    root.className = 'lookon-forum-video-float';
+    root.setAttribute('data-native', '1');
+
+    const hd = document.createElement('div');
+    hd.className = 'lookon-forum-video-float-hd';
+    const title = document.createElement('b');
+    title.textContent = (label || '视频') + ' · 贴边播放';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.setAttribute('aria-label', '关闭');
+    close.textContent = '×';
+    close.addEventListener('click', () => root.remove());
+    hd.append(title, close);
+
+    const stage = document.createElement('div');
+    stage.className = 'lookon-forum-video-float-stage portrait';
+    const video = document.createElement('video');
+    video.controls = true;
+    video.autoplay = true;
+    video.playsInline = true;
+    video.setAttribute('playsinline', '');
+    video.preload = 'metadata';
+    video.src = src;
+    stage.appendChild(video);
+
+    root.append(hd, stage);
+    document.documentElement.appendChild(root);
+    bindFloatDrag(root, hd, close);
+    return { ok: true, via: 'native' };
+  }
+
+  function playFloating(videoId, url) {
+    const mediaUrl = String(url || '').trim();
+    // Direct MP4 / snssdk play URL from sidepanel Douyin resolve.
+    if (
+      /^https?:\/\//i.test(mediaUrl) &&
+      (/snssdk\.com|douyinvod\.com|byteicdn\.com|\/aweme\/v1\/play/i.test(mediaUrl) ||
+        /\.mp4(\?|$)/i.test(mediaUrl))
+    ) {
+      return playFloatingNative(mediaUrl, '抖音');
+    }
+
+    const id = String(videoId || '').trim();
+    let vid = id;
+    if (!vid && mediaUrl && api.extract) {
+      const share = api.extract(mediaUrl);
+      if (share && share.platform === 'youtube') vid = share.videoId || '';
+    }
+    if (!/^[A-Za-z0-9_-]{6,}$/.test(vid)) return { ok: false, error: 'bad_id' };
+
+    ensureFloatingStyle();
+    document.querySelectorAll('.lookon-forum-video-float').forEach((el) => el.remove());
+
+    const root = document.createElement('div');
+    root.className = 'lookon-forum-video-float';
+    root.setAttribute('data-vid', vid);
+
+    const hd = document.createElement('div');
+    hd.className = 'lookon-forum-video-float-hd';
+    const title = document.createElement('b');
+    title.textContent = 'YouTube · 贴边播放';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.setAttribute('aria-label', '关闭');
+    close.textContent = '×';
+    close.addEventListener('click', () => root.remove());
+    hd.appendChild(title);
+    hd.appendChild(close);
+
+    const stage = document.createElement('div');
+    stage.className = 'lookon-forum-video-float-stage';
+    const frame = document.createElement('iframe');
+    frame.src =
+      'https://www.youtube.com/embed/' +
+      encodeURIComponent(vid) +
+      '?autoplay=1&rel=0&modestbranding=1&playsinline=1';
+    frame.title = 'YouTube 贴边播放';
+    frame.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
+    frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+    stage.appendChild(frame);
+
+    root.appendChild(hd);
+    root.appendChild(stage);
+    document.documentElement.appendChild(root);
+    bindFloatDrag(root, hd, close);
+
+    return { ok: true, videoId: vid };
+  }
+
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'forum-video:focus-player') {
+      try {
+        sendResponse(focusPlayer(msg.url || '', msg.videoId || ''));
+      } catch (err) {
+        sendResponse({ ok: false, error: String(err?.message || err) });
+      }
+      return true;
+    }
+    if (msg.type === 'forum-video:play-floating') {
+      try {
+        sendResponse(playFloating(msg.videoId || '', msg.url || ''));
+      } catch (err) {
+        sendResponse({ ok: false, error: String(err?.message || err) });
+      }
+      return true;
+    }
+  });
 
   function start() {
     isEnabled((enabled) => {

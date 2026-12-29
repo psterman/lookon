@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| バージョン | `0.11.61` · [Releases](https://github.com/psterman/lookon/releases) |
+| バージョン | `0.11.62` · [Releases](https://github.com/psterman/lookon/releases) |
 | インストール | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | プライバシー | https://www.onetone.app/lookon-privacy.html |
 | ライセンス | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="ローカル取り込み · 11 ソース" width="880" />
 </p>
 
-### 最近の更新（0.11.60 → 0.11.61）
+### 最近の更新（0.11.61 → 0.11.62）
 
-- **0.11.61**：Forum virtual directory: async body/hot-comment previews (sidebar + on-page rail) with serial fetch + cache; Forum source tab routing: side panel requests go to the correct forum tab
-- **0.11.60**：（CHANGELOG を参照）
+- **0.11.62**：Forum post/sidepanel: embed Douyin/YouTube/Bilibili/XHS; Douyin uses direct URL resolve (no open.douyin unknown_type) with per-post dedupe; After forum search, return-to-thread keeps the prior page; add-friend/PM sit beside the username (Discuz-style icons)
+- **0.11.61**：（CHANGELOG を参照）
 
 
 一覧：[更新リスト](https://www.onetone.app/lookon-updates.html)  

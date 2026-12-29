@@ -4,7 +4,7 @@
   "name": "__MSG_extName__",
   "short_name": "__MSG_extShortName__",
   "description": "__MSG_extDescription__",
-  "version": "0.11.61",
+  "version": "0.11.62",
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
   },
@@ -60,6 +60,7 @@
   "permissions": [
     "alarms",
     "tabs",
+    "windows",
     "scripting",
     "storage",
     "unlimitedStorage",
@@ -129,8 +130,15 @@
     "https://www.4d4y.com/*",
     "https://4d4y.com/*",
     "https://*.4d4y.com/*",
+    "https://v.douyin.com/*",
     "https://*.douyin.com/*",
+    "https://www.iesdouyin.com/*",
     "https://*.iesdouyin.com/*",
+    "https://*.douyinvod.com/*",
+    "https://*.byteicdn.com/*",
+    "https://*.douyinpic.com/*",
+    "https://*.snssdk.com/*",
+    "https://*.amemv.com/*",
     "https://*.bilibili.com/*",
     "https://api.bilibili.com/*",
     "https://b23.tv/*",
@@ -139,7 +147,8 @@
     "https://xhslink.com/*",
     "https://*.xhscdn.com/*",
     "https://*.youtube.com/*",
-    "https://youtu.be/*"
+    "https://youtu.be/*",
+    "https://*.youtube-nocookie.com/*"
   ],
   "web_accessible_resources": [
     {

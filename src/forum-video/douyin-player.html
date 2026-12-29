@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>抖音 · Lookon</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #0b0b0f;
+        color: #eee;
+        font: 13px/1.4 system-ui, sans-serif;
+      }
+      .wrap {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 12px;
+        box-sizing: border-box;
+      }
+      video {
+        width: min(100%, 420px);
+        max-height: calc(100% - 48px);
+        aspect-ratio: 9 / 16;
+        background: #000;
+        border-radius: 12px;
+        object-fit: contain;
+      }
+      .status {
+        opacity: 0.75;
+        text-align: center;
+      }
+      .status.err {
+        color: #fca5a5;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <video id="v" controls playsinline></video>
+      <div class="status" id="s">加载中…</div>
+    </div>
+    <script>
+      (async () => {
+        const params = new URLSearchParams(location.search);
+        const src = params.get('src') || '';
+        const poster = params.get('poster') || '';
+        const video = document.getElementById('v');
+        const status = document.getElementById('s');
+        if (poster) video.poster = poster;
+        if (!src) {
+          status.textContent = '缺少视频地址';
+          status.classList.add('err');
+          return;
+        }
+        const setErr = (t) => {
+          status.textContent = t;
+          status.classList.add('err');
+        };
+        try {
+          const res = await chrome.runtime.sendMessage({
+            type: 'forum-video:fetch-media',
+            payload: { url: src },
+          });
+          if (!res || !res.ok || !res.buffer) {
+            video.src = src;
+            status.textContent = '直链播放（回退）';
+            return;
+          }
+          const blob = new Blob([res.buffer], { type: res.type || 'video/mp4' });
+          video.src = URL.createObjectURL(blob);
+          status.textContent = '竖屏播放';
+          video.play().catch(() => {});
+        } catch (e) {
+          try {
+            video.src = src;
+            status.textContent = '直链播放';
+          } catch {
+            setErr(String((e && e.message) || e || '加载失败'));
+          }
+        }
+      })();
+    </script>
+  </body>
+</html>

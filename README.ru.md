@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| Версия | `0.11.61` · [Releases](https://github.com/psterman/lookon/releases) |
+| Версия | `0.11.62` · [Releases](https://github.com/psterman/lookon/releases) |
 | Установка | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | Конфиденциальность | https://www.onetone.app/lookon-privacy.html |
 | Лицензия | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="Локальный импорт · 11 источников" width="880" />
 </p>
 
-### Недавние обновления (0.11.60 → 0.11.61)
+### Недавние обновления (0.11.61 → 0.11.62)
 
-- **0.11.61**: Forum virtual directory: async body/hot-comment previews (sidebar + on-page rail) with serial fetch + cache; Forum source tab routing: side panel requests go to the correct forum tab
-- **0.11.60**: (см. CHANGELOG)
+- **0.11.62**: Forum post/sidepanel: embed Douyin/YouTube/Bilibili/XHS; Douyin uses direct URL resolve (no open.douyin unknown_type) with per-post dedupe; After forum search, return-to-thread keeps the prior page; add-friend/PM sit beside the username (Discuz-style icons)
+- **0.11.61**: (см. CHANGELOG)
 
 
 Список: [обновления](https://www.onetone.app/lookon-updates.html)  

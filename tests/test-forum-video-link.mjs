@@ -33,7 +33,9 @@ assert.equal(V.needsResolve(biliShort), true);
 const dy = V.extract('https://www.douyin.com/video/7123456789012345678');
 assert.equal(dy.platform, 'douyin');
 assert.equal(dy.id, '7123456789012345678');
-assert.match(V.playerUrl(dy), /open\.douyin\.com\/player\/video\?vid=/);
+// open.douyin.com/player returns unknown_type — playback uses resolved videoUrl + <video>.
+assert.equal(V.playerUrl(dy), null);
+assert.equal(V.needsResolve(dy), true);
 
 const dyShort = V.extract('https://v.douyin.com/AbCdEf/');
 assert.equal(dyShort.short, true);
@@ -69,6 +71,16 @@ assert.equal(V.platformLabel(yt), 'YouTube');
 assert.equal(V.platformLabel(bili), 'B站');
 assert.equal(V.platformLabel(xhs), '小红书');
 assert.equal(V.platformLabel(dy), '抖音');
+
+assert.equal(V.dedupeKey(yt), V.dedupeKey(ytShort));
+assert.equal(V.dedupeKey(dy), 'dy:7123456789012345678');
+assert.notEqual(V.dedupeKey(yt), V.dedupeKey(dy));
+const dyShortA = V.extract('https://v.douyin.com/j75GJok61Is/');
+const dyShortB = V.extract('https://v.douyin.com/j75GJok61Is');
+assert.equal(V.dedupeKey(dyShortA), 'dy:short:j75gjok61is');
+assert.equal(V.dedupeKey(dyShortA), V.dedupeKey(dyShortB));
+// Short + full must not share a key until resolve — sidepanel collapses to one Douyin.
+assert.notEqual(V.dedupeKey(dyShortA), V.dedupeKey(dy));
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const root = join(dir, '..');

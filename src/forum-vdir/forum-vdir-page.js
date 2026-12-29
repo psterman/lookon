@@ -1144,9 +1144,12 @@
           (cached?.status === 'ok' ? Number(cached.at) || 0 : 0);
         return {
           tid: String(t.tid || ''),
+          pid: String(t.pid || ''),
           title: String(t.title || ''),
           excerpt,
           author: String(t.author || ''),
+          authorId: String(t.authorId || ''),
+          authorUrl: String(t.authorUrl || ''),
           url: String(t.url || ''),
           avatarUrl: t.avatarUrl || '',
           replies: t.replies,
@@ -1176,6 +1179,7 @@
           previewStatus,
           previewAt,
           imageMap: Array.isArray(t.imageMap) ? t.imageMap.slice(0, 40) : [],
+          videoUrls: Array.isArray(t.videoUrls) ? t.videoUrls.slice(0, 4) : [],
         };
       }),
     };
@@ -1193,6 +1197,9 @@
       live.hotComments = Array.isArray(pack.hotComments) ? pack.hotComments : live.hotComments || [];
       live.rateSummary = pack.rateSummary || live.rateSummary;
       live.threadTitle = pack.threadTitle || live.threadTitle;
+      if (Array.isArray(pack.videoUrls) && pack.videoUrls.length) {
+        live.videoUrls = pack.videoUrls.slice(0, 4);
+      }
       live.previewAt = Number(pack.at) || Date.now();
     } else if (st === 'idle') {
       live.previewAt = 0;
@@ -1261,8 +1268,9 @@
       const threadTitle = String(
         parsed.threadTitle || op?.threadTitle || excerpt || thread?.title || '',
       ).trim();
+      const videoUrls = Array.isArray(op?.videoUrls) ? op.videoUrls.slice(0, 4) : [];
       const parseMs = performance.now() - tParse0;
-      return { excerpt, hotComments, rateSummary, threadTitle, parseMs };
+      return { excerpt, hotComments, rateSummary, threadTitle, videoUrls, parseMs };
     },
   });
 
@@ -1698,6 +1706,183 @@
     }
   }
 
+  /** Page charset for form submit — HiPDA is usually GBK; UTF-8 GET → 乱码. */
+  function pageAcceptCharset() {
+    try {
+      const c = String(document.characterSet || document.charset || '')
+        .trim()
+        .toLowerCase()
+        .replace(/_/g, '-');
+      if (/gb18030/.test(c)) return 'GB18030';
+      if (/gbk|gb2312|windows-936/.test(c)) return 'GBK';
+      if (/utf-?8/.test(c)) return 'UTF-8';
+      if (c) return document.characterSet || 'GBK';
+    } catch {
+      /* ignore */
+    }
+    return 'GBK';
+  }
+
+  function resolveSearchAction() {
+    const pick = (href) => {
+      try {
+        return new URL(String(href || ''), location.href).href;
+      } catch {
+        return '';
+      }
+    };
+    const named = document.querySelector('input[name="srchtxt"]');
+    if (named?.form) {
+      const a = pick(named.form.getAttribute('action') || named.form.action || '');
+      if (a) return a;
+    }
+    for (const form of document.querySelectorAll('form[action*="search"]')) {
+      const a = pick(form.getAttribute('action') || form.action || '');
+      if (a && /search\.php/i.test(a)) return a;
+    }
+    return pick('search.php') || `${location.origin}/forum/search.php`;
+  }
+
+  /**
+   * Discuz 7 add-buddy via POST (GET my.php?item=buddylist only opens the list).
+   * @param {string} uid
+   * @returns {{ ok: boolean, error?: string, run?: () => void }}
+   */
+  function submitAddBuddy(uid) {
+    const id = String(uid || '').replace(/\D/g, '');
+    if (!id) return { ok: false, error: 'no_uid' };
+    let action = '';
+    try {
+      action = new URL('my.php?item=buddylist', location.href).href;
+    } catch {
+      action = `${location.origin}/forum/my.php?item=buddylist`;
+    }
+    const formhash =
+      document.querySelector('input[name="formhash"]')?.value ||
+      document.querySelector('#formhash')?.value ||
+      '';
+    const form = document.createElement('form');
+    form.method = 'post';
+    form.action = action;
+    form.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;pointer-events:none';
+    const add = (name, value) => {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      input.value = String(value);
+      form.appendChild(input);
+    };
+    if (formhash) add('formhash', formhash);
+    add('newbuddyid', id);
+    add('buddysubmit', 'yes');
+    return {
+      ok: true,
+      run: () => {
+        document.body.appendChild(form);
+        form.submit();
+      },
+    };
+  }
+
+  /**
+   * Submit Discuz search using the page charset (HiPDA is usually GBK).
+   * Never navigate with UTF-8 encodeURIComponent query — that becomes 乱码.
+   * Prefers the live header form so the document encoding is used as-is.
+   * @param {{ srchtxt?: string, srchuname?: string, srchtype?: string }} opts
+   * @returns {{ ok: boolean, error?: string, run?: () => void, via?: string, action?: string, charset?: string }}
+   */
+  function submitForumSearch(opts = {}) {
+    const srchtxt = String(opts.srchtxt || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80);
+    const srchuname = String(opts.srchuname || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 40);
+    if (!srchtxt && !srchuname) return { ok: false, error: 'empty' };
+
+    const fire = (fn, meta) => ({ ok: true, run: fn, ...meta });
+
+    // 1) Live header / page search form — inherits document GBK charset.
+    const liveTxt = document.querySelector('#scbar_txt, input[name="srchtxt"]');
+    const liveForm = liveTxt && liveTxt.form;
+    if (liveForm && srchtxt && !srchuname) {
+      return fire(() => {
+        liveTxt.value = srchtxt;
+        if (opts.srchtype) {
+          const typeEl = liveForm.querySelector('select[name="srchtype"], input[name="srchtype"]');
+          if (typeEl) typeEl.value = opts.srchtype;
+        }
+        let sub = liveForm.querySelector('input[name="searchsubmit"]');
+        if (!sub) {
+          sub = document.createElement('input');
+          sub.type = 'hidden';
+          sub.name = 'searchsubmit';
+          sub.value = 'yes';
+          liveForm.appendChild(sub);
+        } else {
+          sub.value = sub.value || 'yes';
+        }
+        const btn =
+          liveForm.querySelector('#scbar_btn') ||
+          liveForm.querySelector('button[type="submit"]') ||
+          liveForm.querySelector('input[type="submit"]');
+        if (btn && typeof btn.click === 'function') btn.click();
+        else liveForm.submit();
+      }, { via: 'live-form' });
+    }
+
+    // 2) Synthetic form — leave accept-charset unset so document.characterSet applies.
+    //    Explicit GBK as a fallback when the document charset is already Latin-1/UTF-8 wrongly.
+    const action = resolveSearchAction();
+    const charset = pageAcceptCharset();
+    const form = document.createElement('form');
+    form.method = 'post';
+    form.action = action;
+    if (/GBK|GB18030/i.test(charset)) {
+      form.acceptCharset = charset;
+      form.setAttribute('accept-charset', charset);
+    }
+    form.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;pointer-events:none';
+
+    const add = (name, value) => {
+      if (value == null || value === '') return;
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      input.value = String(value);
+      form.appendChild(input);
+    };
+
+    const formhash =
+      document.querySelector('input[name="formhash"]')?.value ||
+      document.querySelector('#formhash')?.value ||
+      '';
+    if (formhash) add('formhash', formhash);
+
+    const donor = liveForm || document.querySelector('form[action*="search"]');
+    if (donor) {
+      for (const el of donor.querySelectorAll('input[type="hidden"], select')) {
+        const name = el.getAttribute('name');
+        if (!name || name === 'srchtxt' || name === 'srchuname' || name === 'formhash') continue;
+        if (name === 'searchsubmit') continue;
+        const val = 'value' in el ? el.value : '';
+        if (val != null && String(val) !== '') add(name, val);
+      }
+    }
+
+    if (srchtxt) add('srchtxt', srchtxt);
+    if (srchuname) add('srchuname', srchuname);
+    if (opts.srchtype) add('srchtype', opts.srchtype);
+    add('searchsubmit', 'yes');
+
+    return fire(() => {
+      document.body.appendChild(form);
+      form.submit();
+    }, { via: 'synthetic-form', action, charset });
+  }
+
   function mount() {
     if (!prefOn) {
       teardown();
@@ -1983,6 +2168,47 @@
           sendResponse({ ok: false, error: String(err?.message || err) });
         }
       })();
+      return true;
+    }
+    if (msg.type === 'forum-vdir:search') {
+      const srchtxt = String(msg.srchtxt ?? msg.payload?.srchtxt ?? '').trim();
+      const srchuname = String(msg.srchuname ?? msg.payload?.srchuname ?? '').trim();
+      const srchtype = String(msg.srchtype ?? msg.payload?.srchtype ?? '').trim();
+      try {
+        const r = submitForumSearch({ srchtxt, srchuname, srchtype: srchtype || undefined });
+        // Ack before navigation so the message port is not killed mid-submit.
+        sendResponse({ ok: !!r.ok, error: r.error, via: r.via, action: r.action, charset: r.charset });
+        if (r.ok && typeof r.run === 'function') {
+          setTimeout(() => {
+            try {
+              r.run();
+            } catch {
+              /* ignore */
+            }
+          }, 0);
+        }
+      } catch (err) {
+        sendResponse({ ok: false, error: String(err?.message || err) });
+      }
+      return true;
+    }
+    if (msg.type === 'forum-vdir:add-friend') {
+      const uid = String(msg.uid ?? msg.payload?.uid ?? '').trim();
+      try {
+        const r = submitAddBuddy(uid);
+        sendResponse({ ok: !!r.ok, error: r.error });
+        if (r.ok && typeof r.run === 'function') {
+          setTimeout(() => {
+            try {
+              r.run();
+            } catch {
+              /* ignore */
+            }
+          }, 0);
+        }
+      } catch (err) {
+        sendResponse({ ok: false, error: String(err?.message || err) });
+      }
       return true;
     }
     if (msg.type === 'forum-vdir:prefetch-previews') {

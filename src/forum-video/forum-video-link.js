@@ -254,9 +254,9 @@
   function playerUrl(entry) {
     if (!entry) return null;
     if (entry.platform === 'douyin') {
-      if (entry.kind === 'live' || entry.kind === 'note') return null;
-      if (!entry.id) return null;
-      return 'https://open.douyin.com/player/video?vid=' + encodeURIComponent(entry.id) + '&autoplay=0';
+      // open.douyin.com/player frequently returns unknown_type — never iframe it.
+      // Playback uses resolved videoUrl via <video> (see forum-video-background).
+      return null;
     }
     if (entry.platform === 'bilibili') {
       const base =
@@ -269,7 +269,12 @@
     }
     if (entry.platform === 'youtube') {
       if (!entry.videoId) return null;
-      return 'https://www.youtube.com/embed/' + encodeURIComponent(entry.videoId) + '?rel=0';
+      // Sidepanel rewrites Referer via DNR (chrome-extension:// → Error 150 otherwise).
+      return (
+        'https://www.youtube.com/embed/' +
+        encodeURIComponent(entry.videoId) +
+        '?rel=0&modestbranding=1&playsinline=1'
+      );
     }
     return null;
   }
@@ -277,8 +282,9 @@
   function needsResolve(entry) {
     if (!entry) return true;
     if (entry.platform === 'douyin') {
+      // Live: no resolve. Otherwise always resolve for play_addr → <video> (iframe is broken).
       if (entry.kind === 'live') return false;
-      return !entry.id;
+      return true;
     }
     if (entry.platform === 'bilibili') return !(entry.bvid || (entry.aid && entry.cid));
     if (entry.platform === 'youtube') return !entry.videoId;
@@ -291,6 +297,39 @@
     if (entry.platform === 'xhs') return '小红书';
     if (entry.platform === 'youtube') return 'YouTube';
     return '抖音';
+  }
+
+  /** Stable key so youtu.be / watch?v= and short/full Douyin links don't double-mount. */
+  function dedupeKey(entry) {
+    if (!entry) return '';
+    if (entry.platform === 'youtube' && entry.videoId) return 'yt:' + entry.videoId;
+    if (entry.platform === 'douyin' && entry.id) return 'dy:' + entry.id;
+    if (entry.platform === 'douyin') {
+      try {
+        const u = new URL(String(entry.url || ''));
+        if (/^v\.douyin\.com$/i.test(u.hostname)) {
+          const code = u.pathname.replace(/\//g, '').toLowerCase();
+          if (code) return 'dy:short:' + code;
+        }
+      } catch {
+        /* fall through */
+      }
+    }
+    if (entry.platform === 'bilibili' && entry.bvid) return 'bv:' + entry.bvid;
+    if (entry.platform === 'bilibili' && entry.aid) return 'av:' + entry.aid;
+    if (entry.platform === 'xhs' && entry.noteId) return 'xhs:' + entry.noteId;
+    let url = String(entry.url || '')
+      .trim()
+      .replace(/\/+$/, '')
+      .split('#')[0];
+    try {
+      const u = new URL(url);
+      u.search = '';
+      url = u.href.replace(/\/+$/, '');
+    } catch {
+      /* keep */
+    }
+    return (entry.platform || 'x') + ':' + url.toLowerCase();
   }
 
   function parseShareCopy(text) {
@@ -314,6 +353,7 @@
     playerUrl,
     needsResolve,
     platformLabel,
+    dedupeKey,
     parseShareCopy,
     isDouyinLiveUrl,
   };

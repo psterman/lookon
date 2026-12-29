@@ -1,41 +1,41 @@
 {
-  "latest": "0.11.61",
-  "title": "过目 0.11.61",
-  "body": "论坛虚拟目录：帖子正文／热评异步预览（侧栏与页内光点轨），串行拉取＋缓存，避免卡顿；论坛源标签页定位：侧栏请求转发到正确的论坛页，不再只靠最后聚焦标签。商店可热更；解压安装请下最新 ZIP。",
-  "highlight": "本版：论坛虚拟目录：帖子正文／热评异步预览（侧栏与页内光点轨），串行拉取＋缓存，避免卡顿",
+  "latest": "0.11.62",
+  "title": "过目 0.11.62",
+  "body": "论坛帖内／侧栏：抖音／YouTube／B站／小红书可内嵌播放；抖音走直链解析，避免 open.douyin unknown_type，同帖去重；论坛目录搜索后可「返回帖子」；加友／发短消息移到用户名旁（Discuz 样式图标）。商店可热更；解压安装请下最新 ZIP。",
+  "highlight": "本版：论坛帖内／侧栏：抖音／YouTube／B站／小红书可内嵌播放；抖音走直链解析，避免 open.douyin unknown_type，同帖去重",
   "ctaUrl": "https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh",
   "releaseUrl": "https://github.com/psterman/lookon/releases/latest",
   "badge": "",
   "locales": {
     "en": {
-      "title": "Lookon 0.11.61",
-      "body": "Forum virtual directory: async body/hot-comment previews (sidebar + on-page rail) with serial fetch + cache; side panel requests route to the correct forum tab; saved catalog soft-hover dismisses on leave, click/scrub pins. Store can hot-update; unzip install uses the latest ZIP.",
-      "highlight": "This release: forum async previews + correct tab routing + soft-hover catalog"
+      "title": "Lookon 0.11.62",
+      "body": "Forum post/sidepanel: embed Douyin/YouTube/Bilibili/XHS; Douyin uses direct URL resolve (no open.douyin unknown_type) with per-post dedupe; after forum search, return-to-thread keeps the prior page; add-friend/PM sit beside the username (Discuz-style icons). Store can hot-update; unzip install uses the latest ZIP.",
+      "highlight": "This release: forum video embed + Douyin direct resolve + return-to-thread + Discuz-style PM/friend"
     },
     "zh-TW": {
-      "title": "過目 0.11.61",
-      "body": "論壇虛擬目錄：帖子正文／熱評非同步預覽（側欄與頁內光點軌），序列拉取＋快取，避免卡頓；論壇來源分頁定位：側欄請求轉發到正確論壇頁；收藏目錄懸停輕開可移開關閉，點擊／拖掃才固定。商店可熱更新；解壓安裝請下載最新 ZIP。",
-      "highlight": "本版：論壇非同步預覽、來源分頁定位與收藏目錄輕開"
+      "title": "過目 0.11.62",
+      "body": "論壇帖內／側欄：抖音／YouTube／B站／小紅書可內嵌播放；抖音走直鏈解析，避免 open.douyin unknown_type，同帖去重；論壇目錄搜尋後可「返回帖子」；加友／發短消息移到用戶名旁（Discuz 樣式圖示）。商店可熱更新；解壓安裝請下載最新 ZIP。",
+      "highlight": "本版：論壇影片內嵌、抖音直鏈解析、返回帖子與 Discuz 樣式加友／短消息"
     },
     "ja": {
-      "title": "過目 0.11.61",
-      "body": "フォーラム仮想ディレクトリ：本文／人気コメントの非同期プレビュー（サイドバー＋ページ内レール）、直列取得＋キャッシュでカクつき抑制。サイドバー要求は正しいフォーラムタブへ転送。保存カタログはホバーで軽く開き、クリック／スクラブで固定。ストアはホット更新可。解凍は最新 ZIP。",
-      "highlight": "本版：非同期プレビュー、タブ転送、ホバーで軽く開くカタログ"
+      "title": "過目 0.11.62",
+      "body": "フォーラム投稿／サイドバーで Douyin／YouTube／Bilibili／小紅書を埋め込み再生。Douyin は直リンク解析（open.douyin の unknown_type 回避）と同投稿の重複排除。検索後は「スレに戻る」。友だち追加／PM はユーザー名横（Discuz 風アイコン）。ストアはホット更新可。解凍は最新 ZIP。",
+      "highlight": "本版：フォーラム動画埋め込み、Douyin 直リンク、スレ復帰、Discuz 風 PM／友だち"
     },
     "ko": {
-      "title": "과목 0.11.61",
-      "body": "포럼 가상 디렉터리: 본문/인기 댓글 비동기 미리보기(사이드바+페이지 레일), 직렬 가져오기+캐시로 끊김 완화. 사이드바 요청은 올바른 포럼 탭으로 전달. 저장 카탈로그는 호버로 가볍게 열리고, 클릭/스크럽으로 고정. 스토어 핫업데이트 가능. 압축 해제는 최신 ZIP.",
-      "highlight": "이번 버전: 비동기 미리보기, 탭 라우팅, 소프트 호버 카탈로그"
+      "title": "과목 0.11.62",
+      "body": "포럼 글/사이드바에서 Douyin/YouTube/Bilibili/샤오홍슈 임베드 재생. Douyin은 직링크 해석(open.douyin unknown_type 회피)과 같은 글 중복 제거. 검색 후 「게시글로 돌아가기」. 친구 추가/쪽지는 사용자명 옆(Discuz 스타일 아이콘). 스토어 핫업데이트 가능. 압축 해제는 최신 ZIP.",
+      "highlight": "이번 버전: 포럼 영상 임베드, Douyin 직링크, 글 복귀, Discuz 스타일 쪽지/친구"
     },
     "es": {
-      "title": "Lookon 0.11.61",
-      "body": "Directorio virtual del foro: vista previa asíncrona de cuerpo/comentarios populares (panel + riel) con descarga en serie y caché; las peticiones del panel van a la pestaña correcta; el catálogo guardado se cierra al salir del hover y se fija con clic/scrub. La tienda puede actualizar en caliente; para ZIP descarga el último.",
-      "highlight": "Esta versión: previews asíncronas, enrutado de pestaña y catálogo soft-hover"
+      "title": "Lookon 0.11.62",
+      "body": "En el foro/panel: incrusta Douyin/YouTube/Bilibili/XHS; Douyin resuelve URL directa (sin unknown_type de open.douyin) y deduplica por post; tras buscar, «volver al hilo»; añadir amigo/MP junto al nombre (iconos estilo Discuz). La tienda puede actualizar en caliente; para ZIP descarga el último.",
+      "highlight": "Esta versión: vídeo del foro, Douyin directo, volver al hilo y PM/amigo estilo Discuz"
     },
     "ru": {
-      "title": "Lookon 0.11.61",
-      "body": "Виртуальный каталог форума: асинхронный превью текста/горячих комментариев (панель + рельс) с очередной загрузкой и кэшем; запросы панели идут в нужную вкладку форума; каталог сохранённого мягко открывается по наведению и закрепляется кликом/скробом. Магазин может обновиться сам; для ZIP скачайте последний.",
-      "highlight": "В этом выпуске: асинхронные превью, маршрутизация вкладок и soft-hover каталог"
+      "title": "Lookon 0.11.62",
+      "body": "В посте/панели форума: встраивание Douyin/YouTube/Bilibili/XHS; Douyin через прямую ссылку (без unknown_type open.douyin) и без дублей в одном посте; после поиска — «вернуться к теме»; добавить в друзья/ЛС рядом с именем (иконки в стиле Discuz). Магазин может обновиться сам; для ZIP скачайте последний.",
+      "highlight": "В этом выпуске: видео на форуме, прямой Douyin, возврат к теме, Discuz-стиль ЛС/друзья"
     }
   }
 }

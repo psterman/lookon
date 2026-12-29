@@ -1,0 +1,4 @@
+# Cloudflare Pages headers — copy/merge into the www.onetone.app Pages project root.
+/lookon-yt-player.html
+  Content-Security-Policy: frame-ancestors *
+  Referrer-Policy: strict-origin-when-cross-origin
