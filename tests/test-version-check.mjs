@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+const scope = {};
+vm.runInNewContext(readFileSync(new URL('../src/sync/version-check.js', import.meta.url), 'utf8'), scope);
+const V = scope.LookonVersionCheck;
+assert.equal(V.cmpVersion('0.11.64', '0.11.63'), 1);
+assert.equal(V.cmpVersion('0.11.63', '0.11.63'), 0);
+assert.ok(V.feedbackUrl({ version: '0.11.63', siteId: 'v2ex' }).includes('issues/new'));
+console.log('test-version-check: ok');
