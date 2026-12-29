@@ -266,12 +266,12 @@
       const replied = data[Core.REPLIED_KEY];
       repliedSet = new Set((Array.isArray(replied) ? replied : []).map((k) => Sites.canonicalTopicKey(k)).filter(Boolean).slice(-2000));
       if (data[VIEW_PREF_KEY] && typeof data[VIEW_PREF_KEY] === 'object') viewPrefs = data[VIEW_PREF_KEY];
-      resumeRecord = data[RESUME_KEY] || null;
+      resumeRecord = data[RESUME_KEY] && typeof data[RESUME_KEY] === 'object' ? data[RESUME_KEY] : null;
       threadState = Object.create(null);
       const rawState = data[Core.THREAD_STATE_KEY] && typeof data[Core.THREAD_STATE_KEY] === 'object' ? data[Core.THREAD_STATE_KEY] : {};
       for (const [rawKey, value] of Object.entries(rawState)) {
         const key = Sites.canonicalTopicKey(rawKey);
-        if (!key) continue;
+        if (!key || !value || typeof value !== 'object') continue;
         // hipda.com and 4d4y.com entries for one topic merge; keep newest.
         if (!threadState[key] || Number(value?.lastAccess || 0) >= Number(threadState[key]?.lastAccess || 0)) {
           threadState[key] = value;
@@ -281,6 +281,7 @@
         if (!threadState[key]) threadState[key] = { read: true, lastAccess: Date.now() };
       }
       refStack = (Array.isArray(data[REF_STACK_KEY]) ? data[REF_STACK_KEY] : [])
+        .filter((x) => x && typeof x === 'object')
         .map((x) => ({ ...x, siteId: Sites.normalizeSiteId(x?.siteId) || 'hipda' }))
         .slice(-20);
       if (resumeRecord && !resumeRecord.siteId) resumeRecord = { ...resumeRecord, siteId: 'hipda' };
@@ -326,7 +327,7 @@
     clearTimeout(floorPersistTimer);
     floorPersistTimer = setTimeout(() => {
       threadState = Core.pruneThreadState(threadState, 5000);
-      chrome.storage.local.set({ [Core.THREAD_STATE_KEY]: threadState }).catch(() => {});
+      chrome.storage.local.set({ [Core.THREAD_STATE_KEY]: threadState }).catch(() => { threadState = Core.pruneThreadState(threadState, 1000); chrome.storage.local.set({ [Core.THREAD_STATE_KEY]: threadState }).catch(() => {}); });
     }, 80);
   }
 
@@ -2245,7 +2246,7 @@
       }
       try {
         threadState = Core.pruneThreadState(threadState, 5000);
-        chrome.storage.local.set({ [Core.THREAD_STATE_KEY]: threadState }).catch(() => {});
+        chrome.storage.local.set({ [Core.THREAD_STATE_KEY]: threadState }).catch(() => { threadState = Core.pruneThreadState(threadState, 1000); chrome.storage.local.set({ [Core.THREAD_STATE_KEY]: threadState }).catch(() => {}); });
       } catch { /* ignore */ }
       publishSnapshot();
       rail?.paint();

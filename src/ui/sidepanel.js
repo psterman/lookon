@@ -14674,6 +14674,7 @@ function setForumVdirFootStatus(text) {
 
 async function tryForumVdirLoadMore(pages = 3) {
   if (forumVdirLoadingMore || forumVdirDocked || !forumVdirSnap) return;
+  const ctxToken = typeof ForumContextManager !== 'undefined' ? ForumContextManager.token() : null;
   if (forumVdirSnap.siteId === 'v2ex' && forumVdirSnap.mode !== 'thread') {
     forumVdirLoadingMore = true;
     try {
@@ -14699,6 +14700,7 @@ async function tryForumVdirLoadMore(pages = 3) {
       ok: false,
       error: String(e),
     }));
+    if (ctxToken && !ForumContextManager.accepts(ctxToken)) return; // switched away mid-load
     if (r && r.ok === false) {
       setForumVdirFootStatus(r.error ? `加载失败 · ${r.error}` : '加载失败，上滑重试');
       return;
@@ -16014,6 +16016,7 @@ function scheduleForumVdirPrefetch(reason) {
 
 function patchForumVdirPreviewRows(payload) {
   if (!forumVdirSnap || !Array.isArray(payload?.updates)) return;
+  if (!payload || typeof payload !== 'object') return;
   const sourceId = String(payload.sourceId || '');
   if (!forumVdirActiveSourceId || (sourceId && sourceId !== forumVdirActiveSourceId)) {
     forumVdirPerf.snapshotDropped += 1;
