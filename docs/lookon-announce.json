@@ -1,8 +1,8 @@
 {
   "latest": "0.11.62",
   "title": "过目 0.11.62",
-  "body": "论坛帖内／侧栏：抖音／YouTube／B站／小红书可内嵌播放；抖音走直链解析，避免 open.douyin unknown_type，同帖去重；论坛目录搜索后可「返回帖子」；加友／发短消息移到用户名旁（Discuz 样式图标）。商店可热更；解压安装请下最新 ZIP。",
-  "highlight": "本版：论坛帖内／侧栏：抖音／YouTube／B站／小红书可内嵌播放；抖音走直链解析，避免 open.douyin unknown_type，同帖去重",
+  "body": "论坛公告改为 OneTone 远程数据源，降低缓存时间并增加版本参数\\n• 公告与更新清单增加 Cloudflare no-store 缓存控制\\n• 论坛虚拟目录与论坛视频功能持续修复和增强。商店可热更；解压安装请下最新 ZIP。",
+  "highlight": "本版：论坛公告改为 OneTone 远程数据源，降低缓存时间并增加版本参数\\n• 公告与更新清单增加 Cloudflare no-store 缓存控制\\n• 论坛虚拟",
   "ctaUrl": "https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh",
   "releaseUrl": "https://github.com/psterman/lookon/releases/latest",
   "badge": "",

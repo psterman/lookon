@@ -424,7 +424,10 @@ write(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
     }
     announce.locales = locales;
   }
-  write('docs/lookon-announce.json', JSON.stringify(announce, null, 2) + '\n');
+  const announceJson = JSON.stringify(announce, null, 2) + '\n';
+  write('docs/lookon-announce.json', announceJson);
+  // Bundled into the extension so Settings “本版” stays current when the site JSON lags.
+  write('src/shared/lookon-announce.bundled.json', announceJson);
 }
 
 // 3b) Website / docs update list (specs per release) — keep history, newest first.

@@ -499,6 +499,7 @@ laneFileChromeAi: 'Зрение: нет (локальный Nano)',
   chatPromoFeatureCopy:
     'В этом выпуске: свои схемы сессий — JSONL → распознать формат → подтвердить импорт; черновик при неизвестном формате',
   chatPromoFeatureBtn: 'Что нового',
+  chatPromoFeatureCollapse: 'Свернуть',
   chatPromoGithub: 'Полезно? Поставьте Star',
   chatPromoUpdateBtn: 'Обновить сейчас',
   chatPromoUpdateTitle: 'Доступно обновление v{v}',

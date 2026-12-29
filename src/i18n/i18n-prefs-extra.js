@@ -56,6 +56,7 @@ export const PREFS_UI_EXTRA = {
     chatPromoFeatureCopy:
       '本版：カスタムセッション方案 — JSONL 選択 → 形式識別 → 確認して取り込み（未知は下書き）',
     chatPromoFeatureBtn: '最新の機能',
+    chatPromoFeatureCollapse: '閉じる',
     chatPromoGithub: '役に立ったら Star をお願いします',
     chatPromoUpdateBtn: '今すぐ更新',
     chatPromoUpdateTitle: '新バージョン v{v}',
@@ -352,6 +353,7 @@ export const PREFS_UI_EXTRA = {
     chatPromoFeatureCopy:
       '이번 버전: 사용자 지정 세션 방안 — JSONL 선택 → 형식 인식 → 확인 후 가져오기(알 수 없으면 초안)',
     chatPromoFeatureBtn: '새 기능',
+    chatPromoFeatureCollapse: '접기',
     chatPromoGithub: '도움이 됐다면 Star를 눌러 주세요',
     chatPromoUpdateBtn: '지금 업데이트',
     chatPromoUpdateTitle: '새 버전 v{v}',
@@ -649,6 +651,7 @@ export const PREFS_UI_EXTRA = {
     chatPromoFeatureCopy:
       'Esta versión: esquemas personalizados — elige JSONL → detectar formato → confirmar importación; borrador si es desconocido',
     chatPromoFeatureBtn: 'Novedades',
+    chatPromoFeatureCollapse: 'Ocultar',
     chatPromoGithub: '¿Te resulta útil? Dale una estrella',
     chatPromoUpdateBtn: 'Actualizar ahora',
     chatPromoUpdateTitle: 'Actualización v{v} disponible',
@@ -897,6 +900,7 @@ export const PREFS_UI_EXTRA = {
     chatPromoFeatureCopy:
       '本版：自訂會話方案：選 JSONL → 自動辨識格式 → 確認後再匯入；未知格式可存草稿',
     chatPromoFeatureBtn: '最新版功能',
+    chatPromoFeatureCollapse: '收起',
     chatPromoVersion: '版本',
     chatPromoDocs: '官方文件',
     logDayFilter: '按日期',

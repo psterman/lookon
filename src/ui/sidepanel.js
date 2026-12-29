@@ -330,6 +330,7 @@ import {
   normalizeJustUpdated,
   isBehindRemote,
   resolveAnnounceCopy,
+  announceMatchesInstalled,
 } from '../shared/announce-core.js';
 
 const pageCtxEl = document.getElementById('pageCtx');
@@ -2464,14 +2465,29 @@ function setPrefsPage(id) {
   let next = String(id || 'chat');
   // Removed "perm" page: net access lives under boost.
   if (next === 'perm') next = 'boost';
-  const known = new Set(['chat', 'boost', 'ui', 'page', 'catalog', 'fab', 'selbar', 'keys', 'voice', 'tpl', 'memory']);
+  const known = new Set([
+    'chat',
+    'boost',
+    'ui',
+    'page',
+    'catalog',
+    'forum',
+    'fab',
+    'selbar',
+    'keys',
+    'voice',
+    'tpl',
+    'memory',
+  ]);
   if (!known.has(next)) next = 'chat';
   prefsPage = next;
   document.querySelectorAll('#prefsBody .pref-page').forEach((page) => {
     page.hidden = page.getAttribute('data-pref-page') !== next;
   });
   document.querySelectorAll('#prefsRail [data-pref-page]').forEach((btn) => {
-    btn.classList.toggle('is-on', btn.getAttribute('data-pref-page') === next);
+    // Forum is a drill-in under catalog — keep catalog rail lit while editing forums.
+    const railId = next === 'forum' ? 'catalog' : next;
+    btn.classList.toggle('is-on', btn.getAttribute('data-pref-page') === railId);
   });
   syncPrefsHdTitle(next);
   syncPagePrefsDemos();
@@ -2489,6 +2505,11 @@ function setPrefsPage(id) {
   }
   if (next === 'keys') refreshCmdShortcuts().catch(() => {});
   if (next === 'memory') syncPrefsMemoryPage().catch(() => {});
+  if (next === 'forum' || next === 'catalog') {
+    paintForumPrefsEntry().catch(() => {});
+    paintForumVdirPrefs().catch(() => {});
+    paintForumVideoPrefs().catch(() => {});
+  }
 }
 
 async function syncPrefsMemoryPage() {
@@ -12166,6 +12187,8 @@ let updatePending = null;
 let announceCache = null;
 /** @type {ReturnType<typeof normalizeJustUpdated>} */
 let justUpdatedCache = null;
+/** Settings promo: expand truncated “本版” highlight to full announce body. */
+let chatPromoFeaturesOpen = false;
 
 function localManifestVersion() {
   try {
@@ -12323,21 +12346,46 @@ function paintChatPromo() {
 
   if (rateCopy) {
     const highlight = String(copy.highlight || '').trim();
+    const body = String(copy.body || '').trim();
     const lang = getUiLang();
     const locHit = String(
       (announceCache && announceCache.locales && announceCache.locales[lang]?.highlight) || '',
     ).trim();
-    // After update: use remote highlight only when this UI lang has a locales entry
-    // (or zh root). Avoid showing Chinese root to en/ja/… when locales are missing.
+    // “本版” must match the installed build. Stale remote announce (e.g. site still
+    // on 0.11.59 while the zip is 0.11.62) must not replace the current feature list.
     const useAnnounce =
-      justUpdatedCache && highlight && (lang === 'zh' || !!locHit);
+      !!justUpdatedCache &&
+      !!highlight &&
+      (lang === 'zh' || !!locHit) &&
+      announceMatchesInstalled(localVer, announceCache);
+    const shortText = useAnnounce ? highlight : t('chatPromoFeatureCopy');
+    // Expanded: prefer body, but drop the trailing store/ZIP boilerplate for readability.
+    const fullRaw = useAnnounce ? body || highlight : t('chatPromoFeatureCopy');
+    const fullText = useAnnounce
+      ? fullRaw.replace(/[。．.]\s*商店可热更[^.。]*$/u, '。').replace(/[。.]\s*Store can hot-update[^.]*$/i, '.')
+      : fullRaw;
     if (useAnnounce) {
-      rateCopy.textContent = highlight;
       rateCopy.removeAttribute('data-i18n');
     } else {
       rateCopy.setAttribute('data-i18n', 'chatPromoFeatureCopy');
-      rateCopy.textContent = t('chatPromoFeatureCopy');
     }
+    rateCopy.textContent = chatPromoFeaturesOpen ? fullText : shortText;
+    rateCopy.title = chatPromoFeaturesOpen ? '' : shortText;
+  }
+
+  const rateRoot = document.getElementById('chatPromoRate');
+  if (rateRoot) rateRoot.classList.toggle('is-expanded', chatPromoFeaturesOpen);
+
+  const rateBtn = document.getElementById('chatPromoRateBtn');
+  if (rateBtn) {
+    if (chatPromoFeaturesOpen) {
+      rateBtn.removeAttribute('data-i18n');
+      rateBtn.textContent = t('chatPromoFeatureCollapse');
+    } else {
+      rateBtn.setAttribute('data-i18n', 'chatPromoFeatureBtn');
+      rateBtn.textContent = t('chatPromoFeatureBtn');
+    }
+    rateBtn.setAttribute('aria-expanded', chatPromoFeaturesOpen ? 'true' : 'false');
   }
 
   if (typeof paintUpdateDot === 'function') paintUpdateDot();
@@ -12412,7 +12460,10 @@ function applyExtUpdateNow() {
 function bindChatPromo() {
   const rateBtn = document.getElementById('chatPromoRateBtn');
   if (rateBtn) {
-    rateBtn.onclick = () => openExternalUrl(chatPromoReleaseUrl());
+    rateBtn.onclick = () => {
+      chatPromoFeaturesOpen = !chatPromoFeaturesOpen;
+      paintChatPromo();
+    };
   }
   const updateApply = document.getElementById('chatPromoUpdateApply');
   if (updateApply) updateApply.onclick = () => applyExtUpdateNow();
@@ -12423,6 +12474,185 @@ function bindChatPromo() {
   const updateManage = document.getElementById('chatPromoUpdateManage');
   if (updateManage) updateManage.onclick = () => openExternalUrl(extensionManageUrl());
   paintChatPromo();
+}
+
+/* Forum prefs painters live at module scope — a later try{} wrapper is strict-mode
+ * block scope, so setPrefsPage() cannot see functions declared inside it. */
+const FORUM_VDIR_ENABLED_KEY = 'lookon_forum_vdir_enabled';
+/** Default ON — storage `false` is the only off switch. */
+let forumVdirOn = true;
+const FORUM_VDIR_HOST_ORIGINS = [
+  'https://www.4d4y.com/*',
+  'https://4d4y.com/*',
+  'https://*.4d4y.com/*',
+  'https://www.hipda.com/*',
+  'https://hipda.com/*',
+  'https://*.hipda.com/*',
+];
+
+async function forumVdirHostsGranted() {
+  try {
+    if (await chrome.permissions.contains({ origins: ['https://*/*'] })) return true;
+    if (await chrome.permissions.contains({ origins: ['<all_urls>'] })) return true;
+    for (const o of FORUM_VDIR_HOST_ORIGINS) {
+      if (await chrome.permissions.contains({ origins: [o] })) return true;
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
+/** MV3: request must run in the extension page (sidepanel), not via SW. */
+async function ensureForumVdirHostsLocal() {
+  if (await forumVdirHostsGranted()) return true;
+  try {
+    return !!(await chrome.permissions.request({ origins: FORUM_VDIR_HOST_ORIGINS }));
+  } catch {
+    return false;
+  }
+}
+
+async function paintForumPrefsEntry() {
+  const meta = document.getElementById('forumPrefsEntryMeta');
+  const siteMeta = document.getElementById('forumPrefSiteHipdaMeta');
+  let line = t('forumPrefsEntryHint') || '按论坛配置虚拟目录、信息层与视频内嵌';
+  try {
+    const videoOn = typeof forumVideoOn === 'boolean' ? forumVideoOn : true;
+    const vdirGranted = await forumVdirHostsGranted();
+    const videoGranted =
+      typeof forumVideoHostsGranted === 'function' ? await forumVideoHostsGranted() : false;
+    if (!forumVdirOn && !videoOn) {
+      line = t('forumPrefsEntryOff') || '虚拟目录与视频均已关闭';
+    } else if ((forumVdirOn && !vdirGranted) || (videoOn && !videoGranted)) {
+      line = t('forumPrefsEntryNeedPerm') || 'HiPDA · 需要授权后可用';
+    } else if (forumVdirOn && vdirGranted) {
+      line = t('forumPrefsEntryOn') || 'HiPDA / 4d4y · 已授权';
+    }
+  } catch {
+    /* keep hint */
+  }
+  if (meta) meta.textContent = line;
+  if (siteMeta) siteMeta.textContent = line;
+}
+
+async function paintForumVdirPrefs() {
+  const chk = document.getElementById('chkForumVdirEnabled');
+  const status = document.getElementById('forumVdirStatus');
+  const authBtn = document.getElementById('btnForumVdirAuth');
+  try {
+    const data = await chrome.storage.local.get(FORUM_VDIR_ENABLED_KEY);
+    forumVdirOn = data[FORUM_VDIR_ENABLED_KEY] !== false;
+  } catch {
+    forumVdirOn = true;
+  }
+  if (chk) chk.checked = forumVdirOn;
+  const granted = await forumVdirHostsGranted();
+  if (authBtn) {
+    authBtn.hidden = !(forumVdirOn && !granted);
+    authBtn.textContent = t('forumVdirAuthBtn') || authBtn.textContent;
+  }
+  if (status) {
+    if (forumVdirOn && granted) {
+      status.hidden = false;
+      status.textContent = t('forumVdirGranted') || '';
+    } else if (forumVdirOn && !granted) {
+      status.hidden = false;
+      status.textContent = t('forumVdirNeedPerm') || '';
+    } else {
+      status.hidden = true;
+      status.textContent = '';
+    }
+  }
+  await paintForumPrefsEntry().catch(() => {});
+}
+
+const FORUM_VIDEO_ENABLED_KEY = 'lookon_forum_video_enabled';
+let forumVideoOn = true;
+const FORUM_VIDEO_HOST_ORIGINS = [
+  'https://www.4d4y.com/*',
+  'https://4d4y.com/*',
+  'https://*.4d4y.com/*',
+  'https://www.hipda.com/*',
+  'https://hipda.com/*',
+  'https://*.hipda.com/*',
+  'https://v.douyin.com/*',
+  'https://*.douyin.com/*',
+  'https://www.iesdouyin.com/*',
+  'https://*.iesdouyin.com/*',
+  'https://*.douyinvod.com/*',
+  'https://*.byteicdn.com/*',
+  'https://*.douyinpic.com/*',
+  'https://*.snssdk.com/*',
+  'https://*.amemv.com/*',
+  'https://*.bilibili.com/*',
+  'https://api.bilibili.com/*',
+  'https://b23.tv/*',
+  'https://*.xiaohongshu.com/*',
+  'https://xhslink.cn/*',
+  'https://xhslink.com/*',
+  'https://*.xhscdn.com/*',
+  'https://*.youtube.com/*',
+  'https://youtu.be/*',
+  'https://*.youtube-nocookie.com/*',
+];
+
+async function forumVideoHostsGranted() {
+  try {
+    if (await chrome.permissions.contains({ origins: ['https://*/*'] })) return true;
+    if (await chrome.permissions.contains({ origins: ['<all_urls>'] })) return true;
+    // Page + resolve hosts: require at least one HiPDA host and one resolve host.
+    let page = false;
+    let resolve = false;
+    for (const o of FORUM_VIDEO_HOST_ORIGINS) {
+      if (!(await chrome.permissions.contains({ origins: [o] }))) continue;
+      if (/hipda\.com|4d4y\.com/i.test(o)) page = true;
+      else resolve = true;
+    }
+    return page && resolve;
+  } catch {
+    return false;
+  }
+}
+
+async function ensureForumVideoHostsLocal() {
+  if (await forumVideoHostsGranted()) return true;
+  try {
+    return !!(await chrome.permissions.request({ origins: FORUM_VIDEO_HOST_ORIGINS }));
+  } catch {
+    return false;
+  }
+}
+
+async function paintForumVideoPrefs() {
+  const chk = document.getElementById('chkForumVideoEnabled');
+  const status = document.getElementById('forumVideoStatus');
+  const authBtn = document.getElementById('btnForumVideoAuth');
+  try {
+    const data = await chrome.storage.local.get(FORUM_VIDEO_ENABLED_KEY);
+    forumVideoOn = data[FORUM_VIDEO_ENABLED_KEY] !== false;
+  } catch {
+    forumVideoOn = true;
+  }
+  if (chk) chk.checked = forumVideoOn;
+  const granted = await forumVideoHostsGranted();
+  if (authBtn) {
+    authBtn.hidden = !(forumVideoOn && !granted);
+    authBtn.textContent = t('forumVideoAuthBtn') || authBtn.textContent;
+  }
+  if (status) {
+    if (forumVideoOn && granted) {
+      status.hidden = false;
+      status.textContent = t('forumVideoGranted') || '';
+    } else if (forumVideoOn && !granted) {
+      status.hidden = false;
+      status.textContent = t('forumVideoNeedPerm') || '';
+    } else {
+      status.hidden = true;
+      status.textContent = '';
+    }
+  }
+  await paintForumPrefsEntry().catch(() => {});
 }
 
 try {
@@ -12886,71 +13116,6 @@ if (chkCatalogEnabled) {
   });
 }
 
-const FORUM_VDIR_ENABLED_KEY = 'lookon_forum_vdir_enabled';
-/** Default ON — storage `false` is the only off switch. */
-let forumVdirOn = true;
-const FORUM_VDIR_HOST_ORIGINS = [
-  'https://www.4d4y.com/*',
-  'https://4d4y.com/*',
-  'https://*.4d4y.com/*',
-  'https://www.hipda.com/*',
-  'https://hipda.com/*',
-  'https://*.hipda.com/*',
-];
-
-async function forumVdirHostsGranted() {
-  try {
-    if (await chrome.permissions.contains({ origins: ['https://*/*'] })) return true;
-    if (await chrome.permissions.contains({ origins: ['<all_urls>'] })) return true;
-    for (const o of FORUM_VDIR_HOST_ORIGINS) {
-      if (await chrome.permissions.contains({ origins: [o] })) return true;
-    }
-  } catch {
-    /* ignore */
-  }
-  return false;
-}
-
-/** MV3: request must run in the extension page (sidepanel), not via SW. */
-async function ensureForumVdirHostsLocal() {
-  if (await forumVdirHostsGranted()) return true;
-  try {
-    return !!(await chrome.permissions.request({ origins: FORUM_VDIR_HOST_ORIGINS }));
-  } catch {
-    return false;
-  }
-}
-
-async function paintForumVdirPrefs() {
-  const chk = document.getElementById('chkForumVdirEnabled');
-  const status = document.getElementById('forumVdirStatus');
-  const authBtn = document.getElementById('btnForumVdirAuth');
-  try {
-    const data = await chrome.storage.local.get(FORUM_VDIR_ENABLED_KEY);
-    forumVdirOn = data[FORUM_VDIR_ENABLED_KEY] !== false;
-  } catch {
-    forumVdirOn = true;
-  }
-  if (chk) chk.checked = forumVdirOn;
-  const granted = await forumVdirHostsGranted();
-  if (authBtn) {
-    authBtn.hidden = !(forumVdirOn && !granted);
-    authBtn.textContent = t('forumVdirAuthBtn') || authBtn.textContent;
-  }
-  if (status) {
-    if (forumVdirOn && granted) {
-      status.hidden = false;
-      status.textContent = t('forumVdirGranted') || '';
-    } else if (forumVdirOn && !granted) {
-      status.hidden = false;
-      status.textContent = t('forumVdirNeedPerm') || '';
-    } else {
-      status.hidden = true;
-      status.textContent = '';
-    }
-  }
-}
-
 const chkForumVdirEnabled = document.getElementById('chkForumVdirEnabled');
 if (chkForumVdirEnabled) {
   chkForumVdirEnabled.addEventListener('change', async () => {
@@ -12993,93 +13158,6 @@ if (btnForumVdirAuth) {
   });
 }
 paintForumVdirPrefs().catch(() => {});
-
-const FORUM_VIDEO_ENABLED_KEY = 'lookon_forum_video_enabled';
-let forumVideoOn = true;
-const FORUM_VIDEO_HOST_ORIGINS = [
-  'https://www.4d4y.com/*',
-  'https://4d4y.com/*',
-  'https://*.4d4y.com/*',
-  'https://www.hipda.com/*',
-  'https://hipda.com/*',
-  'https://*.hipda.com/*',
-  'https://v.douyin.com/*',
-  'https://*.douyin.com/*',
-  'https://www.iesdouyin.com/*',
-  'https://*.iesdouyin.com/*',
-  'https://*.douyinvod.com/*',
-  'https://*.byteicdn.com/*',
-  'https://*.douyinpic.com/*',
-  'https://*.snssdk.com/*',
-  'https://*.amemv.com/*',
-  'https://*.bilibili.com/*',
-  'https://api.bilibili.com/*',
-  'https://b23.tv/*',
-  'https://*.xiaohongshu.com/*',
-  'https://xhslink.cn/*',
-  'https://xhslink.com/*',
-  'https://*.xhscdn.com/*',
-  'https://*.youtube.com/*',
-  'https://youtu.be/*',
-  'https://*.youtube-nocookie.com/*',
-];
-
-async function forumVideoHostsGranted() {
-  try {
-    if (await chrome.permissions.contains({ origins: ['https://*/*'] })) return true;
-    if (await chrome.permissions.contains({ origins: ['<all_urls>'] })) return true;
-    // Page + resolve hosts: require at least one HiPDA host and one resolve host.
-    let page = false;
-    let resolve = false;
-    for (const o of FORUM_VIDEO_HOST_ORIGINS) {
-      if (!(await chrome.permissions.contains({ origins: [o] }))) continue;
-      if (/hipda\.com|4d4y\.com/i.test(o)) page = true;
-      else resolve = true;
-    }
-    return page && resolve;
-  } catch {
-    return false;
-  }
-}
-
-async function ensureForumVideoHostsLocal() {
-  if (await forumVideoHostsGranted()) return true;
-  try {
-    return !!(await chrome.permissions.request({ origins: FORUM_VIDEO_HOST_ORIGINS }));
-  } catch {
-    return false;
-  }
-}
-
-async function paintForumVideoPrefs() {
-  const chk = document.getElementById('chkForumVideoEnabled');
-  const status = document.getElementById('forumVideoStatus');
-  const authBtn = document.getElementById('btnForumVideoAuth');
-  try {
-    const data = await chrome.storage.local.get(FORUM_VIDEO_ENABLED_KEY);
-    forumVideoOn = data[FORUM_VIDEO_ENABLED_KEY] !== false;
-  } catch {
-    forumVideoOn = true;
-  }
-  if (chk) chk.checked = forumVideoOn;
-  const granted = await forumVideoHostsGranted();
-  if (authBtn) {
-    authBtn.hidden = !(forumVideoOn && !granted);
-    authBtn.textContent = t('forumVideoAuthBtn') || authBtn.textContent;
-  }
-  if (status) {
-    if (forumVideoOn && granted) {
-      status.hidden = false;
-      status.textContent = t('forumVideoGranted') || '';
-    } else if (forumVideoOn && !granted) {
-      status.hidden = false;
-      status.textContent = t('forumVideoNeedPerm') || '';
-    } else {
-      status.hidden = true;
-      status.textContent = '';
-    }
-  }
-}
 
 const chkForumVideoEnabled = document.getElementById('chkForumVideoEnabled');
 if (chkForumVideoEnabled) {
@@ -13210,10 +13288,12 @@ async function loadForumVdirViewPrefs() {
   try {
     const data = await chrome.storage.local.get(FORUM_VDIR_VIEW_PREF_KEY);
     const prefs = data[FORUM_VDIR_VIEW_PREF_KEY] || {};
-    if (forumVdirProfile) forumVdirProfile.value = prefs.profile || 'hipda';
+    const profile = prefs.profile || 'hipda';
+    if (forumVdirProfile) forumVdirProfile.value = profile;
     for (const input of forumVdirLayerInputs) {
       input.checked = prefs.layers?.[input.dataset.vdirLayer] ?? input.defaultChecked;
     }
+    selectForumPrefSite(profile, { persist: false });
   } catch { /* use defaults */ }
 }
 async function saveForumVdirViewPrefs() {
@@ -13242,6 +13322,41 @@ document.getElementById('forumVdirSimulateDay')?.addEventListener('click', async
     toast(String((e && e.message) || e || '模拟失败'));
   }
 });
+
+function selectForumPrefSite(siteId, { persist = true } = {}) {
+  const id = String(siteId || 'hipda');
+  document.querySelectorAll('#forumPrefSites [data-forum-site]').forEach((btn) => {
+    const on = btn.getAttribute('data-forum-site') === id && !btn.disabled;
+    btn.classList.toggle('is-on', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  document.querySelectorAll('.forum-pref-panel').forEach((panel) => {
+    panel.hidden = panel.getAttribute('data-forum-panel') !== id;
+  });
+  if (forumVdirProfile) forumVdirProfile.value = id;
+  if (persist) saveForumVdirViewPrefs().catch(() => {});
+}
+
+document.getElementById('btnOpenForumPrefs')?.addEventListener('click', () => {
+  setPrefsPage('forum');
+});
+document.getElementById('btnForumPrefsBack')?.addEventListener('click', () => {
+  setPrefsPage('catalog');
+});
+document.querySelectorAll('[data-pref-goto]').forEach((el) => {
+  if (el.id === 'btnOpenForumPrefs' || el.id === 'btnForumPrefsBack') return;
+  el.addEventListener('click', () => {
+    const page = el.getAttribute('data-pref-goto');
+    if (page) setPrefsPage(page);
+  });
+});
+document.querySelectorAll('#forumPrefSites [data-forum-site]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    if (btn.disabled) return;
+    selectForumPrefSite(btn.getAttribute('data-forum-site'));
+  });
+});
+selectForumPrefSite(forumVdirProfile?.value || 'hipda', { persist: false });
 
 function forumVdirTagLabel(id) {
   if (id === 'digest') return '精';
@@ -13347,7 +13462,7 @@ async function ensureForumVdirVideoPerm() {
   if (!forumVideoOn) {
     toast(t('forumVideoOff') || '论坛视频内嵌已关闭，请到设置开启');
     try {
-      openPrefsPage('catalog');
+      openPrefsPage('forum');
     } catch {
       /* ignore */
     }
@@ -13357,7 +13472,7 @@ async function ensureForumVdirVideoPerm() {
   if (await forumVideoHostsGranted()) return true;
   toast(t('forumVideoNeedPerm') || '需要授权论坛与视频域名');
   try {
-    openPrefsPage('catalog');
+    openPrefsPage('forum');
   } catch {
     /* ignore */
   }

@@ -76,12 +76,12 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/local-import-banner.png" alt="本机客户端导入 · 11 个源" width="880" />
 </p>
 
-### 近期更新（0.11.61 → 0.11.62）
+### 近期更新（0.11.62 → 0.11.62）
 
 | 版本 | 要点 |
 |---|---|
-| **0.11.62** | 论坛帖内／侧栏：抖音／YouTube／B站／小红书可内嵌播放；抖音走直链解析，避免 open.douyin unknown_type，同帖去重；论坛目录搜索后可「返回帖子」；加友／发短消息移到用户名旁（Discuz 样式图标） |
-| **0.11.61** | （见 CHANGELOG） |
+| **0.11.62** | 论坛公告改为 OneTone 远程数据源，降低缓存时间并增加版本参数\n• 公告与更新清单增加 Cloudflare no-store 缓存控制\n• 论坛虚拟目录与论坛视频功能持续修复和增强 |
+| **0.11.62** | （见 CHANGELOG） |
 
 完整条目见 [网站更新列表](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md)。
 

@@ -93,10 +93,24 @@ assert.match(sp, /ext_announce_refresh/);
 assert.match(sp, /chatPromo/);
 
 assert.match(html, /id="chatPromo"/);
+assert.match(html, /id="chatPromoRate"/);
 assert.match(html, /chat-promo-rate/);
+assert.match(html, /is-expanded/);
 assert.match(html, /chatPromoUpdate/);
 
 assert.match(i18n, /chatPromoRate:/);
+assert.match(i18n, /chatPromoFeatureCollapse:/);
 assert.match(i18n, /chatPromoUpdateTitle:/);
+
+assert.match(sp, /chatPromoFeaturesOpen/);
+assert.match(sp, /chatPromoFeatureCollapse/);
+assert.match(sp, /async function paintForumPrefsEntry/);
+assert.match(sp, /function setPrefsPage/);
+// Forum prefs painters must stay outside the bind try{} (strict block scope).
+{
+  const tryBind = sp.search(/try \{\r?\nif \(btnModelPick\)/);
+  const paintFn = sp.indexOf('async function paintForumPrefsEntry');
+  assert.ok(tryBind > 0 && paintFn > 0 && paintFn < tryBind, 'paintForumPrefsEntry before bind try');
+}
 
 console.log('test-announce-core: ok');

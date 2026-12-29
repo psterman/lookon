@@ -1,0 +1,16 @@
+抖音播放修复后如何生效（必做）
+
+已修：
+1) 主 background 误回 unknown_type
+2) 短链 redirect:manual 拿不到 Location → 假「短链已失效」；改为 follow 跳转再解析
+
+请按顺序操作：
+
+1. chrome://extensions → 开发者模式 → Lookon「重新加载」
+   （损坏则移除后「加载已解压」选 E:\lookon-new）
+
+2. 设置里点一次「论坛视频」授权（需含 v.douyin / iesdouyin / snssdk）
+
+3. 帖子页 Ctrl+F5
+
+成功：卡片有原生播放控件，不是「短链已失效」/ unknown_type。

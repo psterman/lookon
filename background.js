@@ -116,6 +116,7 @@ import {
 } from './src/shared/update-core.js';
 import {
   ANNOUNCE_URL,
+  BUNDLED_ANNOUNCE_PATH,
   ANNOUNCE_CACHE_KEY,
   ANNOUNCE_FETCHED_AT_KEY,
   ANNOUNCE_TTL_MS,
@@ -124,6 +125,7 @@ import {
   JUST_UPDATED_KEY,
   normalizeAnnounce,
   normalizeJustUpdated,
+  preferNewerAnnounce,
 } from './src/shared/announce-core.js';
 import {
   PENDING_ASK_KEY,
@@ -1017,6 +1019,26 @@ function localExtensionVersion() {
   }
 }
 
+/** @type {ReturnType<typeof normalizeAnnounce> | null | undefined} */
+let bundledAnnounceMemo;
+
+async function readBundledAnnounce() {
+  if (bundledAnnounceMemo !== undefined) return bundledAnnounceMemo;
+  try {
+    const url = chrome.runtime.getURL(BUNDLED_ANNOUNCE_PATH);
+    const res = await fetch(url, { method: 'GET', cache: 'force-cache', credentials: 'omit' });
+    if (!res.ok) throw new Error(`bundled_announce_http_${res.status}`);
+    bundledAnnounceMemo = normalizeAnnounce(await res.json());
+  } catch {
+    bundledAnnounceMemo = null;
+  }
+  return bundledAnnounceMemo;
+}
+
+async function resolveAnnounce(stored) {
+  return preferNewerAnnounce(stored, await readBundledAnnounce());
+}
+
 async function readAnnounceCache() {
   try {
     const data = await chrome.storage.local.get([
@@ -1024,25 +1046,34 @@ async function readAnnounceCache() {
       ANNOUNCE_FETCHED_AT_KEY,
       JUST_UPDATED_KEY,
     ]);
+    const stored = normalizeAnnounce(data[ANNOUNCE_CACHE_KEY]);
     return {
-      announce: normalizeAnnounce(data[ANNOUNCE_CACHE_KEY]),
+      announce: await resolveAnnounce(stored),
+      stored,
       fetchedAt: Number(data[ANNOUNCE_FETCHED_AT_KEY]) || 0,
       justUpdated: normalizeJustUpdated(data[JUST_UPDATED_KEY]),
     };
   } catch {
-    return { announce: null, fetchedAt: 0, justUpdated: null };
+    return {
+      announce: await resolveAnnounce(null),
+      stored: null,
+      fetchedAt: 0,
+      justUpdated: null,
+    };
   }
 }
 
 /**
  * Fetch remote announce JSON (data only). Throttled unless force.
+ * Always merge with the bundled copy so “本版” cannot lag behind the installed build
+ * when www.onetone.app/lookon-announce.json has not been published yet.
  * @param {{ force?: boolean }} [opts]
  */
 async function refreshAnnounce(opts = {}) {
   const force = !!(opts && opts.force);
   const cached = await readAnnounceCache();
   const now = Date.now();
-  if (!force && cached.announce && now - cached.fetchedAt < ANNOUNCE_TTL_MS) {
+  if (!force && cached.stored && now - cached.fetchedAt < ANNOUNCE_TTL_MS) {
     return {
       ok: true,
       cached: true,
@@ -1054,15 +1085,22 @@ async function refreshAnnounce(opts = {}) {
     };
   }
   try {
-    const res = await fetch(ANNOUNCE_URL, {
+    const res = await fetch(`${ANNOUNCE_URL}?v=${encodeURIComponent(localExtensionVersion())}`, {
       method: 'GET',
-      cache: 'no-cache',
+      cache: 'no-store',
       credentials: 'omit',
     });
     if (!res.ok) throw new Error(`announce_http_${res.status}`);
     const json = await res.json();
-    const announce = normalizeAnnounce(json);
-    if (!announce) throw new Error('announce_invalid');
+    const remote = normalizeAnnounce(json);
+    if (!remote) throw new Error('announce_invalid');
+    const announce = await resolveAnnounce(remote);
+    if (compareVersions(announce.latest, localExtensionVersion()) < 0) {
+      console.warn('[announce] OneTone is behind installed version', {
+        installed: localExtensionVersion(),
+        remote: announce.latest,
+      });
+    }
     await chrome.storage.local.set({
       [ANNOUNCE_CACHE_KEY]: announce,
       [ANNOUNCE_FETCHED_AT_KEY]: now,

@@ -1001,6 +1001,49 @@
         overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
       }
       .forum-vdir-pref-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin: 5px 0 8px; font-size: 12px; color: var(--ink); }
+      .pref-drill {
+        width: 100%; display: flex; align-items: center; gap: 10px;
+        margin: 10px 0 14px; padding: 12px 12px;
+        border: 1px solid var(--line); border-radius: 12px;
+        background: var(--card); color: var(--ink);
+        text-align: left; font: inherit; cursor: pointer;
+      }
+      .pref-drill:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent-soft) 40%, var(--card)); }
+      .pref-drill-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+      .pref-drill-body strong { font-size: 13.5px; font-weight: 700; }
+      .pref-drill-body small { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+      .pref-drill-chev { flex: none; color: var(--muted); font-size: 18px; line-height: 1; }
+      .pref-back {
+        appearance: none; border: 0; background: transparent;
+        display: inline-flex; align-items: center; gap: 6px;
+        margin: 0 0 4px; padding: 4px 0;
+        font: inherit; font-size: 12.5px; font-weight: 650;
+        color: var(--accent); cursor: pointer;
+      }
+      .pref-back:hover { text-decoration: underline; }
+      .forum-pref-sites {
+        display: flex; flex-direction: column; gap: 6px; margin: 0 0 4px;
+      }
+      .forum-pref-site {
+        width: 100%; display: flex; align-items: center; gap: 10px;
+        padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px;
+        background: var(--card); color: var(--ink);
+        text-align: left; font: inherit; cursor: pointer;
+      }
+      .forum-pref-site:hover:not(:disabled) {
+        border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+      }
+      .forum-pref-site.is-on {
+        border-color: var(--ring);
+        background: color-mix(in srgb, var(--accent-soft) 55%, var(--card));
+      }
+      .forum-pref-site:disabled {
+        opacity: 0.55; cursor: not-allowed;
+      }
+      .forum-pref-site-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+      .forum-pref-site-text strong { font-size: 13px; font-weight: 700; }
+      .forum-pref-site-text small { font-size: 11px; color: var(--muted); }
+      .forum-pref-panel[hidden] { display: none !important; }
       .forum-vdir-page-break {
         display: flex; align-items: center; gap: 10px;
         margin: 4px 2px 0;
@@ -3457,18 +3500,24 @@
         display: flex; align-items: center; gap: 10px;
         padding: 11px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg);
       }
+      .chat-promo-rate.is-expanded { align-items: flex-start; }
       .chat-promo-rate svg {
         width: 18px; height: 18px; flex-shrink: 0; color: var(--muted);
       }
+      .chat-promo-rate.is-expanded svg { margin-top: 2px; }
       .chat-promo-rate p {
         margin: 0; flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.35; color: var(--muted);
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
+      .chat-promo-rate.is-expanded p {
+        white-space: normal; overflow: visible; text-overflow: unset;
+      }
       .chat-promo-rate-btn {
         appearance: none; border: 0; background: transparent; color: var(--primary);
         font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer;
-        padding: 4px 2px; white-space: nowrap;
+        padding: 4px 2px; white-space: nowrap; flex-shrink: 0;
       }
+      .chat-promo-rate.is-expanded .chat-promo-rate-btn { margin-top: -2px; }
       .chat-promo-rate-btn:hover { color: var(--fill-hover, var(--accent-hover)); }
       .chat-promo-gh {
         display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%;
@@ -6240,10 +6289,10 @@
                     <button type="button" id="chatPromoUpdateManage" data-i18n="chatPromoOpenExtensions">打开扩展管理页</button>
                   </div>
                 </div>
-                <div class="chat-promo-rate">
+                <div class="chat-promo-rate" id="chatPromoRate">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3.4l2.5 5.1 5.6.8-4 3.9.9 5.6L12 16.8 6.9 19l.9-5.6-4-3.9 5.6-.8L12 3.4z"/></svg>
                   <p id="chatPromoRateCopy" data-i18n="chatPromoFeatureCopy">本版：记忆筛选 + 本机连接引导 + 设置页更新提示。</p>
-                  <button type="button" class="chat-promo-rate-btn" id="chatPromoRateBtn" data-i18n="chatPromoFeatureBtn">最新版功能</button>
+                  <button type="button" class="chat-promo-rate-btn" id="chatPromoRateBtn" data-i18n="chatPromoFeatureBtn" aria-expanded="false" aria-controls="chatPromoRateCopy">最新版功能</button>
                 </div>
                 <a class="chat-promo-gh" id="chatPromoGithub" href="https://github.com/psterman/lookon" target="_blank" rel="noreferrer">
                   <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
@@ -6672,55 +6721,19 @@
               </section>
             </div>
             <div class="pref-page" data-pref-page="catalog" hidden>
-              <h3 class="pref-page-title" data-i18n="prefSecCatalog">AIĿ¼</h3>
+              <h3 class="pref-page-title" data-i18n="prefSecCatalog">AI目录</h3>
               <label class="pref-toggle" for="chkCatalogEnabled">
                 <input type="checkbox" id="chkCatalogEnabled" checked />
                 <span class="pref-toggle-body">
                   <span class="pref-toggle-title" data-i18n="catalogEnableTitle">启用 AI 目录</span>
                 </span>
               </label>
-              <label class="pref-toggle" for="chkForumVdirEnabled">
-                <input type="checkbox" id="chkForumVdirEnabled" checked />
-                <span class="pref-toggle-body">
-                  <span class="pref-toggle-title" data-i18n="forumVdirEnableTitle">论坛虚拟目录（HiPDA）</span>
-                  <span class="pref-hint" data-i18n="forumVdirEnableHint">默认开启。版块列表右侧色标轨与预览；首次使用会申请 hipda.com / 4d4y.com 权限。</span>
+              <button type="button" class="pref-drill" id="btnOpenForumPrefs" data-pref-goto="forum">
+                <span class="pref-drill-body">
+                  <strong data-i18n="prefSecForum">论坛</strong>
+                  <small id="forumPrefsEntryMeta" data-i18n="forumPrefsEntryHint">按论坛配置虚拟目录、信息层与视频内嵌</small>
                 </span>
-              </label>
-              <p class="pref-hint" id="forumVdirStatus" hidden></p>
-              <button type="button" class="ghost" id="btnForumVdirAuth" hidden style="margin:4px 0 10px;font-size:12px" data-i18n="forumVdirAuthBtn">
-                授权 hipda.com / 4d4y.com
-              </button>
-              <div class="pref-hint" style="margin:8px 0 4px;font-weight:700">论坛画像</div>
-              <select id="forumVdirProfile" class="input" aria-label="论坛画像" style="width:100%;margin-bottom:6px">
-                <option value="hipda">HiPDA / 4d4y（当前支持）</option><option value="v2ex" disabled>V2EX（解析器待接入）</option><option value="linuxdo" disabled>LinuxDo / Discourse（解析器待接入）</option><option value="nga" disabled>NGA（解析器待接入）</option><option value="discuz" disabled>Discuz（解析器待接入）</option><option value="chiphell" disabled>Chiphell（解析器待接入）</option>
-              </select>
-              <div class="pref-hint">信息层</div>
-              <div class="forum-vdir-pref-grid">
-                <label><input type="checkbox" data-vdir-layer="heat" checked> 热度长度</label>
-                <label><input type="checkbox" data-vdir-layer="tags" checked> 精华/热议/新帖</label>
-                <label><input type="checkbox" data-vdir-layer="read" checked> 已读明暗</label>
-                <label><input type="checkbox" data-vdir-layer="new" checked> 新增提示</label>
-                <label><input type="checkbox" data-vdir-layer="star" checked> 收藏标记</label>
-                <label><input type="checkbox" data-vdir-layer="progress" checked> 页码阅读进度</label>
-                <label><input type="checkbox" data-vdir-layer="pageNew" checked> 页级更新点</label>
-                <label><input type="checkbox" data-vdir-layer="compact"> 隐藏签名与评分</label>
-                <label><input type="checkbox" data-vdir-layer="opOnly"> 只看楼主</label>
-                <label><input type="checkbox" data-vdir-layer="quoteHot"> 按引用数查看楼层（代理热评）</label>
-                <label><input type="checkbox" data-vdir-layer="imageOnly"> 只看含图楼层</label>
-                <label><input type="checkbox" data-vdir-layer="tree"> 讨论串缩进</label>
-              </div>
-              <button type="button" class="ghost" id="forumVdirSimpleLayers" style="font-size:12px">精简三件套</button>
-              <button type="button" class="ghost" id="forumVdirSimulateDay" style="font-size:12px;margin-left:6px" title="调试：压低回复基线以触发「有更新」">模拟一天（调试）</button>
-              <label class="pref-toggle" for="chkForumVideoEnabled">
-                <input type="checkbox" id="chkForumVideoEnabled" checked />
-                <span class="pref-toggle-body">
-                  <span class="pref-toggle-title" data-i18n="forumVideoEnableTitle">论坛视频内嵌播放</span>
-                  <span class="pref-hint" data-i18n="forumVideoEnableHint">识别帖内 YouTube / B站 / 抖音 / 小红书链接，在当前页展开播放器（不自动播放）。</span>
-                </span>
-              </label>
-              <p class="pref-hint" id="forumVideoStatus" hidden></p>
-              <button type="button" class="ghost" id="btnForumVideoAuth" hidden style="margin:4px 0 10px;font-size:12px" data-i18n="forumVideoAuthBtn">
-                授权论坛与视频域名
+                <span class="pref-drill-chev" aria-hidden="true">›</span>
               </button>
               <div class="catalog-layout" id="catalogActsBlock">
                 <div class="catalog-edit-row">
@@ -6795,6 +6808,92 @@
                     </div>
                   </div>
                 </div>
+              </div>
+            </div>
+            <div class="pref-page" data-pref-page="forum" hidden>
+              <h3 class="pref-page-title" data-i18n="prefSecForum">论坛</h3>
+              <button type="button" class="pref-back" id="btnForumPrefsBack" data-pref-goto="catalog">
+                <span aria-hidden="true">←</span>
+                <span data-i18n="forumPrefsBack">返回 AI 目录</span>
+              </button>
+              <p class="pref-hint" data-i18n="forumPrefsIntro" style="margin:8px 0 10px">每个论坛单独配置虚拟目录、信息层与视频。当前仅 HiPDA / 4d4y 可用，其它站点预留。</p>
+              <div class="forum-pref-sites" id="forumPrefSites" role="tablist" aria-label="论坛列表">
+                <button type="button" class="forum-pref-site is-on" data-forum-site="hipda" role="tab" aria-selected="true">
+                  <span class="forum-pref-site-text">
+                    <strong>HiPDA / 4d4y</strong>
+                    <small id="forumPrefSiteHipdaMeta">当前支持</small>
+                  </span>
+                  <span class="pref-drill-chev" aria-hidden="true">›</span>
+                </button>
+                <button type="button" class="forum-pref-site" data-forum-site="v2ex" role="tab" aria-selected="false" disabled>
+                  <span class="forum-pref-site-text">
+                    <strong>V2EX</strong>
+                    <small data-i18n="forumSiteSoon">解析器待接入</small>
+                  </span>
+                </button>
+                <button type="button" class="forum-pref-site" data-forum-site="linuxdo" role="tab" aria-selected="false" disabled>
+                  <span class="forum-pref-site-text">
+                    <strong>LinuxDo</strong>
+                    <small data-i18n="forumSiteSoon">解析器待接入</small>
+                  </span>
+                </button>
+                <button type="button" class="forum-pref-site" data-forum-site="nga" role="tab" aria-selected="false" disabled>
+                  <span class="forum-pref-site-text">
+                    <strong>NGA</strong>
+                    <small data-i18n="forumSiteSoon">解析器待接入</small>
+                  </span>
+                </button>
+                <button type="button" class="forum-pref-site" data-forum-site="chiphell" role="tab" aria-selected="false" disabled>
+                  <span class="forum-pref-site-text">
+                    <strong>Chiphell</strong>
+                    <small data-i18n="forumSiteSoon">解析器待接入</small>
+                  </span>
+                </button>
+              </div>
+              <div class="forum-pref-panel" data-forum-panel="hipda">
+                <div class="pref-hint" style="margin:14px 0 6px;font-weight:700" data-i18n="forumPanelHipda">HiPDA / 4d4y 配置</div>
+                <label class="pref-toggle" for="chkForumVdirEnabled">
+                  <input type="checkbox" id="chkForumVdirEnabled" checked />
+                  <span class="pref-toggle-body">
+                    <span class="pref-toggle-title" data-i18n="forumVdirEnableTitle">论坛虚拟目录（HiPDA）</span>
+                    <span class="pref-hint" data-i18n="forumVdirEnableHint">默认开启。版块列表右侧色标轨与预览；论坛域名随安装授权，打开版块即可用。</span>
+                  </span>
+                </label>
+                <p class="pref-hint" id="forumVdirStatus" hidden></p>
+                <button type="button" class="ghost" id="btnForumVdirAuth" hidden style="margin:4px 0 10px;font-size:12px" data-i18n="forumVdirAuthBtn">
+                  授权 hipda.com / 4d4y.com
+                </button>
+                <input type="hidden" id="forumVdirProfile" value="hipda" />
+                <div class="pref-hint" style="margin-top:8px;font-weight:700" data-i18n="forumLayersTitle">信息层</div>
+                <div class="forum-vdir-pref-grid">
+                  <label><input type="checkbox" data-vdir-layer="heat" checked> 热度长度</label>
+                  <label><input type="checkbox" data-vdir-layer="tags" checked> 精华/热议/新帖</label>
+                  <label><input type="checkbox" data-vdir-layer="read" checked> 已读明暗</label>
+                  <label><input type="checkbox" data-vdir-layer="new" checked> 新增提示</label>
+                  <label><input type="checkbox" data-vdir-layer="star" checked> 收藏标记</label>
+                  <label><input type="checkbox" data-vdir-layer="progress" checked> 页码阅读进度</label>
+                  <label><input type="checkbox" data-vdir-layer="pageNew" checked> 页级更新点</label>
+                  <label><input type="checkbox" data-vdir-layer="compact"> 隐藏签名与评分</label>
+                  <label><input type="checkbox" data-vdir-layer="opOnly"> 只看楼主</label>
+                  <label><input type="checkbox" data-vdir-layer="quoteHot"> 按引用数查看楼层（代理热评）</label>
+                  <label><input type="checkbox" data-vdir-layer="imageOnly"> 只看含图楼层</label>
+                  <label><input type="checkbox" data-vdir-layer="tree"> 讨论串缩进</label>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px">
+                  <button type="button" class="ghost" id="forumVdirSimpleLayers" style="font-size:12px">精简三件套</button>
+                  <button type="button" class="ghost" id="forumVdirSimulateDay" style="font-size:12px" title="调试：压低回复基线以触发「有更新」">模拟一天（调试）</button>
+                </div>
+                <label class="pref-toggle" for="chkForumVideoEnabled">
+                  <input type="checkbox" id="chkForumVideoEnabled" checked />
+                  <span class="pref-toggle-body">
+                    <span class="pref-toggle-title" data-i18n="forumVideoEnableTitle">论坛视频内嵌播放</span>
+                    <span class="pref-hint" data-i18n="forumVideoEnableHint">识别帖内 YouTube / B站 / 抖音 / 小红书链接，在当前页展开播放器（不自动播放）。视频站点随安装授权。</span>
+                  </span>
+                </label>
+                <p class="pref-hint" id="forumVideoStatus" hidden></p>
+                <button type="button" class="ghost" id="btnForumVideoAuth" hidden style="margin:4px 0 10px;font-size:12px" data-i18n="forumVideoAuthBtn">
+                  授权论坛与视频域名
+                </button>
               </div>
             </div>
             <div class="pref-page" data-pref-page="fab" hidden>

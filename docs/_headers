@@ -2,3 +2,11 @@
 /lookon-yt-player.html
   Content-Security-Policy: frame-ancestors *
   Referrer-Policy: strict-origin-when-cross-origin
+
+/lookon-announce.json
+  Cache-Control: no-store, no-cache, must-revalidate
+  Content-Type: application/json; charset=utf-8
+
+/lookon-updates.json
+  Cache-Control: no-store, no-cache, must-revalidate
+  Content-Type: application/json; charset=utf-8

@@ -279,6 +279,7 @@ if (t('tplAddChip') !== 'テンプレートを追加' || t('busyAsk').includes('
   const keys = [
     'chatPromoDocs',
     'chatPromoFeatureBtn',
+    'chatPromoFeatureCollapse',
     'chatPromoGithub',
     'prefGroupPrivacy',
     'privacyAckClearTitle',

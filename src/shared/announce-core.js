@@ -2,6 +2,9 @@
 
 /** Flat path (alongside lookon-privacy.html) — Cloudflare serves this reliably. */
 export const ANNOUNCE_URL = 'https://www.onetone.app/lookon-announce.json';
+export const UPDATES_URL = 'https://www.onetone.app/lookon-updates.json';
+/** Shipped with the extension — used when remote announce lags the installed build. */
+export const BUNDLED_ANNOUNCE_PATH = 'src/shared/lookon-announce.bundled.json';
 export const ANNOUNCE_CACHE_KEY = 'lookon_announce_cache';
 export const ANNOUNCE_FETCHED_AT_KEY = 'lookon_announce_fetched_at';
 export const UPDATE_CHECK_AT_KEY = 'lookon_update_check_at';
@@ -14,7 +17,7 @@ export const LOOKON_DOCS_URL = 'https://www.onetone.app/lookon-privacy.html';
 export const LOOKON_RELEASES_URL = 'https://github.com/psterman/lookon/releases/latest';
 
 /** Min interval between remote announce fetches. */
-export const ANNOUNCE_TTL_MS = 6 * 60 * 60 * 1000;
+export const ANNOUNCE_TTL_MS = 30 * 60 * 1000;
 /** Min interval between chrome.runtime.requestUpdateCheck calls. */
 export const UPDATE_CHECK_TTL_MS = 6 * 60 * 60 * 1000;
 /** Show “what’s new” rate copy after an update. */
@@ -165,4 +168,30 @@ export function isBehindRemote(localVersion, announce) {
   const latest = announce && announce.latest;
   if (!latest) return false;
   return compareVersions(localVersion, latest) < 0;
+}
+
+/**
+ * Prefer the announce with the higher `latest` version.
+ * When equal, prefer `primary` (typically the remote/cached copy).
+ * @param {unknown} primary
+ * @param {unknown} secondary
+ */
+export function preferNewerAnnounce(primary, secondary) {
+  const a = normalizeAnnounce(primary);
+  const b = normalizeAnnounce(secondary);
+  if (!a) return b;
+  if (!b) return a;
+  return compareVersions(a.latest, b.latest) >= 0 ? a : b;
+}
+
+/**
+ * “本版” feature copy should describe the installed build, not a stale remote
+ * announce that still points at an older release.
+ * @param {string} localVersion
+ * @param {{ latest?: string } | null | undefined} announce
+ */
+export function announceMatchesInstalled(localVersion, announce) {
+  const latest = announce && announce.latest;
+  if (!localVersion || !latest) return false;
+  return compareVersions(localVersion, latest) === 0;
 }

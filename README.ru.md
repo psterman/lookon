@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="Локальный импорт · 11 источников" width="880" />
 </p>
 
-### Недавние обновления (0.11.61 → 0.11.62)
+### Недавние обновления (0.11.62 → 0.11.62)
 
-- **0.11.62**: Forum post/sidepanel: embed Douyin/YouTube/Bilibili/XHS; Douyin uses direct URL resolve (no open.douyin unknown_type) with per-post dedupe; After forum search, return-to-thread keeps the prior page; add-friend/PM sit beside the username (Discuz-style icons)
-- **0.11.61**: (см. CHANGELOG)
+- **0.11.62**: 论坛公告改为 OneTone 远程数据源，降低缓存时间并增加版本参数\n• 公告与更新清单增加 Cloudflare no-store 缓存控制\n• 论坛虚拟目录与论坛视频功能持续修复和增强
+- **0.11.62**: (см. CHANGELOG)
 
 
 Список: [обновления](https://www.onetone.app/lookon-updates.html)  
