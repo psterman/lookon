@@ -7896,5 +7896,24 @@
     <script src="src/forum-video/forum-video-link.js"></script>
     <script type="module" src="src/ui/sidepanel.js"></script>
     <script type="module" src="src/saved/saved-panel.js?v=0.11.57"></script>
+  <div id="lookonUpdateBar" hidden style="position:fixed;left:12px;right:12px;bottom:12px;z-index:90;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);padding:10px 12px;font-size:13px">
+      <span id="lookonUpdateText"></span>
+      <a href="https://chromewebstore.google.com/detail/pinbbhdoegcoacbkhghjnfdfjipkhbfh" target="_blank">去更新</a>
+      <button id="lookonFeedbackBtn" type="button">反馈</button>
+    </div>
+    <script src="src/sync/version-check.js"></script>
+    <script>
+      (async () => {
+        const cur = chrome.runtime.getManifest().version;
+        const r = await LookonVersionCheck.checkUpdate(cur);
+        if (r.hasUpdate) {
+          document.getElementById('lookonUpdateText').textContent = '过目有新版本 ' + r.latest + '（当前 ' + cur + '）';
+          document.getElementById('lookonUpdateBar').hidden = false;
+        }
+        document.getElementById('lookonFeedbackBtn')?.addEventListener('click', () => {
+          window.open(LookonVersionCheck.feedbackUrl({ version: cur }), '_blank');
+        });
+      })();
+    </script>
   </body>
 </html>
