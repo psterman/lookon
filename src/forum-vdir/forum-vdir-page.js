@@ -1158,7 +1158,7 @@
       if (member) return { kind: 'member', username: decodeURIComponent(member[1]) };
       return m ? { kind: 'node', nodeName: decodeURIComponent(m[1]), nodeTitle: v2exReference?.nodeTitle || m[1] } : { kind: mode === 'thread' ? 'topic' : 'stream' };
     })();
-    return {
+    const snap = {
       sourceId,
       siteId,
       adapter: site?.engine || siteId,
@@ -1250,6 +1250,7 @@
         };
       }),
     };
+    return globalThis.LookonForumSnapshot?.normalize(snap) || snap;
   }
 
   function applyPreviewPack(tid, pack) {
@@ -2082,7 +2083,7 @@
     const current = buildSnapshotPayload();
     if (current.hipdaIdentity?.uid !== identity.uid || location.href !== snap.pageUrl) return;
     hipdaProfileCache = { uid: identity.uid, wall };
-    publishSnapshot({ ...current, hipdaIdentity: identity, hipdaDataWall: wall, hipdaProfileLoaded: true });
+    publishSnapshot(globalThis.LookonForumSnapshot?.normalize({ ...current, hipdaIdentity: identity, hipdaDataWall: wall, hipdaProfileLoaded: true }) || { ...current, hipdaIdentity: identity, hipdaDataWall: wall, hipdaProfileLoaded: true });
   }
 
   function teardown() {

@@ -1,4 +1,5 @@
 import '../forum-vdir/forum-sites.js';
+import '../forum-vdir/forum-snapshot.js';
 import '../saved/saved-core.js';
 import '../shared/lookon-export.js';
 import {
@@ -15751,70 +15752,48 @@ function paintForumVdirPane(snap, opts = {}) {
   });
 }
 
-function paintHipdaDataWall(snap) {
-  const wall = ForumContextManager.wall;
-  const data = snap.hipdaDataWall || {};
-  const identity = snap.hipdaIdentity || {};
-  const fallback = identity.username ? {} : {
-    主题: snap.threads?.length || 0,
-    回复: (snap.threads || []).reduce((sum, row) => sum + Number(row.replies || row.replyCount || 0), 0),
-  };
-  const entries = Object.entries({ 用户: identity.username || (identity.loggedIn ? '已登录' : ''), 发帖数级别: data.level, 积分: data.points, 本月在线时长: data.onlineMonth, 最后访问时间: data.lastVisit, ...fallback })
-    .filter(([, value]) => value);
-  if (!entries.length) return;
+// Unified data-wall renderer: both forums paint from the snapshot contract
+// (identity + wall.metrics + wall.action); legacy snapshots normalize first.
+function paintWallMetrics(snap, variant) {
+  const norm = globalThis.LookonForumSnapshot?.normalize(snap) || snap;
+  const metrics = norm.wall?.metrics || [];
+  if (!metrics.length && !norm.wall?.action) return;
   const box = document.createElement('div');
-  box.className = 'hipda-data-wall';
-  if (identity.avatarUrl) {
+  box.className = variant === 'v2ex' ? 'v2ex-header-metrics' : 'hipda-data-wall';
+  const avatarUrl = norm.identity?.avatarUrl || '';
+  if (variant === 'v2ex') {
+    const avatar = document.createElement('div');
+    avatar.className = 'v2ex-header-avatar';
+    avatar.textContent = 'V2';
+    if (avatarUrl) { avatar.textContent = ''; avatar.style.backgroundImage = `url(${avatarUrl})`; }
+    box.appendChild(avatar);
+  } else if (avatarUrl) {
     const avatar = document.createElement('img');
-    avatar.src = identity.avatarUrl;
-    avatar.alt = identity.username || '用户头像';
+    avatar.src = avatarUrl;
+    avatar.alt = norm.identity?.username || '用户头像';
     avatar.className = 'hipda-data-avatar';
     box.appendChild(avatar);
   }
-  for (const [label, value] of entries) {
-    const item = document.createElement('span');
-    item.innerHTML = `<small>${label}</small><b>${value}</b>`;
+  for (const m of metrics) {
+    const item = document.createElement(m.href ? 'a' : 'span');
+    if (m.href) { item.href = m.href; item.target = '_blank'; item.className = 'v2ex-metric-link'; item.title = `打开${m.label}`; }
+    item.innerHTML = `<small>${m.label}</small><b>${m.value}</b>`;
     box.appendChild(item);
   }
-  wall.prepend(box);
+  if (norm.wall?.action) {
+    const sign = document.createElement('a');
+    sign.className = 'v2ex-signin-link';
+    sign.href = norm.wall.action.href;
+    sign.target = '_blank';
+    sign.textContent = norm.wall.action.label;
+    sign.title = norm.wall.action.label;
+    box.appendChild(sign);
+  }
+  ForumContextManager.wall.prepend(box);
 }
 
-function paintV2exHeaderMetrics(snap) {
-  const hero = ForumContextManager.wall;
-  const data = snap.v2exReference || {};
-  const box = document.createElement('div');
-  box.className = 'v2ex-header-metrics';
-  const avatar = document.createElement('div');
-  avatar.className = 'v2ex-header-avatar';
-  avatar.textContent = 'V2';
-  const image = data.avatarUrl;
-  if (image) { avatar.textContent = ''; avatar.style.backgroundImage = `url(${image})`; }
-  box.appendChild(avatar);
-  const values = [
-    ['节点', data.favoriteNodes?.length || 0],
-    ['主题', data.status?.find((x) => /主题收藏|Topics/i.test(x))?.match(/[\d,]+/)?.[0] || 0],
-    ['关注', data.status?.find((x) => /特别关注|Following/i.test(x))?.match(/[\d,]+/)?.[0] || 0],
-    ['未读', data.status?.find((x) => /未读|Unread/i.test(x))?.match(/[\d,]+/)?.[0] || 0],
-  ];
-  const targets = { 节点: '/my/nodes', 主题: '/my/topics', 关注: '/my/following', 未读: '/notifications' };
-  for (const [label, value] of values) {
-    const item = document.createElement('a');
-    item.href = new URL(targets[label] || '/', snap.pageUrl).href;
-    item.target = '_blank';
-    item.className = 'v2ex-metric-link';
-    item.title = `打开${label}`;
-    item.innerHTML = `<small>${label}</small><b>${value}</b>`;
-    box.appendChild(item);
-  }
-  const sign = document.createElement('a');
-  sign.className = 'v2ex-signin-link';
-  sign.href = data.signInUrl || new URL('/signin', snap.pageUrl).href;
-  sign.target = '_blank';
-  sign.textContent = data.signStatus || (data.signOutUrl ? '今日签到' : '登录后签到');
-  sign.title = data.signStatus || '打开 V2EX 签到页面';
-  box.appendChild(sign);
-  hero.prepend(box);
-}
+function paintHipdaDataWall(snap) { paintWallMetrics(snap, 'hipda'); }
+function paintV2exHeaderMetrics(snap) { paintWallMetrics(snap, 'v2ex'); }
 
 
 function fillForumVdirRowPreview(row, t, isThreadMode) {

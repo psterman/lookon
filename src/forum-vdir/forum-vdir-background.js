@@ -3,6 +3,7 @@
  * Imported by background.js as ES module; also callable from messaging.
  */
 import './forum-sites.js';
+import './forum-snapshot.js';
 import './forum-vdir-core.js';
 import './forum-vdir-parse.js';
 
@@ -19,6 +20,7 @@ const TAB_URL_PATTERNS = Sites.allTabUrlPatterns();
 
 const FILES = [
   'src/forum-vdir/forum-sites.js',
+  'src/forum-vdir/forum-snapshot.js',
   'src/forum-vdir/forum-vdir-core.js',
   'src/forum-vdir/forum-vdir-parse.js',
   'src/forum-vdir/forum-vdir-preview.js',

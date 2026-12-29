@@ -1,0 +1,57 @@
+import assert from 'node:assert';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const ctx = vm.createContext({ console, URL });
+for (const f of ['src/forum-vdir/forum-sites.js', 'src/forum-vdir/forum-snapshot.js']) {
+  vm.runInContext(fs.readFileSync(f, 'utf8'), ctx, { filename: f });
+}
+const { normalize } = ctx.LookonForumSnapshot;
+
+// HiPDA legacy fields -> contract
+const hipda = normalize({
+  siteId: 'discuz', mode: 'list', pageUrl: 'https://www.4d4y.com/forum.php', threads: [{ replies: 3 }],
+  hipdaIdentity: { uid: '42', username: 'ale', avatarUrl: 'https://x/a.png', loggedIn: true },
+  hipdaDataWall: { level: 'VIP', points: '128', onlineMonth: '10h', lastVisit: '2026-12-29' },
+});
+assert.equal(hipda.siteId, 'hipda');
+assert.equal(hipda.pageKind, 'list');
+assert.deepEqual({ ...hipda.identity }, { uid: '42', username: 'ale', avatarUrl: 'https://x/a.png', loggedIn: true });
+assert.deepEqual(hipda.wall.metrics.map((m) => m.label), ['用户', '发帖数级别', '积分', '本月在线时长', '最后访问时间']);
+assert.equal(hipda.wall.action, null);
+assert.equal(hipda.capabilities.boards, true);
+
+// HiPDA logged-out fallback metrics from threads
+const anon = normalize({ siteId: 'hipda', threads: [{ replies: 2 }, { replyCount: 5 }] });
+assert.equal(anon.identity, null);
+assert.deepEqual(anon.wall.metrics.map((m) => [m.label, m.value]), [['主题', '2'], ['回复', '7']]);
+
+// V2EX legacy fields -> contract
+const v2ex = normalize({
+  siteId: 'v2ex', mode: 'list', pageUrl: 'https://www.v2ex.com/go/tech', threads: [],
+  member: { username: 'ale', memberNumber: '7' },
+  v2exReference: {
+    avatarUrl: 'https://x/v.png', signOutUrl: '/signout', signStatus: '已签到', signInUrl: 'https://www.v2ex.com/mission/daily',
+    favoriteNodes: [{ title: '技术', url: 'https://www.v2ex.com/go/tech' }],
+    hotNodes: [{ title: '问与答', url: 'https://www.v2ex.com/go/qna' }],
+    status: ['3 主题收藏', '2 特别关注', '1 未读提醒'],
+  },
+});
+assert.equal(v2ex.identity.username, 'ale');
+assert.deepEqual(v2ex.wall.metrics.map((m) => [m.label, m.value]), [['节点', '1'], ['主题', '3'], ['关注', '2'], ['未读', '1']]);
+assert.equal(v2ex.wall.metrics[0].href, 'https://www.v2ex.com/my/nodes');
+assert.equal(v2ex.wall.action.label, '已签到');
+assert.deepEqual(v2ex.nav.groups.map((g) => g.label), ['我的收藏', '热门节点']);
+assert.equal(v2ex.capabilities.nodes, true);
+
+// Unknown site: empty contract, never a guessed forum
+const unknown = normalize({ siteId: 'linuxdo', threads: [] });
+assert.equal(unknown.identity, null);
+assert.deepEqual(unknown.wall.metrics, []);
+assert.deepEqual(unknown.nav.groups, []);
+
+// Garbage in, garbage out (no throw)
+assert.equal(normalize(null), null);
+assert.equal(normalize('x'), 'x');
+
+console.log('test-forum-snapshot: ok');
