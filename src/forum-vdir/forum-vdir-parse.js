@@ -1261,7 +1261,20 @@
           : ['all', 'hot', 'latest', 'node', 'saved'],
         parse: (doc, pageUrl, opts) => parsePage(doc, pageUrl, opts),
         buildPageUrl: (pageUrl, page) => { try { const u = new URL(pageUrl); u.searchParams.set('p', String(Math.max(1, Number(page) || 1))); return u.href; } catch { return pageUrl; } },
-        context: (pageUrl) => { try { const u = new URL(pageUrl); const m = u.pathname.match(/^\/go\/([^/]+)/i); return m ? { kind: 'node', nodeName: decodeURIComponent(m[1]) } : { kind: kind === 'v2ex-thread' ? 'topic' : 'stream' }; } catch { return { kind: 'stream' }; } }
+        context: (pageUrl, reference) => { try { const u = new URL(pageUrl);
+          if (/^\/planes\/?$/i.test(u.pathname)) return { kind: 'planes' };
+          const member = u.pathname.match(/^\/member\/([^/]+)/i);
+          if (member) return { kind: 'member', username: decodeURIComponent(member[1]) };
+          const m = u.pathname.match(/^\/go\/([^/]+)/i);
+          return m ? { kind: 'node', nodeName: decodeURIComponent(m[1]), nodeTitle: reference?.nodeTitle || decodeURIComponent(m[1]) }
+            : { kind: kind === 'v2ex-thread' ? 'topic' : 'stream' }; } catch { return { kind: 'stream' }; } },
+        // Sealed site extras for the snapshot: page code must not branch on site.
+        threadTitle: (doc) => doc.querySelector('#Main .header h1')?.textContent || '',
+        siteExtras: (doc, pageUrl) => {
+          const v2exReference = parseV2exReference(doc, pageUrl);
+          return { forumProfile: V2EX_PROFILE, v2exReference, hipdaDataWall: null, hipdaIdentity: null };
+        },
+        listUrl: (pageUrl, context) => { try { const u = new URL(pageUrl); return context?.nodeName ? `${u.origin}/go/${encodeURIComponent(context.nodeName)}` : `${u.origin}/`; } catch { return ''; } }
       });
     }
     if (kind) return Object.freeze({ siteId: 'hipda', engine: 'discuz', kind, profile: null,
@@ -1272,6 +1285,14 @@
         ? buildThreadPageUrl(pageUrl, page, opts)
         : buildForumPageUrl(pageUrl, page, opts)),
       context: () => ({ kind: kind === 'hipda-thread' ? 'topic' : kind === 'hipda-search' ? 'search' : 'board' }),
+      siteExtras: (doc, pageUrl, opts = {}) => {
+        const hipdaIdentity = parseHipdaIdentity(doc, pageUrl);
+        const cached = opts.cachedWall && opts.cachedUid && hipdaIdentity?.uid && opts.cachedUid === hipdaIdentity.uid;
+        return { forumProfile: null, v2exReference: null, hipdaIdentity,
+          hipdaDataWall: cached ? opts.cachedWall : parseHipdaDataWall(doc) };
+      },
+      threadTitle: (doc) => discuzThreadTitle(doc),
+      listUrl: (pageUrl, context, opts = {}) => (opts.mode === 'thread' ? (opts.domListUrl || '') : ''),
       parse: (doc, pageUrl, opts) => parsePage(doc, pageUrl, opts) });
     return null;
   }

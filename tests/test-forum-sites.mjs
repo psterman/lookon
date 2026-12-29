@@ -75,4 +75,19 @@ for (const origin of Sites.allOrigins()) {
   assert.ok(manifest.host_permissions.includes(origin), `host_permissions missing ${origin}`);
 }
 
+// Adapter sealing: page code consumes siteExtras/context/listUrl/threadTitle
+// and capability gates; it must not branch on site names.
+for (const a of [v2, hipda]) {
+  for (const m of ['siteExtras', 'context', 'listUrl', 'threadTitle', 'buildPageUrl', 'parse', 'topicIdFromUrl']) {
+    assert.equal(typeof a[m], 'function', `${a.siteId} adapter missing ${m}`);
+  }
+}
+assert.deepEqual(v2.context('https://www.v2ex.com/planes'), { kind: 'planes' });
+assert.deepEqual(v2.context('https://www.v2ex.com/member/ale'), { kind: 'member', username: 'ale' });
+assert.equal(v2.context('https://www.v2ex.com/go/tech', { nodeTitle: '技术' }).nodeTitle, '技术');
+assert.equal(v2.listUrl('https://www.v2ex.com/t/1', { nodeName: 'tech' }), 'https://www.v2ex.com/go/tech');
+assert.equal(hipda.context().kind, 'topic');
+const pageSrc = readFileSync(new URL('../src/forum-vdir/forum-vdir-page.js', import.meta.url), 'utf8');
+assert.ok(!/siteId === '(v2ex|hipda)'|isV2exHost|isHipdaHost/.test(pageSrc), 'page still branches on site names');
+
 console.log('test-forum-sites: ok');

@@ -28,6 +28,7 @@
   const SITE_PREF = Sites.SITE_ENABLED_KEY;
   const site = Sites.siteForHost(location.hostname);
   const siteId = site?.id || '';
+  const caps = site?.capabilities || {}; // capability gates, not site-name branches
   const FREEZE_CLASS = 'lookon-vdir-list-frozen';
   const GHOST_CLASS = 'lookon-vdir-ghost';
   const PAGE_STYLE_ID = 'lookon-forum-vdir-page-style';
@@ -332,9 +333,7 @@
   }
 
   function threadTitleForResume() {
-    const title = Parse.isV2exHost?.(location.hostname)
-      ? document.querySelector('#Main .header h1')?.textContent
-      : Parse.discuzThreadTitle(document);
+    const title = Parse.getForumAdapter?.(location.href)?.threadTitle?.(document);
     return String(title || threads.find(t => t.kind === 'post' && t.threadTitle)?.threadTitle || '')
       .replace(/\s+/g, ' ').trim().slice(0, 120);
   }
@@ -979,8 +978,7 @@
     // V2EX 首页把节点导航和主题流放在同一份 HTML 中；collect the
     // navigation separately so the sidepanel can render a node column even
     // when the current page is `/` or `/?p=...` rather than `/planes`.
-    if (Parse.isV2exHost?.(location.hostname) &&
-        (Parse.isV2exListUrl?.(location.href) || Parse.isV2exThreadUrl?.(location.href))) {
+    if (caps.nodes && Parse.getForumAdapter?.(location.href)) {
       const navNodes = Parse.parseV2exNodes?.(document, location.href)?.nodes;
       if (Array.isArray(navNodes) && navNodes.length) {
         const seenNodes = new Set((v2exNodes || []).map((n) => String(n.name || '')));
@@ -1029,7 +1027,7 @@
     // adapter mounted for an otherwise valid V2EX page even when the first
     // DOM pass is temporarily empty; tearing down here prevents any snapshot
     // or later mutation observer from reaching the sidepanel.
-    return threads.length > 0 || !!Parse.isV2exHost?.(location.hostname);
+    return threads.length > 0 || !!caps.nodes;
   }
 
   /**
@@ -1037,7 +1035,7 @@
    * Normal opens (no hash / lookon_resume) skip this.
    */
   async function maybeResumeAcrossPages(tid) {
-    if (Parse.isV2exHost?.(location.hostname)) return;
+    if (caps.apiPreview) return; // API-paginated forums resume via sidepanel
     if (!allowAutoResume || !tid || restoredResumeTid === tid) return;
     const state = threadState[stateKey(tid)] || {};
     const lastPid = String(state.lastPid || '');
@@ -1147,26 +1145,22 @@
       ? threads.filter((t) => t.kind === 'post' && Number(t.quoteCount) > 0).length
       : 0;
     snapshotRev += 1;
-    const v2exReference = siteId === 'v2ex'
-      ? Parse.parseV2exReference(document, location.href) : null;
-    if (v2exReference && v2exFavoriteNodes) v2exReference.favoriteNodes = v2exFavoriteNodes;
-    const v2exContext = (() => {
-      if (!Parse.isV2exHost?.(location.hostname)) return null;
-      const m = location.pathname.match(/^\/go\/([^/]+)/i);
-      if (/^\/planes\/?$/i.test(location.pathname)) return { kind: 'planes' };
-      const member = location.pathname.match(/^\/member\/([^/]+)/i);
-      if (member) return { kind: 'member', username: decodeURIComponent(member[1]) };
-      return m ? { kind: 'node', nodeName: decodeURIComponent(m[1]), nodeTitle: v2exReference?.nodeTitle || m[1] } : { kind: mode === 'thread' ? 'topic' : 'stream' };
-    })();
+    // Adapter-sealed site extras: page code does not branch on site here.
+    const adapter = Parse.getForumAdapter?.(location.href);
+    const extras = adapter?.siteExtras?.(document, location.href, {
+      cachedWall: hipdaProfileCache?.wall, cachedUid: hipdaProfileCache?.uid,
+    }) || { forumProfile: null, v2exReference: null, hipdaDataWall: null, hipdaIdentity: null };
+    if (extras.v2exReference && v2exFavoriteNodes) extras.v2exReference.favoriteNodes = v2exFavoriteNodes;
+    const context = adapter?.context?.(location.href, extras.v2exReference) || null;
     const snap = {
       sourceId,
       siteId,
       adapter: site?.engine || siteId,
-      forumProfile: siteId === 'v2ex' ? Parse.V2EX_PROFILE : null,
-      context: v2exContext,
-      v2exReference,
-      hipdaDataWall: siteId === 'hipda' ? (hipdaProfileCache?.uid && hipdaProfileCache.uid === Parse.parseHipdaIdentity?.(document, location.href)?.uid ? hipdaProfileCache.wall : Parse.parseHipdaDataWall?.(document)) : null,
-      hipdaIdentity: siteId === 'hipda' ? Parse.parseHipdaIdentity?.(document, location.href) : null,
+      forumProfile: extras.forumProfile,
+      context,
+      v2exReference: extras.v2exReference,
+      hipdaDataWall: extras.hipdaDataWall,
+      hipdaIdentity: extras.hipdaIdentity,
       nodes: v2exNodes.slice(0, 300),
       member: v2exMember,
       rev: snapshotRev,
@@ -1174,7 +1168,7 @@
       pageUrl: location.href,
       mode: mode || 'list',
       forumTitle: String(document.querySelector('#pt .z')?.textContent || document.querySelector('#pt')?.textContent || document.title || '论坛目录').trim(),
-      forumListUrl: siteId === 'v2ex' ? (v2exContext?.nodeName ? `${location.origin}/go/${encodeURIComponent(v2exContext.nodeName)}` : `${location.origin}/`) : (mode === 'thread' ? forumListUrlFromDom() : ''),
+      forumListUrl: adapter?.listUrl?.(location.href, context, { mode, domListUrl: mode === 'thread' ? forumListUrlFromDom() : '' }) || '',
       threadTitle,
       hotFloorCount,
       hotComments: pageHotComments,
@@ -1218,7 +1212,7 @@
           url: String(t.url || ''),
           node: t.node || null,
           avatarUrl: t.avatarUrl || '',
-          replies: siteId === 'v2ex' ? t.replyCount ?? t.replies : t.replies,
+          replies: t.replies ?? t.replyCount,
           views: t.views,
           timeCreate: t.timeCreate || '',
           timeUpdate: t.timeUpdate || '',
@@ -1316,7 +1310,7 @@
       const url = String(thread?.url || '').trim();
       if (!url) throw new Error('no_url');
       const tParse0 = performance.now();
-      if (Parse.isV2exHost?.(new URL(url).hostname)) {
+      if (caps.apiPreview) {
         const apiFetch = async (path) => {
           const r = await fetch(path, { credentials: 'include', signal, headers: { Accept: 'application/json' } });
           if (!r.ok) throw new Error(String(r.status));
@@ -1477,7 +1471,7 @@
   async function loadMoreThreads(opts = {}) {
     // V2EX pagination is API-driven by the sidepanel; never run the Discuz
     // DOM/page loader against a V2EX topic.
-    if (Parse.isV2exHost?.(location.hostname)) return { ok: true, done: true, skipped: 'v2ex-api' };
+    if (caps.apiPreview) return { ok: true, done: true, skipped: 'api-pagination' };
     if (loadingMore) return { ok: false, done: loadedThrough >= listLastPage };
     const batch = Math.max(1, Math.min(8, Number(opts.pages) || 1));
     const untilPage = Math.max(0, Number(opts.untilPage) || 0);
@@ -1537,7 +1531,7 @@
         : '';
     const buildUrl = (page) => {
       const adapter = Parse.getForumAdapter?.(location.href);
-      if (adapter?.siteId === 'v2ex' && adapter.buildPageUrl) return adapter.buildPageUrl(location.href, page);
+      if (adapter?.buildPageUrl && adapter.engine === 'v2ex') return adapter.buildPageUrl(location.href, page);
       if (mode === 'thread') {
         return Parse.buildThreadPageUrl(location.href, page, { pagerUrls });
       }
@@ -1989,7 +1983,7 @@
       teardown();
       return;
     }
-    if (!Parse.isV2exHost?.(location.hostname)) {
+    if (!caps.apiPreview) {
       hydrateHipdaProfile().catch(() => {});
       if (!hipdaProfileTimer) hipdaProfileTimer = setInterval(() => {
         if (document.visibilityState === 'visible') hydrateHipdaProfile().catch(() => {});
@@ -2136,7 +2130,7 @@
     if (mo) mo.disconnect();
     const root =
       document.querySelector('#postlist') ||
-      (Parse.isV2exHost?.(location.hostname) && document.querySelector('#Wrapper')) ||
+      document.querySelector('#Wrapper') ||
       document.querySelector('#threadlist') ||
       document.querySelector('div.searchlist') ||
       document.querySelector('#ct') ||
