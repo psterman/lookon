@@ -299,6 +299,22 @@
     return Math.exp(-(d * d) / (2 * sigma * sigma));
   }
 
+  /** Heat score: thanks/likes dominate, replies break ties. */
+  function heatScore(t) {
+    return Number(t?.thanks || t?.likes || t?.votes || 0) * 10 + Number(t?.replies || t?.replyCount || 0);
+  }
+  /** Long replies fold in the sidebar preview. */
+  function shouldFoldReply(text, limit = 600) {
+    return String(text || '').length > limit;
+  }
+  /** Toggle read-later flag on a thread-state entry (immutable-ish). */
+  function toggleLater(entry, now = Date.now()) {
+    const e = entry && typeof entry === 'object' ? { ...entry } : {};
+    e.later = !e.later;
+    e.lastAccess = now;
+    return e;
+  }
+
   root.LookonForumVdirCore = {
     ENABLED_KEY,
     THRESHOLDS_KEY,
@@ -317,6 +333,9 @@
     filterThreads,
     countTags,
     fisheyeGain,
+    heatScore,
+    shouldFoldReply,
+    toggleLater,
     forumThreadKey,
     pruneThreadState,
   };

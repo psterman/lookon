@@ -1074,6 +1074,7 @@
       siteId,
       thresholds, graveEnabled,
       readSet: siteTidSet(readSet), repliedSet: siteTidSet(repliedSet), viewPrefs,
+      laterSet: Object.entries(threadState).filter(([k, v]) => v?.later && k.startsWith(siteId + ':')).map(([k]) => k.slice(siteId.length + 1)),
       getThreadState: (t) => {
         const state = threadState[stateKey(t.kind === 'post' ? activeTid() : t.tid)] || {};
         const starred = t.kind === 'post' ? (state.starredPids || []).includes(String(t.pid || t.tid)) : !!state.starred;
@@ -2258,6 +2259,15 @@
       markThreadFullyRead(tid)
         .then((r) => sendResponse(r || { ok: false }))
         .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+      return true;
+    }
+    if (msg.type === 'forum-vdir:toggle-later') {
+      const tid = String(msg.tid || msg.payload?.tid || activeTid() || '').trim();
+      if (!tid) { sendResponse({ ok: false, error: 'no_tid' }); return true; }
+      const key = stateKey(tid);
+      threadState[key] = Core.toggleLater(threadState[key]);
+      chrome.storage.local.set({ [Core.THREAD_STATE_KEY]: threadState }).catch(() => {});
+      sendResponse({ ok: true, later: !!threadState[key].later });
       return true;
     }
     if (msg.type === 'forum-vdir:clear-resume') {
