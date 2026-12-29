@@ -31,10 +31,43 @@ const MATCHES = [
 const FILES = [
   'src/forum-vdir/forum-vdir-core.js',
   'src/forum-vdir/forum-vdir-parse.js',
+  'src/forum-vdir/forum-vdir-preview.js',
   'src/forum-vdir/forum-vdir-rail.js',
   'src/forum-vdir/forum-vdir-panel.js',
   'src/forum-vdir/forum-vdir-page.js',
 ];
+
+/** @type {{ tabId: number, sourceId: string } | null} */
+let activeForumSource = null;
+
+function rememberForumSource(tabId, sourceId) {
+  const tid = Number(tabId);
+  const sid = String(sourceId || '');
+  if (!Number.isFinite(tid) || tid < 0 || !sid) return;
+  activeForumSource = { tabId: tid, sourceId: sid };
+}
+
+async function resolveForumSourceTab(preferredSourceId) {
+  const want = String(preferredSourceId || '');
+  if (activeForumSource?.tabId != null) {
+    if (!want || activeForumSource.sourceId === want) {
+      try {
+        const tab = await chrome.tabs.get(activeForumSource.tabId);
+        if (tab?.id != null) return tab;
+      } catch {
+        activeForumSource = null;
+      }
+    }
+  }
+  // Fallback: active tab in last focused window (legacy path)
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (tab?.id != null) return tab;
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
 
 export async function hasForumVdirHostAccess() {
   try {
@@ -330,7 +363,44 @@ export function bootForumVdirBackground() {
       return true;
     }
     if (msg.type === 'forum-vdir:snapshot') {
+      // Track which content-script instance owns the live directory.
+      if (_sender?.tab?.id != null && payload?.sourceId) {
+        rememberForumSource(_sender.tab.id, payload.sourceId);
+      } else if (_sender?.tab?.id != null && msg.payload?.sourceId) {
+        rememberForumSource(_sender.tab.id, msg.payload.sourceId);
+      }
       // Sidepanel listens via runtime.onMessage + storage; ack only.
+      sendResponse({ ok: true });
+      return true;
+    }
+    if (msg.type === 'forum-vdir:preview-patch') {
+      if (_sender?.tab?.id != null && (payload?.sourceId || msg.sourceId)) {
+        rememberForumSource(_sender.tab.id, payload?.sourceId || msg.sourceId);
+      }
+      // Fan-out to sidepanel (and any other extension pages).
+      try {
+        chrome.runtime
+          .sendMessage({
+            type: 'forum-vdir:preview-patch',
+            sourceId: payload?.sourceId ?? msg.sourceId,
+            rev: payload?.rev ?? msg.rev,
+            pageUrl: payload?.pageUrl ?? msg.pageUrl,
+            mode: payload?.mode ?? msg.mode,
+            at: payload?.at ?? msg.at,
+            updates: payload?.updates ?? msg.updates,
+            payload: payload && typeof payload === 'object' ? payload : msg,
+          })
+          .catch(() => {});
+      } catch {
+        /* ignore */
+      }
+      sendResponse({ ok: true });
+      return true;
+    }
+    if (msg.type === 'forum-vdir:register-source') {
+      if (_sender?.tab?.id != null) {
+        rememberForumSource(_sender.tab.id, payload?.sourceId ?? msg.sourceId);
+      }
       sendResponse({ ok: true });
       return true;
     }
@@ -391,10 +461,10 @@ export function bootForumVdirBackground() {
       return true;
     }
     if (msg.type === 'forum-vdir:load-more') {
-      // Forward to content script on the active HiPDA tab
+      // Forward to the registered forum source tab (not merely last-focused).
       (async () => {
         try {
-          const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          const tab = await resolveForumSourceTab(payload?.sourceId ?? msg.sourceId);
           if (!tab?.id) {
             sendResponse({ ok: false, error: 'no_tab' });
             return;
@@ -519,16 +589,43 @@ export function bootForumVdirBackground() {
     if (msg.type === 'forum-vdir:prefetch-previews') {
       (async () => {
         try {
-          const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          const tab = await resolveForumSourceTab(payload?.sourceId ?? msg.sourceId);
           if (!tab?.id) {
             sendResponse({ ok: false, error: 'no_tab' });
             return;
           }
           const tids = Array.isArray(payload?.tids ?? msg.tids) ? payload?.tids ?? msg.tids : [];
+          const requestId = String(payload?.requestId ?? msg.requestId ?? '');
+          const priority = String(payload?.priority ?? msg.priority ?? 'viewport');
           const r = await chrome.tabs.sendMessage(tab.id, {
             type: 'forum-vdir:prefetch-previews',
             tids,
-            payload: { tids },
+            requestId,
+            priority,
+            payload: { tids, requestId, priority },
+          });
+          sendResponse(r || { ok: false });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+      })();
+      return true;
+    }
+    if (msg.type === 'forum-vdir:cancel-prefetch') {
+      (async () => {
+        try {
+          const tab = await resolveForumSourceTab(payload?.sourceId ?? msg.sourceId);
+          if (!tab?.id) {
+            sendResponse({ ok: false, error: 'no_tab' });
+            return;
+          }
+          const requestId = String(payload?.requestId ?? msg.requestId ?? '');
+          const allLow = !!(payload?.allLow ?? msg.allLow);
+          const r = await chrome.tabs.sendMessage(tab.id, {
+            type: 'forum-vdir:cancel-prefetch',
+            requestId,
+            allLow,
+            payload: { requestId, allLow },
           });
           sendResponse(r || { ok: false });
         } catch (err) {

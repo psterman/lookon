@@ -1,41 +1,41 @@
 {
-  "latest": "0.11.60",
-  "title": "过目 0.11.60",
-  "body": "HiPDA／4d4y 论坛虚拟目录：侧栏浏览版块与楼层，过滤／跳转／续读轨迹可控；侧栏空间优化：过滤图标化、滚动藏工具栏、j/k 切换；临时点评论不再改写续读书签。商店可热更；解压安装请下最新 ZIP。",
-  "highlight": "本版：HiPDA／4d4y 论坛虚拟目录：侧栏浏览版块与楼层，过滤／跳转／续读轨迹可控",
+  "latest": "0.11.61",
+  "title": "过目 0.11.61",
+  "body": "论坛虚拟目录：帖子正文／热评异步预览（侧栏与页内光点轨），串行拉取＋缓存，避免卡顿；论坛源标签页定位：侧栏请求转发到正确的论坛页，不再只靠最后聚焦标签。商店可热更；解压安装请下最新 ZIP。",
+  "highlight": "本版：论坛虚拟目录：帖子正文／热评异步预览（侧栏与页内光点轨），串行拉取＋缓存，避免卡顿",
   "ctaUrl": "https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh",
   "releaseUrl": "https://github.com/psterman/lookon/releases/latest",
   "badge": "",
   "locales": {
     "en": {
-      "title": "Lookon 0.11.60",
-      "body": "HiPDA/4d4y forum virtual directory in the side panel with filters, jump, and controllable resume; icon filters, auto-hide chrome, j/k nav; peeking a floor no longer overwrites the resume bookmark. Store can hot-update; unzip install uses the latest ZIP.",
-      "highlight": "This release: HiPDA/4d4y forum virtual directory with controllable resume"
+      "title": "Lookon 0.11.61",
+      "body": "Forum virtual directory: async body/hot-comment previews (sidebar + on-page rail) with serial fetch + cache; side panel requests route to the correct forum tab; saved catalog soft-hover dismisses on leave, click/scrub pins. Store can hot-update; unzip install uses the latest ZIP.",
+      "highlight": "This release: forum async previews + correct tab routing + soft-hover catalog"
     },
     "zh-TW": {
-      "title": "過目 0.11.60",
-      "body": "HiPDA／4d4y 論壇虛擬目錄：側欄瀏覽版塊與樓層，過濾／跳轉／續讀軌跡可控；側欄空間優化：過濾圖示化、滾動藏工具列、j/k 切換；臨時點評論不再改寫續讀書籤。商店可熱更新；解壓安裝請下載最新 ZIP。",
-      "highlight": "本版：HiPDA／4d4y 論壇虛擬目錄與可控續讀"
+      "title": "過目 0.11.61",
+      "body": "論壇虛擬目錄：帖子正文／熱評非同步預覽（側欄與頁內光點軌），序列拉取＋快取，避免卡頓；論壇來源分頁定位：側欄請求轉發到正確論壇頁；收藏目錄懸停輕開可移開關閉，點擊／拖掃才固定。商店可熱更新；解壓安裝請下載最新 ZIP。",
+      "highlight": "本版：論壇非同步預覽、來源分頁定位與收藏目錄輕開"
     },
     "ja": {
-      "title": "過目 0.11.60",
-      "body": "HiPDA／4d4y フォーラム仮想ディレクトリ：サイドバーで板と階を閲覧、フィルタ／ジャンプ／続きから読むを制御可能。アイコンフィルタ、スクロールで chrome 自動隠し、j/k 移動。一時的な階クリックでしおりを上書きしません。ストアはホット更新可。解凍は最新 ZIP。",
-      "highlight": "本版：HiPDA／4d4y フォーラム仮想ディレクトリと続き読み制御"
+      "title": "過目 0.11.61",
+      "body": "フォーラム仮想ディレクトリ：本文／人気コメントの非同期プレビュー（サイドバー＋ページ内レール）、直列取得＋キャッシュでカクつき抑制。サイドバー要求は正しいフォーラムタブへ転送。保存カタログはホバーで軽く開き、クリック／スクラブで固定。ストアはホット更新可。解凍は最新 ZIP。",
+      "highlight": "本版：非同期プレビュー、タブ転送、ホバーで軽く開くカタログ"
     },
     "ko": {
-      "title": "과목 0.11.60",
-      "body": "HiPDA/4d4y 포럼 가상 디렉터리: 사이드바에서 게시판·층 탐색, 필터/점프/이어읽기 제어. 아이콘 필터, 스크롤 시 chrome 자동 숨김, j/k 이동. 임시로 층을 눌러도 이어읽기 북마크를 덮어쓰지 않습니다. 스토어 핫업데이트 가능. 압축 해제는 최신 ZIP.",
-      "highlight": "이번 버전: HiPDA/4d4y 포럼 가상 디렉터리와 이어읽기 제어"
+      "title": "과목 0.11.61",
+      "body": "포럼 가상 디렉터리: 본문/인기 댓글 비동기 미리보기(사이드바+페이지 레일), 직렬 가져오기+캐시로 끊김 완화. 사이드바 요청은 올바른 포럼 탭으로 전달. 저장 카탈로그는 호버로 가볍게 열리고, 클릭/스크럽으로 고정. 스토어 핫업데이트 가능. 압축 해제는 최신 ZIP.",
+      "highlight": "이번 버전: 비동기 미리보기, 탭 라우팅, 소프트 호버 카탈로그"
     },
     "es": {
-      "title": "Lookon 0.11.60",
-      "body": "Directorio virtual de foros HiPDA/4d4y en el panel lateral con filtros, salto y reanudación controlable; filtros con iconos, ocultar chrome al desplazarse, navegación j/k; mirar un piso no sobrescribe el marcador. La tienda puede actualizar en caliente; para ZIP descarga el último.",
-      "highlight": "Esta versión: directorio virtual HiPDA/4d4y con reanudación controlable"
+      "title": "Lookon 0.11.61",
+      "body": "Directorio virtual del foro: vista previa asíncrona de cuerpo/comentarios populares (panel + riel) con descarga en serie y caché; las peticiones del panel van a la pestaña correcta; el catálogo guardado se cierra al salir del hover y se fija con clic/scrub. La tienda puede actualizar en caliente; para ZIP descarga el último.",
+      "highlight": "Esta versión: previews asíncronas, enrutado de pestaña y catálogo soft-hover"
     },
     "ru": {
-      "title": "Lookon 0.11.60",
-      "body": "Виртуальный каталог форума HiPDA/4d4y в боковой панели: фильтры, переход и управляемое продолжение чтения; иконки фильтров, автоскрытие chrome, навигация j/k; просмотр этажа не перезаписывает закладку. Магазин может обновиться сам; для ZIP скачайте последний.",
-      "highlight": "В этом выпуске: виртуальный каталог HiPDA/4d4y и контроль продолжения"
+      "title": "Lookon 0.11.61",
+      "body": "Виртуальный каталог форума: асинхронный превью текста/горячих комментариев (панель + рельс) с очередной загрузкой и кэшем; запросы панели идут в нужную вкладку форума; каталог сохранённого мягко открывается по наведению и закрепляется кликом/скробом. Магазин может обновиться сам; для ZIP скачайте последний.",
+      "highlight": "В этом выпуске: асинхронные превью, маршрутизация вкладок и soft-hover каталог"
     }
   }
 }

@@ -2,8 +2,8 @@
  * Forum virtual directory — Guomu single-column outer rail + preview card.
  *
  * Layout (code_artifact.html Guomu dock):
- *   one right column · top pill · stacked page badges + viewPage ticks
- *   page slots keep clickable size · idle fades opacity (stays on-screen)
+ *   one right column · top pill · page ruler (non-overlapping chips) + viewPage ticks
+ *   sparse page anchors + gap scrub segments · idle fades opacity (stays on-screen)
  *   page change flashes top pill + active badge
  *
  * Scrub changes viewPage only (DOM listPage stays put).
@@ -645,22 +645,17 @@
     const FISH_SIGMA_PX = 38;
     const RIGHT_INSET = 6;
     /**
-     * Page vs directory amplitude:
-     * - View / near pages stay readable; far pages collapse so ticks own the rail.
-     * - Off-view page badges are capped to PAGE_OFF_BUDGET of total height when
-     *   the current page has directory ticks (fisheye still expands on scrub).
+     * Page ruler (dedicated top band) + directory ticks below.
+     * Labeled chips never overlap (PAGE_CHIP_STEP). Skipped ranges become
+     * page-gap scrub segments so far pages stay reachable without a card stack.
      */
-    const PAGE_VIEW_WEIGHT = 2.2;
-    const PAGE_NEAR_WEIGHT = 1.05;
-    const PAGE_MID_WEIGHT = 0.55;
-    const PAGE_FAR_WEIGHT = 0.28;
-    const THREAD_SLOT_WEIGHT = 1;
-    /** Max share of rail height for non-view page pills when threads exist. */
-    const PAGE_OFF_BUDGET = 0.28;
-    const PAGE_HIT_MIN = 18;
-    const PAGE_HIT_MIN_FAR = 12;
-    const PAGE_BADGE_H = 20;
-    const PAGE_BADGE_H_COMPACT = 13;
+    const PAGE_CHIP_STEP = 24;
+    const PAGE_GAP_MIN = 10;
+    const PAGE_BAND_MAX_FRAC = 0.4;
+    const PAGE_BAND_PAD = 4;
+    const PAGE_HIT_MIN = 22;
+    const PAGE_BADGE_H = 22;
+    const PAGE_BADGE_H_NEAR = 20;
     const PAGE_FLASH_MS = 720;
     /** Soft wake when pointer nears right edge. */
     const EDGE_REVEAL_PX = 18;
@@ -944,52 +939,65 @@
       return pages;
     }
 
-    /** Focus page only (outer-rail: 1 full page + neighbor entries). */
-    function windowPages() {
-      const pages = ensureViewPage();
-      if (!pages.length) return [viewPage || 1];
-      if (pages.includes(viewPage)) return [viewPage];
-      return [pages[0]];
-    }
-
     /**
-     * Page pills: window around viewPage + first/last anchors.
-     * Keep the set small so directory ticks keep most of the rail.
+     * Labeled page chips: full list when short; otherwise sparse anchors
+     * (1 · near view · last). Intervals become gap scrub segments in layout.
      */
     function scrubPageList() {
       ensureViewPage();
       const meta = pageMeta();
       const last = Math.max(meta.lastPage, meta.loadedThrough, viewPage, 1);
-      const out = [];
-      for (let p = 1; p <= last; p++) out.push(p);
-      const postMode = isPostMode();
-      // Compact window: neighbors + anchors; scrub/fisheye still reaches intermediates.
-      const MAX = postMode ? 11 : 9;
-      if (out.length <= MAX) return out;
-      const focus = Math.max(0, out.indexOf(viewPage));
+      if (last <= 6) {
+        const out = [];
+        for (let p = 1; p <= last; p++) out.push(p);
+        return out;
+      }
       const keep = new Set([1, last, viewPage]);
-      // Prefer ±1…±3 around the focused page before filling the rest of the window.
-      for (let d = 1; d <= 3 && keep.size < MAX; d++) {
-        if (focus - d >= 0) keep.add(out[focus - d]);
-        if (focus + d < out.length) keep.add(out[focus + d]);
+      for (let d = 1; d <= 1; d++) {
+        if (viewPage - d >= 1) keep.add(viewPage - d);
+        if (viewPage + d <= last) keep.add(viewPage + d);
       }
-      let start = Math.max(0, focus - Math.floor(MAX / 2));
-      let end = start + MAX;
-      if (end > out.length) {
-        end = out.length;
-        start = Math.max(0, end - MAX);
+      // One extra neighbor when total is moderate so the ruler stays dense enough.
+      if (last <= 20) {
+        if (viewPage - 2 >= 1) keep.add(viewPage - 2);
+        if (viewPage + 2 <= last) keep.add(viewPage + 2);
       }
-      for (let i = start; i < end && keep.size < MAX + 2; i++) keep.add(out[i]);
       return Array.from(keep).sort((a, b) => a - b);
     }
 
-    /** Slot weight for a page badge — far pages collapse to free directory amplitude. */
-    function pageSlotWeight(page) {
-      const d = Math.abs(Number(page) - Number(viewPage));
-      if (d === 0) return PAGE_VIEW_WEIGHT;
-      if (d <= 1) return PAGE_NEAR_WEIGHT;
-      if (d <= 3) return PAGE_MID_WEIGHT;
-      return PAGE_FAR_WEIGHT;
+    /** Build page-ruler items: labeled chips + gap scrub ranges between anchors. */
+    function pageRulerItems(scrub, pages) {
+      /** @type {Array<{ kind: string, page?: number, fromPage?: number, toPage?: number, loaded?: boolean, error?: boolean, loading?: boolean, pageDist?: number }>} */
+      const items = [];
+      for (let i = 0; i < scrub.length; i++) {
+        const p = scrub[i];
+        if (i > 0) {
+          const prev = scrub[i - 1];
+          if (p - prev > 1) {
+            items.push({ kind: 'page-gap', fromPage: prev + 1, toPage: p - 1 });
+          }
+        }
+        const st = pageStateOf(p);
+        items.push({
+          kind: 'page',
+          page: p,
+          loaded: pages.includes(p) || st === 'ok',
+          error: st === 'error',
+          loading: st === 'loading',
+          pageDist: Math.abs(p - viewPage),
+        });
+      }
+      return items;
+    }
+
+    /** Map Y inside a gap scrub segment to a concrete page. */
+    function pageFromGapTick(tick, y) {
+      const from = Math.max(1, Number(tick.fromPage) || 1);
+      const to = Math.max(from, Number(tick.toPage) || from);
+      if (to <= from) return from;
+      const h = Math.max(1, Number(tick.h) || 1);
+      const t = Math.max(0, Math.min(1, (y - tick.top) / h));
+      return Math.round(from + t * (to - from));
     }
 
     function idxsForPage(page) {
@@ -1096,8 +1104,7 @@
     }
 
     /**
-     * Guomu stack (CSS px): page badges + threads under viewPage, one column.
-     * Far page pills collapse so the current-page directory keeps amplitude.
+     * Page ruler (non-overlapping chips + gap scrub) above directory ticks.
      */
     function layoutTicks() {
       const cssW = Math.max(1, canvas.width / dpr);
@@ -1107,102 +1114,94 @@
       const scrub = scrubPageList();
       const list = threads();
       const threadIdxs = idxsForPage(viewPage);
+      const pageItems = pageRulerItems(scrub, pages);
 
-      /** @type {Array<{ kind: string, page?: number, index?: number, indexInPage?: number, loaded?: boolean, baseWidth?: number, pageDist?: number }>} */
-      const items = [];
-      for (const p of scrub) {
-        const st = pageStateOf(p);
-        items.push({
-          kind: 'page',
-          page: p,
-          loaded: pages.includes(p) || st === 'ok',
-          error: st === 'error',
-          loading: st === 'loading',
-          baseWidth: 26,
-          pageDist: Math.abs(p - viewPage),
-        });
-        if (p === viewPage) {
-          for (let i = 0; i < threadIdxs.length; i++) {
-            const gi = threadIdxs[i];
-            items.push({
-              kind: 'thread',
-              page: viewPage,
-              index: gi,
-              indexInPage: i + 1,
-              baseWidth: tickBaseWidth(list[gi]),
-            });
-          }
-        }
+      const pad = PAGE_BAND_PAD;
+      const avail = Math.max(40, h - pad * 2);
+      const nChips = pageItems.filter((it) => it.kind === 'page').length;
+      const nGaps = pageItems.filter((it) => it.kind === 'page-gap').length;
+      const chipNeed = nChips * PAGE_CHIP_STEP;
+      const gapNeed = nGaps * PAGE_GAP_MIN;
+      const maxBand = threadIdxs.length
+        ? Math.max(chipNeed * 0.55, avail * PAGE_BAND_MAX_FRAC)
+        : avail;
+      let pageBandH = Math.min(maxBand, Math.max(chipNeed * 0.75, chipNeed + gapNeed));
+      if (!threadIdxs.length) pageBandH = Math.min(avail, Math.max(pageBandH, chipNeed + gapNeed));
+
+      let chipH = PAGE_CHIP_STEP;
+      let gapBudget = pageBandH - nChips * chipH;
+      if (nGaps > 0 && gapBudget < nGaps * PAGE_GAP_MIN) {
+        const shrink = (pageBandH - nGaps * PAGE_GAP_MIN) / Math.max(1, nChips);
+        chipH = Math.max(18, Math.min(PAGE_CHIP_STEP, shrink));
+        gapBudget = pageBandH - nChips * chipH;
       }
+      const gapH = nGaps > 0 ? Math.max(PAGE_GAP_MIN, gapBudget / nGaps) : 0;
+      // Reconcile actual band height to allocated slots
+      pageBandH = nChips * chipH + nGaps * gapH;
 
-      const n = items.length;
-      const pad = 4;
-      const span = Math.max(40, h - pad * 2);
-      const slotWeights = items.map((it) =>
-        it.kind === 'page' ? pageSlotWeight(it.page) : THREAD_SLOT_WEIGHT,
-      );
-
-      // Cap off-view page share so directory ticks own most of the rail.
-      if (threadIdxs.length > 0) {
-        let offW = 0;
-        let restW = 0;
-        for (let i = 0; i < n; i++) {
-          const it = items[i];
-          if (it.kind === 'page' && it.page !== viewPage) offW += slotWeights[i];
-          else restW += slotWeights[i];
-        }
-        if (offW > 0 && restW > 0) {
-          const maxOff = restW * (PAGE_OFF_BUDGET / Math.max(0.05, 1 - PAGE_OFF_BUDGET));
-          if (offW > maxOff) {
-            const scale = maxOff / offW;
-            for (let i = 0; i < n; i++) {
-              if (items[i].kind === 'page' && items[i].page !== viewPage) {
-                slotWeights[i] *= scale;
-              }
-            }
-          }
-        }
-      }
-
-      let wSum = 0;
-      for (const w of slotWeights) wSum += w;
-      if (!wSum) wSum = 1;
-
+      const fishY = scrubFingerY >= 0 ? scrubFingerY : -1;
       /** @type {typeof lastTicks} */
       const ticks = [];
       let y = pad;
-      for (let i = 0; i < n; i++) {
-        const it = items[i];
-        const slotH = (slotWeights[i] / wSum) * span;
+      for (const it of pageItems) {
+        const slotH = it.kind === 'page-gap' ? gapH : chipH;
         const mid = y + slotH / 2;
-        const fishY = scrubFingerY >= 0 ? scrubFingerY : -1;
         const dist = fishY < 0 ? 999 : Math.abs(fishY - mid);
         const weight =
           fishY < 0 ? 0 : Math.exp(-(dist * dist) / (2 * FISH_SIGMA_PX * FISH_SIGMA_PX));
-        const pageDist = it.kind === 'page' ? (it.pageDist || 0) : 0;
-        const hitMin =
-          it.kind === 'page'
-            ? pageDist > 3
-              ? PAGE_HIT_MIN_FAR
-              : PAGE_HIT_MIN
-            : 0;
-        const hitH = it.kind === 'page' ? Math.max(slotH, hitMin) : slotH;
-        ticks.push({
-          kind: it.kind,
-          page: it.page,
-          index: it.index,
-          indexInPage: it.indexInPage,
-          loaded: it.loaded,
-          error: !!it.error,
-          loading: !!it.loading,
-          pageDist,
-          top: mid - hitH / 2,
-          h: hitH,
-          mid,
-          baseWidth: it.baseWidth,
-          gain: weight,
-        });
+        if (it.kind === 'page-gap') {
+          ticks.push({
+            kind: 'page-gap',
+            fromPage: it.fromPage,
+            toPage: it.toPage,
+            top: y,
+            h: slotH,
+            mid,
+            gain: weight,
+          });
+        } else {
+          const pageDist = it.pageDist || 0;
+          // Hit box = slot (non-overlapping) so neighboring chips stay precisely selectable.
+          ticks.push({
+            kind: 'page',
+            page: it.page,
+            loaded: it.loaded,
+            error: !!it.error,
+            loading: !!it.loading,
+            pageDist,
+            top: y,
+            h: slotH,
+            mid,
+            baseWidth: 26,
+            gain: weight,
+          });
+        }
         y += slotH;
+      }
+
+      const threadTop = pad + pageBandH + (threadIdxs.length ? 8 : 0);
+      const threadSpan = Math.max(12, h - pad - threadTop);
+      const nTh = threadIdxs.length;
+      if (nTh) {
+        const slotH = threadSpan / nTh;
+        for (let i = 0; i < nTh; i++) {
+          const gi = threadIdxs[i];
+          const mid = threadTop + slotH * (i + 0.5);
+          const dist = fishY < 0 ? 999 : Math.abs(fishY - mid);
+          const weight =
+            fishY < 0 ? 0 : Math.exp(-(dist * dist) / (2 * FISH_SIGMA_PX * FISH_SIGMA_PX));
+          ticks.push({
+            kind: 'thread',
+            page: viewPage,
+            index: gi,
+            indexInPage: i + 1,
+            top: threadTop + slotH * i,
+            h: slotH,
+            mid,
+            baseWidth: tickBaseWidth(list[gi]),
+            gain: weight,
+          });
+        }
       }
 
       lastTicks = ticks;
@@ -1219,6 +1218,7 @@
         scrub,
         ticks,
         threadIdxs,
+        pageBandH,
         domPage: meta.page,
         marksHot,
       };
@@ -1260,19 +1260,50 @@
       for (const tick of bands.ticks) {
         const weight = tick.gain || 0;
 
+        if (tick.kind === 'page-gap') {
+          // Scrub track between labeled anchors — click/drag maps to a page.
+          const right = cssW - 4;
+          const trackW = 5 + weight * 4;
+          const left = right - trackW;
+          const top = tick.top + 1;
+          const gh = Math.max(2, tick.h - 2);
+          const hoverGap =
+            pageFocus >= Number(tick.fromPage) && pageFocus <= Number(tick.toPage);
+          ctx.globalAlpha = idleDim && !hoverGap ? 0.35 : hoverGap || weight > 0.2 ? 0.85 : 0.55;
+          ctx.fillStyle = hoverGap ? 'rgba(22, 163, 74, 0.45)' : 'rgba(148, 163, 184, 0.55)';
+          if (ctx.roundRect) {
+            ctx.beginPath();
+            ctx.roundRect(left * dpr, top * dpr, trackW * dpr, gh * dpr, 2 * dpr);
+            ctx.fill();
+          } else {
+            ctx.fillRect(left * dpr, top * dpr, trackW * dpr, gh * dpr);
+          }
+          // Hash marks hint density of skipped pages
+          const span = Math.max(1, Number(tick.toPage) - Number(tick.fromPage) + 1);
+          const marks = Math.min(6, span);
+          ctx.fillStyle = hoverGap ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.7)';
+          for (let m = 0; m < marks; m++) {
+            const my = top + ((m + 0.5) / marks) * gh;
+            ctx.fillRect((left + 1) * dpr, my * dpr, (trackW - 2) * dpr, 1.2 * dpr);
+          }
+          ctx.globalAlpha = 1;
+          continue;
+        }
+
         if (tick.kind === 'page') {
           const isView = tick.page === viewPage;
           const hover = pageFocus === tick.page && !isView;
           const isDom = bands.domPage === tick.page;
           const label = String(tick.page);
           const pageDist = Number(tick.pageDist) || Math.abs(tick.page - viewPage);
-          const compact = !isView && !hover && weight < 0.25 && pageDist > 2;
-          const scale = 1 + weight * 0.14;
-          const baseH = compact ? PAGE_BADGE_H_COMPACT : PAGE_BADGE_H;
-          const pw = Math.max(compact ? 18 : 26, (compact ? 11 : 14) + label.length * (compact ? 5.5 : 7)) * scale;
-          const ph = baseH * Math.min(1.12, scale);
+          const near = isView || hover || pageDist <= 1;
+          const scale = 1 + weight * 0.12;
+          const baseH = near ? PAGE_BADGE_H : PAGE_BADGE_H_NEAR;
+          const pw =
+            Math.max(near ? 26 : 22, (near ? 14 : 12) + label.length * (near ? 7 : 6)) * scale;
+          const ph = Math.min(tick.h - 2, baseH * Math.min(1.1, scale));
           const right = cssW - 2;
-          const left = right - pw - weight * 3;
+          const left = right - pw - weight * 2;
           const top = tick.mid - ph / 2;
           const rx = ph / 2;
 
@@ -1327,9 +1358,7 @@
             ctx.shadowBlur = 0;
           }
           ctx.fillStyle = isView || hover ? '#fff' : isDom ? '#15803d' : '#334155';
-          const fontPx = compact
-            ? Math.max(8, 9 * dpr * Math.min(1.05, scale))
-            : Math.max(10, 11 * dpr * Math.min(1.08, scale));
+          const fontPx = Math.max(10, (near ? 11 : 10) * dpr * Math.min(1.08, scale));
           ctx.font = `700 ${fontPx}px Inter, system-ui, sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
@@ -1423,7 +1452,7 @@
       scrubFingerY = y;
       const bands = layoutTicks();
 
-      // Prefer page badges (expanded hit) over nearby thread ticks
+      // Prefer labeled page chips / gap scrub over nearby thread ticks
       let bestPage = null;
       let bestPageD = 1e9;
       let bestThread = null;
@@ -1434,9 +1463,17 @@
           if (y >= tick.top && y < tick.top + tick.h) return { kind: 'page', page: tick.page };
           if (d < bestPageD) {
             bestPageD = d;
-            bestPage = tick;
+            bestPage = { kind: 'page', page: tick.page, mid: tick.mid };
           }
-        } else {
+        } else if (tick.kind === 'page-gap') {
+          if (y >= tick.top && y < tick.top + tick.h) {
+            return { kind: 'page', page: pageFromGapTick(tick, y) };
+          }
+          if (d < bestPageD) {
+            bestPageD = d;
+            bestPage = { kind: 'page', page: pageFromGapTick(tick, tick.mid), mid: tick.mid };
+          }
+        } else if (tick.kind === 'thread') {
           if (y >= tick.top && y < tick.top + tick.h) {
             bestThread = tick;
             bestThreadD = 0;
@@ -1830,9 +1867,13 @@
               likes: qc,
             },
           ];
-        } else if (t._previewStatus === 'loading') {
+        } else if (t._previewStatus === 'loading' || t.previewStatus === 'loading') {
           lines = [{ text: '加载摘要中…', likes: 0 }];
-        } else if (t._previewStatus === 'err') {
+        } else if (
+          t._previewStatus === 'err' ||
+          t._previewStatus === 'error' ||
+          t.previewStatus === 'error'
+        ) {
           lines = [{ text: '摘要加载失败', likes: 0 }];
         } else {
           lines = [{ text: '暂无热评摘要', likes: 0 }];
@@ -1947,7 +1988,14 @@
       const local = idxs.indexOf(idx);
       const postMode = t.kind === 'post' || t.floor != null || o.mode === 'thread';
       const floorNo = t.floor != null ? Number(t.floor) : local >= 0 ? local + 1 : 1;
-      if (!postMode && api.onPrefetchPreview) {
+      // Prefetch only when we still need a body — never on every refreshFocusPreview,
+      // or cache-hit ↔ refresh forms an infinite main-thread loop.
+      if (
+        !postMode &&
+        api.onPrefetchPreview &&
+        String(t.previewStatus || t._previewStatus || '') !== 'ok' &&
+        String(t.previewStatus || t._previewStatus || '') !== 'loading'
+      ) {
         api.onPrefetchPreview(t);
       }
       setAvatar(t.avatarUrl, t.author);
@@ -2549,22 +2597,19 @@
 
     function onWheel(e) {
       const hit = hitAtClient(e.clientX, e.clientY);
-      // Scrubber or gates: wheel flips center page / jumps scrub target
+      // Page ruler / gates: wheel steps one page (including through gap scrub pages)
       if (hit.kind === 'gate' || hit.kind === 'page') {
         e.preventDefault();
         fingerY = e.clientY;
         applyHit(hit);
-        if (hit.kind === 'page' && e.deltaY) {
-          const scrub = scrubPageList();
-          const i = scrub.indexOf(hit.page);
-          if (i >= 0) {
-            const next = scrub[Math.max(0, Math.min(scrub.length - 1, i + (e.deltaY > 0 ? 1 : -1)))];
-            goToPage(next, { fromWheel: true }).catch(() => {});
-            return;
-          }
-        }
-        if (e.deltaY < 0) goToPage(viewPage - 1, { fromWheel: true }).catch(() => {});
-        else goToPage(viewPage + 1, { fromWheel: true }).catch(() => {});
+        const base =
+          hit.kind === 'page'
+            ? hit.page
+            : hit.dir === 'prev'
+              ? viewPage - 1
+              : viewPage + 1;
+        const delta = e.deltaY > 0 ? 1 : e.deltaY < 0 ? -1 : 0;
+        if (delta) goToPage(base + delta, { fromWheel: true }).catch(() => {});
       }
     }
 

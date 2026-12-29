@@ -8,6 +8,36 @@
   "sourceChangelog": "https://github.com/psterman/lookon/blob/main/CHANGELOG.md",
   "releases": [
     {
+      "version": "0.11.61",
+      "date": "2026-12-29",
+      "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.61",
+      "title": {
+        "zh": "论坛虚拟目录：帖子正文／热评异步预览（侧栏与页内光点轨），串行拉取＋缓存，避免卡顿；论坛源标签页",
+        "en": "Forum virtual directory: async body/hot-comment previews (sidebar + on-p"
+      },
+      "summary": {
+        "zh": "论坛虚拟目录：帖子正文／热评异步预览（侧栏与页内光点轨），串行拉取＋缓存，避免卡顿；论坛源标签页定位：侧栏请求转发到正确的论坛页，不再只靠最后聚焦标签。",
+        "en": "Forum virtual directory: async body/hot-comment previews (sidebar + on-page rail) with serial fetch + cache; Forum source tab routing: side panel requests go to the correct forum tab"
+      },
+      "specs": [
+        {
+          "id": "spec-1",
+          "zh": "论坛虚拟目录：帖子正文／热评异步预览（侧栏与页内光点轨），串行拉取＋缓存，避免卡顿",
+          "en": "Forum virtual directory: async body/hot-comment previews (sidebar + on-page rail) with serial fetch + cache"
+        },
+        {
+          "id": "spec-2",
+          "zh": "论坛源标签页定位：侧栏请求转发到正确的论坛页，不再只靠最后聚焦标签",
+          "en": "Forum source tab routing: side panel requests go to the correct forum tab"
+        },
+        {
+          "id": "spec-3",
+          "zh": "会话收藏目录：悬停轻开可移开关闭，点击／拖扫才固定，避免右缘误触粘住",
+          "en": "Saved catalog: soft hover dismisses on leave; click/scrub pins — no sticky open from edge hover"
+        }
+      ]
+    },
+    {
       "version": "0.11.60",
       "date": "2026-12-29",
       "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.60",

@@ -3,13 +3,24 @@
  * Guomu outer-edge dock (not Chrome sidepanel / not a drawer).
  */
 (() => {
-  if (globalThis.__lookonForumVdirBooted) return;
-  globalThis.__lookonForumVdirBooted = 1;
+  // Only skip if a previous injection fully booted (deps + listeners).
+  if (globalThis.__lookonForumVdirBooted === 1) return;
 
   const Core = globalThis.LookonForumVdirCore;
   const Parse = globalThis.LookonForumVdirParse;
   const RailApi = globalThis.LookonForumVdirRail;
-  if (!Core || !Parse || !RailApi) return;
+  const Preview = globalThis.LookonForumVdirPreview;
+  if (!Core || !Parse || !RailApi || !Preview) {
+    // Allow a later injection (after preview.js arrives) to boot.
+    globalThis.__lookonForumVdirBooted = 0;
+    return;
+  }
+  globalThis.__lookonForumVdirBooted = 1;
+
+  const sourceId = Preview.newSourceId();
+  let snapshotRev = 0;
+  const previewPerf = Preview.createPerf();
+  const previewCache = Preview.createPreviewCache();
 
   const PREF = Core.ENABLED_KEY;
   const FREEZE_CLASS = 'lookon-vdir-list-frozen';
@@ -1090,7 +1101,10 @@
     const hotFloorCount = mode === 'thread'
       ? threads.filter((t) => t.kind === 'post' && Number(t.quoteCount) > 0).length
       : 0;
+    snapshotRev += 1;
     return {
+      sourceId,
+      rev: snapshotRev,
       at: Date.now(),
       pageUrl: location.href,
       mode: mode || 'list',
@@ -1107,13 +1121,27 @@
         const cls = Core.classifyThread(t, { thresholds, graveEnabled });
         const saved = threadState[stateKey(t.kind === 'post' ? liveTid : t.tid)] || {};
         const added = Number.isFinite(Number(t.replies)) && Number.isFinite(Number(saved.lastReplyCount)) ? Math.max(0, Number(t.replies) - Number(saved.lastReplyCount)) : 0;
-        const cached = t.kind !== 'post' ? previewCache.get(String(t.tid || '')) : null;
+        // peek — do not touch LRU order during snapshot build
+        const cached = t.kind !== 'post' ? previewCache.peek(String(t.tid || '')) : null;
         const excerpt = String(t.excerpt || cached?.excerpt || '').slice(0, 220);
         const hotComments = Array.isArray(t.hotComments)
           ? t.hotComments.slice(0, 3)
           : Array.isArray(cached?.hotComments)
             ? cached.hotComments.slice(0, 3)
             : [];
+        const previewStatus = String(
+          t.previewStatus ||
+            (cached?.status === 'ok'
+              ? 'ok'
+              : cached?.status === 'loading'
+                ? 'loading'
+                : cached?.status === 'error'
+                  ? 'error'
+                  : 'idle'),
+        );
+        const previewAt =
+          Number(t.previewAt) ||
+          (cached?.status === 'ok' ? Number(cached.at) || 0 : 0);
         return {
           tid: String(t.tid || ''),
           title: String(t.title || ''),
@@ -1143,90 +1171,116 @@
           lastPid: String(saved.lastPid || ''),
           isOp: !!t.isOp,
           quoteCount: Number(t.quoteCount) || 0,
-          rateSummary: String(t.rateSummary || ''),
+          rateSummary: String(t.rateSummary || cached?.rateSummary || ''),
           hotComments,
+          previewStatus,
+          previewAt,
           imageMap: Array.isArray(t.imageMap) ? t.imageMap.slice(0, 40) : [],
         };
       }),
     };
   }
 
-  /** List-mode hover: fetch first page of a thread for OP excerpt + hot comments. */
-  /** @type {Map<string, { status: string, excerpt?: string, hotComments?: any[], rateSummary?: string, threadTitle?: string }>} */
-  const previewCache = new Map();
-  /** @type {Map<string, Promise<any>>} */
-  const previewInflight = new Map();
+  function applyPreviewPack(tid, pack) {
+    const live = threads.find((t) => String(t.tid) === String(tid) && t.kind !== 'post');
+    if (!live) return;
+    const st = String(pack?.status || 'idle');
+    live.previewStatus = st === 'err' ? 'error' : st;
+    if (st === 'ok') {
+      // Prefer fetched excerpt even when empty string after trim elsewhere; keep prior if missing.
+      if (pack.excerpt != null && String(pack.excerpt).trim()) live.excerpt = pack.excerpt;
+      else if (pack.excerpt != null && !live.excerpt) live.excerpt = pack.excerpt;
+      live.hotComments = Array.isArray(pack.hotComments) ? pack.hotComments : live.hotComments || [];
+      live.rateSummary = pack.rateSummary || live.rateSummary;
+      live.threadTitle = pack.threadTitle || live.threadTitle;
+      live.previewAt = Number(pack.at) || Date.now();
+    } else if (st === 'idle') {
+      live.previewAt = 0;
+    }
+    live._previewStatus = live.previewStatus;
+  }
 
-  async function prefetchThreadPreview(thread) {
-    if (!thread || thread.kind === 'post' || mode !== 'list') return thread;
-    const tid = String(thread.tid || '');
-    if (!tid) return thread;
-    const hit = previewCache.get(tid);
-    if (hit?.status === 'ok') {
-      if (hit.excerpt && !thread.excerpt) thread.excerpt = hit.excerpt;
-      if (hit.hotComments) thread.hotComments = hit.hotComments;
-      if (hit.rateSummary) thread.rateSummary = hit.rateSummary;
-      if (hit.threadTitle) thread.threadTitle = hit.threadTitle;
-      thread._previewStatus = 'ok';
-      return thread;
+  function publishPreviewPatch(updates) {
+    if (!Array.isArray(updates) || !updates.length) return;
+    const payload = {
+      sourceId,
+      rev: snapshotRev,
+      pageUrl: location.href,
+      mode: mode || 'list',
+      at: Date.now(),
+      updates,
+    };
+    try {
+      chrome.runtime.sendMessage({ type: 'forum-vdir:preview-patch', ...payload, payload });
+    } catch {
+      /* ignore */
     }
-    if (hit?.status === 'err') {
-      thread._previewStatus = 'err';
-      return thread;
-    }
-    if (previewInflight.has(tid)) {
-      thread._previewStatus = 'loading';
-      return previewInflight.get(tid);
-    }
-    const url = String(thread.url || '').trim();
-    if (!url) {
-      thread._previewStatus = 'err';
-      return thread;
-    }
-    previewCache.set(tid, { status: 'loading' });
-    thread._previewStatus = 'loading';
-    const job = (async () => {
+    // Only refresh rail UI when a fetch actually finished (ok/error), never on
+    // loading — loading refresh re-entered showPreview → prefetch and froze the tab.
+    const shouldRefresh = updates.some((u) => {
+      const st = String(u?.previewStatus || '');
+      return st === 'ok' || st === 'error';
+    });
+    if (shouldRefresh) {
       try {
-        const res = await fetch(url, { credentials: 'include' });
-        if (!res.ok) throw new Error(String(res.status));
-        const html = await readFetchHtml(res);
-        const doc = new DOMParser().parseFromString(html, 'text/html');
-        const parsed = Parse.parsePostList(doc, { pageUrl: url });
-        const op = parsed.posts?.find((p) => Number(p.floor) === 1) || parsed.posts?.[0];
-        const excerpt = String(op?.excerpt || '').trim();
-        const hotComments = Array.isArray(parsed.hotComments)
-          ? parsed.hotComments
-          : Parse.buildHotComments?.(parsed.posts || [], 3) || [];
-        const rateSummary = String(op?.rateSummary || '');
-        const threadTitle = String(parsed.threadTitle || op?.threadTitle || excerpt || thread.title || '').trim();
-        const pack = { status: 'ok', excerpt, hotComments, rateSummary, threadTitle };
-        previewCache.set(tid, pack);
-        const live = threads.find((t) => String(t.tid) === tid);
-        if (live) {
-          live.excerpt = excerpt || live.excerpt;
-          live.hotComments = hotComments;
-          live.rateSummary = rateSummary;
-          live.threadTitle = threadTitle;
-          live._previewStatus = 'ok';
-        }
-        thread.excerpt = excerpt || thread.excerpt;
-        thread.hotComments = hotComments;
-        thread.rateSummary = rateSummary;
-        thread.threadTitle = threadTitle;
-        thread._previewStatus = 'ok';
         rail?.refreshFocusPreview?.();
-        return thread;
       } catch {
-        previewCache.set(tid, { status: 'err' });
-        thread._previewStatus = 'err';
-        rail?.refreshFocusPreview?.();
-        return thread;
-      } finally {
-        previewInflight.delete(tid);
+        /* ignore */
       }
-    })();
-    previewInflight.set(tid, job);
-    return job;
+    }
+  }
+
+  const previewScheduler = Preview.createPreviewScheduler({
+    cache: previewCache,
+    perf: previewPerf,
+    isLoadingMore: () => loadingMore,
+    applyPack: applyPreviewPack,
+    emitPatch: publishPreviewPatch,
+    async fetchPreview(tid, signal) {
+      const thread = threads.find((t) => String(t.tid) === String(tid) && t.kind !== 'post');
+      const url = String(thread?.url || '').trim();
+      if (!url) throw new Error('no_url');
+      const tParse0 = performance.now();
+      const res = await fetch(url, { credentials: 'include', signal });
+      if (!res.ok) throw new Error(String(res.status));
+      const html = await readFetchHtml(res);
+      if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      // Yield so Chrome can paint / handle input before multi-MB GBK decode + DOMParser.
+      await new Promise((r) => setTimeout(r, 0));
+      if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      await new Promise((r) => setTimeout(r, 0));
+      if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      const parsed = Parse.parsePostList(doc, { pageUrl: url });
+      const op = parsed.posts?.find((p) => Number(p.floor) === 1) || parsed.posts?.[0];
+      const excerpt = String(op?.excerpt || '').trim();
+      const hotComments = Array.isArray(parsed.hotComments)
+        ? parsed.hotComments
+        : Parse.buildHotComments?.(parsed.posts || [], 3) || [];
+      const rateSummary = String(op?.rateSummary || '');
+      const threadTitle = String(
+        parsed.threadTitle || op?.threadTitle || excerpt || thread?.title || '',
+      ).trim();
+      const parseMs = performance.now() - tParse0;
+      return { excerpt, hotComments, rateSummary, threadTitle, parseMs };
+    },
+  });
+
+  /** Rail / legacy: enqueue focus preview for one thread. */
+  function prefetchThreadPreview(thread) {
+    if (!thread || thread.kind === 'post' || mode !== 'list') return Promise.resolve(thread);
+    const tid = String(thread.tid || '');
+    if (!tid) return Promise.resolve(thread);
+    const st = String(thread.previewStatus || thread._previewStatus || '');
+    // Already have a fresh body, or a fetch in flight — do not re-enter the scheduler.
+    if (st === 'ok' || st === 'loading') return Promise.resolve(thread);
+    if (previewCache.isFreshOk?.(tid)) {
+      const hit = previewCache.peek(tid);
+      if (hit?.status === 'ok') applyPreviewPack(tid, hit);
+      return Promise.resolve(thread);
+    }
+    previewScheduler.enqueue({ tids: [tid], priority: 'focus' });
+    return Promise.resolve(thread);
   }
 
   function publishSnapshot(payload) {
@@ -1503,6 +1557,8 @@
     } finally {
       loadingMore = false;
       rail?.paint?.();
+      // Resume viewport body prefetch paused during page loads.
+      previewScheduler.kick();
     }
   }
 
@@ -1691,6 +1747,15 @@
       rail.paint();
     }
 
+    try {
+      chrome.runtime.sendMessage({
+        type: 'forum-vdir:register-source',
+        sourceId,
+        payload: { sourceId },
+      });
+    } catch {
+      /* ignore */
+    }
     publishSnapshot();
     rail.scheduleIdleDim();
     watchList();
@@ -1922,17 +1987,31 @@
     }
     if (msg.type === 'forum-vdir:prefetch-previews') {
       const tids = Array.isArray(msg.tids || msg.payload?.tids) ? msg.tids || msg.payload.tids : [];
-      (async () => {
-        let n = 0;
-        for (const tid of tids.slice(0, 8)) {
-          const thread = threads.find((t) => String(t.tid) === String(tid) && t.kind !== 'post');
-          if (!thread) continue;
-          await prefetchThreadPreview(thread);
-          n += 1;
-        }
-        if (n) publishSnapshot();
-        sendResponse({ ok: true, count: n });
-      })().catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+      const priority = String(msg.priority || msg.payload?.priority || 'viewport');
+      const requestId = String(msg.requestId || msg.payload?.requestId || '');
+      const r = previewScheduler.enqueue({
+        tids: tids.slice(0, 4),
+        priority: priority === 'focus' ? 'focus' : 'viewport',
+        requestId: requestId || undefined,
+      });
+      sendResponse({ ok: true, ...r, sourceId });
+      return true;
+    }
+    if (msg.type === 'forum-vdir:cancel-prefetch') {
+      const requestId = String(msg.requestId || msg.payload?.requestId || '');
+      const allLow = !!(msg.allLow || msg.payload?.allLow);
+      const r = allLow
+        ? previewScheduler.cancelLowPriority()
+        : previewScheduler.cancelRequest(requestId);
+      sendResponse({ ok: true, ...r });
+      return true;
+    }
+    if (msg.type === 'forum-vdir:get-preview-perf') {
+      sendResponse({
+        ok: true,
+        perf: { ...previewPerf, cacheSize: previewCache.size() },
+        sourceId,
+      });
       return true;
     }
   });

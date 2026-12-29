@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| Versión | `0.11.60` · [Releases](https://github.com/psterman/lookon/releases) |
+| Versión | `0.11.61` · [Releases](https://github.com/psterman/lookon/releases) |
 | Instalar | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | Privacidad | https://www.onetone.app/lookon-privacy.html |
 | Licencia | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="Importación local · 11 fuentes" width="880" />
 </p>
 
-### Novedades recientes (0.11.59 → 0.11.60)
+### Novedades recientes (0.11.60 → 0.11.61)
 
-- **0.11.60**: HiPDA/4d4y forum virtual directory: browse boards and floors in the side panel with filters, jump, and controllable resume; Sidebar space: icon filters, auto-hide chrome on scroll, j/k navigation; peeking a floor no longer overwrites the resume bookmark
-- **0.11.59**: (ver CHANGELOG)
+- **0.11.61**: Forum virtual directory: async body/hot-comment previews (sidebar + on-page rail) with serial fetch + cache; Forum source tab routing: side panel requests go to the correct forum tab
+- **0.11.60**: (ver CHANGELOG)
 
 
 Lista: [actualizaciones](https://www.onetone.app/lookon-updates.html)  

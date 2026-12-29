@@ -13144,6 +13144,40 @@ let forumVdirLoadingMore = false;
 let forumVdirFilterId = '';
 /** @type {'page' | 'floor'} */
 let forumVdirJumpMode = 'page';
+const ForumVdirPreview = globalThis.LookonForumVdirPreview || null;
+const forumVdirPerf = ForumVdirPreview?.createPerf?.() || {
+  previewReq: 0,
+  previewAbort: 0,
+  previewCacheHit: 0,
+  previewMaxInflight: 0,
+  previewMs: 0,
+  parseMs: 0,
+  fullPaint: 0,
+  fullPaintMs: 0,
+  patchPaint: 0,
+  patchPaintMs: 0,
+  snapshotDropped: 0,
+  cacheSize: 0,
+};
+/** @type {{ sourceId: string, rev: number, at: number } | null} */
+let forumVdirConsumed = null;
+let forumVdirActiveSourceId = '';
+let forumVdirScrolling = false;
+let forumVdirScrollStopTimer = 0;
+let forumVdirViewportRequestId = '';
+let forumVdirPrefetchBusy = false;
+/** @type {Set<string>} tids marked loading by the latest viewport batch (not focus) */
+let forumVdirOptimisticLoading = new Set();
+/** @type {Set<string>} */
+let forumVdirVisibleTids = new Set();
+/** @type {IntersectionObserver | null} */
+let forumVdirRowIo = null;
+/** @type {Map<string, HTMLElement>} */
+let forumVdirRowByTid = new Map();
+/** @type {string[]} ordered tids currently painted in list (list mode) */
+let forumVdirPaintedTids = [];
+let forumVdirHoverTimer = 0;
+let forumVdirHoverTid = '';
 const forumVdirProfile = document.getElementById('forumVdirProfile');
 const forumVdirLayerInputs = [...document.querySelectorAll('[data-vdir-layer]')];
 const forumVdirSimpleLayers = document.getElementById('forumVdirSimpleLayers');
@@ -13434,7 +13468,12 @@ function syncForumVdirShell() {
 
 function setForumVdirDocked(on) {
   forumVdirDocked = !!on && !!(forumVdirSnap && forumVdirSnap.threads && forumVdirSnap.threads.length);
-  if (forumVdirDocked) setForumVdirChromeHidden(false);
+  if (forumVdirDocked) {
+    setForumVdirChromeHidden(false);
+    cancelForumVdirViewportPrefetch();
+  } else {
+    scheduleForumVdirPrefetch('undock');
+  }
   syncForumVdirShell();
 }
 
@@ -13455,10 +13494,14 @@ async function tryForumVdirLoadMore(pages = 3) {
   const last = Number(forumVdirSnap.lastPage || 1);
   if (through >= last) return;
   forumVdirLoadingMore = true;
+  cancelForumVdirViewportPrefetch();
   setForumVdirFootStatus('加载中…');
   try {
     const batch = Math.max(1, Math.min(5, Number(pages) || 3));
-    const r = await send('forum-vdir:load-more', { pages: batch }).catch((e) => ({
+    const r = await send('forum-vdir:load-more', {
+      pages: batch,
+      sourceId: forumVdirActiveSourceId,
+    }).catch((e) => ({
       ok: false,
       error: String(e),
     }));
@@ -13469,6 +13512,7 @@ async function tryForumVdirLoadMore(pages = 3) {
     setForumVdirFootStatus('');
   } finally {
     forumVdirLoadingMore = false;
+    scheduleForumVdirPrefetch('load-more-done');
   }
 }
 
@@ -13507,10 +13551,17 @@ function bindForumVdirInfiniteScroll() {
     () => {
       syncChrome();
       kick();
+      forumVdirScrolling = true;
+      cancelForumVdirViewportPrefetch();
+      clearTimeout(forumVdirScrollStopTimer);
+      forumVdirScrollStopTimer = setTimeout(() => {
+        forumVdirScrolling = false;
+        scheduleForumVdirPrefetch('scroll-stop');
+      }, 200);
     },
     { passive: true },
   );
-  // Mouse parked at the list foot (no scroll) still prefetch
+  // Mouse parked at the list foot (no scroll) still prefetch pages
   forumVdirList.addEventListener(
     'pointermove',
     (e) => {
@@ -13604,32 +13655,109 @@ async function runForumVdirAsk(thread) {
   await ask(prompt, { auto: false, silentUser: false, groundPage: true });
 }
 
-function paintForumVdirPane(snap) {
+/**
+ * @param {any} snap
+ * @param {{ focus?: boolean }} [opts]
+ */
+function consumeForumVdirSnapshot(snap, opts = {}) {
+  const focus = !!opts.focus;
+  const next = snap && Array.isArray(snap.threads) && snap.threads.length ? snap : null;
+  if (!next) {
+    if (forumVdirDocked && forumVdirSnap) {
+      syncForumVdirShell();
+      return { paint: false, focusOnly: false };
+    }
+    forumVdirSnap = null;
+    forumVdirConsumed = null;
+    forumVdirActiveSourceId = '';
+    syncForumVdirShell();
+    return { paint: false, focusOnly: false };
+  }
+  const incoming = {
+    sourceId: String(next.sourceId || ''),
+    rev: Number(next.rev),
+    at: Number(next.at) || 0,
+    focus,
+  };
+  const decision = ForumVdirPreview?.decideSnapshotAccept
+    ? ForumVdirPreview.decideSnapshotAccept(
+        {
+          sourceId: forumVdirConsumed?.sourceId || '',
+          rev: forumVdirConsumed?.rev,
+          at: forumVdirConsumed?.at,
+        },
+        incoming,
+      )
+    : { accept: true, paint: true, focusOnly: false };
+  if (!decision.accept) {
+    forumVdirPerf.snapshotDropped += 1;
+    return { paint: false, focusOnly: false };
+  }
+  if (decision.focusOnly) {
+    return { paint: false, focusOnly: true };
+  }
+  // Merge newer preview patches into incoming threads so late snapshots don't clobber bodies.
+  if (
+    forumVdirSnap?.threads &&
+    String(forumVdirSnap.sourceId || '') === String(next.sourceId || '') &&
+    ForumVdirPreview?.mergeThreadPreview
+  ) {
+    const prevByTid = new Map(
+      forumVdirSnap.threads.map((t) => [String(t.tid || ''), t]),
+    );
+    next.threads = next.threads.map((t) => {
+      const tid = String(t.tid || '');
+      const prev = prevByTid.get(tid);
+      if (!prev || prev.kind === 'post' || t.kind === 'post') return t;
+      return ForumVdirPreview.mergeThreadPreview(prev, t);
+    });
+  }
+  forumVdirSnap = next;
+  forumVdirActiveSourceId = String(next.sourceId || '');
+  forumVdirConsumed = {
+    sourceId: forumVdirActiveSourceId,
+    rev: Number(next.rev) || 0,
+    at: Number(next.at) || Date.now(),
+  };
+  return { paint: true, focusOnly: false };
+}
+
+function paintForumVdirPane(snap, opts = {}) {
   if (!forumVdirPane || !forumVdirList) return;
+  const focus = !!opts.focus;
   const previousPageUrl = forumVdirSnap?.pageUrl;
   const previousMode = forumVdirSnap?.mode;
-  const next = snap && Array.isArray(snap.threads) && snap.threads.length ? snap : null;
-  // Ignore empty clears while docked — navigating into a thread must not wipe the tab.
-  if (!next && forumVdirDocked && forumVdirSnap) {
+  // When called with current snap object (re-filter), skip consume gate.
+  const isRefresh = snap === forumVdirSnap && snap != null;
+  if (!isRefresh) {
+    const gate = consumeForumVdirSnapshot(snap, { focus });
+    if (gate.focusOnly) {
+      focusForumVdirPane();
+      return;
+    }
+    if (!gate.paint && snap != null) return;
+    if (!forumVdirSnap) {
+      syncForumVdirShell();
+      return;
+    }
+  } else if (!forumVdirSnap) {
     syncForumVdirShell();
     return;
   }
-  forumVdirSnap = next;
-  if (!forumVdirSnap) {
+  // Ignore empty clears while docked — navigating into a thread must not wipe the tab.
+  if (!forumVdirSnap && forumVdirDocked) {
     syncForumVdirShell();
     return;
   }
   if (previousMode && previousMode !== forumVdirSnap.mode) forumVdirFilterId = '';
-  if (previousPageUrl && next?.pageUrl && previousPageUrl !== next.pageUrl) {
-    forumVdirPreviewAsked.clear();
-  }
   syncForumVdirShell();
   ensureChatViewForAsk();
   bindForumVdirInfiniteScroll();
   const allRows = forumVdirSnap.threads;
+  const tPaint0 = performance.now();
   const layerOn = (name) => forumVdirLayerInputs.find((input) => input.dataset.vdirLayer === name)?.checked !== false;
   const updateCount = layerOn('new') ? allRows.filter((row) => row.newReplies > 0).length : 0;
-  if (!updateCount || (next.pageUrl !== previousPageUrl)) forumVdirUpdatesOnly = false;
+  if (!updateCount || (forumVdirSnap.pageUrl !== previousPageUrl)) forumVdirUpdatesOnly = false;
   const isThreadMode = forumVdirSnap.mode === 'thread';
   const floorRows = isThreadMode ? allRows.filter((row) => row.kind === 'post' || row.floor != null) : [];
   paintForumVdirFilters(isThreadMode, isThreadMode ? floorRows : allRows);
@@ -13887,8 +14015,14 @@ function paintForumVdirPane(snap) {
     };
   }
   const scrollTop = forumVdirList.scrollTop;
+  teardownForumVdirRowIo();
   forumVdirList.replaceChildren();
+  forumVdirRowByTid = new Map();
+  forumVdirPaintedTids = [];
+  forumVdirVisibleTids = new Set();
+  ensureForumVdirRowIo();
   let lastListPage = null;
+  let paintIndex = 0;
   for (const t of show) {
     const pg = Number(t.listPage) || Number(forumVdirSnap.page) || 1;
     if (lastListPage == null || pg !== lastListPage) {
@@ -13906,7 +14040,13 @@ function paintForumVdirPane(snap) {
     row.setAttribute('role', 'listitem');
     row.dataset.tid = t.tid;
     row.dataset.page = String(pg);
+    row.dataset.paintIndex = String(paintIndex);
     if (t.url) row.dataset.url = t.url;
+    if (!isThreadMode && t.kind !== 'post') {
+      forumVdirPaintedTids.push(String(t.tid));
+      forumVdirRowByTid.set(String(t.tid), row);
+    }
+    paintIndex += 1;
     row.innerHTML = `
       <img class="fv-av" alt="" width="32" height="32" referrerpolicy="no-referrer" />
       <div class="fv-av-fallback" hidden></div>
@@ -13941,36 +14081,7 @@ function paintForumVdirPane(snap) {
       showFb();
     }
     row.querySelector('.fv-title').textContent = forumVdirNativeTitle(t, isThreadMode);
-    const bodyEl = row.querySelector('.fv-body');
-    const bodyText = forumVdirCardBody(t, isThreadMode);
-    bodyEl.textContent = bodyText;
-    const hotsEl = row.querySelector('.fv-hots');
-    // List cards: large hot-comment lines under cleaned body. Thread floors are the body itself.
-    if (!isThreadMode && Array.isArray(t.hotComments)) {
-      for (const hot of t.hotComments.slice(0, 2)) {
-        const text = cleanForumVdirBody(hot.text || '');
-        if (!text) continue;
-        const line = document.createElement('div');
-        line.className = 'fv-hot';
-        const likes = Number(hot.likes) || 0;
-        const floor = Number(hot.floor) || 0;
-        const badge = likes > 0 ? `▲${likes}` : floor > 0 ? `#${floor}` : '热评';
-        line.innerHTML = `<small>${badge}</small>`;
-        line.appendChild(document.createTextNode(text.slice(0, 140)));
-        hotsEl.appendChild(line);
-      }
-    } else if (isThreadMode && Number(t.floor) === 1 && Array.isArray(forumVdirSnap.hotComments)) {
-      for (const hot of forumVdirSnap.hotComments.slice(0, 2)) {
-        const text = cleanForumVdirBody(hot.text || '');
-        if (!text) continue;
-        const line = document.createElement('div');
-        line.className = 'fv-hot';
-        const likes = Number(hot.likes) || 0;
-        line.innerHTML = `<small>${likes > 0 ? `▲${likes}` : '热评'}</small>`;
-        line.appendChild(document.createTextNode(text.slice(0, 140)));
-        hotsEl.appendChild(line);
-      }
-    }
+    fillForumVdirRowPreview(row, t, isThreadMode);
     const sub = row.querySelector('.fv-sub');
     if (!isThreadMode) {
       for (const id of forumVdirThreadTags(t)) {
@@ -14014,12 +14125,31 @@ function paintForumVdirPane(snap) {
     row.addEventListener('click', (e) => {
       if (e.target.closest('button')) return;
       forumVdirSelTid = t.tid;
+      requestForumVdirFocusPrefetch(t.tid);
       paintForumVdirPane(forumVdirSnap);
       if (t.url)
         send('forum-vdir:open-tab', { url: t.url, active: true, navigate: true }).catch(() => {
           chrome.tabs.create({ url: t.url, active: true }).catch(() => {});
         });
     });
+    if (!isThreadMode && t.kind !== 'post') {
+      row.addEventListener('pointerenter', () => {
+        if (forumVdirScrolling) return;
+        clearTimeout(forumVdirHoverTimer);
+        forumVdirHoverTid = String(t.tid);
+        forumVdirHoverTimer = setTimeout(() => {
+          if (forumVdirHoverTid === String(t.tid) && !forumVdirScrolling) {
+            requestForumVdirFocusPrefetch(t.tid);
+          }
+        }, 120);
+      });
+      row.addEventListener('pointerleave', () => {
+        if (forumVdirHoverTid === String(t.tid)) {
+          clearTimeout(forumVdirHoverTimer);
+          forumVdirHoverTid = '';
+        }
+      });
+    }
     row.querySelector('[data-act="bg"]').addEventListener('click', (e) => {
       e.stopPropagation();
       if (!t.url) return;
@@ -14032,8 +14162,14 @@ function paintForumVdirPane(snap) {
       runForumVdirAsk(t).catch((err) => note(String((err && err.message) || err), 'err'));
     });
     forumVdirList.appendChild(row);
+    if (!isThreadMode && t.kind !== 'post' && forumVdirRowIo) {
+      forumVdirRowIo.observe(row);
+    }
   }
   forumVdirList.scrollTop = scrollTop;
+  forumVdirPerf.fullPaint += 1;
+  forumVdirPerf.fullPaintMs += Math.max(0, performance.now() - tPaint0);
+  if (focus) focusForumVdirPane();
   // Infinite scroll only — no page/count chrome. Clear transient status after paint.
   if (!forumVdirLoadingMore) setForumVdirFootStatus('');
   // If the short first page doesn't fill the viewport, prefetch the next page.
@@ -14042,36 +14178,243 @@ function paintForumVdirPane(snap) {
     if (forumVdirList.scrollHeight <= forumVdirList.clientHeight + 40) {
       tryForumVdirLoadMore().catch(() => {});
     }
-    if (!isThreadMode) maybePrefetchForumVdirBodies(show);
+    scheduleForumVdirPrefetch('full-paint');
   });
 }
 
-/** Fill list cards that still lack OP excerpt / hot comments. */
-let forumVdirPreviewPrefetchBusy = false;
-const forumVdirPreviewAsked = new Set();
-function maybePrefetchForumVdirBodies(rows) {
-  if (forumVdirPreviewPrefetchBusy || forumVdirDocked || !forumVdirSnap) return;
-  if (forumVdirSnap.mode === 'thread') return;
-  const need = [];
-  for (const row of rows || []) {
-    if (row.kind === 'post') continue;
-    const tid = String(row.tid || '');
-    if (!tid || forumVdirPreviewAsked.has(tid)) continue;
-    const hasBody = !!cleanForumVdirBody(row.excerpt || '');
-    const hasHot = Array.isArray(row.hotComments) && row.hotComments.length > 0;
-    if (!hasBody || !hasHot) {
-      forumVdirPreviewAsked.add(tid);
-      need.push(tid);
+function fillForumVdirRowPreview(row, t, isThreadMode) {
+  if (!row || !t) return;
+  const bodyEl = row.querySelector('.fv-body');
+  const hotsEl = row.querySelector('.fv-hots');
+  if (bodyEl) bodyEl.textContent = forumVdirCardBody(t, isThreadMode);
+  if (!hotsEl) return;
+  hotsEl.replaceChildren();
+  if (!isThreadMode && Array.isArray(t.hotComments)) {
+    for (const hot of t.hotComments.slice(0, 2)) {
+      const text = cleanForumVdirBody(hot.text || '');
+      if (!text) continue;
+      const line = document.createElement('div');
+      line.className = 'fv-hot';
+      const likes = Number(hot.likes) || 0;
+      const floor = Number(hot.floor) || 0;
+      const badge = likes > 0 ? `▲${likes}` : floor > 0 ? `#${floor}` : '热评';
+      line.innerHTML = `<small>${badge}</small>`;
+      line.appendChild(document.createTextNode(text.slice(0, 140)));
+      hotsEl.appendChild(line);
     }
-    if (need.length >= 8) break;
+  } else if (isThreadMode && Number(t.floor) === 1 && Array.isArray(forumVdirSnap?.hotComments)) {
+    for (const hot of forumVdirSnap.hotComments.slice(0, 2)) {
+      const text = cleanForumVdirBody(hot.text || '');
+      if (!text) continue;
+      const line = document.createElement('div');
+      line.className = 'fv-hot';
+      const likes = Number(hot.likes) || 0;
+      line.innerHTML = `<small>${likes > 0 ? `▲${likes}` : '热评'}</small>`;
+      line.appendChild(document.createTextNode(text.slice(0, 140)));
+      hotsEl.appendChild(line);
+    }
   }
-  if (!need.length) return;
-  forumVdirPreviewPrefetchBusy = true;
-  send('forum-vdir:prefetch-previews', { tids: need })
-    .catch(() => {})
+}
+
+function teardownForumVdirRowIo() {
+  if (forumVdirRowIo) {
+    try {
+      forumVdirRowIo.disconnect();
+    } catch {
+      /* ignore */
+    }
+    forumVdirRowIo = null;
+  }
+}
+
+function ensureForumVdirRowIo() {
+  if (!forumVdirList || forumVdirRowIo) return;
+  forumVdirRowIo = new IntersectionObserver(
+    (entries) => {
+      let changed = false;
+      for (const entry of entries) {
+        const tid = String(entry.target?.dataset?.tid || '');
+        if (!tid) continue;
+        if (entry.isIntersecting) {
+          if (!forumVdirVisibleTids.has(tid)) {
+            forumVdirVisibleTids.add(tid);
+            changed = true;
+          }
+        } else if (forumVdirVisibleTids.delete(tid)) {
+          changed = true;
+        }
+      }
+      if (changed) scheduleForumVdirPrefetch('viewport-io');
+    },
+    { root: forumVdirList, threshold: 0.01 },
+  );
+}
+
+function cancelForumVdirViewportPrefetch() {
+  const id = forumVdirViewportRequestId;
+  forumVdirViewportRequestId = '';
+  forumVdirPrefetchBusy = false;
+  // Only clear optimistic viewport loading — never clobber a focus fetch.
+  if (forumVdirSnap?.threads && forumVdirOptimisticLoading.size) {
+    for (const tid of forumVdirOptimisticLoading) {
+      const row = forumVdirSnap.threads.find((t) => String(t.tid) === tid);
+      if (row && String(row.previewStatus) === 'loading') row.previewStatus = 'idle';
+    }
+  }
+  forumVdirOptimisticLoading = new Set();
+  send('forum-vdir:cancel-prefetch', {
+    requestId: id || undefined,
+    allLow: true,
+    sourceId: forumVdirActiveSourceId,
+  }).catch(() => {});
+}
+
+function requestForumVdirFocusPrefetch(tid) {
+  const id = String(tid || '');
+  if (!id || !forumVdirSnap || forumVdirSnap.mode === 'thread') return;
+  const row = forumVdirSnap.threads.find((t) => String(t.tid) === id);
+  if (!row || row.kind === 'post') return;
+  if (
+    ForumVdirPreview?.needsViewportPrefetch &&
+    !ForumVdirPreview.needsViewportPrefetch(row) &&
+    String(row.previewStatus) === 'ok'
+  ) {
+    return;
+  }
+  const requestId = `focus-${id}-${Date.now()}`;
+  send('forum-vdir:prefetch-previews', {
+    tids: [id],
+    priority: 'focus',
+    requestId,
+    sourceId: forumVdirActiveSourceId,
+  }).catch(() => {});
+}
+
+/**
+ * Independent prefetch scheduler — not tied to full paint.
+ * @param {string} reason
+ */
+function scheduleForumVdirPrefetch(reason) {
+  if (!forumVdirList || !forumVdirSnap) return;
+  if (forumVdirDocked || forumVdirSnap.mode === 'thread') return;
+  if (document.visibilityState !== 'visible') return;
+  if (forumVdirScrolling || forumVdirLoadingMore) return;
+  if (forumVdirPrefetchBusy) return;
+
+  const needFn = (tid) => {
+    const row = forumVdirSnap.threads.find((t) => String(t.tid) === String(tid));
+    if (!row) return false;
+    if (ForumVdirPreview?.needsViewportPrefetch) {
+      return ForumVdirPreview.needsViewportPrefetch(row);
+    }
+    const st = String(row.previewStatus || 'idle');
+    return st === 'idle' || st === 'error';
+  };
+
+  const visibleIndexes = [];
+  for (const tid of forumVdirVisibleTids) {
+    const i = forumVdirPaintedTids.indexOf(tid);
+    if (i >= 0) visibleIndexes.push(i);
+  }
+  // First paint may race IO — seed from first painted rows if none visible yet
+  if (!visibleIndexes.length && forumVdirPaintedTids.length) {
+    const n = Math.min(8, forumVdirPaintedTids.length);
+    for (let i = 0; i < n; i++) visibleIndexes.push(i);
+  }
+
+  const tids = ForumVdirPreview?.pickViewportTids
+    ? ForumVdirPreview.pickViewportTids({
+        tids: forumVdirPaintedTids,
+        visibleIndexes,
+        radius: 4,
+        cap: 4,
+        needFn,
+      })
+    : forumVdirPaintedTids.filter(needFn).slice(0, 4);
+
+  if (!tids.length) return;
+
+  const requestId = `vp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  forumVdirViewportRequestId = requestId;
+  forumVdirPrefetchBusy = true;
+  // Optimistic loading so we do not re-enqueue the same tids while the round-trip is in flight.
+  forumVdirOptimisticLoading = new Set();
+  for (const tid of tids) {
+    const row = forumVdirSnap.threads.find((t) => String(t.tid) === String(tid));
+    if (row && String(row.previewStatus || 'idle') === 'idle') {
+      row.previewStatus = 'loading';
+      forumVdirOptimisticLoading.add(String(tid));
+    }
+  }
+  send('forum-vdir:prefetch-previews', {
+    tids,
+    priority: 'viewport',
+    requestId,
+    sourceId: forumVdirActiveSourceId,
+  })
+    .then((res) => {
+      if (res && res.ok === false) {
+        for (const tid of forumVdirOptimisticLoading) {
+          const row = forumVdirSnap?.threads?.find((t) => String(t.tid) === String(tid));
+          if (row && String(row.previewStatus) === 'loading') row.previewStatus = 'idle';
+        }
+        forumVdirOptimisticLoading = new Set();
+      }
+    })
+    .catch(() => {
+      for (const tid of forumVdirOptimisticLoading) {
+        const row = forumVdirSnap?.threads?.find((t) => String(t.tid) === String(tid));
+        if (row && String(row.previewStatus) === 'loading') row.previewStatus = 'idle';
+      }
+      forumVdirOptimisticLoading = new Set();
+    })
     .finally(() => {
-      forumVdirPreviewPrefetchBusy = false;
+      if (forumVdirViewportRequestId === requestId) {
+        forumVdirPrefetchBusy = false;
+        forumVdirViewportRequestId = '';
+      }
+      // Next batch is driven by preview-patch / scroll-stop / visibility — not a poll loop.
+      void reason;
     });
+}
+
+function patchForumVdirPreviewRows(payload) {
+  if (!forumVdirSnap || !Array.isArray(payload?.updates)) return;
+  const sourceId = String(payload.sourceId || '');
+  if (sourceId && forumVdirActiveSourceId && sourceId !== forumVdirActiveSourceId) {
+    forumVdirPerf.snapshotDropped += 1;
+    return;
+  }
+  const t0 = performance.now();
+  const isThreadMode = forumVdirSnap.mode === 'thread';
+  let touched = 0;
+  for (const update of payload.updates) {
+    const tid = String(update?.tid || '');
+    if (!tid) continue;
+    forumVdirOptimisticLoading.delete(tid);
+    const idx = forumVdirSnap.threads.findIndex((t) => String(t.tid) === tid);
+    if (idx < 0) continue;
+    const merged = ForumVdirPreview?.mergeThreadPreview
+      ? ForumVdirPreview.mergeThreadPreview(forumVdirSnap.threads[idx], update)
+      : { ...forumVdirSnap.threads[idx], ...update };
+    forumVdirSnap.threads[idx] = merged;
+    const row = forumVdirRowByTid.get(tid);
+    if (row) {
+      fillForumVdirRowPreview(row, merged, isThreadMode);
+      touched += 1;
+    }
+  }
+  forumVdirPerf.patchPaint += 1;
+  forumVdirPerf.patchPaintMs += Math.max(0, performance.now() - t0);
+  // Only continue the viewport queue after a terminal update (ok/error/idle).
+  // Scheduling on every "loading" patch re-enters send/optimistic loops under load.
+  const terminal = payload.updates.some((u) => {
+    const st = String(u?.previewStatus || '');
+    return st === 'ok' || st === 'error' || st === 'idle';
+  });
+  if (terminal) {
+    scheduleForumVdirPrefetch('patch-done');
+  }
 }
 
 function focusForumVdirPane() {
@@ -14153,6 +14496,7 @@ function selectForumVdirRowByIndex(index, { open = false } = {}) {
   const tid = String(row?.dataset?.tid || '');
   if (!tid) return;
   forumVdirSelTid = tid;
+  requestForumVdirFocusPrefetch(tid);
   rows.forEach((el) => el.classList.toggle('is-on', el === row));
   try {
     row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -14216,7 +14560,7 @@ document.addEventListener(
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'session' && area !== 'local') return;
   if (changes[FORUM_VDIR_SNAPSHOT_KEY]) {
-    paintForumVdirPane(changes[FORUM_VDIR_SNAPSHOT_KEY].newValue || null);
+    paintForumVdirPane(changes[FORUM_VDIR_SNAPSHOT_KEY].newValue || null, { focus: false });
   }
   if (changes[FORUM_VDIR_FOCUS_KEY] && changes[FORUM_VDIR_FOCUS_KEY].newValue) {
     focusForumVdirPane();
@@ -14227,9 +14571,19 @@ chrome.storage.onChanged.addListener((changes, area) => {
 chrome.runtime.onMessage.addListener((msg) => {
   if (!msg || typeof msg !== 'object') return;
   if (msg.type === 'forum-vdir:snapshot') {
-    paintForumVdirPane(msg.payload || null);
-    // Only auto-expand when this snapshot accompanies a directory focus.
-    if (msg.focus) focusForumVdirPane();
+    paintForumVdirPane(msg.payload || null, { focus: !!msg.focus });
+  }
+  if (msg.type === 'forum-vdir:preview-patch') {
+    const payload = msg.payload && Array.isArray(msg.payload.updates) ? msg.payload : msg;
+    patchForumVdirPreviewRows(payload);
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    cancelForumVdirViewportPrefetch();
+  } else {
+    scheduleForumVdirPrefetch('visible');
   }
 });
 

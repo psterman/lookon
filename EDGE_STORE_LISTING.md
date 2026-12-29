@@ -2,8 +2,8 @@
 
 与 Chrome 同源包（`node scripts/package-lookon-store.mjs --edge`）。Partner Center **只认**包内 `_locales` + `default_locale` + manifest 的 `__MSG_*__`；硬编码中文不会被识别成中文软件。
 
-- 版本：`0.11.60`（与 `manifest.json` / Chrome 文案一致）
-- 打包：`node scripts/package-lookon-store.mjs --edge` → `artifacts/lookon-edge-store/lookon-edge-0.11.60.zip`
+- 版本：`0.11.61`（与 `manifest.json` / Chrome 文案一致）
+- 打包：`node scripts/package-lookon-store.mjs --edge` → `artifacts/lookon-edge-store/lookon-edge-0.11.61.zip`
 - 上传：https://partner.microsoft.com/dashboard/microsoftedge
 - 隐私政策：`https://www.onetone.app/lookon-privacy.html`
 - Chrome 文案对照：[`STORE_LISTING.md`](STORE_LISTING.md)
@@ -26,6 +26,11 @@
 ## 功能更新清单（简要 · 与 Chrome 同口径）
 
 ```
+0.11.61
+• 论坛虚拟目录：帖子正文／热评异步预览（侧栏与页内光点轨），串行拉取＋缓存，避免卡顿
+• 论坛源标签页定位：侧栏请求转发到正确的论坛页，不再只靠最后聚焦标签
+• 会话收藏目录：悬停轻开可移开关闭，点击／拖扫才固定，避免右缘误触粘住
+
 0.11.60
 • HiPDA／4d4y 论坛虚拟目录：侧栏浏览版块与楼层，过滤／跳转／续读轨迹可控
 • 侧栏空间优化：过滤图标化、滚动藏工具栏、j/k 切换；临时点评论不再改写续读书签
@@ -259,7 +264,7 @@ Built-in on-device Gemini is not listed in the channel picker in this release.
 
 ## 素材
 
-1. 截图 ≥1 张（建议 1280×800），**中文 UI**，与 **0.11.60** 界面一致
+1. 截图 ≥1 张（建议 1280×800），**中文 UI**，与 **0.11.61** 界面一致
 2. Extension logo：`icons/icon128.png`（绿底眼形）
 3. 详情页显著说明：正文会发送给用户选择的第三方 AI；启用公共备用后还可能发往 Pollinations
 
@@ -270,7 +275,7 @@ Built-in on-device Gemini is not listed in the channel picker in this release.
 ## 与 Chrome 文案的冲突说明
 
 - 产品名、简介、单一用途、权限理由应与 Chrome 保持同口径；仅把「Chrome」改为「Edge / Microsoft Edge」。
-- 两边版本号必须同为 `0.11.60`；勿一边仍写 `0.11.40` / `0.11.37` / `0.11.27`。
+- 两边版本号必须同为 `0.11.61`；勿一边仍写 `0.11.40` / `0.11.37` / `0.11.27`。
 - Edge 包同样经打包脚本剥离 localhost 与点文件；zip 应含 `LICENSE` / `NOTICE`。
 
 ## 提交检查清单

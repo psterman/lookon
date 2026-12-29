@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 버전 | `0.11.60` · [Releases](https://github.com/psterman/lookon/releases) |
+| 버전 | `0.11.61` · [Releases](https://github.com/psterman/lookon/releases) |
 | 설치 | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 개인정보 | https://www.onetone.app/lookon-privacy.html |
 | 라이선스 | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="로컬 클라이언트 가져오기 · 11개 소스" width="880" />
 </p>
 
-### 최근 업데이트（0.11.59 → 0.11.60）
+### 최근 업데이트（0.11.60 → 0.11.61）
 
-- **0.11.60**: HiPDA/4d4y forum virtual directory: browse boards and floors in the side panel with filters, jump, and controllable resume; Sidebar space: icon filters, auto-hide chrome on scroll, j/k navigation; peeking a floor no longer overwrites the resume bookmark
-- **0.11.59**: (CHANGELOG 참고)
+- **0.11.61**: Forum virtual directory: async body/hot-comment previews (sidebar + on-page rail) with serial fetch + cache; Forum source tab routing: side panel requests go to the correct forum tab
+- **0.11.60**: (CHANGELOG 참고)
 
 
 목록: [업데이트 리스트](https://www.onetone.app/lookon-updates.html)  

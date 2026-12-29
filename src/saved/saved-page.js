@@ -111,16 +111,36 @@
 
   function scheduleTipHide(delay = 320) {
     if (railPaintLock) return;
-    // Open catalog is pinned — hover-gap leave must not close while reading the preview.
-    if (catalogPinned || catalogIsOpen()) return;
+    // Pinned catalog stays until Esc / outside click. Soft hover-open may dismiss.
+    if (catalogPinned) return;
     if (railZoneHot) return;
     cancelTipHide();
     tipHideTimer = setTimeout(() => {
       tipHideTimer = 0;
       // Re-check — pointer may have entered tip via the hit bridge during the delay.
       if (railPaintLock || catalogPinned || railZoneHot || pointerInRailOrTip(null)) return;
-      hideTip(0);
+      hideTip(0, { force: true });
     }, Math.max(0, delay));
+  }
+
+  /** True when the live pointer is still over the given rail-dot (or its children). */
+  function pointerStillOnRailDot(index) {
+    try {
+      const root = ui?.host?.shadowRoot;
+      if (!root || typeof root.elementFromPoint !== 'function') return true;
+      const x = Number(lastPtr?.x);
+      const y = Number(lastPtr?.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+      const inner = root.elementFromPoint(x, y);
+      if (!inner) return false;
+      const btn =
+        typeof inner.closest === 'function'
+          ? inner.closest(`[data-rail-i="${index}"]`)
+          : null;
+      return !!(btn && relatedInside(ui?.rail, btn));
+    } catch {
+      return false;
+    }
   }
 
   function catalogIsOpen() {
@@ -1789,7 +1809,7 @@
       if (railPaintLock) return;
       if (pointerInRailOrTip(e.relatedTarget)) return;
       // Pinned catalog stays up — only outside click / Esc dismisses.
-      if (catalogPinned || catalogIsOpen()) return;
+      if (catalogPinned) return;
       railZoneHot = false;
       scheduleTipHide(360);
     });
@@ -1803,7 +1823,7 @@
     rail.addEventListener('pointerleave', (e) => {
       if (railPaintLock) return;
       if (pointerInRailOrTip(e.relatedTarget)) return;
-      if (catalogPinned || catalogIsOpen()) return;
+      if (catalogPinned) return;
       railZoneHot = false;
       scheduleTipHide(360);
     });
@@ -2857,9 +2877,9 @@
       return;
     }
     cancelTipHide();
-    // Hover leave paths must not close while pinned / still in the rail/tip zone.
-    // Explicit actions (总结/翻译/提问/Esc/点外侧) pass { force: true }.
-    if (!opts.force && (railPaintLock || railZoneHot || catalogPinned || catalogIsOpen())) return;
+    // Hover leave must not close while pinned / still in the rail/tip zone.
+    // Soft (unpinned) catalog may close once railZoneHot clears; Esc/外侧 pass { force: true }.
+    if (!opts.force && (railPaintLock || railZoneHot || catalogPinned)) return;
     railZoneHot = false;
     catalogPinned = false;
     const tip = ui?.tip;
@@ -3194,13 +3214,14 @@
     if (!railRows.length) return;
     cancelTipHide();
     railZoneHot = true;
-    catalogPinned = true;
+    // pin:false = soft hover follow; omit/true = intentional (click / scrub / restore).
+    if (opts.pin !== false) catalogPinned = true;
     const focus = Math.max(
       0,
       Math.min(railRows.length - 1, focusIndex >= 0 ? focusIndex : railActive),
     );
     if (!catalogIsOpen()) {
-      openCatalogPeek(focus);
+      openCatalogPeek(focus, opts);
       return;
     }
     railTipIndex = focus;
@@ -3216,16 +3237,16 @@
     }
   }
 
-  /** First open: build tip DOM once. */
-  function openCatalogPeek(focusIndex) {
+  /** First open: build tip DOM once. opts.pin:false = soft hover (leave dismisses). */
+  function openCatalogPeek(focusIndex, opts = {}) {
     const box = ensureUi();
     const tip = box?.tip;
     if (!tip || !railRows.length) return;
     cancelTipHide();
-    // Pin immediately — tip can appear under a stationary cursor without pointerenter,
-    // and hover-leave must not blank the preview while the user is reading it.
     railZoneHot = true;
-    catalogPinned = true;
+    // Soft hover must not pin — otherwise a 右缘误触 sticks the catalog open.
+    // Click / scrub / remount restore pass pin:true (default).
+    catalogPinned = opts.pin !== false;
     const L = labels();
     const focus = Math.max(
       0,
@@ -4314,20 +4335,27 @@
     });
   }
 
-  /** Open or refocus catalog — hover / focus / explicit timeline entry. */
-  function showCatalogPeek(focusIndex) {
-    // Right-rail hover/focus should follow the mark in the directory (classic behavior).
+  /**
+   * Open or refocus catalog.
+   * @param {number} focusIndex
+   * @param {{ pin?: boolean, scrollCatalog?: boolean }} [opts]
+   *   pin:false = soft hover (dismiss on leave); default pins for click/scrub.
+   */
+  function showCatalogPeek(focusIndex, opts = {}) {
     if (catalogIsOpen()) {
-      focusCatalogPeek(focusIndex, { scrollCatalog: true });
+      focusCatalogPeek(focusIndex, {
+        scrollCatalog: opts.scrollCatalog === true,
+        pin: opts.pin,
+      });
     } else {
-      openCatalogPeek(focusIndex);
+      openCatalogPeek(focusIndex, opts);
     }
   }
 
   /**
    * Interaction map (Workbuddy rail):
-   * - hover / focus → Q+A catalog immediately (no single-card browse tip)
-   * - switch: click → jump, active morphs (is-on + pulse), tip confirms
+   * - soft hover / focus → Q+A catalog (unpinned; leave dismisses)
+   * - click / scrub → pin + jump
    */
   function showTipFor(index, mode = 'browse') {
     const box = ensureUi();
@@ -5063,10 +5091,14 @@
     }
     // Keep catalog open and refocus — avoid flash-close when switching nodes.
     // Top scrub may pass scrollCatalog; rail click defaults to scrolling the directory once.
+    // Intentional jump always pins so the panel does not vanish mid-read.
     const shouldScrollCat =
       opts.scrollCatalog != null ? !!opts.scrollCatalog : wantJump;
-    if (catalogIsOpen()) focusCatalogPeek(index, { scrollCatalog: shouldScrollCat });
-    else if (shouldScrollCat) showCatalogPeek(index);
+    if (catalogIsOpen()) {
+      focusCatalogPeek(index, { scrollCatalog: shouldScrollCat, pin: true });
+    } else if (shouldScrollCat) {
+      showCatalogPeek(index, { pin: true, scrollCatalog: shouldScrollCat });
+    }
     if (wantJump) {
       jumpToCandidate(c, {
         silent: !!opts.silent,
@@ -5252,36 +5284,40 @@
         btn.addEventListener('pointerenter', (e) => {
           lastPtr = { x: e.clientX, y: e.clientY };
           railZoneHot = true;
-          // Open catalog quickly — long linger felt like "directory never loads".
           cancelTipHide();
           setRailClasses(railActive, i);
           clearTimeout(readyTimer);
+          // Already open: soft-follow the mark (do not pin — leave can still dismiss).
           if (catalogIsOpen()) {
-            showCatalogPeek(i);
+            showCatalogPeek(i, { pin: false, scrollCatalog: false });
             return;
           }
+          // Soft open after a short dwell; require pointer still on this dot so a
+          // rail repaint under a stationary cursor does not sticky-pop the catalog.
           readyTimer = setTimeout(() => {
-            showCatalogPeek(i);
-          }, 60);
+            if (!pointerStillOnRailDot(i)) return;
+            showCatalogPeek(i, { pin: false, scrollCatalog: false });
+          }, 180);
         });
         btn.addEventListener('pointerleave', (e) => {
           clearTimeout(readyTimer);
           if (railPaintLock) return;
           // Shared rail+tip hover zone — leaving one dot for another must not hide.
           if (pointerInRailOrTip(e.relatedTarget)) return;
-          if (catalogPinned || catalogIsOpen()) return;
+          if (catalogPinned) return;
           setRailClasses(railActive);
           scheduleTipHide(360);
         });
         btn.addEventListener('focus', () => {
           railZoneHot = true;
           cancelTipHide();
-          showCatalogPeek(i);
+          // Keyboard focus: soft open only — avoids sticky popup from incidental focus.
+          showCatalogPeek(i, { pin: false, scrollCatalog: false });
         });
         btn.addEventListener('blur', (e) => {
           if (railPaintLock) return;
           if (pointerInRailOrTip(e.relatedTarget)) return;
-          if (catalogPinned || catalogIsOpen()) return;
+          if (catalogPinned) return;
           setRailClasses(railActive);
           scheduleTipHide(360);
         });
