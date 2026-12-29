@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import '../src/forum-vdir/forum-sites.js';
 import '../src/forum-vdir/forum-vdir-parse.js';
 import '../src/forum-vdir/forum-vdir-core.js';
 
@@ -234,8 +235,8 @@ assert.match(htmlPanel, /chkForumVdirEnabled/);
 
 const pageJs = readFileSync(join(root, 'src/forum-vdir/forum-vdir-page.js'), 'utf8');
 assert.match(pageJs, /parsePostList/);
-assert.match(pageJs, /isHipdaThreadUrl/);
-assert.match(pageJs, /isHipdaSearchUrl/);
+assert.match(pageJs, /getForumAdapter/);
+assert.match(pageJs, /LookonForumSites/);
 assert.match(pageJs, /searchlist/);
 assert.match(pageJs, /flushReadingProgress/);
 assert.match(pageJs, /markThreadFullyRead/);

@@ -1,14 +1,17 @@
 /**
- * Discuz forum list DOM parser — generic interface + HiPDA selectors.
+ * Forum list/thread DOM parsers — one adapter per registered site
+ * (see forum-sites.js; load it before this file).
  * Side-effect: sets globalThis.LookonForumVdirParse.
  */
 (function (root) {
   'use strict';
 
+  const Sites = root.LookonForumSites || null;
   const HIPDA_HOST_RE = /(^|\.)(hipda\.com|4d4y\.com)$/i;
   const V2EX_HOST_RE = /(^|\.)v2ex\.com$/i;
 
-  const HIPDA_HOST_ORIGINS = [
+  // Derived from the site registry; literals only as a load-order fallback.
+  const HIPDA_HOST_ORIGINS = Sites?.originsForSite('hipda') || [
     'https://www.hipda.com/*',
     'https://hipda.com/*',
     'https://*.hipda.com/*',
@@ -23,6 +26,7 @@
   const ATTACH_IMAGE_SUFFIX = 'image_s.gif';
 
   function isHipdaHost(hostname) {
+    if (Sites) return Sites.siteForHost(hostname)?.id === 'hipda';
     try {
       return HIPDA_HOST_RE.test(String(hostname || ''));
     } catch {
@@ -73,7 +77,7 @@
     }
   }
 
-  function isV2exHost(hostname) { return V2EX_HOST_RE.test(String(hostname || '')); }
+  function isV2exHost(hostname) { return Sites ? Sites.siteForHost(hostname)?.id === 'v2ex' : V2EX_HOST_RE.test(String(hostname || '')); }
   function isV2exListUrl(url) {
     try { const u = new URL(String(url || '')); return isV2exHost(u.hostname) && !/^\/t\/\d+/i.test(u.pathname); } catch { return false; }
   }
@@ -384,6 +388,8 @@
 
   /** Tid from viewthread / rewrite URL. */
   function tidFromUrl(url) {
+    // V2EX topics live at /t/{id}; Discuz uses ?tid= or thread-{id}-…
+    if (isV2exThreadUrl(url)) return v2exTopicId(url);
     const fromQ = queryParam(url, 'tid');
     if (fromQ) return String(fromQ);
     const m = String(url || '').match(/thread[-_](\d+)/i);
@@ -1245,7 +1251,9 @@
   function getForumAdapter(url) {
     const kind = detectAdapter(url);
     if (String(kind || '').startsWith('v2ex-')) {
-      return Object.freeze({ siteId: 'v2ex', kind, profile: V2EX_PROFILE,
+      return Object.freeze({ siteId: 'v2ex', engine: 'v2ex', kind, profile: V2EX_PROFILE,
+        capabilities: Sites?.siteById('v2ex')?.capabilities || null,
+        topicIdFromUrl: (u) => tidFromUrl(u),
         isThread: kind === 'v2ex-thread', isList: kind === 'v2ex-list',
         isNode: kind === 'v2ex-planes', isMember: kind === 'v2ex-member',
         filters: kind === 'v2ex-thread'
@@ -1256,7 +1264,15 @@
         context: (pageUrl) => { try { const u = new URL(pageUrl); const m = u.pathname.match(/^\/go\/([^/]+)/i); return m ? { kind: 'node', nodeName: decodeURIComponent(m[1]) } : { kind: kind === 'v2ex-thread' ? 'topic' : 'stream' }; } catch { return { kind: 'stream' }; } }
       });
     }
-    if (kind) return Object.freeze({ siteId: 'hipda', kind, profile: null, isThread: kind === 'hipda-thread', isList: kind !== 'hipda-thread', parse: (doc, pageUrl, opts) => parsePage(doc, pageUrl, opts) });
+    if (kind) return Object.freeze({ siteId: 'hipda', engine: 'discuz', kind, profile: null,
+      capabilities: Sites?.siteById('hipda')?.capabilities || null,
+      topicIdFromUrl: (u) => tidFromUrl(u),
+      isThread: kind === 'hipda-thread', isList: kind !== 'hipda-thread',
+      buildPageUrl: (pageUrl, page, opts) => (kind === 'hipda-thread'
+        ? buildThreadPageUrl(pageUrl, page, opts)
+        : buildForumPageUrl(pageUrl, page, opts)),
+      context: () => ({ kind: kind === 'hipda-thread' ? 'topic' : kind === 'hipda-search' ? 'search' : 'board' }),
+      parse: (doc, pageUrl, opts) => parsePage(doc, pageUrl, opts) });
     return null;
   }
 

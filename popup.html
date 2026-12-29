@@ -3,41 +3,42 @@
   <head>
     <meta charset="utf-8" />
     <title>过目</title>
+    <link rel="stylesheet" href="src/ui/design-tokens.css" />
     <style>
       body {
         font: 13px/1.45 system-ui, sans-serif;
         margin: 12px;
         width: 260px;
-        color: #111;
+        color: var(--ink);
       }
       .st {
         font-weight: 600;
         margin-bottom: 8px;
       }
       .st.ok {
-        color: #15803d;
+        color: var(--accent-hover);
       }
       .st.bad {
-        color: #b91c1c;
+        color: var(--danger);
       }
       button {
         display: block;
         width: 100%;
         margin: 6px 0 0;
         padding: 8px 10px;
-        border: 1px solid #d4d4d4;
-        border-radius: 8px;
-        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-sm);
+        background: var(--surface);
         cursor: pointer;
       }
       button.primary {
-        background: #16a34a;
-        border-color: #16a34a;
-        color: #fff;
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--on-primary);
       }
       p {
         margin: 0 0 8px;
-        color: #525252;
+        color: var(--muted);
         font-size: 12px;
       }
     </style>

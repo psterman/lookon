@@ -11,6 +11,7 @@
 | **content** | `clips` | `reading_library` | 加入过目队列 |
 | | `bookmarks` | `reading_library` | AI 目录收藏 |
 | | `memory` | `encrypted_vault` | 完整会话；禁止灌阅读库明文 |
+| | `forum_reading` | `local_only` | 论坛已读/续读/收藏，按 `siteId:topicId` 分区 |
 | **channels** | `providers` | `metadata_only` | 已开通通道；**凭据 never** |
 | | `web_agents` | `metadata_only` | 网页 Agent 源元数据 |
 | | `local_agents` | `local_only` | 本机文件夹句柄 |

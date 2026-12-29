@@ -238,7 +238,7 @@ html[data-theme='dark'] #savedSourcePicker .saved-provider-ico.is-mono-ink {
 #sheetSaved .saved-date-agent-clear {
   border: 0;
   background: none;
-  color: #007aff;
+  color: var(--accent);
   font: 600 11px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   cursor: pointer;
   padding: 0;
@@ -455,7 +455,7 @@ html[data-theme='dark'] #savedSourcePicker .saved-provider-ico.is-mono-ink {
   color: color-mix(in srgb, var(--muted) 65%, transparent);
 }
 #sheetSaved .saved-date-cal-day.is-in-range {
-  background: color-mix(in srgb, #007aff 14%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--ink);
 }
 #sheetSaved .saved-date-cal-day.is-seg-start {
@@ -468,13 +468,13 @@ html[data-theme='dark'] #savedSourcePicker .saved-provider-ico.is-mono-ink {
   border-radius: 8px;
 }
 #sheetSaved .saved-date-cal-day.is-selected {
-  background: #007aff;
+  background: var(--accent);
   color: #fff;
   font-weight: 600;
   z-index: 1;
 }
 #sheetSaved .saved-date-cal-day.is-today:not(.is-selected) {
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, #007aff 55%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent);
   border-radius: 8px;
 }
 #sheetSaved .saved-date-cal-day.is-today.is-in-range:not(.is-selected) {
@@ -495,7 +495,7 @@ html[data-theme='dark'] #savedSourcePicker .saved-provider-ico.is-mono-ink {
 #sheetSaved .saved-date-cal-link {
   border: 0;
   background: none;
-  color: #007aff;
+  color: var(--accent);
   font: 600 13px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   cursor: pointer;
   padding: 4px 0;
@@ -564,7 +564,7 @@ html[data-theme='dark'] #savedSourcePicker .saved-provider-ico.is-mono-ink {
   transition: transform 0.18s ease;
 }
 #sheetSaved .saved-date-switch input:checked + .saved-date-switch-ui {
-  background: #34c759;
+  background: var(--focus);
 }
 #sheetSaved .saved-date-switch input:checked + .saved-date-switch-ui::after {
   transform: translateX(16px);
@@ -585,7 +585,7 @@ html[data-theme='dark'] #savedSourcePicker .saved-provider-ico.is-mono-ink {
   color: var(--ink);
 }
 #sheetSaved .saved-date-btn.is-primary {
-  background: #007aff;
+  background: var(--accent);
   color: #fff;
 }
 #sheetSaved .saved-date-btn:hover {

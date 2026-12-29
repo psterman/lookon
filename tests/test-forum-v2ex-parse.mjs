@@ -4,9 +4,11 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const root = process.cwd();
+const sitesSource = await readFile(join(root, 'src/forum-vdir/forum-sites.js'), 'utf8');
 const source = await readFile(join(root, 'src/forum-vdir/forum-vdir-parse.js'), 'utf8');
 globalThis.window = globalThis;
 globalThis.document = undefined;
+eval(sitesSource);
 eval(source);
 const P = globalThis.LookonForumVdirParse;
 

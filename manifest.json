@@ -57,23 +57,6 @@
     "service_worker": "background.js",
     "type": "module"
   },
-  "content_scripts": [
-    {
-      "matches": [
-        "https://www.v2ex.com/*",
-        "https://v2ex.com/*"
-      ],
-      "js": [
-        "src/forum-vdir/forum-vdir-core.js",
-        "src/forum-vdir/forum-vdir-parse.js",
-        "src/forum-vdir/forum-vdir-preview.js",
-        "src/forum-vdir/forum-vdir-rail.js",
-        "src/forum-vdir/forum-vdir-panel.js",
-        "src/forum-vdir/forum-vdir-page.js"
-      ],
-      "run_at": "document_idle"
-    }
-  ],
   "permissions": [
     "alarms",
     "tabs",

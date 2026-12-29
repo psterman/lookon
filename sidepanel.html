@@ -3,107 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <title>过目</title>
+    <link rel="stylesheet" href="src/ui/design-tokens.css" />
     <style>
-      :root,
-      html[data-theme="light"] {
-        color-scheme: light;
-        /* Logo greens: #22c55e #15803d */
-        --ink: #172019;
-        --muted: #667067;
-        --faint: #8c958d;
-        --line: #dde2dc;
-        --bg: #f7f9f7;
-        --card: #ffffff;
-        --surface: #ffffff;
-        --surface-2: #eef1ec;
-        --hover: #f0fdf4;
-        --primary: #16a34a;
-        --fill: #16a34a;
-        --soft: #f0fdf4;
-        --soft-line: #bbf7d0;
-        --soft-line-2: #dcfce7;
-        --soft-line-3: #e7f2eb;
-        --danger: #a53d35;
-        --danger-bg: #fef2f2;
-        --danger-line: #fecaca;
-        --radius: 12px;
-        --radius-sm: 8px;
-        --radius-lg: 16px;
-        --space: 8px;
-        --head-from: #ffffff;
-        --head-to: #f7f9f7;
-        --scrim: rgba(12, 37, 26, 0.34);
-        --shadow: 0 18px 52px rgba(22, 65, 42, 0.12);
-        --shadow-soft: 0 3px 13px rgba(23, 65, 40, 0.06);
-        --code-bg: #f0f5f1;
-        --tip-bg: #173b27;
-        --tip-fg: #f9fafb;
-        --on-primary: #ffffff;
-        --speak-bg: #f0fdf4;
-        --speak-line: #16a34a;
-        --hi: #dcfce7;
-        --fx-plain: #f8faf9;
-        --ico-bg: #eef1ec;
-        --fill-hover: #15803d;
-        --warn: #b45309;
-        --warn-bg: #fffbeb;
-        --accent: #16a34a;
-        --accent-hover: #15803d;
-        --accent-soft: #f0fdf4;
-        --accent-ghost: #374151;
-        --accent-ghost-hover: #4b5563;
-        --tip-hover: #1f2937;
-        --chev: #8c958d;
-        --ring: #86efac;
-        --focus: #22c55e;
-      }
-      html[data-theme="dark"] {
-        color-scheme: dark;
-        --ink: #edf2ed;
-        --muted: #a7b0a8;
-        --faint: #7f8981;
-        --line: #2d352e;
-        --bg: #111511;
-        --card: #181d18;
-        --surface: #181d18;
-        --surface-2: #202720;
-        --hover: #243028;
-        --primary: #61c88e;
-        --fill: #3d9b68;
-        --soft: #183727;
-        --soft-line: #2f5a3f;
-        --soft-line-2: #1e3226;
-        --soft-line-3: #2a4032;
-        --danger: #f87171;
-        --danger-bg: #3f1d1d;
-        --danger-line: #7f1d1d;
-        --head-from: #181d18;
-        --head-to: #111511;
-        --scrim: rgba(0, 0, 0, 0.55);
-        --shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
-        --shadow-soft: 0 4px 16px rgba(0, 0, 0, 0.28);
-        --code-bg: #202720;
-        --tip-bg: #0b1220;
-        --tip-fg: #f1f5f9;
-        --on-primary: #ffffff;
-        --speak-bg: #15261c;
-        --speak-line: #3d9b68;
-        --hi: #183727;
-        --fx-plain: #1e1e1a;
-        --ico-bg: #2c2c28;
-        --fill-hover: #4aad76;
-        --warn: #fbbf24;
-        --warn-bg: #422006;
-        --accent: #61c88e;
-        --accent-hover: #79d79e;
-        --accent-soft: #183727;
-        --accent-ghost: #374151;
-        --accent-ghost-hover: #4b5563;
-        --tip-hover: #374151;
-        --chev: #7f8981;
-        --ring: #3d9b68;
-        --focus: #61c88e;
-      }
 
       /* Form controls: brand green, not browser blue */
       input[type="checkbox"],
@@ -888,7 +789,7 @@
       .forum-vdir-fab {
         pointer-events: auto;
         appearance: none;
-        border: 1px solid color-mix(in srgb, var(--accent) 36%, #bbf7d0);
+        border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--soft-line));
         background: color-mix(in srgb, #fff 92%, var(--accent-soft));
         color: var(--accent);
         border-radius: 50%;
@@ -981,10 +882,10 @@
         border-radius: 8px; font-size: 13px;
       }
       .forum-vdir-filters button.is-on {
-        background: #245842; color: #fff; border-color: transparent;
+        background: var(--accent-hover); color: #fff; border-color: transparent;
       }
       .forum-vdir-filters button.is-tree.is-on {
-        background: #e8f5ef; color: #245842; border-color: #245842;
+        background: #e8f5ef; color: var(--accent-hover); border-color: var(--accent-hover);
       }
       .forum-vdir-jump {
         display: flex; flex-wrap: nowrap; gap: 4px; align-items: center;
@@ -996,10 +897,10 @@
       .forum-vdir-jump .fv-jump-modes button {
         appearance: none; border: 0; border-radius: 7px; padding: 4px 7px;
         font: inherit; font-size: 10px; font-weight: 700; cursor: pointer;
-        background: #e8f5ef; color: #245842; white-space: nowrap;
+        background: #e8f5ef; color: var(--accent-hover); white-space: nowrap;
       }
       .forum-vdir-jump .fv-jump-modes button.is-on {
-        background: #245842; color: #fff;
+        background: var(--accent-hover); color: #fff;
       }
       .forum-vdir-jump .fv-jump-modes[data-floor-off] [data-jump-mode="floor"] {
         display: none;
@@ -1012,7 +913,7 @@
       }
       .forum-vdir-jump .fv-jump-go {
         appearance: none; border: 0; border-radius: 7px; padding: 4px 8px;
-        background: #245842; color: #fff; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer;
+        background: var(--accent-hover); color: #fff; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer;
         white-space: nowrap;
       }
       .forum-vdir-jump .fv-jump-tip {
@@ -1175,7 +1076,7 @@
       .forum-vdir-row .fv-videos:empty { display: none; }
       .forum-vdir-row .fv-video {
         border-radius: 10px; overflow: hidden;
-        border: 1px solid color-mix(in srgb, var(--accent) 28%, #bbf7d0);
+        border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--soft-line));
         background: color-mix(in srgb, var(--surface-2) 70%, #fff);
       }
       .forum-vdir-row .fv-video[hidden] { display: none !important; }
@@ -1187,17 +1088,17 @@
       .forum-vdir-row .fv-video-badge {
         display: inline-flex; align-items: center;
         padding: 2px 8px; border-radius: 999px;
-        background: color-mix(in srgb, var(--accent-soft) 55%, #bbf7d0);
+        background: color-mix(in srgb, var(--accent-soft) 55%, var(--soft-line));
         color: var(--accent); font-size: 11px; font-weight: 700;
       }
       .forum-vdir-row .fv-video-play {
-        appearance: none; border: 1px solid color-mix(in srgb, var(--accent) 35%, #bbf7d0);
+        appearance: none; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--soft-line));
         background: #fff; color: var(--accent);
         border-radius: 7px; padding: 4px 12px;
         font: inherit; font-size: 11px; font-weight: 650; cursor: pointer;
       }
       .forum-vdir-row .fv-video-play:hover {
-        background: color-mix(in srgb, var(--accent-soft) 55%, #bbf7d0);
+        background: color-mix(in srgb, var(--accent-soft) 55%, var(--soft-line));
         border-color: var(--accent);
       }
       .forum-vdir-row .fv-video-play:disabled { opacity: 0.55; cursor: wait; }
@@ -1228,10 +1129,10 @@
         padding: 6px 10px; font-size: 11px; color: var(--muted); line-height: 1.4;
       }
       .forum-vdir-row .fv-video-status:empty { display: none; }
-      .forum-vdir-row .fv-video-status.is-err { color: #b91c1c; }
+      .forum-vdir-row .fv-video-status.is-err { color: var(--forum-heat); }
       .forum-vdir-row .fv-hots {
         margin-top: 8px; padding: 8px 10px;
-        border-radius: 10px; background: color-mix(in srgb, #fff7ed 70%, #fff);
+        border-radius: 10px; background: color-mix(in srgb, var(--warn-bg) 70%, #fff);
         border: 1px solid #fed7aa;
         display: flex; flex-direction: column; gap: 6px;
       }
@@ -1251,23 +1152,23 @@
         display: inline-flex; align-items: center; gap: 2px;
         padding: 1px 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted);
       }
-      .forum-vdir-row .fv-tag.is-digest { background: #fef9c3; color: #a16207; }
-      .forum-vdir-row .fv-tag.is-popular { background: #fee2e2; color: #b91c1c; }
-      .forum-vdir-row .fv-tag.is-neu { background: #ecfdf5; color: #15803d; }
+      .forum-vdir-row .fv-tag.is-digest { background: #fef9c3; color: var(--forum-digest); }
+      .forum-vdir-row .fv-tag.is-popular { background: #fee2e2; color: var(--forum-heat); }
+      .forum-vdir-row .fv-tag.is-neu { background: #ecfdf5; color: var(--accent-hover); }
       .forum-vdir-row .fv-tag.is-grave { background: var(--surface-2); color: var(--muted); }
       .forum-vdir-row .fv-acts {
         margin-top: 8px; display: flex; flex-direction: row; flex-wrap: wrap;
         gap: 6px; align-items: center; min-width: 0; width: 100%;
       }
       .forum-vdir-row .fv-acts button {
-        appearance: none; border: 1px solid color-mix(in srgb, var(--accent) 35%, #bbf7d0);
+        appearance: none; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--soft-line));
         background: #fff; color: var(--accent);
         border-radius: 7px; padding: 4px 10px;
         font: inherit; font-size: 11px; font-weight: 650; cursor: pointer;
         white-space: nowrap; flex: 0 0 auto;
       }
       .forum-vdir-row .fv-acts button:hover {
-        background: color-mix(in srgb, var(--accent-soft) 55%, #bbf7d0);
+        background: color-mix(in srgb, var(--accent-soft) 55%, var(--soft-line));
         border-color: var(--accent);
       }
       .forum-vdir-pane-foot {
@@ -1654,8 +1555,8 @@
       }
       .privacy-chip.is-local .privacy-chip-line {
         color: #166534;
-        box-shadow: inset 0 0 0 1px color-mix(in srgb, #22c55e 45%, var(--line));
-        background: color-mix(in srgb, #dcfce7 55%, var(--bg));
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--focus) 45%, var(--line));
+        background: color-mix(in srgb, var(--soft-line-2) 55%, var(--bg));
       }
       .privacy-chip.is-cloud .privacy-chip-line {
         color: #1d4ed8;
@@ -1906,26 +1807,26 @@
         min-width: 148px; max-width: min(200px, 72vw);
         padding: 10px 32px 10px 12px;
         border-radius: 12px;
-        border: 1px solid color-mix(in srgb, var(--accent, #16a34a) 28%, var(--line));
+        border: 1px solid color-mix(in srgb, var(--accent, var(--accent)) 28%, var(--line));
         background:
-          linear-gradient(180deg, color-mix(in srgb, var(--accent-soft, #dcfce7) 55%, var(--card)) 0%, var(--card) 70%);
+          linear-gradient(180deg, color-mix(in srgb, var(--accent-soft, var(--soft-line-2)) 55%, var(--card)) 0%, var(--card) 70%);
         color: var(--ink);
         box-shadow: 0 10px 24px rgba(0, 0, 0, .12), 0 0 0 1px rgba(255,255,255,.4) inset;
       }
       .ask-coach-tip::before {
         content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px;
-        border-radius: 0 3px 3px 0; background: var(--accent, #16a34a);
+        border-radius: 0 3px 3px 0; background: var(--accent, var(--accent));
       }
       .ask-coach-tip::after {
         content: ''; position: absolute; left: 16px; top: 100%;
         border: 7px solid transparent;
         border-top-color: var(--card);
-        filter: drop-shadow(0 1px 0 color-mix(in srgb, var(--accent, #16a34a) 28%, var(--line)));
+        filter: drop-shadow(0 1px 0 color-mix(in srgb, var(--accent, var(--accent)) 28%, var(--line)));
       }
       .ask-coach-tip[hidden] { display: none !important; }
       .ask-coach-kicker {
         margin: 0; font-size: 10px; font-weight: 700; letter-spacing: .04em;
-        color: var(--accent, #16a34a); text-transform: none;
+        color: var(--accent, var(--accent)); text-transform: none;
       }
       .ask-coach-title {
         margin: 0; font-size: 13px; font-weight: 700; line-height: 1.35;
@@ -2796,7 +2697,7 @@
       #sheetWelcome .welcome-lead {
         margin: 0 0 16px; font-size: 14px; line-height: 1.5; color: var(--ink);
       }
-      #sheetWelcome .welcome-lead strong { font-weight: 650; color: var(--fill, #16a34a); }
+      #sheetWelcome .welcome-lead strong { font-weight: 650; color: var(--fill, var(--accent)); }
       #sheetWelcome .welcome-sec {
         font-size: 12px; color: var(--muted); font-weight: 600;
         margin: 0 0 8px;
@@ -2818,18 +2719,18 @@
         background: var(--hover);
       }
       #sheetWelcome .welcome-provider-list .welcome-lane.is-on {
-        border-color: var(--ring, #16a34a);
-        background: color-mix(in srgb, var(--accent-soft, #dcfce7) 55%, var(--card));
-        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ring, #16a34a) 35%, transparent);
+        border-color: var(--ring, var(--accent));
+        background: color-mix(in srgb, var(--accent-soft, var(--soft-line-2)) 55%, var(--card));
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ring, var(--accent)) 35%, transparent);
       }
       #sheetWelcome .welcome-provider-list .welcome-lane.is-locked {
         cursor: default; opacity: 1;
       }
       #sheetWelcome .welcome-provider-list .welcome-lane.is-locked:hover {
-        background: color-mix(in srgb, var(--accent-soft, #dcfce7) 55%, var(--card));
+        background: color-mix(in srgb, var(--accent-soft, var(--soft-line-2)) 55%, var(--card));
       }
       #sheetWelcome .welcome-provider-list .welcome-lane.is-guide:not(.is-on) {
-        border-color: color-mix(in srgb, var(--ring, #16a34a) 40%, var(--line));
+        border-color: color-mix(in srgb, var(--ring, var(--accent)) 40%, var(--line));
       }
       #sheetWelcome .welcome-lane .p-ico {
         width: 28px; height: 28px; border-radius: 8px;
@@ -2851,8 +2752,8 @@
         border: 1.5px solid var(--line); display: grid; place-items: center;
       }
       #sheetWelcome .welcome-lane.is-on .welcome-lane-check {
-        border-color: var(--ring, #16a34a);
-        background: var(--fill, #16a34a); color: #fff;
+        border-color: var(--ring, var(--accent));
+        background: var(--fill, var(--accent)); color: #fff;
       }
       #sheetWelcome .welcome-lane-check svg {
         width: 11px; height: 11px; display: none;
@@ -3690,7 +3591,7 @@
         transform-origin: bottom right;
       }
       html[data-theme="light"] .pfab-menu {
-        background: #fff; color: #172019; border: 0;
+        background: #fff; color: var(--ink); border: 0;
         box-shadow: 0 18px 48px rgba(22,65,42,.14);
       }
       .pfab-unit.is-left .pfab-menu { right: auto; left: 0; transform-origin: bottom left; }
@@ -3711,16 +3612,16 @@
         background: rgba(97,200,142,.18); color: #fff;
       }
       html[data-theme="light"] .pfab-menu span.is-hi {
-        background: rgba(22,163,74,.12); color: #15803d;
+        background: rgba(22,163,74,.12); color: var(--accent-hover);
       }
       html[data-theme="light"] .pfab-menu span {
-        background: transparent; color: #172019;
+        background: transparent; color: var(--ink);
       }
       .pfab-menu span.is-import {
         font-weight: 560;
       }
       html[data-theme="light"] .pfab-menu span.is-import {
-        background: transparent; color: #172019; border: 0;
+        background: transparent; color: var(--ink); border: 0;
         box-shadow: none;
       }
       .pfab-menu span.is-plus {
@@ -3728,10 +3629,10 @@
         color: rgba(237,242,237,.72); background: rgba(255,255,255,.06);
       }
       html[data-theme="light"] .pfab-menu span.is-plus {
-        color: #667067; background: rgba(238,241,236,.9);
+        color: var(--muted); background: rgba(238,241,236,.9);
       }
       html[data-theme="light"] .pfab-menu span.is-plus.is-hi {
-        color: #15803d; background: rgba(22,163,74,.12);
+        color: var(--accent-hover); background: rgba(22,163,74,.12);
       }
       @keyframes pfab-menu-in {
         from { opacity: 0; transform: translateY(6px) scale(.96); }
@@ -6510,7 +6411,7 @@
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="16" height="16">
                               <defs>
                                 <linearGradient id="npDemoLg" x1="28" y1="6" x2="100" y2="122" gradientUnits="userSpaceOnUse">
-                                  <stop stop-color="#22c55e"/><stop offset="1" stop-color="#15803d"/>
+                                  <stop stop-color="var(--focus)"/><stop offset="1" stop-color="var(--accent-hover)"/>
                                 </linearGradient>
                               </defs>
                               <circle cx="64" cy="64" r="64" fill="url(#npDemoLg)"/>
@@ -6923,8 +6824,15 @@
                 <label class="pref-toggle" for="chkForumVdirEnabled">
                   <input type="checkbox" id="chkForumVdirEnabled" checked />
                   <span class="pref-toggle-body">
-                    <span class="pref-toggle-title" data-i18n="forumVdirEnableTitle">论坛虚拟目录（HiPDA）</span>
+                    <span class="pref-toggle-title" data-i18n="forumVdirEnableTitle">论坛虚拟目录（总开关）</span>
                     <span class="pref-hint" data-i18n="forumVdirEnableHint">默认开启。版块列表右侧色标轨与预览；论坛域名随安装授权，打开版块即可用。</span>
+                  </span>
+                </label>
+                <label class="pref-toggle">
+                  <input type="checkbox" data-forum-site-enabled="hipda" checked />
+                  <span class="pref-toggle-body">
+                    <span class="pref-toggle-title">在 HiPDA / 4d4y 启用</span>
+                    <span class="pref-hint">关掉后只停用本站，不影响其它论坛。</span>
                   </span>
                 </label>
                 <p class="pref-hint" id="forumVdirStatus" hidden></p>
@@ -6966,7 +6874,13 @@
               <div class="forum-pref-panel" data-forum-panel="v2ex" hidden>
                 <div class="pref-hint" style="margin:14px 0 6px;font-weight:700">V2EX 节点阅读配置</div>
                 <p class="pref-hint">支持节点目录、主题流、主题正文、回复、热评、用户资料和本地阅读记录。</p>
-                <p class="pref-hint">V2EX 使用当前论坛虚拟目录开关和 HTTPS 权限。</p>
+                <label class="pref-toggle">
+                  <input type="checkbox" data-forum-site-enabled="v2ex" checked />
+                  <span class="pref-toggle-body">
+                    <span class="pref-toggle-title">在 V2EX 启用</span>
+                    <span class="pref-hint">受论坛总开关控制；关掉后只停用本站。</span>
+                  </span>
+                </label>
               </div>
             </div>
             <div class="pref-page" data-pref-page="fab" hidden>
@@ -7001,7 +6915,7 @@
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="40" height="40">
                           <defs>
                             <linearGradient id="pageFabLg" x1="28" y1="6" x2="100" y2="122" gradientUnits="userSpaceOnUse">
-                              <stop stop-color="#22c55e"/><stop offset="1" stop-color="#15803d"/>
+                              <stop stop-color="var(--focus)"/><stop offset="1" stop-color="var(--accent-hover)"/>
                             </linearGradient>
                           </defs>
                           <circle cx="64" cy="64" r="64" fill="url(#pageFabLg)"/>
@@ -7834,7 +7748,7 @@
                       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="40" height="40">
                         <defs>
                           <linearGradient id="fabOnboardLg" x1="28" y1="6" x2="100" y2="122" gradientUnits="userSpaceOnUse">
-                            <stop stop-color="#22c55e"/><stop offset="1" stop-color="#15803d"/>
+                            <stop stop-color="var(--focus)"/><stop offset="1" stop-color="var(--accent-hover)"/>
                           </linearGradient>
                         </defs>
                         <circle cx="64" cy="64" r="64" fill="url(#fabOnboardLg)"/>

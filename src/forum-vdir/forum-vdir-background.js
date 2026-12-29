@@ -2,38 +2,23 @@
  * Forum virtual directory — service-worker helpers (permissions + inject).
  * Imported by background.js as ES module; also callable from messaging.
  */
+import './forum-sites.js';
 import './forum-vdir-core.js';
 import './forum-vdir-parse.js';
 
+const Sites = globalThis.LookonForumSites;
 const Core = globalThis.LookonForumVdirCore;
 const Parse = globalThis.LookonForumVdirParse;
 
 export const FORUM_VDIR_SCRIPT_ID = 'lookon_forum_vdir';
-export const FORUM_VDIR_ENABLED_KEY = Core?.ENABLED_KEY || 'lookon_forum_vdir_enabled';
-export const FORUM_VDIR_HOST_ORIGINS = Parse?.HIPDA_HOST_ORIGINS || [
-  'https://www.hipda.com/*',
-  'https://hipda.com/*',
-  'https://*.hipda.com/*',
-  'https://www.4d4y.com/*',
-  'https://4d4y.com/*',
-  'https://*.4d4y.com/*',
-];
-if (Array.isArray(FORUM_VDIR_HOST_ORIGINS) && !FORUM_VDIR_HOST_ORIGINS.includes('https://www.v2ex.com/*')) {
-  FORUM_VDIR_HOST_ORIGINS.push('https://www.v2ex.com/*', 'https://v2ex.com/*');
-}
+export const FORUM_VDIR_ENABLED_KEY = Sites?.ENABLED_KEY || Core?.ENABLED_KEY || 'lookon_forum_vdir_enabled';
+export const FORUM_VDIR_SITE_ENABLED_KEY = Sites?.SITE_ENABLED_KEY || 'lookon_forum_site_enabled_v1';
+export const FORUM_VDIR_HOST_ORIGINS = Sites.allOrigins();
 
-const MATCHES = [
-  'https://www.hipda.com/*',
-  'https://hipda.com/*',
-  'https://*.hipda.com/*',
-  'https://www.4d4y.com/*',
-  'https://4d4y.com/*',
-  'https://*.4d4y.com/*',
-  'https://www.v2ex.com/*',
-  'https://v2ex.com/*',
-];
+const TAB_URL_PATTERNS = Sites.allTabUrlPatterns();
 
 const FILES = [
+  'src/forum-vdir/forum-sites.js',
   'src/forum-vdir/forum-vdir-core.js',
   'src/forum-vdir/forum-vdir-parse.js',
   'src/forum-vdir/forum-vdir-preview.js',
@@ -70,7 +55,7 @@ async function resolveForumSourceTab(preferredSourceId) {
     if (tab?.id != null) {
       try {
         const host = new URL(String(tab.url || '')).hostname;
-        if (/(^|\.)(hipda\.com|4d4y\.com)$/i.test(host)) return tab;
+        if (Sites.isForumHost(host)) return tab;
       } catch {
         /* not a forum tab */
       }
@@ -78,20 +63,9 @@ async function resolveForumSourceTab(preferredSourceId) {
   } catch {
     /* ignore */
   }
-  // Sidepanel focus often leaves a non-forum tab "active" — pick any HiPDA tab.
+  // Sidepanel focus often leaves a non-forum tab "active" — pick any forum tab.
   try {
-    const tabs = await chrome.tabs.query({
-      url: [
-        '*://www.hipda.com/*',
-        '*://hipda.com/*',
-        '*://*.hipda.com/*',
-        '*://www.4d4y.com/*',
-        '*://4d4y.com/*',
-        '*://*.4d4y.com/*',
-        '*://www.v2ex.com/*',
-        '*://v2ex.com/*',
-      ],
-    });
+    const tabs = await chrome.tabs.query({ url: TAB_URL_PATTERNS });
     for (const tab of tabs) {
       if (tab?.id != null) return tab;
     }
@@ -141,21 +115,30 @@ export async function setForumVdirEnabled(on) {
   await chrome.storage.local.set({ [FORUM_VDIR_ENABLED_KEY]: !!on });
 }
 
+async function forumSitePrefs() {
+  try {
+    return await chrome.storage.local.get([FORUM_VDIR_ENABLED_KEY, FORUM_VDIR_SITE_ENABLED_KEY]);
+  } catch {
+    return {};
+  }
+}
+
 export async function registerForumVdirContentScript() {
   if (!chrome.scripting?.registerContentScripts) return;
   const granted = await hasForumVdirHostAccess().catch(() => false);
-  const enabled = await isForumVdirEnabled();
+  const prefs = await forumSitePrefs();
+  const enabledSites = Sites.SITES.filter((site) => Sites.isSiteEnabled(prefs, site.id));
   try {
     await chrome.scripting.unregisterContentScripts({ ids: [FORUM_VDIR_SCRIPT_ID] }).catch(() => {});
   } catch {
     /* ignore */
   }
-  if (!granted || !enabled) return;
+  if (!granted || !enabledSites.length) return;
   try {
     await chrome.scripting.registerContentScripts([
       {
         id: FORUM_VDIR_SCRIPT_ID,
-        matches: MATCHES,
+        matches: enabledSites.flatMap((site) => [...site.origins]),
         js: FILES,
         runAt: 'document_idle',
         persistAcrossSessions: true,
@@ -164,22 +147,13 @@ export async function registerForumVdirContentScript() {
   } catch {
     /* ignore */
   }
-  // Inject into already-open matching tabs
+  // Inject into already-open tabs of enabled sites only.
   try {
-    const tabs = await chrome.tabs.query({
-      url: [
-        '*://www.hipda.com/*',
-        '*://hipda.com/*',
-        '*://*.hipda.com/*',
-        '*://www.4d4y.com/*',
-        '*://4d4y.com/*',
-        '*://*.4d4y.com/*',
-        '*://www.v2ex.com/*',
-        '*://v2ex.com/*',
-      ],
-    });
+    const tabs = await chrome.tabs.query({ url: TAB_URL_PATTERNS });
     for (const tab of tabs) {
       if (tab.id == null) continue;
+      const site = Sites.siteForUrl(tab.url || '');
+      if (!site || !Sites.isSiteEnabled(prefs, site.id)) continue;
       try {
         await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: FILES });
       } catch {
@@ -196,7 +170,7 @@ export function bootForumVdirBackground() {
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes[FORUM_VDIR_ENABLED_KEY]) {
+    if (changes[FORUM_VDIR_ENABLED_KEY] || changes[FORUM_VDIR_SITE_ENABLED_KEY]) {
       registerForumVdirContentScript().catch(() => {});
     }
   });
@@ -204,7 +178,7 @@ export function bootForumVdirBackground() {
   if (chrome.permissions?.onAdded) {
     chrome.permissions.onAdded.addListener((perm) => {
       const origins = perm?.origins || [];
-      if (origins.some((o) => /hipda\.com|4d4y\.com/i.test(o))) {
+      if (origins.some((o) => FORUM_VDIR_HOST_ORIGINS.includes(o))) {
         registerForumVdirContentScript().catch(() => {});
       }
     });
@@ -212,7 +186,7 @@ export function bootForumVdirBackground() {
   if (chrome.permissions?.onRemoved) {
     chrome.permissions.onRemoved.addListener((perm) => {
       const origins = perm?.origins || [];
-      if (origins.some((o) => /hipda\.com|4d4y\.com/i.test(o))) {
+      if (origins.some((o) => FORUM_VDIR_HOST_ORIGINS.includes(o))) {
         registerForumVdirContentScript().catch(() => {});
       }
     });
@@ -254,7 +228,7 @@ export function bootForumVdirBackground() {
       }
       try {
         const host = new URL(url).hostname;
-        if (!Parse?.isHipdaHost?.(host) && !Parse?.isV2exHost?.(host) && !/(^|\.)(hipda\.com|4d4y\.com)$/i.test(host)) {
+        if (!Sites.isForumHost(host)) {
           sendResponse({ ok: false, error: 'host' });
           return true;
         }
@@ -290,7 +264,9 @@ export function bootForumVdirBackground() {
                 return '';
               }
             })();
-            if (!tabHost || !/(^|\.)(hipda\.com|4d4y\.com)$/i.test(tabHost)) continue;
+            // Reuse only a tab already on the target forum; never hijack
+            // a tab showing a different forum.
+            if (!tabHost || Sites.siteForHost(tabHost)?.id !== Sites.siteForUrl(url)?.id) continue;
             try {
               const updated = await chrome.tabs.update(tab.id, { url, active: true });
               rememberForumSource(updated?.id ?? tab.id, payload?.sourceId ?? msg.sourceId);
@@ -451,7 +427,7 @@ export function bootForumVdirBackground() {
       (async () => {
         try {
           const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-          const tabs = active && /^https?:\/\/(?:[\w-]+\.)*(?:v2ex|hipda|4d4y)\.com\//i.test(active.url || '') ? [active] : [];
+          const tabs = active && Sites.siteForUrl(active.url || '') ? [active] : [];
           let best = null;
           for (const tab of tabs) {
             if (tab.id == null) continue;

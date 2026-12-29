@@ -16,6 +16,7 @@
 
   const HOST_ID = 'lookon-forum-vdir-host';
   const STYLE = `
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 :host {
   all: initial;
   display: block !important;

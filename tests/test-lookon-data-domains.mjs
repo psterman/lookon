@@ -23,7 +23,7 @@ assert.ok(!getDomain('missing'));
 const content = listDomainsByGroup('content');
 assert.deepEqual(
   content.map((d) => d.id).sort(),
-  ['bookmarks', 'clips', 'memory'],
+  ['bookmarks', 'clips', 'forum_reading', 'memory'],
 );
 
 assert.ok(SECRET_STORAGE_KEYS.includes('kimi_refresh_token'));
@@ -54,5 +54,7 @@ assert.equal(mem.extra.refresh_token, undefined);
 assert.ok(inv.groups.content.includes('memory'));
 assert.ok(EXPORTABLE_DOMAINS.includes('memory'));
 assert.ok(!EXPORTABLE_DOMAINS.includes('templates'));
+assert.equal(getDomain('forum_reading').syncPolicy, SYNC_POLICIES.local_only);
+assert.ok(!EXPORTABLE_DOMAINS.includes('forum_reading'));
 
 console.log('ok lookon-data-domains');

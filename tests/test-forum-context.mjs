@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const js = readFileSync(new URL('../src/ui/sidepanel.js', import.meta.url), 'utf8');
+const sitesJs = readFileSync(new URL('../src/forum-vdir/forum-sites.js', import.meta.url), 'utf8');
 let tab = { id: 1, url: 'https://www.4d4y.com/forum/' };
 let fetchTab;
 const cards = [];
@@ -10,10 +11,17 @@ const scope = {
   URL, document: { getElementById: () => ({ replaceChildren() { cards.length = 0; } }) },
   chrome: { tabs: { query: async () => [tab], sendMessage: id => fetchTab(id) } },
   forumVdirFilters: null, forumVdirList: null, v2exWorkbench: null,
+  forumVdirSnap: null, forumVdirFilterId: 'x', forumVdirSelTid: '9',
+  forumVdirActiveSourceId: 's', forumVdirOptimisticLoading: new Set(['1']),
+  forumVdirVisibleTids: new Set(['1']), forumVdirRowByTid: new Map([['1', {}]]),
+  forumVdirPaintedTids: ['1'], forumVdirHoverTid: '1', forumVdirHoverTimer: 0,
+  clearTimeout,
   paintHipdaDataWall: () => cards.push('discuz'),
   paintV2exHeaderMetrics: () => cards.push('v2ex'),
   paintForumVdirPane(snap) { scope.forumVdirSnap = snap; manager.render(snap); },
 };
+scope.globalThis = scope;
+vm.runInNewContext(sitesJs, scope);
 const manager = vm.runInNewContext(js.slice(js.indexOf('const ForumContextManager ='), js.indexOf('function paintActiveForumSnapshot')) + '\nForumContextManager', scope);
 const first = { tabId: 1, siteId: 'discuz', pageUrl: tab.url };
 await manager.sync(first);
@@ -31,3 +39,20 @@ assert.deepEqual(cards, ['v2ex']);
 tab = { id: 3, url: 'https://example.org/' };
 await manager.sync();
 assert.deepEqual(cards, []);
+assert.equal(manager.state.status, 'empty');
+assert.equal(manager.state.siteId, '');
+// Unknown site renders an empty wall, never another forum.
+manager.render({ siteId: 'linuxdo', pageUrl: 'https://linux.do/' });
+assert.deepEqual(cards, []);
+// Async tokens expire on context change.
+tab = { id: 4, url: 'https://www.v2ex.com/t/1' };
+await manager.sync({ tabId: 4, siteId: 'v2ex', pageUrl: tab.url, mode: 'thread' });
+assert.equal(manager.state.status, 'ready');
+assert.equal(manager.state.pageKind, 'thread');
+const tok = manager.token();
+assert.equal(manager.accepts(tok), true);
+tab = { id: 5, url: 'https://www.4d4y.com/forum/' };
+await manager.sync({ tabId: 5, siteId: 'hipda', pageUrl: tab.url });
+assert.equal(manager.accepts(tok), false);
+assert.equal(scope.forumVdirSelTid, '');
+console.log('test-forum-context: ok');

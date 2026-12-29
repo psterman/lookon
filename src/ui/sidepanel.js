@@ -1,3 +1,4 @@
+import '../forum-vdir/forum-sites.js';
 import '../saved/saved-core.js';
 import '../shared/lookon-export.js';
 import {
@@ -12478,19 +12479,11 @@ function bindChatPromo() {
 
 /* Forum prefs painters live at module scope — a later try{} wrapper is strict-mode
  * block scope, so setPrefsPage() cannot see functions declared inside it. */
-const FORUM_VDIR_ENABLED_KEY = 'lookon_forum_vdir_enabled';
+const ForumSites = globalThis.LookonForumSites;
+const FORUM_VDIR_ENABLED_KEY = ForumSites.ENABLED_KEY;
 /** Default ON — storage `false` is the only off switch. */
 let forumVdirOn = true;
-const FORUM_VDIR_HOST_ORIGINS = [
-  'https://www.4d4y.com/*',
-  'https://4d4y.com/*',
-  'https://*.4d4y.com/*',
-  'https://www.hipda.com/*',
-  'https://hipda.com/*',
-  'https://*.hipda.com/*',
-  'https://www.v2ex.com/*',
-  'https://v2ex.com/*',
-];
+const FORUM_VDIR_HOST_ORIGINS = ForumSites.allOrigins();
 
 async function forumVdirHostsGranted() {
   try {
@@ -12527,9 +12520,9 @@ async function paintForumPrefsEntry() {
     if (!forumVdirOn && !videoOn) {
       line = t('forumPrefsEntryOff') || '虚拟目录与视频均已关闭';
     } else if ((forumVdirOn && !vdirGranted) || (videoOn && !videoGranted)) {
-      line = t('forumPrefsEntryNeedPerm') || 'HiPDA · 需要授权后可用';
+      line = t('forumPrefsEntryNeedPerm') || '论坛 · 需要授权后可用';
     } else if (forumVdirOn && vdirGranted) {
-      line = t('forumPrefsEntryOn') || 'HiPDA / 4d4y · 已授权';
+      line = t('forumPrefsEntryOn') || `${ForumSites.SITES.map((x) => x.label).join(' / ')} · 已授权`;
     }
   } catch {
     /* keep hint */
@@ -12543,8 +12536,12 @@ async function paintForumVdirPrefs() {
   const status = document.getElementById('forumVdirStatus');
   const authBtn = document.getElementById('btnForumVdirAuth');
   try {
-    const data = await chrome.storage.local.get(FORUM_VDIR_ENABLED_KEY);
+    const data = await chrome.storage.local.get([FORUM_VDIR_ENABLED_KEY, ForumSites.SITE_ENABLED_KEY]);
     forumVdirOn = data[FORUM_VDIR_ENABLED_KEY] !== false;
+    document.querySelectorAll('[data-forum-site-enabled]').forEach((box) => {
+      box.checked = ForumSites.isSiteEnabled(data, box.getAttribute('data-forum-site-enabled'));
+      box.disabled = !forumVdirOn;
+    });
   } catch {
     forumVdirOn = true;
   }
@@ -13141,6 +13138,18 @@ if (chkForumVdirEnabled) {
     await paintForumVdirPrefs();
   });
 }
+document.querySelectorAll('[data-forum-site-enabled]').forEach((box) => {
+  box.addEventListener('change', async () => {
+    const siteId = ForumSites.normalizeSiteId(box.getAttribute('data-forum-site-enabled'));
+    if (!siteId) return;
+    const data = await chrome.storage.local.get(ForumSites.SITE_ENABLED_KEY).catch(() => ({}));
+    const perSite = { ...(data[ForumSites.SITE_ENABLED_KEY] || {}), [siteId]: !!box.checked };
+    await chrome.storage.local.set({ [ForumSites.SITE_ENABLED_KEY]: perSite });
+    await send('forum-vdir:register', {}).catch(() => {});
+    toast(box.checked ? '本站论坛目录已开启' : '本站论坛目录已关闭');
+    await paintForumVdirPrefs();
+  });
+});
 const btnForumVdirAuth = document.getElementById('btnForumVdirAuth');
 if (btnForumVdirAuth) {
   btnForumVdirAuth.addEventListener('click', async () => {
@@ -13366,7 +13375,7 @@ async function syncForumPrefSiteFromActiveTab() {
   try {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     const host = String(new URL(String(tab?.url || '')).hostname || '').toLowerCase();
-    const site = /(^|\.)v2ex\.com$/.test(host) ? 'v2ex' : /(^|\.)linux\.do$/.test(host) ? 'linuxdo' : /(^|\.)((hipda|4d4y)\.com)$/.test(host) ? 'hipda' : 'hipda';
+    const site = ForumSites.siteForHost(host)?.id || 'hipda';
     selectForumPrefSite(site, { persist: false });
   } catch {
     selectForumPrefSite(forumVdirProfile?.value || 'hipda', { persist: false });
@@ -16006,7 +16015,7 @@ function scheduleForumVdirPrefetch(reason) {
 function patchForumVdirPreviewRows(payload) {
   if (!forumVdirSnap || !Array.isArray(payload?.updates)) return;
   const sourceId = String(payload.sourceId || '');
-  if (sourceId && forumVdirActiveSourceId && sourceId !== forumVdirActiveSourceId) {
+  if (!forumVdirActiveSourceId || (sourceId && sourceId !== forumVdirActiveSourceId)) {
     forumVdirPerf.snapshotDropped += 1;
     return;
   }
@@ -16168,33 +16177,57 @@ document.addEventListener(
 
 const ForumContextManager = {
   key: '', epoch: 0, request: 0,
+  // Explicit context state: the single source of truth for which forum
+  // the sidepanel is showing. Renderers read this, never stale globals.
+  state: { tabId: null, siteId: '', pageKind: '', url: '', identity: null, status: 'empty', snapshot: null },
   wall: document.getElementById('forumDataWall'),
   render(snap) {
     this.wall.replaceChildren();
     if (!snap) return;
-    if (snap.siteId === 'v2ex') paintV2exHeaderMetrics(snap);
-    else paintHipdaDataWall(snap);
+    const siteId = globalThis.LookonForumSites?.normalizeSiteId(snap.siteId) || '';
+    if (siteId === 'v2ex') paintV2exHeaderMetrics(snap);
+    else if (siteId === 'hipda') paintHipdaDataWall(snap);
+    // Unknown site: empty wall, never fall back to another forum.
+  },
+  resetContext() {
+    forumVdirSnap = null;
+    forumVdirFilterId = '';
+    forumVdirSelTid = '';
+    forumVdirActiveSourceId = '';
+    forumVdirOptimisticLoading = new Set();
+    forumVdirVisibleTids = new Set();
+    forumVdirRowByTid = new Map();
+    forumVdirPaintedTids = [];
+    forumVdirHoverTid = '';
+    if (forumVdirHoverTimer) { clearTimeout(forumVdirHoverTimer); forumVdirHoverTimer = 0; }
+    this.render(null);
+    forumVdirFilters?.replaceChildren();
+    if (v2exWorkbench) v2exWorkbench.dataset.v2ex = '0';
+    forumVdirList?.replaceChildren();
+    paintForumVdirPane(null);
+  },
+  /** Token for async work; results must present it back via accepts(). */
+  token() {
+    return { epoch: this.epoch, tabId: this.state.tabId, siteId: this.state.siteId, url: this.state.url };
+  },
+  accepts(tok) {
+    return !!tok && tok.epoch === this.epoch && tok.tabId === this.state.tabId
+      && tok.siteId === this.state.siteId && tok.url === this.state.url;
   },
   async sync(snap, opts = {}) {
     const ticket = ++this.request;
     const [tab] = await chrome.tabs.query({active:true, currentWindow:true}).catch(() => []);
     if (ticket !== this.request) return;
     const url = (tab?.url || '').split('#')[0];
-    const host = /^https?:\/\//i.test(url) ? new URL(url).hostname : '';
-    const site = /(^|\.)v2ex\.com$/i.test(host) ? 'v2ex'
-      : /(^|\.)(hipda|4d4y)\.com$/i.test(host) ? 'discuz' : '';
+    const site = globalThis.LookonForumSites?.siteForUrl(url)?.id || '';
     const key = site ? tab.id + '|' + url : '';
     const changed = key !== this.key;
     if (changed) {
       this.key = key;
       this.epoch++;
-      forumVdirSnap = null;
-      forumVdirFilterId = '';
-      this.render(null);
-      forumVdirFilters?.replaceChildren();
-      if (v2exWorkbench) v2exWorkbench.dataset.v2ex = '0';
-      forumVdirList?.replaceChildren();
-      paintForumVdirPane(null);
+      this.state = { tabId: site ? tab.id : null, siteId: site, pageKind: '', url: site ? url : '',
+        identity: null, status: site ? 'loading' : 'empty', snapshot: null };
+      this.resetContext();
       if (site) this.wall.textContent = '正在加载论坛数据…';
     }
     if (!site) return;
@@ -16205,10 +16238,14 @@ const ForumContextManager = {
       if (ticket !== this.request) return;
       snap = reply?.ok ? reply.payload : null;
     }
+    // Normalize legacy snapshots that called HiPDA 'discuz'.
+    if (snap) snap = { ...snap, siteId: globalThis.LookonForumSites?.normalizeSiteId(snap.siteId) || snap.siteId };
     if (!snap || snap.siteId !== site || snap.pageUrl?.split('#')[0] !== url) {
-      if (!forumVdirSnap) this.render(null);
+      if (!forumVdirSnap) { this.state.status = 'loading'; this.render(null); }
       return;
     }
+    this.state = { ...this.state, pageKind: snap.mode || '', status: 'ready', snapshot: snap,
+      identity: snap.hipdaIdentity || snap.member || snap.v2exReference?.identity || null };
     paintForumVdirPane(snap, opts);
   }
 };

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import '../src/forum-vdir/forum-sites.js';
 import '../src/forum-vdir/forum-vdir-parse.js';
 
 const Parse = globalThis.LookonForumVdirParse;

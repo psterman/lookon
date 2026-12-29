@@ -86,6 +86,16 @@ export const LOOKON_DOMAINS = Object.freeze([
     notes: '完整 Agent 对话；禁止灌入阅读库明文',
   },
 
+  {
+    id: 'forum_reading',
+    group: 'content',
+    label: '论坛阅读状态',
+    storage: 'chrome.storage.local:lookon_forum_vdir_thread_state_v1|lookon_forum_vdir_read|lookon_forum_vdir_replied|lookon_forum_vdir_resume|lookon_forum_vdir_ref_stack|lookon_forum_site_enabled_v1',
+    containsSecrets: false,
+    syncPolicy: SYNC_POLICIES.local_only,
+    notes: '按 siteId:topicId 分区（见 forum-sites.js）；含已读/续读/收藏/忽略，不进阅读库明文',
+  },
+
   // —— Channels ——
   {
     id: 'providers',

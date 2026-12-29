@@ -9,6 +9,7 @@
   const Rail = () => root.LookonForumVdirRail;
 
   const PANEL_STYLE = `
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .panel-root {
   position: fixed;
   inset: 0;

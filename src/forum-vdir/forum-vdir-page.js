@@ -1,16 +1,18 @@
 /**
- * Forum virtual directory — content script for Discuz list + thread pages.
+ * Forum virtual directory — content script for registered forum sites
+ * (forum-sites.js; adapters in forum-vdir-parse.js).
  * Guomu outer-edge dock (not Chrome sidepanel / not a drawer).
  */
 (() => {
   // Only skip if a previous injection fully booted (deps + listeners).
   if (globalThis.__lookonForumVdirBooted === 1) return;
 
+  const Sites = globalThis.LookonForumSites;
   const Core = globalThis.LookonForumVdirCore;
   const Parse = globalThis.LookonForumVdirParse;
   const RailApi = globalThis.LookonForumVdirRail;
   const Preview = globalThis.LookonForumVdirPreview;
-  if (!Core || !Parse || !RailApi || !Preview) {
+  if (!Sites || !Core || !Parse || !RailApi || !Preview) {
     // Allow a later injection (after preview.js arrives) to boot.
     globalThis.__lookonForumVdirBooted = 0;
     return;
@@ -22,7 +24,10 @@
   const previewPerf = Preview.createPerf();
   const previewCache = Preview.createPreviewCache();
 
-  const PREF = Core.ENABLED_KEY;
+  const PREF = Sites.ENABLED_KEY;
+  const SITE_PREF = Sites.SITE_ENABLED_KEY;
+  const site = Sites.siteForHost(location.hostname);
+  const siteId = site?.id || '';
   const FREEZE_CLASS = 'lookon-vdir-list-frozen';
   const GHOST_CLASS = 'lookon-vdir-ghost';
   const PAGE_STYLE_ID = 'lookon-forum-vdir-page-style';
@@ -80,27 +85,13 @@
   let viewPrefs = { profile: 'hipda', layers: { heat: true, tags: true, read: true, new: true, star: true } };
 
   function isVdirUrl(url) {
-    return (
-      Parse.isV2exListUrl?.(url) || Parse.isV2exThreadUrl?.(url) ||
-      Parse.isV2exPlanesUrl?.(url) ||
-      Parse.isV2exMemberUrl?.(url) ||
-      Parse.isHipdaListUrl(url) ||
-      Parse.isHipdaSearchUrl?.(url) ||
-      Parse.isHipdaThreadUrl(url)
-    );
+    return !!Parse.getForumAdapter?.(url);
   }
 
   function detectMode(url) {
     const adapter = Parse.getForumAdapter?.(url);
-    if (adapter?.siteId === 'v2ex') return adapter.isThread ? 'thread' : 'list';
-    if (Parse.isV2exListUrl?.(url)) return 'list';
-    if (Parse.isV2exThreadUrl?.(url)) return 'thread';
-    if (Parse.isV2exPlanesUrl?.(url)) return 'list';
-    if (Parse.isV2exMemberUrl?.(url)) return 'list';
-    // Search results reuse the board-list rail + page loader.
-    if (Parse.isHipdaListUrl(url) || Parse.isHipdaSearchUrl?.(url)) return 'list';
-    if (Parse.isHipdaThreadUrl(url)) return 'thread';
-    return null;
+    if (!adapter) return null;
+    return adapter.isThread ? 'thread' : 'list';
   }
 
   function ensurePageStyle() {
@@ -139,10 +130,10 @@
         position: fixed; right: 70px; top: 56px; z-index: 2147483004;
         display: flex; flex-wrap: wrap; gap: 6px; max-width: min(420px, calc(100vw - 90px));
         padding: 6px; border-radius: 12px; background: rgba(255,255,255,0.94);
-        border: 1px solid #d8d2e5; box-shadow: 0 4px 18px #0002;
+        border: 1px solid #bbf7d0; box-shadow: 0 4px 18px #0002;
       }
       .lookon-vdir-thread-modes button {
-        appearance: none; border: 1px solid #ddd7e9; background: #f8f6fb; color: #51456e;
+        appearance: none; border: 1px solid #dcfce7; background: #f0fdf4; color: #245842;
         border-radius: 999px; padding: 5px 10px; font: 600 12px system-ui,sans-serif; cursor: pointer;
       }
       .lookon-vdir-thread-modes button.is-on {
@@ -162,7 +153,7 @@
         transition: opacity .2s ease;
       }
       .lookon-vdir-mode-tip.is-on { opacity: 1; }
-      .lookon-vdir-tree-child { margin-left: 28px !important; border-left: 2px solid #d8d2e5 !important; padding-left: 10px !important; }
+      .lookon-vdir-tree-child { margin-left: 28px !important; border-left: 2px solid #bbf7d0 !important; padding-left: 10px !important; }
       .lookon-vdir-tree-child-2 { margin-left: 48px !important; }
       .lookon-vdir-ref-back,
       .lookon-vdir-trail {
@@ -172,8 +163,8 @@
       }
       .lookon-vdir-trail-btn,
       .lookon-vdir-ref-back {
-        border: 1px solid #d8d2e5; border-radius: 999px; padding: 8px 12px;
-        background: #fff; color: #51456e; box-shadow: 0 4px 18px #0002;
+        border: 1px solid #bbf7d0; border-radius: 999px; padding: 8px 12px;
+        background: #fff; color: #245842; box-shadow: 0 4px 18px #0002;
         font: 600 12px system-ui,sans-serif; cursor: pointer; white-space: nowrap;
       }
       .lookon-vdir-trail-btn.is-accent { background: #245842; color: #fff; border-color: #245842; }
@@ -184,7 +175,7 @@
       .lookon-vdir-thread-modes button.is-mark-read.is-done {
         background: #e8f5ef; border-color: #245842; color: #245842;
       }
-      .lookon-vdir-gallery-open { position: fixed; right: 70px; bottom: 20px; z-index: 2147483004; border: 1px solid #d8d2e5; border-radius: 999px; padding: 8px 12px; background: #fff; color: #51456e; box-shadow: 0 4px 18px #0002; font: 600 12px system-ui,sans-serif; cursor: pointer; }
+      .lookon-vdir-gallery-open { position: fixed; right: 70px; bottom: 20px; z-index: 2147483004; border: 1px solid #bbf7d0; border-radius: 999px; padding: 8px 12px; background: #fff; color: #245842; box-shadow: 0 4px 18px #0002; font: 600 12px system-ui,sans-serif; cursor: pointer; }
       .lookon-vdir-gallery { position: fixed; inset: 8vh 8vw; z-index: 2147483006; overflow: auto; padding: 16px; border-radius: 14px; background: #fff; box-shadow: 0 10px 40px #0005; display: none; }
       .lookon-vdir-gallery.is-on { display: block; }
       .lookon-vdir-gallery-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(150px,1fr)); gap: 10px; margin-top: 12px; }
@@ -197,6 +188,9 @@
       .lookon-vdir-lightbox button { border: 0; border-radius: 8px; padding: 8px 12px; margin: 8px 4px 0; cursor: pointer; }
       body.lookon-vdir-drawer-gate {
         overscroll-behavior-x: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .lookon-vdir-thread-modes, .lookon-vdir-trail, .lookon-vdir-ref-back { transition: none !important; }
       }
     `;
     document.documentElement.appendChild(s);
@@ -254,6 +248,7 @@
     try {
       const data = await chrome.storage.local.get([
         PREF,
+        SITE_PREF,
         Core.THRESHOLDS_KEY,
         Core.READ_KEY,
         Core.REPLIED_KEY,
@@ -262,21 +257,33 @@
         Core.THREAD_STATE_KEY,
         REF_STACK_KEY,
       ]);
-      if (data[PREF] === false && !Parse.isV2exHost?.(location.hostname)) prefOn = false;
-      else if (data[PREF] === true) prefOn = true;
+      prefOn = Sites.isSiteEnabled(data, siteId);
       thresholds = Core.normalizeThresholds(data[Core.THRESHOLDS_KEY]);
       const reads = data[Core.READ_KEY];
-      readSet = new Set(Array.isArray(reads) ? reads.map(String) : []);
+      // Canonicalize to site-qualified keys; bare legacy tids are HiPDA's,
+      // never the current site's (that was the cross-forum read leak).
+      readSet = new Set((Array.isArray(reads) ? reads : []).map((k) => Sites.canonicalTopicKey(k)).filter(Boolean));
       const replied = data[Core.REPLIED_KEY];
-      repliedSet = new Set(Array.isArray(replied) ? replied.map(String) : []);
+      repliedSet = new Set((Array.isArray(replied) ? replied : []).map((k) => Sites.canonicalTopicKey(k)).filter(Boolean));
       if (data[VIEW_PREF_KEY] && typeof data[VIEW_PREF_KEY] === 'object') viewPrefs = data[VIEW_PREF_KEY];
       resumeRecord = data[RESUME_KEY] || null;
-      threadState = data[Core.THREAD_STATE_KEY] && typeof data[Core.THREAD_STATE_KEY] === 'object' ? data[Core.THREAD_STATE_KEY] : Object.create(null);
-      for (const legacyTid of readSet) {
-        const key = stateKey(legacyTid);
+      threadState = Object.create(null);
+      const rawState = data[Core.THREAD_STATE_KEY] && typeof data[Core.THREAD_STATE_KEY] === 'object' ? data[Core.THREAD_STATE_KEY] : {};
+      for (const [rawKey, value] of Object.entries(rawState)) {
+        const key = Sites.canonicalTopicKey(rawKey);
+        if (!key) continue;
+        // hipda.com and 4d4y.com entries for one topic merge; keep newest.
+        if (!threadState[key] || Number(value?.lastAccess || 0) >= Number(threadState[key]?.lastAccess || 0)) {
+          threadState[key] = value;
+        }
+      }
+      for (const key of readSet) {
         if (!threadState[key]) threadState[key] = { read: true, lastAccess: Date.now() };
       }
-      refStack = Array.isArray(data[REF_STACK_KEY]) ? data[REF_STACK_KEY].slice(-20) : [];
+      refStack = (Array.isArray(data[REF_STACK_KEY]) ? data[REF_STACK_KEY] : [])
+        .map((x) => ({ ...x, siteId: Sites.normalizeSiteId(x?.siteId) || 'hipda' }))
+        .slice(-20);
+      if (resumeRecord && !resumeRecord.siteId) resumeRecord = { ...resumeRecord, siteId: 'hipda' };
     } catch {
       /* ignore */
     }
@@ -293,7 +300,7 @@
         : status === 'partial' || status === true
           ? 'partial'
           : prev || 'partial';
-    readSet.add(String(tid));
+    readSet.add(stateKey(tid));
     updateThreadState(tid, { read: next }, true);
     try {
       await chrome.storage.local.set({ [Core.READ_KEY]: [...readSet].slice(-2000) });
@@ -302,8 +309,13 @@
     }
   }
 
-  function currentForumHost() { return location.hostname.toLowerCase().replace(/^www\./, ''); }
-  function stateKey(tid) { return Core.forumThreadKey(currentForumHost(), tid); }
+  function stateKey(tid) { return Sites.topicKey(siteId, tid); }
+  function hasRead(tid) { return readSet.has(stateKey(tid)); }
+  /** Bare tids of this site only, for rail/panel which key rows by tid. */
+  function siteTidSet(set) {
+    const prefix = `${siteId}:`;
+    return new Set([...set].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length)));
+  }
   function activeTid() { return Parse.tidFromUrl(location.href); }
   function updateThreadState(tid, patch, persist = false) {
     if (!tid) return;
@@ -343,7 +355,7 @@
     const resumePage = Math.max(1, Number(saved.lastPage) || listPage || 1);
     let resumeUrl = location.href.split('#')[0];
     try {
-      resumeUrl = Parse.buildThreadPageUrl(location.href, resumePage, { pagerUrls });
+      resumeUrl = (Parse.getForumAdapter?.(location.href)?.buildPageUrl?.(location.href, resumePage, { pagerUrls }) || Parse.buildThreadPageUrl(location.href, resumePage, { pagerUrls }));
     } catch {
       /* keep */
     }
@@ -351,6 +363,7 @@
       resumeUrl = `${String(resumeUrl).split('#')[0]}#pid${saved.lastPid}`;
     }
     resumeRecord = {
+      siteId,
       tid: String(tid),
       title: threadTitleForResume(),
       url: resumeUrl,
@@ -526,7 +539,7 @@
           const rect = post.element.getBoundingClientRect();
           if (rect.bottom <= 0 || rect.top >= innerHeight || document.visibilityState === 'hidden') return;
         // Quote/peek trail: don't move the bookmark while user is temporarily off-path.
-        if (refStack.some((x) => !x.tid || String(x.tid) === String(tid))) return;
+        if (refStack.some((x) => x.siteId === siteId && (!x.tid || String(x.tid) === String(tid)))) return;
         const floor = Number(post.floor) || 0;
         const oldFloor = Number(threadState[stateKey(tid)]?.lastFloor) || 0;
         if (floor < oldFloor) return;
@@ -664,7 +677,7 @@
 
   function clearRefStackForTid(tid) {
     const id = String(tid || '');
-    refStack = refStack.filter((x) => x.tid && String(x.tid) !== id);
+    refStack = refStack.filter((x) => x.tid && !(x.siteId === siteId && String(x.tid) === id));
     chrome.storage.local.set({ [REF_STACK_KEY]: refStack }).catch(() => {});
   }
 
@@ -699,7 +712,7 @@
 
   async function clearResumeBookmark(tid = activeTid()) {
     const id = String(tid || '').trim();
-    if (resumeRecord && (!id || String(resumeRecord.tid) === id)) {
+    if (resumeRecord && resumeRecord.siteId === siteId && (!id || String(resumeRecord.tid) === id)) {
       resumeRecord = null;
       try {
         await chrome.storage.local.remove(RESUME_KEY);
@@ -722,9 +735,9 @@
     refBackButton = null;
     if (mode !== 'thread') return;
     const tid = activeTid();
-    const stackForTid = refStack.filter((x) => !x.tid || String(x.tid) === String(tid));
+    const stackForTid = refStack.filter((x) => x.siteId === siteId && (!x.tid || String(x.tid) === String(tid)));
     const state = threadState[stateKey(tid)] || {};
-    const resumeFloor = Math.max(0, Number(state.lastFloor) || Number(resumeRecord?.floor) || 0);
+    const resumeFloor = Math.max(0, Number(state.lastFloor) || Number(resumeRecord?.siteId === siteId ? resumeRecord.floor : 0) || 0);
     const dock = document.createElement('div');
     dock.className = 'lookon-vdir-trail';
     const mk = (label, title, onClick, extraClass = '') => {
@@ -743,7 +756,7 @@
       mk(`↶ 返回引用 (${stackForTid.length})`, '回到点击引用前的楼层', () => {
         let entry = null;
         for (let i = refStack.length - 1; i >= 0; i--) {
-          if (!refStack[i].tid || String(refStack[i].tid) === String(tid)) {
+          if (refStack[i].siteId === siteId && (!refStack[i].tid || String(refStack[i].tid) === String(tid))) {
             entry = refStack.splice(i, 1)[0];
             break;
           }
@@ -778,7 +791,7 @@
     }
     if (resumeFloor > 1) {
       mk(`续读 ${resumeFloor}楼`, '跳到书签进度（不会因临时点评论而改）', () => {
-        const pid = String(state.lastPid || resumeRecord?.pid || '');
+        const pid = String(state.lastPid || (resumeRecord?.siteId === siteId ? resumeRecord.pid : '') || '');
         if (pid) {
           const el = document.getElementById(`pid${CSS.escape(pid)}`);
           if (el) {
@@ -824,7 +837,7 @@
       const filters = document.createElement('div'); filters.style.cssText = 'display:flex;gap:6px;margin:10px 0';
       const allBtn = document.createElement('button'); allBtn.type = 'button'; allBtn.textContent = `全部 ${images.length}`;
       const opBtn = document.createElement('button'); opBtn.type = 'button'; opBtn.textContent = `楼主 ${images.filter((x) => x.isOp).length}`;
-      for (const btn of [allBtn, opBtn]) btn.style.cssText = 'border:1px solid #ddd7e9;background:#f8f6fb;border-radius:999px;padding:5px 10px;cursor:pointer';
+      for (const btn of [allBtn, opBtn]) btn.style.cssText = 'border:1px solid #dcfce7;background:#f0fdf4;border-radius:999px;padding:5px 10px;cursor:pointer';
       const grid = document.createElement('div'); grid.className = 'lookon-vdir-gallery-grid';
       imageLightbox = document.createElement('div'); imageLightbox.className = 'lookon-vdir-lightbox';
       const lightboxBody = document.createElement('div'); lightboxBody.style.cssText = 'text-align:center;color:white';
@@ -877,6 +890,7 @@
       .map((t) => ({ t, d: Math.abs((t.element?.getBoundingClientRect().top || 0) - viewportCenter) }))
       .sort((a, b) => a.d - b.d)[0]?.t;
     refStack.push({
+      siteId,
       tid: String(activeTid() || ''),
       pid: current?.pid || '',
       page: Number(current?.listPage) || listPage,
@@ -1056,8 +1070,9 @@
 
   function getOpts() {
     return {
-      siteId: Parse.isV2exHost?.(location.hostname) ? 'v2ex' : 'discuz',
-      thresholds, graveEnabled, readSet, repliedSet, viewPrefs,
+      siteId,
+      thresholds, graveEnabled,
+      readSet: siteTidSet(readSet), repliedSet: siteTidSet(repliedSet), viewPrefs,
       getThreadState: (t) => {
         const state = threadState[stateKey(t.kind === 'post' ? activeTid() : t.tid)] || {};
         const starred = t.kind === 'post' ? (state.starredPids || []).includes(String(t.pid || t.tid)) : !!state.starred;
@@ -1130,7 +1145,6 @@
       ? threads.filter((t) => t.kind === 'post' && Number(t.quoteCount) > 0).length
       : 0;
     snapshotRev += 1;
-    const siteId = Parse.isV2exHost?.(location.hostname) ? 'v2ex' : 'discuz';
     const v2exReference = siteId === 'v2ex'
       ? Parse.parseV2exReference(document, location.href) : null;
     if (v2exReference && v2exFavoriteNodes) v2exReference.favoriteNodes = v2exFavoriteNodes;
@@ -1145,12 +1159,12 @@
     return {
       sourceId,
       siteId,
-      adapter: siteId === 'v2ex' ? 'v2ex' : 'discuz',
+      adapter: site?.engine || siteId,
       forumProfile: siteId === 'v2ex' ? Parse.V2EX_PROFILE : null,
       context: v2exContext,
       v2exReference,
-      hipdaDataWall: siteId === 'discuz' ? (hipdaProfileCache?.uid && hipdaProfileCache.uid === Parse.parseHipdaIdentity?.(document, location.href)?.uid ? hipdaProfileCache.wall : Parse.parseHipdaDataWall?.(document)) : null,
-      hipdaIdentity: siteId === 'discuz' ? Parse.parseHipdaIdentity?.(document, location.href) : null,
+      hipdaDataWall: siteId === 'hipda' ? (hipdaProfileCache?.uid && hipdaProfileCache.uid === Parse.parseHipdaIdentity?.(document, location.href)?.uid ? hipdaProfileCache.wall : Parse.parseHipdaDataWall?.(document)) : null,
+      hipdaIdentity: siteId === 'hipda' ? Parse.parseHipdaIdentity?.(document, location.href) : null,
       nodes: v2exNodes.slice(0, 300),
       member: v2exMember,
       rev: snapshotRev,
@@ -1162,7 +1176,7 @@
       threadTitle,
       hotFloorCount,
       hotComments: pageHotComments,
-      resume: resumeRecord,
+      resume: resumeRecord?.siteId === siteId ? resumeRecord : null,
       page: listPage,
       lastPage: listLastPage,
       loadedThrough,
@@ -1171,7 +1185,7 @@
         const saved = threadState[stateKey(t.kind === 'post' ? liveTid : t.tid)] || {};
         const added = Number.isFinite(Number(t.replies)) && Number.isFinite(Number(saved.lastReplyCount)) ? Math.max(0, Number(t.replies) - Number(saved.lastReplyCount)) : 0;
         // peek — do not touch LRU order during snapshot build
-        const cached = t.kind !== 'post' ? previewCache.peek(String(t.tid || '')) : null;
+        const cached = t.kind !== 'post' ? previewCache.peek(String(t.tid || '')) : null; // per-instance cache: one site per content script
         const excerpt = String(t.excerpt || cached?.excerpt || '').slice(0, 220);
         const hotComments = Array.isArray(t.hotComments)
           ? t.hotComments.slice(0, 3)
@@ -1215,7 +1229,7 @@
           isGrave: !!cls.isGrave,
           isSticky: !!t.isSticky,
           tags: Array.isArray(cls.tags) ? cls.tags.slice() : [],
-          read: saved.read || (readSet.has(String(t.kind === 'post' ? liveTid : t.tid)) ? 'partial' : 'unread'),
+          read: saved.read || (hasRead(t.kind === 'post' ? liveTid : t.tid) ? 'partial' : 'unread'),
           starred: !!saved.starred,
           ignored: !!saved.ignored,
           tracked: !!saved.tracked,
@@ -1662,6 +1676,7 @@
       const jumpPage = Number(thread.listPage) || listPage;
       const saved = threadState[stateKey(thread.tid)] || {};
       resumeRecord = {
+        siteId,
         tid: String(thread.tid || ''),
         title: String(thread.title || thread.excerpt || threadTitleForResume() || ''),
         url: String(thread.url || location.href.split('#')[0]),
@@ -2178,10 +2193,12 @@
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes[PREF]) {
-      prefOn = changes[PREF].newValue !== false;
-      if (prefOn) mount();
-      else teardown();
+    if (changes[PREF] || changes[SITE_PREF]) {
+      chrome.storage.local.get([PREF, SITE_PREF]).then((data) => {
+        prefOn = Sites.isSiteEnabled(data, siteId);
+        if (prefOn) mount();
+        else teardown();
+      }).catch(() => {});
     }
     if (changes[Core.THRESHOLDS_KEY]) {
       thresholds = Core.normalizeThresholds(changes[Core.THRESHOLDS_KEY].newValue);

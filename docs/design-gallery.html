@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>过目设计系统预览</title>
+<link rel="stylesheet" href="../src/ui/design-tokens.css" />
+<style>
+  body { margin:0; padding:24px; background:var(--bg); color:var(--ink);
+    font: var(--text-base)/1.45 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
+  h1 { font-size:var(--text-xl); } h2 { font-size:var(--text-lg); margin-top:32px; }
+  .row { display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center; }
+  .swatch { width:96px; padding:var(--space-2); border:1px solid var(--line);
+    border-radius:var(--radius); background:var(--surface); font-size:var(--text-xs); }
+  .swatch i { display:block; height:32px; border-radius:var(--radius-sm); margin-bottom:6px; }
+  .btn { border:1px solid var(--accent); background:var(--accent); color:var(--on-primary);
+    border-radius:var(--radius-sm); padding:8px 14px; font-size:var(--text-md); font-weight:600;
+    transition: background var(--motion-fast) var(--ease-out); cursor:pointer; }
+  .btn:hover { background:var(--accent-hover); }
+  .ghost { border:1px solid var(--line); background:transparent; color:var(--ink);
+    border-radius:var(--radius-sm); padding:8px 14px; font-size:var(--text-md); cursor:pointer;
+    transition: background var(--motion-fast) var(--ease-out); }
+  .ghost:hover { background:var(--accent-soft); }
+  .chip { background:var(--surface-2); border-radius:999px; padding:4px 10px; font-size:var(--text-sm); }
+  .chip.on { background:var(--accent-soft); box-shadow: inset 0 0 0 1px var(--ring); }
+  .card { background:var(--surface); border-radius:var(--radius); box-shadow:var(--shadow-soft);
+    padding:var(--space-3); max-width:420px; }
+  .wall-num { font-size:var(--text-xl); font-weight:700; }
+  .muted { color:var(--muted); font-size:var(--text-sm); }
+  button.theme { float:right; }
+</style>
+</head>
+<body>
+<button class="ghost theme" onclick="document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark'">深/浅切换</button>
+<h1>过目绿色主题 · 组件预览</h1>
+<p class="muted">令牌真源 src/ui/design-tokens.css，规范 docs/design-system.md。改令牌后刷新本页即可看效果。</p>
+<h2>色板</h2>
+<div class="row" id="swatches"></div>
+<h2>按钮与标签</h2>
+<div class="row">
+  <button class="btn">主按钮</button><button class="ghost">次按钮</button>
+  <span class="chip on">节点 · 选中</span><span class="chip">版块</span>
+  <span class="chip" style="color:var(--forum-heat)">热议</span>
+  <span class="chip" style="color:var(--forum-digest)">精华</span>
+</div>
+<h2>卡片与数据墙</h2>
+<div class="row">
+  <div class="card"><div class="wall-num">1,024</div><div class="muted">积分 · 数据墙大数字</div></div>
+  <div class="card"><strong>虚拟目录行</strong><div class="muted">列表行与 AI 卡片共用圆角、字阶与阴影令牌。</div></div>
+</div>
+<script>
+  const names = ['--accent','--accent-hover','--accent-soft','--ink','--muted','--line','--surface','--surface-2','--danger','--warn','--ring','--focus'];
+  const cs = getComputedStyle(document.documentElement);
+  document.getElementById('swatches').innerHTML = names.map(n =>
+    `<div class="swatch"><i style="background:var(${n})"></i>${n}<br>${cs.getPropertyValue(n).trim()}</div>`).join('');
+</script>
+</body>
+</html>
