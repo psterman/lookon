@@ -4,7 +4,7 @@
   "name": "__MSG_extName__",
   "short_name": "__MSG_extShortName__",
   "description": "__MSG_extDescription__",
-  "version": "0.11.62",
+  "version": "0.11.63",
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
   },
@@ -57,6 +57,23 @@
     "service_worker": "background.js",
     "type": "module"
   },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.v2ex.com/*",
+        "https://v2ex.com/*"
+      ],
+      "js": [
+        "src/forum-vdir/forum-vdir-core.js",
+        "src/forum-vdir/forum-vdir-parse.js",
+        "src/forum-vdir/forum-vdir-preview.js",
+        "src/forum-vdir/forum-vdir-rail.js",
+        "src/forum-vdir/forum-vdir-panel.js",
+        "src/forum-vdir/forum-vdir-page.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
   "permissions": [
     "alarms",
     "tabs",
@@ -123,6 +140,8 @@
     "https://www.4d4y.com/*",
     "https://4d4y.com/*",
     "https://*.4d4y.com/*",
+    "https://www.v2ex.com/*",
+    "https://v2ex.com/*",
     "https://v.douyin.com/*",
     "https://*.douyin.com/*",
     "https://www.iesdouyin.com/*",

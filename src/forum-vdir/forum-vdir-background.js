@@ -18,6 +18,9 @@ export const FORUM_VDIR_HOST_ORIGINS = Parse?.HIPDA_HOST_ORIGINS || [
   'https://4d4y.com/*',
   'https://*.4d4y.com/*',
 ];
+if (Array.isArray(FORUM_VDIR_HOST_ORIGINS) && !FORUM_VDIR_HOST_ORIGINS.includes('https://www.v2ex.com/*')) {
+  FORUM_VDIR_HOST_ORIGINS.push('https://www.v2ex.com/*', 'https://v2ex.com/*');
+}
 
 const MATCHES = [
   'https://www.hipda.com/*',
@@ -26,6 +29,8 @@ const MATCHES = [
   'https://www.4d4y.com/*',
   'https://4d4y.com/*',
   'https://*.4d4y.com/*',
+  'https://www.v2ex.com/*',
+  'https://v2ex.com/*',
 ];
 
 const FILES = [
@@ -83,6 +88,8 @@ async function resolveForumSourceTab(preferredSourceId) {
         '*://www.4d4y.com/*',
         '*://4d4y.com/*',
         '*://*.4d4y.com/*',
+        '*://www.v2ex.com/*',
+        '*://v2ex.com/*',
       ],
     });
     for (const tab of tabs) {
@@ -167,6 +174,8 @@ export async function registerForumVdirContentScript() {
         '*://www.4d4y.com/*',
         '*://4d4y.com/*',
         '*://*.4d4y.com/*',
+        '*://www.v2ex.com/*',
+        '*://v2ex.com/*',
       ],
     });
     for (const tab of tabs) {
@@ -245,7 +254,7 @@ export function bootForumVdirBackground() {
       }
       try {
         const host = new URL(url).hostname;
-        if (!Parse?.isHipdaHost?.(host) && !/(^|\.)(hipda\.com|4d4y\.com)$/i.test(host)) {
+        if (!Parse?.isHipdaHost?.(host) && !Parse?.isV2exHost?.(host) && !/(^|\.)(hipda\.com|4d4y\.com)$/i.test(host)) {
           sendResponse({ ok: false, error: 'host' });
           return true;
         }
@@ -441,16 +450,8 @@ export function bootForumVdirBackground() {
     if (msg.type === 'forum-vdir:pull-snapshot') {
       (async () => {
         try {
-          const tabs = await chrome.tabs.query({
-            url: [
-              '*://www.hipda.com/*',
-              '*://hipda.com/*',
-              '*://*.hipda.com/*',
-              '*://www.4d4y.com/*',
-              '*://4d4y.com/*',
-              '*://*.4d4y.com/*',
-            ],
-          });
+          const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          const tabs = active && /^https?:\/\/(?:[\w-]+\.)*(?:v2ex|hipda|4d4y)\.com\//i.test(active.url || '') ? [active] : [];
           let best = null;
           for (const tab of tabs) {
             if (tab.id == null) continue;
@@ -458,7 +459,7 @@ export function bootForumVdirBackground() {
               const r = await chrome.tabs.sendMessage(tab.id, { type: 'forum-vdir:get-snapshot' });
               if (r && r.ok && r.payload && Array.isArray(r.payload.threads)) {
                 if (!best || r.payload.threads.length > (best.threads?.length || 0)) {
-                  best = r.payload;
+                  best = { ...r.payload, tabId: tab.id };
                 }
               }
             } catch {

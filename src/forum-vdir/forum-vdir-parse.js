@@ -6,6 +6,7 @@
   'use strict';
 
   const HIPDA_HOST_RE = /(^|\.)(hipda\.com|4d4y\.com)$/i;
+  const V2EX_HOST_RE = /(^|\.)v2ex\.com$/i;
 
   const HIPDA_HOST_ORIGINS = [
     'https://www.hipda.com/*',
@@ -70,6 +71,249 @@
     } catch {
       return false;
     }
+  }
+
+  function isV2exHost(hostname) { return V2EX_HOST_RE.test(String(hostname || '')); }
+  function isV2exListUrl(url) {
+    try { const u = new URL(String(url || '')); return isV2exHost(u.hostname) && !/^\/t\/\d+/i.test(u.pathname); } catch { return false; }
+  }
+  function isV2exThreadUrl(url) {
+    try { const u = new URL(String(url || '')); return isV2exHost(u.hostname) && /^\/t\/\d+/i.test(u.pathname); } catch { return false; }
+  }
+  function isV2exPlanesUrl(url) {
+    try { const u = new URL(String(url || '')); return isV2exHost(u.hostname) && /^\/planes\/?$/i.test(u.pathname); } catch { return false; }
+  }
+  function isV2exMemberUrl(url) {
+    try { const u = new URL(String(url || '')); return isV2exHost(u.hostname) && /^\/member\/[^/]+/i.test(u.pathname); } catch { return false; }
+  }
+  function v2exTopicId(href) { const m = String(href || '').match(/\/t\/(\d+)/i); return m ? m[1] : ''; }
+  function v2exPostId(href) { const m = String(href || '').match(/#楼层(\d+)|#reply(\d+)|#r_(\d+)/i); return m ? (m[1] || m[2] || m[3]) : ''; }
+  function parseV2exList(doc, pageUrl) {
+    doc = doc?.querySelector?.('#TopicsNode, #Main') || doc;
+    const threads = [];
+    // V2EX uses `.cell` for node-topic rows (the home page may add the
+    // `item` class, but `/go/:node` pages do not). Keep the row scope so
+    // sidebar/navigation topic links are not mistaken for stream entries.
+    let links = Array.from(doc?.querySelectorAll?.('.cell .item_title a.topic-link, .cell .item_title a[href*="/t/"]') || []);
+    // The homepage also contains a “Today Top 10” block with topic links. Those
+    // links are navigation, not topic rows and must not become rail entries.
+    if (!links.length) links = Array.from(doc?.querySelectorAll?.('.cell a[href*="/t/"]') || []);
+    if (!links.length) links = Array.from(doc?.querySelectorAll?.('a.topic-link[href*="/t/"], a[id^="topic-link-"][href*="/t/"]') || []);
+    const seen = new Set();
+    for (const link of links) {
+      const tid = v2exTopicId(link.href); if (!tid || seen.has(tid) || link.closest?.('#TopicsHot')) continue;
+      const title = textOf(link); if (!title) continue; seen.add(tid);
+      const row = link.closest('.cell, tr, .item, .topic') || link.parentElement;
+      const text = textOf(row || link);
+      const author = row?.querySelector?.('a[href^="/member/"]');
+      const avatar = row?.querySelector?.('img.avatar, img[src*="avatar"]');
+      const nodeLink = row?.querySelector?.('a[href^="/go/"]');
+      const countEl = row?.querySelector?.('.count_livid, .count') || null;
+      const count = text.match(/(?:回复|repl(?:y|ies))\s*[:：]?\s*(\d+)/i) || text.match(/\b(\d+)\s*$/);
+      const nodeName = nodeLink?.pathname?.split('/').filter(Boolean)[1] || '';
+      let page = 1; try { page = Number(new URL(pageUrl).searchParams.get('p') || 1) || 1; } catch {}
+      threads.push({ kind: 'thread', tid, pid: '', floor: null, url: new URL(`/t/${tid}`, pageUrl).href, title, excerpt: text.slice(0, 240), node: nodeName ? { name: nodeName, title: textOf(nodeLink), url: absUrl(nodeLink.href, pageUrl) } : null, authorName: textOf(author), authorUrl: author?.href ? absUrl(author.href, pageUrl) : '', avatarUrl: avatar?.src ? absUrl(avatar.src, pageUrl) : '', replyCount: countEl ? Number.parseInt(textOf(countEl), 10) || 0 : (count ? Number(count[1]) : 0), listPage: page, element: row || link });
+    }
+    let page = 1; try { page = Number(new URL(pageUrl).searchParams.get('p') || 1) || 1; } catch {}
+    return { threads, posts: [], page, lastPage: page, graveEnabled: false, pagerUrls: {} };
+  }
+  function parseV2exReference(doc, pageUrl) {
+    const links = (root, selector) => Array.from(root?.querySelectorAll(selector) || []).flatMap((a) => {
+      try {
+        const u = new URL(a.getAttribute('href'), pageUrl);
+        const title = textOf(a) || a.querySelector('img[alt]')?.getAttribute('alt')?.trim();
+        return isV2exHost(u.hostname) && u.protocol === 'https:' && title ? [{ title, url: u.href }] : [];
+      } catch { return []; }
+    });
+    const boxes = Array.from(doc.querySelectorAll('#Rightbar .box'));
+    const box = (pattern) => boxes.find((el) => pattern.test(textOf(el.firstElementChild)));
+    const nodeEntries = (root) => {
+      const entries = new Map(links(root, 'a[href^="/go/"]').map((entry) => [entry.url, entry]));
+      for (const node of root?.querySelectorAll('node-sidebar') || []) {
+        const name = node.getAttribute('nodename') ?? node.getAttribute('nodeName');
+        const title = (node.getAttribute('nodetitle') ?? node.getAttribute('nodeTitle'))?.trim();
+        if (!name || !title) continue;
+        const url = new URL(`/go/${encodeURIComponent(name)}`, pageUrl).href;
+        entries.set(url, { title, url });
+      }
+      return [...entries.values()];
+    };
+    const parent = Array.from(doc.querySelectorAll('#Rightbar .inner')).find((el) =>
+      /^(?:父节点|Parent Node)$/i.test(textOf(el.querySelector('strong'))));
+    const relatedHeading = Array.from(doc.querySelectorAll('#Rightbar .cell-top')).find((el) =>
+      /相关节点|Related Nodes/i.test(textOf(el)));
+    const favorites = doc.querySelector('#nodes-sidebar, #Rightbar #nodes-sidebar') ||
+      box(/我收藏的节点|My Favorite Nodes|Favorite Nodes/i);
+    const hot = doc.querySelector('#TopicsHot') || box(/热议主题|Today Top/i);
+    const hotNodeBox = box(/最热节点|热门节点|Hot Nodes/i) ||
+      doc.querySelector('#Rightbar a[href="/index.xml"]')?.closest('.box');
+    const stats = Array.from(box(/社区运行状况|Community Stats/i)?.querySelectorAll('tr') || [])
+      .map((tr) => Array.from(tr.cells || tr.querySelectorAll('td'), textOf))
+      .filter(([label, value]) => label && value);
+    const footer = textOf(doc.querySelector('#Bottom'));
+    const online = footer.match(/([\d,]+)\s*(?:Online|人在线)/i)?.[1];
+    const peak = footer.match(/(?:Highest|最高记录)\s*([\d,]+)/i)?.[1];
+    if (online) stats.push(['在线人数', online]);
+    if (peak) stats.push(['最高记录', peak]);
+    const account = doc.querySelector('#Rightbar a[href="/my/nodes"]')?.closest('.box');
+    const status = Array.from(account?.querySelectorAll('a, .cell, .inner') || [], textOf)
+      .filter((value) => /^(?:[\d,]+\s*(?:节点收藏|主题收藏|特别关注|未读提醒|Nodes|Topics|Following|Unread Notifications?)|今日已(?:自动)?签到)$/i.test(value));
+    const avatar = doc.querySelector('#Rightbar img.avatar, #Rightbar img[src*="avatar"]');
+    const signIn = doc.querySelector('a[href="/signin"], a[href$="/signin"]');
+    const signOut = doc.querySelector('a[href="/signout"], a[href$="/signout"]');
+    const signStatus = [...status].find((value) => /签到|check.?in/i.test(value)) || '';
+    const header = doc.querySelector('#Main .page-content-header');
+    const breadcrumb = header?.querySelector('.node-breadcrumb');
+    const nodeTitle = Array.from(breadcrumb?.childNodes || [])
+      .filter((part) => part.nodeType === 3).map((part) => part.textContent).join('').trim();
+    const nodeTopics = textOf(header?.querySelector('.topic-count strong'));
+    return {
+      tab: textOf(doc.querySelector('#Tabs .tab_current')),
+      avatarUrl: avatar?.src ? absUrl(avatar.src, pageUrl) : '',
+      signInUrl: signIn?.href ? absUrl(signIn.href, pageUrl) : '',
+      signOutUrl: signOut?.href ? absUrl(signOut.href, pageUrl) : '',
+      signStatus,
+      nodeTitle,
+      nodeIntro: textOf(header?.querySelector('.intro')),
+      nodeTopics: /^[\d,]+$/.test(nodeTopics) ? nodeTopics : '',
+      favoriteNodes: nodeEntries(favorites),
+      parentNodes: nodeEntries(parent),
+      relatedNodes: nodeEntries(relatedHeading?.nextElementSibling),
+      navigation: links(doc, '#Tabs a[href*="tab="], #SecondaryTabs a[href^="/go/"]'),
+      recentNodes: links(box(/最近新增节点|Recent Nodes/i), 'a[href^="/go/"]'),
+      hotNodes: links(hotNodeBox, 'a.item_node[href^="/go/"]'),
+      hotTopics: links(hot, 'a[href^="/t/"]:not(.count_livid)'),
+      hotPeriod: textOf(hot?.querySelector('select option:checked, .cell:first-child')),
+      rss: links(doc, '#Rightbar a[href*="/feed/"], #Rightbar a[href*="/index.xml"], #Main .node-feed a[href^="/feed/"]'),
+      stats, status: [...new Set(status)],
+    };
+  }
+  function parseV2exFavoriteNodes(doc, pageUrl) {
+    const entries = new Map();
+    for (const a of doc.querySelectorAll('a[href*="/go/"]')) {
+      try {
+        const url = new URL(a.getAttribute('href'), pageUrl);
+        if (!isV2exHost(url.hostname) || !/^\/go\/[^/]+\/?$/.test(url.pathname)) continue;
+        const title = textOf(a) || a.querySelector('img[alt]')?.alt?.trim();
+        if (title) entries.set(url.pathname, { title, url: url.href });
+      } catch {}
+    }
+    return [...entries.values()];
+  }
+  function parseHipdaDataWall(doc) {
+    const body = textOf(doc?.body || doc);
+    const pick = (pattern) => body.match(pattern)?.[1] || '';
+    return {
+      userGroup: pick(/用户组[:：]?\s*([^\n]+)/i),
+      level: pick(/发帖数级别[:：]?\s*([^\n]+?)(?=\s*(?:阅读权限|积分|帖子|$))/i),
+      reads: pick(/阅读权限[:：]?\s*([\d,]+)/i),
+      posts: pick(/帖子[:：]?\s*([\d,]+)/i),
+      points: pick(/(?:^|\s)积分[:：]?\s*([\d,]+)/i),
+      lastVisit: pick(/(?:最后访问时间|最后访问|最后登录)[:：]?\s*(\d{4}[-\/]\d{1,2}[-\/]\d{1,2}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?)/i),
+      averagePosts: pick(/平均每日发帖[:：]?\s*([\d,.]+)/i),
+      digest: pick(/精华[:：]?\s*([\d,]+)/i),
+      visits: pick(/页面访问量[:：]?\s*([\d,]+)/i),
+      online: pick(/在线时间[:：]?\s*([\d,.]+\s*小时)/i),
+      onlineTotal: pick(/(?:总计在线|总在线时间)[:：]?\s*([\d,.]+\s*小时?)/i),
+      onlineMonth: pick(/(?:本月在线|本月时长)[:：]?\s*([\d,.]+\s*小时?)/i),
+    };
+  }
+  function parseHipdaIdentity(doc, pageUrl) {
+    const links = Array.from(doc?.querySelectorAll?.('a[href]') || []);
+    const header = doc?.querySelector?.('#um, #userinfo, .userinfo, .logininfo, #header, #hd');
+    const candidates = Array.from(header?.querySelectorAll?.('a[href]') || []);
+    const profileLink = candidates.find((link) => /(?:space\.php\?uid=\d+|home\.php\?mod=space|space-uid-\d+)/i.test(link.getAttribute('href') || ''));
+    const href = profileLink?.getAttribute('href') || '';
+    const uid = href.match(/(?:uid[=/-])([\d]+)/i)?.[1] || '';
+    const username = textOf(profileLink) || doc?.querySelector?.('.vwmy a, .userinfo a, .logininfo a, #ct h1, h1')?.textContent?.trim() || '';
+    const body = textOf(doc?.body || doc);
+    const loggedIn = !!links.find((link) => /(?:logout|\u9000\u51fa|space\.php\?do=home)/i.test(link.getAttribute('href') || link.textContent || '')) || /\u9000\u51fa/.test(body);
+    const avatar = header?.querySelector?.('.avatar img, .avt img, img[src*="avatar"], img[src*="uc_server"]');
+    const currentUid = uid || new URL(pageUrl).searchParams.get('uid') || '';
+    const avatarUrl = avatar?.src ? absUrl(avatar.src, pageUrl) : (currentUid ? avatarFromUid(currentUid, resolveAvatarBase(null, pageUrl)) : '');
+    return { uid: currentUid, username, profileUrl: profileLink?.href ? absUrl(profileLink.href, pageUrl) : (currentUid ? new URL(`/forum/space.php?uid=${encodeURIComponent(currentUid)}`, pageUrl).href : ''), avatarUrl, loggedIn, siteId: 'discuz' };
+  }
+  function parseV2exNodes(doc, pageUrl) {
+    const nodes = []; const seen = new Set();
+    for (const link of Array.from(doc?.querySelectorAll?.('a[href^="/go/"]') || [])) {
+      const name = String(link.pathname || '').split('/').filter(Boolean)[1] || '';
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      nodes.push({ name, title: textOf(link), url: absUrl(link.href, pageUrl), element: link });
+    }
+    return { threads: [], nodes, page: 1, lastPage: 1, graveEnabled: false, pagerUrls: {} };
+  }
+  function parseV2exMember(doc, pageUrl) {
+    const u = new URL(pageUrl); const username = decodeURIComponent((u.pathname.match(/^\/member\/([^/]+)/i) || [,''])[1]);
+    const header = doc?.querySelector?.('#Main h1')?.closest('.box');
+    const avatar = header?.querySelector('img.avatar, img[src*="avatar"]');
+    const identity = textOf(header).match(/V2EX\s*(?:member\s*#\s*|第\s*)([\d,]+)(?:\s*号会员)?[,，\s]*(?:joined on|加入于)\s*(\d{4}-\d{2}-\d{2})/i);
+    const profile = {
+      username, profileUrl: new URL(`/member/${encodeURIComponent(username)}`, u).href,
+      avatarUrl: avatar?.src ? absUrl(avatar.src, pageUrl) : '', siteId: 'v2ex',
+      memberNumber: identity?.[1]?.replace(/,/g, '') || '', joinedDate: identity?.[2] || '',
+    };
+    const topics = parseV2exList(doc, pageUrl).threads;
+    return { threads: topics, member: profile, nodes: [], page: 1, lastPage: 1, graveEnabled: false, pagerUrls: {} };
+  }
+  function parseV2exPosts(doc, pageUrl) {
+    const tid = v2exTopicId(pageUrl); const posts = [];
+    const title = textOf(doc?.querySelector?.('h1') || doc?.querySelector?.('.topic-title'));
+    const nodeLink = doc?.querySelector?.('a[href^="/go/"]');
+    const topicNode = nodeLink ? { name: String(nodeLink.pathname || '').split('/').filter(Boolean)[1] || '', title: textOf(nodeLink), url: absUrl(nodeLink.href, pageUrl) } : null;
+    const nodes = [];
+    const topic = doc?.querySelector?.('.topic_content');
+    if (topic) nodes.push({ node: topic, op: true, container: topic.closest('.cell') || topic.parentElement || topic });
+    for (const node of Array.from(doc?.querySelectorAll?.('.reply_content') || [])) nodes.push({ node, op: false, container: node.closest('.cell') || node.parentElement || node });
+    const hotComments = [];
+    nodes.forEach(({ node, op, container }, i) => {
+      const author = container.querySelector?.('.dark, .username, a[href^="/member/"]');
+      const avatar = container.querySelector?.('img.avatar, img[src*="avatar"]');
+      const floor = i + 1; const pid = v2exPostId(container.id || container.querySelector?.('a[href*="#"]')?.href) || String(floor);
+      const votes = Number((textOf(container).match(/(?:感谢|thanks|赞)\s*[:：]?\s*(\d+)/i) || [])[1] || 0);
+      const authorName = textOf(author);
+      const authorUrl = author?.href ? absUrl(author.href, pageUrl) : '';
+      const avatarUrl = avatar?.src ? absUrl(avatar.src, pageUrl) : '';
+      const post = { kind: 'post', tid, pid, floor, url: `${new URL(`/t/${tid}`, pageUrl).href}#reply${pid}`, excerpt: textOf(node).slice(0, 1200), authorName, authorUrl, avatarUrl, node: topicNode, profile: { siteId: 'v2ex', username: authorName, profileUrl: authorUrl, avatarUrl }, isOp: !!op, likes: votes, threadTitle: title };
+      posts.push(post); if (!op && post.excerpt) hotComments.push({ text: post.excerpt.slice(0, 160), likes: votes, floor, pid });
+    });
+    // JSON-LD is present on V2EX pages and supplies reliable body/comment text when DOM skins change.
+    try {
+      const raw = textOf(doc?.querySelector?.('script[type="application/ld+json"]'));
+      const data = raw ? JSON.parse(raw) : null;
+      if (data?.headline && !title) posts[0] && (posts[0].threadTitle = String(data.headline));
+      for (const [i, c] of (data?.comment || []).entries()) {
+        if (!c?.text || posts.some((p) => p.excerpt === c.text)) continue;
+        hotComments.push({ text: String(c.text).slice(0, 160), likes: Number(c.interactionStatistic?.userInteractionCount || 0), floor: i + 2, pid: String(i + 2) });
+      }
+    } catch { /* malformed JSON-LD is non-fatal */ }
+    hotComments.sort((a, b) => Number(b.likes) - Number(a.likes));
+    return { threads: posts, posts, threadTitle: title, hotComments: hotComments.slice(0, 3), page: 1, lastPage: 1, graveEnabled: false, pagerUrls: {} };
+  }
+
+  // V2EX profile: topic-centric, API-backed and deliberately independent of
+  // Discuz heat/digest/reply semantics.
+  const V2EX_PROFILE = Object.freeze({
+    siteId: 'v2ex',
+    contentModel: 'topic-replies',
+    listModel: 'topic-list',
+    replyModel: 'reply',
+    supports: Object.freeze({ thanks: true, node: true, member: true, quoteTree: false, pages: false }),
+  });
+  function v2exHtmlText(html) {
+    return String(html || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function normalizeV2exPreview(topic, replies = []) {
+    const body = v2exHtmlText(topic?.content_rendered || topic?.content || '');
+    const comments = (Array.isArray(replies) ? replies : []).map((r, i) => ({
+      text: v2exHtmlText(r?.content_rendered || r?.content || '').slice(0, 180),
+      likes: Number(r?.thanks || r?.likes || r?.member?.thanks || 0),
+      floor: Number(r?.once || r?.floor || i + 2),
+      pid: String(r?.id || i + 2),
+      author: String(r?.member?.username || r?.username || ''),
+      authorUrl: r?.member?.username ? `/member/${encodeURIComponent(r.member.username)}` : '',
+    })).filter((x) => x.text).sort((a, b) => b.likes - a.likes || a.floor - b.floor);
+    return { profile: V2EX_PROFILE, threadTitle: String(topic?.title || ''), excerpt: body.slice(0, 1200), hotComments: comments.slice(0, 3), replies: comments };
   }
 
   function queryParam(href, key) {
@@ -881,6 +1125,16 @@
    * @param {Document | Element} doc
    * @param {{ pageUrl?: string, avatarBaseUrl?: string | null }} [opts]
    */
+  function discuzThreadTitle(root) {
+    const subject = textOf(root.querySelector('#thread_subject')) ||
+      textOf(root.querySelector('h1.ts, #ct h1, #postlist h1, #nav h1, .viewthread h1')) ||
+      root.querySelector('meta[property="og:title"]')?.getAttribute('content');
+    const title = String(root.title || textOf(root.querySelector('title')) || '')
+      .replace(/\s*[-|]\s*(?:HiPDA|4D4Y|Powered by Discuz!).*$/i, '')
+      .replace(/\s+-\s+Discovery$/i, '');
+    return String(subject || title).replace(/\s+/g, ' ').trim();
+  }
+
   function parsePostList(doc, opts = {}) {
     const root = doc && doc.querySelectorAll ? doc : null;
     if (!root) {
@@ -948,15 +1202,7 @@
     }
     applyQuoteCounts(posts);
     const hotComments = buildHotComments(posts, 3);
-    const threadTitle = (() => {
-      const op = posts.find((p) => Number(p.floor) === 1) || posts[0];
-      if (!op) return '';
-      const fromSubject =
-        textOf(root.querySelector('#thread_subject')) ||
-        textOf(root.querySelector('h1.ts')) ||
-        textOf(root.querySelector('#ct h1'));
-      return String(fromSubject || op.excerpt || op.title || '').replace(/\s+/g, ' ').trim();
-    })();
+    const threadTitle = discuzThreadTitle(root);
     for (const post of posts) {
       post.hotComments = hotComments;
       if (!post.threadTitle) post.threadTitle = threadTitle;
@@ -984,9 +1230,33 @@
    * Generic adapter registry — HiPDA first; more Discuz skins later.
    */
   function detectAdapter(url) {
+    if (isV2exThreadUrl(url)) return 'v2ex-thread';
+    if (isV2exPlanesUrl(url)) return 'v2ex-planes';
+    if (isV2exMemberUrl(url)) return 'v2ex-member';
+    if (isV2exListUrl(url)) return 'v2ex-list';
     if (isHipdaListUrl(url)) return 'hipda-list';
     if (isHipdaSearchUrl(url)) return 'hipda-search';
     if (isHipdaThreadUrl(url)) return 'hipda-thread';
+    return null;
+  }
+
+  // Explicit site boundary consumed by page/sidepanel code. The adapter keeps
+  // V2EX semantics out of the Discuz/HiPDA branches while sharing transport.
+  function getForumAdapter(url) {
+    const kind = detectAdapter(url);
+    if (String(kind || '').startsWith('v2ex-')) {
+      return Object.freeze({ siteId: 'v2ex', kind, profile: V2EX_PROFILE,
+        isThread: kind === 'v2ex-thread', isList: kind === 'v2ex-list',
+        isNode: kind === 'v2ex-planes', isMember: kind === 'v2ex-member',
+        filters: kind === 'v2ex-thread'
+          ? ['all', 'op', 'thanks', 'recent', 'unread']
+          : ['all', 'hot', 'latest', 'node', 'saved'],
+        parse: (doc, pageUrl, opts) => parsePage(doc, pageUrl, opts),
+        buildPageUrl: (pageUrl, page) => { try { const u = new URL(pageUrl); u.searchParams.set('p', String(Math.max(1, Number(page) || 1))); return u.href; } catch { return pageUrl; } },
+        context: (pageUrl) => { try { const u = new URL(pageUrl); const m = u.pathname.match(/^\/go\/([^/]+)/i); return m ? { kind: 'node', nodeName: decodeURIComponent(m[1]) } : { kind: kind === 'v2ex-thread' ? 'topic' : 'stream' }; } catch { return { kind: 'stream' }; } }
+      });
+    }
+    if (kind) return Object.freeze({ siteId: 'hipda', kind, profile: null, isThread: kind === 'hipda-thread', isList: kind !== 'hipda-thread', parse: (doc, pageUrl, opts) => parsePage(doc, pageUrl, opts) });
     return null;
   }
 
@@ -998,6 +1268,10 @@
     if (kind === 'hipda-thread') {
       return { kind, ...parsePostList(doc, { ...opts, pageUrl: url }) };
     }
+    if (kind === 'v2ex-list') return { kind, ...parseV2exList(doc, url) };
+    if (kind === 'v2ex-thread') return { kind, ...parseV2exPosts(doc, url) };
+    if (kind === 'v2ex-planes') return { kind, ...parseV2exNodes(doc, url) };
+    if (kind === 'v2ex-member') return { kind, ...parseV2exMember(doc, url) };
     return { kind: null, threads: [], hasThreadRows: false, graveEnabled: false };
   }
 
@@ -1073,15 +1347,20 @@
     isHipdaListUrl,
     isHipdaSearchUrl,
     isHipdaThreadUrl,
+    isV2exHost, isV2exListUrl, isV2exThreadUrl, isV2exPlanesUrl, isV2exMemberUrl,
     detectAdapter,
+    getForumAdapter,
     parseThreadList,
     parseThreadRow,
+    discuzThreadTitle,
     parsePostList,
     parsePostRow,
     parseRateSummary,
     applyQuoteCounts,
     buildHotComments,
     parsePage,
+    parseV2exList, parseV2exPosts, parseV2exNodes, parseV2exMember, parseV2exReference, parseV2exFavoriteNodes, parseHipdaDataWall, parseHipdaIdentity,
+    V2EX_PROFILE, normalizeV2exPreview,
     buildForumPageUrl,
     buildThreadPageUrl,
     tidFromUrl,

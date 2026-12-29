@@ -43,7 +43,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | | |
 |---|---|
-| Version | `0.11.62` (`manifest.json`) · [Releases](https://github.com/psterman/lookon/releases) |
+| Version | `0.11.63` (`manifest.json`) · [Releases](https://github.com/psterman/lookon/releases) |
 | Repo | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | Install | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · load unpacked on Edge |
 | Updates | [Website update list](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md) |
@@ -66,11 +66,11 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/local-import-banner.png" alt="Local client import · 11 sources" width="880" />
 </p>
 
-### Recent updates (0.11.62 → 0.11.62)
+### Recent updates (0.11.62 → 0.11.63)
 
 | Version | Highlights |
 |---|---|
-| **0.11.62** | 论坛公告改为 OneTone 远程数据源，降低缓存时间并增加版本参数\n• 公告与更新清单增加 Cloudflare no-store 缓存控制\n• 论坛虚拟目录与论坛视频功能持续修复和增强 |
+| **0.11.63** | V2EX 节点和主题流接入侧边栏，支持收藏节点、热门节点、帖子摘要与回复浏览。；4d4y 与 V2EX 使用独立数据墙，切换页面时同步当前论坛，修复旧页面数据混入。 |
 | **0.11.62** | (see CHANGELOG) |
 
 Full notes: [Website update list](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md).

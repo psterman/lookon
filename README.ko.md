@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 버전 | `0.11.62` · [Releases](https://github.com/psterman/lookon/releases) |
+| 버전 | `0.11.63` · [Releases](https://github.com/psterman/lookon/releases) |
 | 설치 | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 개인정보 | https://www.onetone.app/lookon-privacy.html |
 | 라이선스 | [Apache-2.0](./LICENSE) |
@@ -42,9 +42,9 @@
   <img src="docs/readme/local-import-banner.png" alt="로컬 클라이언트 가져오기 · 11개 소스" width="880" />
 </p>
 
-### 최근 업데이트（0.11.62 → 0.11.62）
+### 최근 업데이트（0.11.62 → 0.11.63）
 
-- **0.11.62**: 论坛公告改为 OneTone 远程数据源，降低缓存时间并增加版本参数\n• 公告与更新清单增加 Cloudflare no-store 缓存控制\n• 论坛虚拟目录与论坛视频功能持续修复和增强
+- **0.11.63**: V2EX 节点和主题流接入侧边栏，支持收藏节点、热门节点、帖子摘要与回复浏览。；4d4y 与 V2EX 使用独立数据墙，切换页面时同步当前论坛，修复旧页面数据混入。
 - **0.11.62**: (CHANGELOG 참고)
 
 

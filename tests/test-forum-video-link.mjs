@@ -96,8 +96,8 @@ const html = readFileSync(join(root, 'sidepanel.html'), 'utf8');
 assert.match(html, /chkForumVideoEnabled/);
 
 const manifest = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
-assert.ok(manifest.optional_host_permissions.some((o) => /douyin/i.test(o)));
-assert.ok(manifest.optional_host_permissions.some((o) => /youtube/i.test(o)));
+assert.ok(manifest.host_permissions.some((o) => /douyin/i.test(o)));
+assert.ok(manifest.host_permissions.some((o) => /youtube/i.test(o)));
 assert.ok(manifest.permissions.includes('declarativeNetRequestWithHostAccess'));
 
 console.log('test-forum-video-link: ok');

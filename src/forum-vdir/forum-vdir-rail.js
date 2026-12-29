@@ -1707,6 +1707,7 @@
 
     function isPostMode() {
       const o = opts();
+      if (o.siteId === 'v2ex') return o.mode === 'thread';
       if (o.mode === 'thread') return true;
       const list = threads();
       return !!(list[0] && (list[0].kind === 'post' || list[0].floor != null));
@@ -1986,7 +1987,7 @@
       const page = pageOf(t);
       const idxs = idxsForPage(page);
       const local = idxs.indexOf(idx);
-      const postMode = t.kind === 'post' || t.floor != null || o.mode === 'thread';
+      const postMode = o.siteId === 'v2ex' ? o.mode === 'thread' : (t.kind === 'post' || t.floor != null || o.mode === 'thread');
       const floorNo = t.floor != null ? Number(t.floor) : local >= 0 ? local + 1 : 1;
       // Prefetch only when we still need a body — never on every refreshFocusPreview,
       // or cache-hit ↔ refresh forms an infinite main-thread loop.
@@ -2290,7 +2291,7 @@
       const t = list[focusIdx];
       if (!t) return;
       viewPage = pageOf(t);
-      const postMode = isPostMode() || t.kind === 'post' || t.floor != null;
+      const postMode = isPostMode() || t.kind === 'post' || (opts().siteId !== 'v2ex' && t.floor != null);
       if (postMode) {
         if (tier === 0) api.onJump(t, focusIdx);
         else if (tier === 1 && api.onReply) api.onReply(t);

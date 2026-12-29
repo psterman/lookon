@@ -836,6 +836,25 @@
         border-bottom: 1px solid var(--line);
         background: var(--bg);
       }
+      .v2ex-workbench { display:contents; }
+      .v2ex-workbench[data-v2ex="1"] { display:flex; flex-direction:column; flex:1; min-height:0; gap:0; }
+      .v2ex-workbench[data-v2ex="1"] .v2ex-node-column { order:1; width:100%; max-height:none; border-right:0; border-bottom:1px solid var(--border-color, #e5e7eb); }
+      .v2ex-workbench[data-v2ex="1"] #v2exNodeColumn { max-height:30%; }
+      #v2exNodeColumn:empty, #v2exNodeColumn[hidden],
+      body.is-forum-vdir-chrome-hidden #v2exNodeColumn { display:none !important; }
+      .v2ex-workbench[data-v2ex="1"] .v2ex-topic-column { order:2; width:100%; }
+      .v2ex-workbench[data-v2ex="1"] .v2ex-topic-column .forum-vdir-pane-list { max-height:none; }
+      .v2ex-node-column { border-right:1px solid var(--border-color, #e5e7eb); padding:10px; overflow:auto; }
+      .v2ex-topic-column { display:flex; flex-direction:column; flex:1; min-height:0; min-width:0; }
+      .v2ex-node-column button { display:flex; width:100%; justify-content:space-between; border:0; background:transparent; padding:8px; border-radius:8px; color:inherit; cursor:pointer; }
+      .v2ex-node-column button.is-active, .v2ex-node-column button:hover { background:rgba(16,185,129,.12); }
+      .v2ex-section-title { color:var(--muted); font-size:12px; margin:12px 8px 4px; }
+      .v2ex-node-search { width:100%; box-sizing:border-box; margin:6px 0 8px; padding:7px 8px; border:1px solid var(--border-color, #e5e7eb); border-radius:7px; background:transparent; color:inherit; }
+      .v2ex-node-entry { display:flex; align-items:center; gap:4px; }
+      .v2ex-node-entry > button:first-child { flex:1; min-width:0; }
+      .v2ex-node-star { width:28px !important; justify-content:center !important; padding:6px 2px !important; }
+      .v2ex-topic-column .forum-vdir-pane-list { max-height:none; }
+      @media (max-width: 560px) { .v2ex-workbench[data-v2ex="1"] { display:flex; } .v2ex-node-column { border-right:0; border-bottom:1px solid var(--border-color, #e5e7eb); max-height:260px; overflow:auto; } .v2ex-topic-column .forum-vdir-pane-list { max-height:none; } }
       .forum-vdir-pane[hidden] { display: none !important; }
       .forum-vdir-pane-close {
         position: absolute; top: 8px; right: 8px; z-index: 2;
@@ -1265,9 +1284,54 @@
       body.is-forum-vdir-chrome-hidden .composer {
         display: none !important;
       }
-      body.is-forum-vdir-chrome-hidden .forum-vdir-pane-list {
-        padding: 8px 10px;
+      /* Keep the composer out of the way on directory/topic-stream pages;
+         it returns when a concrete V2EX topic is open. */
+      body.is-forum-vdir-list .composer { display: none !important; }
+      .forum-data-wall {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+        align-items: start; gap: 10px; padding: 10px; font-size: 12px;
       }
+      .forum-wall-card {
+        min-width: 0; padding: 12px; border: 1px solid var(--border-color, #dce9e2);
+        border-radius: 10px; background: var(--surface, #fbfffc);
+      }
+      .forum-wall-card[data-kind="topics"] { grid-column: 1 / -1; }
+      .forum-wall-card h3 { margin: 0 0 10px; font-size: 14px; }
+      .forum-wall-card summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+      .forum-wall-card summary + .forum-wall-group { margin-top: 10px; }
+      .forum-wall-card h4 { margin: 0 0 5px; font-size: 12px; font-weight: 600; }
+      .forum-wall-group + .forum-wall-group { margin-top: 10px; }
+      .forum-wall-card ul { list-style: none; margin: 0; padding: 0; }
+      .forum-wall-card li { min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }
+      .forum-wall-card a { color: inherit; text-decoration: none; }
+      .forum-wall-card a:hover { text-decoration: underline; }
+      .forum-wall-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+      .forum-wall-tags li, .forum-wall-metrics li {
+        border: 1px solid var(--border-color, #dce9e2); border-radius: 6px; padding: 3px 7px;
+      }
+      .forum-wall-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+      .forum-wall-metrics li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 7px; }
+      .forum-wall-metrics strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+      .forum-wall-topics li + li { border-top: 1px solid var(--border-color, #dce9e2); }
+      .forum-wall-topics a { display: block; padding: 6px 0; }
+      .v2ex-header-metrics { display:flex; align-items:center; gap:10px; margin-bottom:8px; padding:8px 10px; border:1px solid #dce9e2; border-radius:9px; background:#fbfffc; }
+      .v2ex-header-avatar { width:30px; height:30px; border-radius:8px; display:grid; place-items:center; background:#dff1e9 center/cover; color:#168451; font-weight:800; }
+      .v2ex-header-metrics span { display:grid; min-width:34px; text-align:center; }
+      .v2ex-header-metrics a { display:grid; min-width:34px; text-align:center; color:inherit; text-decoration:none; }
+      .v2ex-header-metrics a:hover { color:#168451; }
+      .v2ex-signin-link { margin-left:auto; padding:4px 7px; border:1px solid #9bd8ba; border-radius:7px; color:#168451 !important; white-space:nowrap; text-decoration:none; font-size:11px; }
+      .hipda-data-wall { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px; padding:8px 10px; border:1px solid #e3e8ea; border-radius:9px; background:#fff; }
+      .hipda-data-wall span { display:grid; grid-template-rows:auto auto; align-content:center; min-width:62px; max-width:100%; text-align:center; overflow-wrap:anywhere; }
+      .hipda-data-avatar { width:34px; height:34px; border-radius:8px; object-fit:cover; align-self:center; }
+      .hipda-data-wall b { color:#15536b; font-size:13px; }
+      .hipda-data-wall small { color:#71837e; font-size:10px; line-height:1.25; }
+      .v2ex-header-metrics b { font-size:14px; color:#168451; }
+      .v2ex-header-metrics small { color:#71837e; font-size:10px; }
+      body.is-forum-vdir-list #forumVdirTrail,
+      body.is-forum-vdir-list #forumVdirJump { display: none; }
+      .v2ex-workbench[data-v2ex="1"]:has(.v2ex-node-column[hidden]) { grid-template-columns: minmax(0, 1fr); }
+      #forumVdirList { overscroll-behavior-y:contain; }
+      #forumVdirList > * { flex-shrink:0; }
       /* Directory open: fill the whole chat column; composer stays below log-shell. */
       .log-shell.has-forum-vdir:not(.is-forum-vdir-docked) #log,
       .log-shell.has-forum-vdir:not(.is-forum-vdir-docked) .log-day-bar,
@@ -5999,6 +6063,7 @@
       <div class="forum-vdir-pane" id="forumVdirPane" hidden>
         <button type="button" class="forum-vdir-pane-close" id="btnForumVdirClose" title="收起目录，保留标签" aria-label="收起目录">×</button>
         <section class="forum-vdir-hero" id="forumVdirHero" aria-live="polite">
+          <div id="forumDataWall" style="display:contents"></div>
           <div class="forum-vdir-hero-top">
             <div class="forum-vdir-hero-title" id="forumVdirHeroTitle">论坛目录</div>
             <div class="forum-vdir-hero-meta" id="forumVdirHeroMeta"></div>
@@ -6025,7 +6090,10 @@
             <div class="fv-jump-tip" id="forumVdirJumpTip">输入页码后回车</div>
           </div>
         </div>
-        <div class="forum-vdir-pane-list scroll-auto" id="forumVdirList" role="list"></div>
+        <div id="v2exWorkbench" class="v2ex-workbench">
+          <nav id="v2exNodeColumn" class="v2ex-node-column" aria-label="V2EX 节点"></nav>
+          <main class="v2ex-topic-column"><div id="forumVdirList" class="forum-vdir-pane-list scroll-auto" role="list"></div></main>
+        </div>
         <div class="forum-vdir-fabs" id="forumVdirFabs" hidden>
           <button type="button" class="forum-vdir-fab" id="forumVdirFabSearch" title="用选中文字搜索；未选中则搜当前卡片" aria-label="搜索">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
@@ -6825,10 +6893,10 @@
                   </span>
                   <span class="pref-drill-chev" aria-hidden="true">›</span>
                 </button>
-                <button type="button" class="forum-pref-site" data-forum-site="v2ex" role="tab" aria-selected="false" disabled>
+                <button type="button" class="forum-pref-site" data-forum-site="v2ex" role="tab" aria-selected="false">
                   <span class="forum-pref-site-text">
                     <strong>V2EX</strong>
-                    <small data-i18n="forumSiteSoon">解析器待接入</small>
+                    <small>节点阅读已接入</small>
                   </span>
                 </button>
                 <button type="button" class="forum-pref-site" data-forum-site="linuxdo" role="tab" aria-selected="false" disabled>
@@ -6894,6 +6962,11 @@
                 <button type="button" class="ghost" id="btnForumVideoAuth" hidden style="margin:4px 0 10px;font-size:12px" data-i18n="forumVideoAuthBtn">
                   授权论坛与视频域名
                 </button>
+              </div>
+              <div class="forum-pref-panel" data-forum-panel="v2ex" hidden>
+                <div class="pref-hint" style="margin:14px 0 6px;font-weight:700">V2EX 节点阅读配置</div>
+                <p class="pref-hint">支持节点目录、主题流、主题正文、回复、热评、用户资料和本地阅读记录。</p>
+                <p class="pref-hint">V2EX 使用当前论坛虚拟目录开关和 HTTPS 权限。</p>
               </div>
             </div>
             <div class="pref-page" data-pref-page="fab" hidden>

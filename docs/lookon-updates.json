@@ -4,9 +4,44 @@
     "zh": "过目更新列表",
     "en": "Lookon updates"
   },
-  "updatedAt": "2026-12-29",
+  "updatedAt": "2026-12-30",
   "sourceChangelog": "https://github.com/psterman/lookon/blob/main/CHANGELOG.md",
   "releases": [
+    {
+      "version": "0.11.63",
+      "date": "2026-12-30",
+      "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.63",
+      "title": {
+        "zh": "V2EX 节点和主题流接入侧边栏，支持收藏节点、热门节点、帖子摘要与回复浏览。；4d4y 与 V",
+        "en": "V2EX node streams and forum profile cards in the side panel"
+      },
+      "summary": {
+        "zh": "V2EX 节点、主题流和收藏节点接入侧边栏。4d4y 与 V2EX 数据墙随当前论坛页面切换，阅读时工具栏按滚动方向显隐。",
+        "en": "V2EX node and topic streams, favorite nodes, forum-specific profile cards, and scroll-aware reading controls."
+      },
+      "specs": [
+        {
+          "id": "spec-1",
+          "zh": "V2EX 节点和主题流接入侧边栏，支持收藏节点、热门节点、帖子摘要与回复浏览。",
+          "en": "V2EX 节点和主题流接入侧边栏，支持收藏节点、热门节点、帖子摘要与回复浏览。"
+        },
+        {
+          "id": "spec-2",
+          "zh": "4d4y 与 V2EX 使用独立数据墙，切换页面时同步当前论坛，修复旧页面数据混入。",
+          "en": "4d4y 与 V2EX 使用独立数据墙，切换页面时同步当前论坛，修复旧页面数据混入。"
+        },
+        {
+          "id": "spec-3",
+          "zh": "4d4y 帖子顶部显示原帖标题，阅读时下滑收起工具栏和数据卡片，上滑恢复。",
+          "en": "4d4y 帖子顶部显示原帖标题，阅读时下滑收起工具栏和数据卡片，上滑恢复。"
+        },
+        {
+          "id": "spec-4",
+          "zh": "V2EX 登录状态下读取收藏节点，4d4y 展示当前用户的核心资料。",
+          "en": "V2EX 登录状态下读取收藏节点，4d4y 展示当前用户的核心资料。"
+        }
+      ]
+    },
     {
       "version": "0.11.62",
       "date": "2026-12-29",

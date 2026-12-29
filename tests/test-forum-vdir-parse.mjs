@@ -139,6 +139,12 @@ assert.ok(Array.isArray(op.hotComments));
 assert.equal(op.hotComments.length, 1);
 assert.match(String(postsPage.threadTitle || ''), /样例主题标题|NAS/);
 const built = Parse.buildHotComments(postsPage.posts, 3);
+const noHeading = parseHTML(threadHtml).document;
+noHeading.querySelector('h1').remove();
+noHeading.title = '原帖标题 - Discovery - 4D4Y';
+assert.equal(Parse.parsePostList(noHeading).threadTitle, '原帖标题');
+noHeading.title = '';
+assert.equal(Parse.parsePostList(noHeading).threadTitle, '');
 assert.equal(built.length, 1);
 // Multipage quote aggregation: a later page quoting floor 1 bumps cross-page count.
 const crossPagePosts = [

@@ -29,6 +29,10 @@
 
   /** @type {any[]} */
   let threads = [];
+  let v2exNodes = [];
+  let v2exFavoriteNodes = null;
+  let v2exFavoriteTimer = null;
+  let v2exMember = null;
   let graveEnabled = true;
   let thresholds = Core.normalizeThresholds(null);
   /** @type {Set<string>} */
@@ -77,6 +81,9 @@
 
   function isVdirUrl(url) {
     return (
+      Parse.isV2exListUrl?.(url) || Parse.isV2exThreadUrl?.(url) ||
+      Parse.isV2exPlanesUrl?.(url) ||
+      Parse.isV2exMemberUrl?.(url) ||
       Parse.isHipdaListUrl(url) ||
       Parse.isHipdaSearchUrl?.(url) ||
       Parse.isHipdaThreadUrl(url)
@@ -84,6 +91,12 @@
   }
 
   function detectMode(url) {
+    const adapter = Parse.getForumAdapter?.(url);
+    if (adapter?.siteId === 'v2ex') return adapter.isThread ? 'thread' : 'list';
+    if (Parse.isV2exListUrl?.(url)) return 'list';
+    if (Parse.isV2exThreadUrl?.(url)) return 'thread';
+    if (Parse.isV2exPlanesUrl?.(url)) return 'list';
+    if (Parse.isV2exMemberUrl?.(url)) return 'list';
     // Search results reuse the board-list rail + page loader.
     if (Parse.isHipdaListUrl(url) || Parse.isHipdaSearchUrl?.(url)) return 'list';
     if (Parse.isHipdaThreadUrl(url)) return 'thread';
@@ -249,7 +262,7 @@
         Core.THREAD_STATE_KEY,
         REF_STACK_KEY,
       ]);
-      if (data[PREF] === false) prefOn = false;
+      if (data[PREF] === false && !Parse.isV2exHost?.(location.hostname)) prefOn = false;
       else if (data[PREF] === true) prefOn = true;
       thresholds = Core.normalizeThresholds(data[Core.THRESHOLDS_KEY]);
       const reads = data[Core.READ_KEY];
@@ -306,13 +319,11 @@
   }
 
   function threadTitleForResume() {
-    return (
-      String(document.querySelector('#thread_subject')?.textContent || '').trim() ||
-      String(document.querySelector('h1.ts')?.textContent || '').trim() ||
-      String(threads.find((t) => t.kind === 'post' && Number(t.floor) === 1)?.threadTitle || '').trim() ||
-      String(threads.find((t) => t.kind === 'post' && t.isOp)?.excerpt || '').trim() ||
-      ''
-    ).replace(/\s+/g, ' ').trim().slice(0, 120);
+    const title = Parse.isV2exHost?.(location.hostname)
+      ? document.querySelector('#Main .header h1')?.textContent
+      : Parse.discuzThreadTitle(document);
+    return String(title || threads.find(t => t.kind === 'post' && t.threadTitle)?.threadTitle || '')
+      .replace(/\s+/g, ' ').trim().slice(0, 120);
   }
 
   /** Immediate persist of floor / resume — used on leave so debounce is not lost. */
@@ -933,16 +944,35 @@
       return false;
     }
     mode = nextMode;
-    const currentTid = mode === 'thread' ? Parse.tidFromUrl(location.href) : '';
+    const currentTid = mode === 'thread' ? (Parse.isV2exThreadUrl?.(location.href) ? String(new URL(location.href).pathname.match(/^\/t\/(\d+)/i)?.[1] || '') : Parse.tidFromUrl(location.href)) : '';
     const cachedOpUid = currentTid ? String(threadState[stateKey(currentTid)]?.opUid || '') : '';
     const parsed =
-      mode === 'thread'
+      Parse.isV2exPlanesUrl?.(location.href)
+        ? Parse.parseV2exNodes(document, location.href)
+        : Parse.isV2exMemberUrl?.(location.href)
+        ? Parse.parseV2exMember(document, location.href)
+        : Parse.isV2exListUrl?.(location.href) || Parse.isV2exThreadUrl?.(location.href)
+        ? Parse.parsePage(document, location.href)
+        : mode === 'thread'
         ? Parse.parsePostList(document, { pageUrl: location.href, opAuthorId: cachedOpUid, onOpAuthor: (uid) => {
             if (!currentTid || !uid || threadState[stateKey(currentTid)]?.opUid === uid) return;
             updateThreadState(currentTid, { opUid: String(uid) }, true);
           } })
         : Parse.parseThreadList(document, { pageUrl: location.href });
     const pageThreads = parsed.threads || parsed.posts || [];
+    if (Array.isArray(parsed.nodes)) v2exNodes = parsed.nodes;
+    // V2EX 首页把节点导航和主题流放在同一份 HTML 中；collect the
+    // navigation separately so the sidepanel can render a node column even
+    // when the current page is `/` or `/?p=...` rather than `/planes`.
+    if (Parse.isV2exHost?.(location.hostname) &&
+        (Parse.isV2exListUrl?.(location.href) || Parse.isV2exThreadUrl?.(location.href))) {
+      const navNodes = Parse.parseV2exNodes?.(document, location.href)?.nodes;
+      if (Array.isArray(navNodes) && navNodes.length) {
+        const seenNodes = new Set((v2exNodes || []).map((n) => String(n.name || '')));
+        v2exNodes = [...(v2exNodes || []), ...navNodes.filter((n) => n?.name && !seenNodes.has(String(n.name)))];
+      }
+    }
+    if (parsed.member) v2exMember = parsed.member;
     graveEnabled = mode === 'list' ? parsed.graveEnabled !== false : false;
     listPage = parsed.page || 1;
     listLastPage = Math.max(parsed.lastPage || listPage, listLastPage || 1);
@@ -979,7 +1009,12 @@
       });
     }
     publishSnapshot();
-    return threads.length > 0;
+    // V2EX can render node topics after the initial document_idle pass (and
+    // the sidepanel can hydrate the stream through its JSON API). Keep the
+    // adapter mounted for an otherwise valid V2EX page even when the first
+    // DOM pass is temporarily empty; tearing down here prevents any snapshot
+    // or later mutation observer from reaching the sidepanel.
+    return threads.length > 0 || !!Parse.isV2exHost?.(location.hostname);
   }
 
   /**
@@ -987,6 +1022,7 @@
    * Normal opens (no hash / lookon_resume) skip this.
    */
   async function maybeResumeAcrossPages(tid) {
+    if (Parse.isV2exHost?.(location.hostname)) return;
     if (!allowAutoResume || !tid || restoredResumeTid === tid) return;
     const state = threadState[stateKey(tid)] || {};
     const lastPid = String(state.lastPid || '');
@@ -1020,6 +1056,7 @@
 
   function getOpts() {
     return {
+      siteId: Parse.isV2exHost?.(location.hostname) ? 'v2ex' : 'discuz',
       thresholds, graveEnabled, readSet, repliedSet, viewPrefs,
       getThreadState: (t) => {
         const state = threadState[stateKey(t.kind === 'post' ? activeTid() : t.tid)] || {};
@@ -1075,19 +1112,10 @@
     };
   }
 
+  let hipdaProfileCache = null;
   function buildSnapshotPayload() {
     const liveTid = mode === 'thread' ? Parse.tidFromUrl(location.href) : '';
-    const threadTitle = (() => {
-      if (mode !== 'thread') return '';
-      const fromPosts = threads.find((t) => t.kind === 'post' && Number(t.floor) === 1)?.threadTitle
-        || threads.find((t) => t.kind === 'post' && t.isOp)?.excerpt
-        || threads.find((t) => t.kind === 'post' && Number(t.floor) === 1)?.excerpt
-        || '';
-      const fromDom =
-        String(document.querySelector('#thread_subject')?.textContent || '').trim() ||
-        String(document.querySelector('h1.ts')?.textContent || '').trim();
-      return String(fromDom || fromPosts || '').replace(/\s+/g, ' ').trim().slice(0, 120);
-    })();
+    const threadTitle = mode === 'thread' ? threadTitleForResume() : '';
     const pageHotComments = (() => {
       if (mode !== 'thread') return [];
       // Always rebuild from merged loaded floors — never prefer stale per-page hotComments
@@ -1102,14 +1130,35 @@
       ? threads.filter((t) => t.kind === 'post' && Number(t.quoteCount) > 0).length
       : 0;
     snapshotRev += 1;
+    const siteId = Parse.isV2exHost?.(location.hostname) ? 'v2ex' : 'discuz';
+    const v2exReference = siteId === 'v2ex'
+      ? Parse.parseV2exReference(document, location.href) : null;
+    if (v2exReference && v2exFavoriteNodes) v2exReference.favoriteNodes = v2exFavoriteNodes;
+    const v2exContext = (() => {
+      if (!Parse.isV2exHost?.(location.hostname)) return null;
+      const m = location.pathname.match(/^\/go\/([^/]+)/i);
+      if (/^\/planes\/?$/i.test(location.pathname)) return { kind: 'planes' };
+      const member = location.pathname.match(/^\/member\/([^/]+)/i);
+      if (member) return { kind: 'member', username: decodeURIComponent(member[1]) };
+      return m ? { kind: 'node', nodeName: decodeURIComponent(m[1]), nodeTitle: v2exReference?.nodeTitle || m[1] } : { kind: mode === 'thread' ? 'topic' : 'stream' };
+    })();
     return {
       sourceId,
+      siteId,
+      adapter: siteId === 'v2ex' ? 'v2ex' : 'discuz',
+      forumProfile: siteId === 'v2ex' ? Parse.V2EX_PROFILE : null,
+      context: v2exContext,
+      v2exReference,
+      hipdaDataWall: siteId === 'discuz' ? (hipdaProfileCache?.uid && hipdaProfileCache.uid === Parse.parseHipdaIdentity?.(document, location.href)?.uid ? hipdaProfileCache.wall : Parse.parseHipdaDataWall?.(document)) : null,
+      hipdaIdentity: siteId === 'discuz' ? Parse.parseHipdaIdentity?.(document, location.href) : null,
+      nodes: v2exNodes.slice(0, 300),
+      member: v2exMember,
       rev: snapshotRev,
       at: Date.now(),
       pageUrl: location.href,
       mode: mode || 'list',
       forumTitle: String(document.querySelector('#pt .z')?.textContent || document.querySelector('#pt')?.textContent || document.title || '论坛目录').trim(),
-      forumListUrl: mode === 'thread' ? forumListUrlFromDom() : '',
+      forumListUrl: siteId === 'v2ex' ? (v2exContext?.nodeName ? `${location.origin}/go/${encodeURIComponent(v2exContext.nodeName)}` : `${location.origin}/`) : (mode === 'thread' ? forumListUrlFromDom() : ''),
       threadTitle,
       hotFloorCount,
       hotComments: pageHotComments,
@@ -1151,8 +1200,9 @@
           authorId: String(t.authorId || ''),
           authorUrl: String(t.authorUrl || ''),
           url: String(t.url || ''),
+          node: t.node || null,
           avatarUrl: t.avatarUrl || '',
-          replies: t.replies,
+          replies: siteId === 'v2ex' ? t.replyCount ?? t.replies : t.replies,
           views: t.views,
           timeCreate: t.timeCreate || '',
           timeUpdate: t.timeUpdate || '',
@@ -1174,6 +1224,7 @@
           lastPid: String(saved.lastPid || ''),
           isOp: !!t.isOp,
           quoteCount: Number(t.quoteCount) || 0,
+          likes: Number(t.likes || t.thanks) || 0,
           rateSummary: String(t.rateSummary || cached?.rateSummary || ''),
           hotComments,
           previewStatus,
@@ -1248,6 +1299,27 @@
       const url = String(thread?.url || '').trim();
       if (!url) throw new Error('no_url');
       const tParse0 = performance.now();
+      if (Parse.isV2exHost?.(new URL(url).hostname)) {
+        const apiFetch = async (path) => {
+          const r = await fetch(path, { credentials: 'include', signal, headers: { Accept: 'application/json' } });
+          if (!r.ok) throw new Error(String(r.status));
+          const data = await r.json();
+          if (!Array.isArray(data)) throw new Error('v2ex_api_shape');
+          return data;
+        };
+        const topicRows = await apiFetch(`/api/topics/show.json?id=${encodeURIComponent(tid)}`);
+        const topic = topicRows[0] || {};
+        const replies = await apiFetch(`/api/replies/show.json?topic_id=${encodeURIComponent(tid)}`);
+        const normalized = Parse.normalizeV2exPreview(topic, replies);
+        return {
+          excerpt: normalized.excerpt,
+          hotComments: normalized.hotComments,
+          rateSummary: '',
+          threadTitle: normalized.threadTitle || String(thread?.title || '').trim(),
+          videoUrls: [],
+          parseMs: performance.now() - tParse0,
+        };
+      }
       const res = await fetch(url, { credentials: 'include', signal });
       if (!res.ok) throw new Error(String(res.status));
       const html = await readFetchHtml(res);
@@ -1258,7 +1330,9 @@
       const doc = new DOMParser().parseFromString(html, 'text/html');
       await new Promise((r) => setTimeout(r, 0));
       if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
-      const parsed = Parse.parsePostList(doc, { pageUrl: url });
+      const parsed = Parse.isV2exThreadUrl?.(url)
+        ? Parse.parseV2exPosts(doc, url)
+        : Parse.parsePostList(doc, { pageUrl: url });
       const op = parsed.posts?.find((p) => Number(p.floor) === 1) || parsed.posts?.[0];
       const excerpt = String(op?.excerpt || '').trim();
       const hotComments = Array.isArray(parsed.hotComments)
@@ -1266,7 +1340,7 @@
         : Parse.buildHotComments?.(parsed.posts || [], 3) || [];
       const rateSummary = String(op?.rateSummary || '');
       const threadTitle = String(
-        parsed.threadTitle || op?.threadTitle || excerpt || thread?.title || '',
+        parsed.threadTitle || op?.threadTitle || thread?.title || '',
       ).trim();
       const videoUrls = Array.isArray(op?.videoUrls) ? op.videoUrls.slice(0, 4) : [];
       const parseMs = performance.now() - tParse0;
@@ -1384,6 +1458,9 @@
    * @param {{ pages?: number, untilPage?: number }} [opts]
    */
   async function loadMoreThreads(opts = {}) {
+    // V2EX pagination is API-driven by the sidepanel; never run the Discuz
+    // DOM/page loader against a V2EX topic.
+    if (Parse.isV2exHost?.(location.hostname)) return { ok: true, done: true, skipped: 'v2ex-api' };
     if (loadingMore) return { ok: false, done: loadedThrough >= listLastPage };
     const batch = Math.max(1, Math.min(8, Number(opts.pages) || 1));
     const untilPage = Math.max(0, Number(opts.untilPage) || 0);
@@ -1442,6 +1519,8 @@
         ? String(threadState[stateKey(activeTid())]?.opUid || '')
         : '';
     const buildUrl = (page) => {
+      const adapter = Parse.getForumAdapter?.(location.href);
+      if (adapter?.siteId === 'v2ex' && adapter.buildPageUrl) return adapter.buildPageUrl(location.href, page);
       if (mode === 'thread') {
         return Parse.buildThreadPageUrl(location.href, page, { pagerUrls });
       }
@@ -1892,6 +1971,18 @@
       teardown();
       return;
     }
+    if (!Parse.isV2exHost?.(location.hostname)) {
+      hydrateHipdaProfile().catch(() => {});
+      if (!hipdaProfileTimer) hipdaProfileTimer = setInterval(() => {
+        if (document.visibilityState === 'visible') hydrateHipdaProfile().catch(() => {});
+      }, 60000);
+    }
+    else {
+      hydrateV2exFavoriteNodes().catch(() => {});
+      if (!v2exFavoriteTimer) v2exFavoriteTimer = setInterval(() => {
+        if (document.visibilityState === 'visible') hydrateV2exFavoriteNodes().catch(() => {});
+      }, 60000);
+    }
 
     const host = RailApi.ensureHost();
     if (!shadow) {
@@ -1946,7 +2037,40 @@
     watchList();
   }
 
+  let hipdaProfileTimer = null;
+  async function hydrateV2exFavoriteNodes() {
+    const pageUrl = location.href;
+    const response = await fetch(new URL('/my/nodes', pageUrl), { credentials: 'include' });
+    if (!response.ok || response.url.includes('/signin')) return;
+    const doc = new DOMParser().parseFromString(await readFetchHtml(response), 'text/html');
+    const nodes = Parse.parseV2exFavoriteNodes(doc, response.url);
+    if (location.href !== pageUrl) return;
+    v2exFavoriteNodes = nodes;
+    const snap = buildSnapshotPayload();
+    publishSnapshot(snap);
+  }
+  async function hydrateHipdaProfile() {
+    const snap = buildSnapshotPayload();
+    const identity = snap.hipdaIdentity;
+    if (!identity || !identity.profileUrl) return;
+    if (identity.profileUrl === location.href) {
+      publishSnapshot({ ...snap, hipdaProfileLoaded: true });
+      return;
+    }
+    const response = await fetch(identity.profileUrl, { credentials: 'include' });
+    if (!response.ok) return;
+    const html = await readFetchHtml(response);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const wall = Parse.parseHipdaDataWall?.(doc) || {};
+    const current = buildSnapshotPayload();
+    if (current.hipdaIdentity?.uid !== identity.uid || location.href !== snap.pageUrl) return;
+    hipdaProfileCache = { uid: identity.uid, wall };
+    publishSnapshot({ ...current, hipdaIdentity: identity, hipdaDataWall: wall, hipdaProfileLoaded: true });
+  }
+
   function teardown() {
+    if (v2exFavoriteTimer) { clearInterval(v2exFavoriteTimer); v2exFavoriteTimer = null; }
+    if (hipdaProfileTimer) { clearInterval(hipdaProfileTimer); hipdaProfileTimer = null; }
     if (mode === 'thread') flushReadingProgress();
     clearFilterDimStyles();
     floorObserver?.disconnect();
@@ -1994,6 +2118,7 @@
     if (mo) mo.disconnect();
     const root =
       document.querySelector('#postlist') ||
+      (Parse.isV2exHost?.(location.hostname) && document.querySelector('#Wrapper')) ||
       document.querySelector('#threadlist') ||
       document.querySelector('div.searchlist') ||
       document.querySelector('#ct') ||
@@ -2079,7 +2204,7 @@
       return true;
     }
     if (msg.type === 'forum-vdir:get-snapshot') {
-      const snap = publishSnapshot();
+      const snap = msg.readOnly ? buildSnapshotPayload() : publishSnapshot();
       sendResponse({
         ok: true,
         payload: snap,

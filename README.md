@@ -50,7 +50,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | | |
 |---|---|
-| 版本 | `0.11.62`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
+| 版本 | `0.11.63`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
 | 仓库 | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | 关注 | [X @stolenothers](https://x.com/stolenothers) |
 | 安装 | [Chrome 应用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · [源码 ZIP](https://github.com/psterman/lookon/archive/refs/heads/main.zip) · Edge 可加载已解压扩展 |
@@ -76,11 +76,11 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/local-import-banner.png" alt="本机客户端导入 · 11 个源" width="880" />
 </p>
 
-### 近期更新（0.11.62 → 0.11.62）
+### 近期更新（0.11.62 → 0.11.63）
 
 | 版本 | 要点 |
 |---|---|
-| **0.11.62** | 论坛公告改为 OneTone 远程数据源，降低缓存时间并增加版本参数\n• 公告与更新清单增加 Cloudflare no-store 缓存控制\n• 论坛虚拟目录与论坛视频功能持续修复和增强 |
+| **0.11.63** | V2EX 节点和主题流接入侧边栏，支持收藏节点、热门节点、帖子摘要与回复浏览。；4d4y 与 V2EX 使用独立数据墙，切换页面时同步当前论坛，修复旧页面数据混入。 |
 | **0.11.62** | （见 CHANGELOG） |
 
 完整条目见 [网站更新列表](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md)。
@@ -107,6 +107,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 | 对话页 AI 目录、会话记忆与收藏 | 侧栏「会话记忆」；网页自动入库可关 |
 | 本机 Agent／客户端（Codex / Claude Code / WorkBuddy / CodeBuddy / DSH / MiniMax / Qwen / Cursor / OpenCode / Marvis / Orca 等，共 11 源） | 你主动连接；授权后可增量同步，只读不改原文件 |
 | B 站 / YouTube / TED / Khan 字幕学习轨 | 在支持的视频页可用 |
+| V2EX / 4d4y 论坛目录 | 当前页节点或版块导航、帖子预览与回复、阅读进度、登录用户数据卡片；V2EX 可查看收藏节点 |
 | 跟随解读、过目站联动、Jina 抽文、公共通道备用 | 关 |
 
 **解读通道：** 公共一键 — Kilo、Pollinations（第三方免 Key，不是 Kimi 会员）；本机 — Gemini Nano（仅 Google Chrome，Built-in AI）；登录 — 小浣熊扫码、WorkBuddy、OpenCode Zen、Kimi 网页（可退出／换账号）。侧栏「通道与模型」全屏选择；划词输入支持 `@` 引用标签页／模板／附件。
