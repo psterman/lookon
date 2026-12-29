@@ -71,7 +71,7 @@
       },
       nav: {
         groups: [
-          ['我的收藏', data.favoriteNodes], ['页面导航', data.navigation], ['父节点', data.parentNodes],
+          ['我的收藏', data.favoriteNodes], ['当前页面', data.navigation], ['父节点', data.parentNodes],
           ['相关节点', data.relatedNodes], ['热门节点', data.hotNodes], ['最近新增', data.recentNodes],
         ].map(([label, rows]) => ({ label, items: items(rows) })).filter((g) => g.items.length),
       },

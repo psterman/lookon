@@ -4,6 +4,7 @@ import vm from 'node:vm';
 
 const js = readFileSync(new URL('../src/ui/sidepanel.js', import.meta.url), 'utf8');
 const sitesJs = readFileSync(new URL('../src/forum-vdir/forum-sites.js', import.meta.url), 'utf8');
+const snapJs = readFileSync(new URL('../src/forum-vdir/forum-snapshot.js', import.meta.url), 'utf8');
 let tab = { id: 1, url: 'https://www.4d4y.com/forum/' };
 let fetchTab;
 const cards = [];
@@ -16,14 +17,14 @@ const scope = {
   forumVdirVisibleTids: new Set(['1']), forumVdirRowByTid: new Map([['1', {}]]),
   forumVdirPaintedTids: ['1'], forumVdirHoverTid: '1', forumVdirHoverTimer: 0,
   clearTimeout,
-  paintHipdaDataWall: () => cards.push('discuz'),
-  paintV2exHeaderMetrics: () => cards.push('v2ex'),
+  paintWallMetrics: (snap, variant) => cards.push(variant === 'v2ex' ? 'v2ex' : 'discuz'),
   paintForumVdirPane(snap) { scope.forumVdirSnap = snap; manager.render(snap); },
 };
 scope.globalThis = scope;
 vm.runInNewContext(sitesJs, scope);
+vm.runInNewContext(snapJs, scope);
 const manager = vm.runInNewContext(js.slice(js.indexOf('const ForumContextManager ='), js.indexOf('function paintActiveForumSnapshot')) + '\nForumContextManager', scope);
-const first = { tabId: 1, siteId: 'discuz', pageUrl: tab.url, threads: [] };
+const first = { tabId: 1, siteId: 'discuz', pageUrl: tab.url, threads: [], hipdaIdentity: { uid: '1', username: 'ale' } };
 await manager.sync(first);
 assert.deepEqual(cards, ['discuz']);
 let finish;
@@ -31,7 +32,7 @@ fetchTab = () => new Promise(resolve => { finish = resolve; });
 const pending = manager.sync();
 await new Promise(resolve => setImmediate(resolve));
 tab = { id: 2, url: 'https://www.v2ex.com/' };
-await manager.sync({ tabId: 2, siteId: 'v2ex', pageUrl: tab.url, threads: [] });
+await manager.sync({ tabId: 2, siteId: 'v2ex', pageUrl: tab.url, threads: [], v2exReference: { status: [] } });
 finish({ ok: true, payload: first });
 await pending;
 await manager.sync(first);

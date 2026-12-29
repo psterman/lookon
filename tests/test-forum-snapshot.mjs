@@ -54,4 +54,10 @@ assert.deepEqual(unknown.nav.groups, []);
 assert.equal(normalize(null), null);
 assert.equal(normalize('x'), 'x');
 
+// Paint layer reads the contract; only the V2EX reference view may still
+// touch v2exReference site-specific fields (stats/rss/hotTopics/...).
+const sidepanel = fs.readFileSync('src/ui/sidepanel.js', 'utf8');
+assert.ok(!/hipdaDataWall|hipdaIdentity/.test(sidepanel), 'sidepanel still reads hipda legacy fields');
+assert.equal((sidepanel.match(/v2exReference/g) || []).length, 1, 'v2exReference leaked outside reference view');
+
 console.log('test-forum-snapshot: ok');

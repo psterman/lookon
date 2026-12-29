@@ -14399,17 +14399,22 @@ async function patchForumVdirThreadLayers(patch) {
   }
 }
 
+// Snapshot contract accessors: paint code reads identity/wall/nav/capabilities,
+// never per-site legacy fields. Old snapshots normalize on the fly.
+function normSnap(snap) { return snap ? (globalThis.LookonForumSnapshot?.normalize(snap) || snap) : snap; }
+function navItems(snap, label) { return normSnap(snap)?.nav?.groups?.find((g) => g.label === label)?.items || []; }
+function snapCaps(snap) { return normSnap(snap)?.capabilities || {}; }
+
 function paintForumVdirFilters(isThreadMode, rows) {
   if (!forumVdirFilters) return;
-  const isV2ex = forumVdirSnap?.siteId === 'v2ex';
+  const isV2ex = !!snapCaps(forumVdirSnap).nodes;
   const hotN = isThreadMode
     ? rows.filter((r) => Number(r.quoteCount) > 0).length
     : 0;
   const items = !isThreadMode && isV2ex
     ? (() => {
-        const data = forumVdirSnap?.v2exReference || {};
-        const favorites = (data.favoriteNodes || []).slice(0, 4).map((node) => ({ id: `node:${node.title}`, label: node.title, nodeName: node.url?.split('/go/').pop() }));
-        const hot = (data.hotNodes || []).filter((node) => !favorites.some((item) => item.label === node.title)).slice(0, 3).map((node) => ({ id: `node:${node.title}`, label: node.title, nodeName: node.url?.split('/go/').pop() }));
+        const favorites = navItems(forumVdirSnap, '我的收藏').slice(0, 4).map((node) => ({ id: `node:${node.title}`, label: node.title, nodeName: node.url?.split('/go/').pop() }));
+        const hot = navItems(forumVdirSnap, '热门节点').filter((node) => !favorites.some((item) => item.label === node.title)).slice(0, 3).map((node) => ({ id: `node:${node.title}`, label: node.title, nodeName: node.url?.split('/go/').pop() }));
         const current = forumVdirSnap?.context?.nodeName && !favorites.some((item) => item.nodeName === forumVdirSnap.context.nodeName) && !hot.some((item) => item.nodeName === forumVdirSnap.context.nodeName)
           ? [{ id: `node:${forumVdirSnap.context.nodeName}`, label: forumVdirSnap.context.nodeTitle || forumVdirSnap.context.nodeName, nodeName: forumVdirSnap.context.nodeName }] : [];
         return [{ id: 'page', label: '当前页面' }, { id: 'hot', label: '热点' }, ...favorites, ...hot, ...current, { id: 'nodes', label: '更多节点' }];
@@ -14621,7 +14626,7 @@ function setForumVdirChromeHidden(on) {
 }
 
 function syncForumVdirShell() {
-  const has = !!(forumVdirSnap?.threads?.length || forumVdirSnap?.v2exReference || forumVdirSnap?.hipdaIdentity || forumVdirSnap?.hipdaDataWall);
+  const _n = normSnap(forumVdirSnap); const has = !!(forumVdirSnap?.threads?.length || _n?.identity || _n?.wall?.metrics?.length || _n?.nav?.groups?.length);
   document.body.classList.toggle('is-forum-vdir-list',
     has && !forumVdirDocked && forumVdirSnap.siteId === 'v2ex' && forumVdirSnap.mode !== 'thread');
   if (!has) forumVdirDocked = false;
@@ -14923,7 +14928,7 @@ async function runForumVdirAsk(thread) {
  */
 function consumeForumVdirSnapshot(snap, opts = {}) {
   const focus = !!opts.focus;
-  const next = snap && Array.isArray(snap.threads) && (snap.threads.length || snap.v2exReference || snap.hipdaIdentity || snap.hipdaDataWall) ? snap : null;
+  const _nn = normSnap(snap); const next = snap && Array.isArray(snap.threads) && (snap.threads.length || _nn?.identity || _nn?.wall?.metrics?.length || _nn?.nav?.groups?.length) ? _nn : null;
   if (!next) {
     // Docked ask OR search-pin: keep last good directory through teardown blanks.
     if ((forumVdirDocked || forumVdirReturnPin) && forumVdirSnap) {
@@ -15066,15 +15071,12 @@ function paintV2exReference(snap, showReference) {
       createForumWallCard('nodes', '节点', [
         { rows: [active && `当前浏览 · ${active}${snap.page > 1 ? ` · 第 ${snap.page} 页` : ''}`, data.nodeIntro].filter(Boolean) },
         { rows: data.nodeTopics ? [['节点主题总数', data.nodeTopics]] : [], layout: 'metrics' },
-        { label: '页面导航', rows: data.navigation, layout: 'tags' },
-        { label: '父节点', rows: data.parentNodes, layout: 'tags' },
-        { label: '相关节点', rows: data.relatedNodes, layout: 'tags' },
-        { label: '热门节点', rows: data.hotNodes, layout: 'tags' },
-        { label: '最近新增', rows: data.recentNodes, layout: 'tags' },
+        ...(normSnap(snap)?.nav?.groups || []).filter((g) => g.label !== '我的收藏')
+          .map((g) => ({ label: g.label === '当前页面' ? '页面导航' : g.label, rows: g.items, layout: 'tags' })),
       ]),
       createForumWallCard('user', '用户数据', [
         { label: '我的 V2EX', rows: status, layout: 'metrics' },
-        { label: '收藏节点', rows: data.favoriteNodes, layout: 'tags' },
+        { label: '收藏节点', rows: navItems(snap, '我的收藏'), layout: 'tags' },
         { label: snap.member?.username, rows: v2exMemberFacts(snap.member), layout: 'tags' },
       ]),
       createForumWallCard('community', '社区数据', [
@@ -15100,15 +15102,9 @@ function paintV2exReference(snap, showReference) {
 }
 
 function paintV2exNodeDirectory(snap) {
-  const data = snap.v2exReference || {};
   const directoryUrl = new URL('/?tab=nodes', snap.pageUrl).href;
   const directory = createForumWallCard('nodes', '节点导航', [
-    { label: '我的收藏', rows: data.favoriteNodes, layout: 'tags' },
-    { label: '当前页面', rows: data.navigation, layout: 'tags' },
-    { label: '父节点', rows: data.parentNodes, layout: 'tags' },
-    { label: '相关节点', rows: data.relatedNodes, layout: 'tags' },
-    { label: '热门节点', rows: data.hotNodes, layout: 'tags' },
-    { label: '最近新增', rows: data.recentNodes, layout: 'tags' },
+    ...(normSnap(snap)?.nav?.groups || []).map((g) => ({ label: g.label, rows: g.items, layout: 'tags' })),
     { rows: [{ title: '打开 V2EX 完整节点目录', url: directoryUrl }] },
   ]);
   const details = document.createElement('details');
@@ -15125,7 +15121,7 @@ function paintV2exNodeDirectory(snap) {
   }
   const panel = document.createElement('div');
   panel.className = 'forum-data-wall';
-  panel.append(directory);
+  if (directory) panel.append(directory);
   if (entries.length) panel.append(details);
   forumVdirList.replaceChildren(panel);
 }
@@ -15159,9 +15155,7 @@ function paintForumVdirPane(snap, opts = {}) {
   }
   if (previousMode && previousMode !== forumVdirSnap.mode) forumVdirFilterId = '';
   syncForumVdirShell();
-  const isV2ex = (() => {
-    try { return /(^|\.)v2ex\.com$/i.test(new URL(forumVdirSnap.pageUrl || '').hostname); } catch { return forumVdirSnap.siteId === 'v2ex'; }
-  })();
+  const isV2ex = !!snapCaps(forumVdirSnap).nodes;
   ForumContextManager.render(forumVdirSnap);
   if (v2exWorkbench) {
     v2exWorkbench.dataset.v2ex = isV2ex ? '1' : '0';
@@ -16166,9 +16160,10 @@ const ForumContextManager = {
   render(snap) {
     this.wall.replaceChildren();
     if (!snap) return;
-    const siteId = globalThis.LookonForumSites?.normalizeSiteId(snap.siteId) || '';
-    if (siteId === 'v2ex') paintV2exHeaderMetrics(snap);
-    else if (siteId === 'hipda') paintHipdaDataWall(snap);
+    const norm = globalThis.LookonForumSnapshot?.normalize(snap) || snap;
+    if (norm?.wall?.metrics?.length || norm?.wall?.action) {
+      paintWallMetrics(norm, norm.capabilities?.nodes ? 'v2ex' : 'hipda');
+    }
     // Unknown site: empty wall, never fall back to another forum.
   },
   resetContext() {
@@ -16228,7 +16223,7 @@ const ForumContextManager = {
       return;
     }
     this.state = { ...this.state, pageKind: snap.mode || '', status: 'ready', snapshot: snap,
-      identity: snap.hipdaIdentity || snap.member || snap.v2exReference?.identity || null };
+      identity: globalThis.LookonForumSnapshot?.normalize(snap)?.identity || null };
     paintForumVdirPane(snap, opts);
   }
 };
