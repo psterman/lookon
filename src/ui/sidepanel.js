@@ -15547,7 +15547,7 @@ function paintV2exNodeDirectory(snap) {
           const fresh = all.flat().filter((t) => t?.id && Number(t.replies) >= 3 && !seen.has(t.id))
             .sort((a, b) => Number(b.replies) - Number(a.replies));
           pool.push(...fresh); refilling = false;
-          if (fresh.length) append(); else append();
+          append(); if (forumVdirList.scrollTop + forumVdirList.clientHeight >= forumVdirList.scrollHeight - 400) append();
         })
         .catch(() => { refilling = false; });
       return;
@@ -15567,6 +15567,9 @@ function paintV2exNodeDirectory(snap) {
       .sort((a, b) => Number(b.replies) - Number(a.replies));
     append();
     new IntersectionObserver((e) => { if (e[0].isIntersecting) append(); }, { root: forumVdirList, rootMargin: '400px' }).observe(sentinel);
+    forumVdirList.addEventListener('scroll', () => {
+      if (forumVdirList.scrollTop + forumVdirList.clientHeight >= forumVdirList.scrollHeight - 400) append();
+    }, { passive: true });
   }).catch(() => { sentinel.textContent = '热点拉取失败'; });
 }
 
