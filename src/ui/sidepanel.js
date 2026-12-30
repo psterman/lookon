@@ -15513,7 +15513,7 @@ function paintV2exNodeDirectory(snap) {
   const savedScroll = forumVdirList.scrollTop;
   forumVdirList.replaceChildren(panel);
   if (savedScroll > 0) forumVdirList.scrollTop = savedScroll;
-  guide.querySelector('[data-guide-refresh]')?.addEventListener('click', () => paintV2exNodeDirectory(snap));
+  guide.querySelector('[data-guide-refresh]')?.addEventListener('click', () => { window.__lookonGuideSeen = new Set([...(window.__lookonGuideSeen || []), ...listEl.querySelectorAll('a')].map((a) => a.href)); paintV2exNodeDirectory(snap); });
   const origin = new URL(snap.pageUrl).origin;
   const listEl = guide.querySelector('[data-guide-list]');
   const sentinel = guide.querySelector('[data-guide-sentinel]');
@@ -15563,7 +15563,7 @@ function paintV2exNodeDirectory(snap) {
       .map((n) => fetch(`${origin}/api/topics/show.json?node_name=${n}`, { credentials: 'omit' }).then((r) => r.json()).catch(() => [])),
   ]).then(([hot, latest, ...nodeRows]) => { latest = [...latest, ...nodeRows.flat()];
     const seen = new Set();
-    pool = [...hot, ...latest].filter((t) => t?.id && Number(t.replies) >= 3 && !seen.has(t.id) && seen.add(t.id))
+    pool = [...hot, ...latest].filter((t) => t?.id && Number(t.replies) >= 3 && !seen.has(t.id) && seen.add(t.id) && !(window.__lookonGuideSeen || new Set()).has(t.url))
       .sort((a, b) => Number(b.replies) - Number(a.replies));
     append();
     new IntersectionObserver((e) => { if (e[0].isIntersecting) append(); }, { root: forumVdirList, rootMargin: '400px' }).observe(sentinel);
