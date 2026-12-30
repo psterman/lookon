@@ -75,10 +75,11 @@
   flex: 0 0 auto;
   font-size: 11px;
   font-weight: 600;
-  color: #475569;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(203, 213, 225, 0.85);
-  padding: 3px 8px;
+  color: var(--accent-dark, #166534);
+  background: rgba(240, 253, 244, 0.88);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(187, 247, 208, 0.9);
+  padding: 3px 9px;
   border-radius: 999px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
   margin-bottom: 6px;
@@ -87,9 +88,9 @@
   white-space: nowrap;
 }
 .wrap.is-hot .top-pill {
-  background: var(--accent);
-  color: #fff;
-  border-color: var(--accent);
+  background: rgba(220, 252, 231, 0.95);
+  color: var(--accent-dark, #166534);
+  border-color: #86efac;
 }
 .top-pill.is-flash {
   animation: vdir-page-flash 0.7s ease;
@@ -436,24 +437,28 @@
 .jump-modes {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  margin-bottom: 8px;
+  gap: 2px;
+  margin-bottom: 10px;
+  padding: 2px;
+  background: #f0fdf4;
+  border: 1px solid #dcfce7;
+  border-radius: 999px;
 }
 .jump-modes button {
   appearance: none;
-  border: 1px solid #bbf7d0;
-  background: var(--accent-soft);
-  color: var(--accent-dark);
-  border-radius: 8px;
-  padding: 6px 8px;
+  border: none;
+  background: transparent;
+  color: var(--muted, #64748b);
+  border-radius: 999px;
+  padding: 5px 8px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
 .jump-modes button.is-on {
-  background: var(--accent);
-  color: #fff;
-  border-color: var(--accent);
+  background: #fff;
+  color: var(--accent-dark, #166534);
+  box-shadow: 0 1px 4px rgba(22, 101, 52, 0.14);
 }
 .jump-modes[data-floor-off] { grid-template-columns: 1fr; }
 .jump-modes[data-floor-off] button[data-jump-mode="floor"] { display: none; }
@@ -465,8 +470,8 @@
 .jump-input-row input {
   flex: 1 1 auto;
   min-width: 0;
-  height: 34px;
-  border-radius: 10px;
+  height: 30px;
+  border-radius: 8px;
   border: 1px solid var(--line);
   padding: 0 10px;
   font-size: 14px;
@@ -481,12 +486,12 @@
 }
 .jump-input-row button[data-jump-go] {
   flex: 0 0 auto;
-  height: 34px;
+  height: 30px;
   padding: 0 12px;
   border: none;
-  border-radius: 10px;
-  background: var(--accent);
-  color: #fff;
+  border-radius: 8px;
+  background: var(--accent-soft, #dcfce7);
+  color: var(--accent-dark, #166534);
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
@@ -508,11 +513,11 @@
 }
 .jump-chrome button {
   appearance: none;
-  border: 1px solid var(--line);
-  background: #fff;
-  color: var(--ink);
+  border: none;
+  background: transparent;
+  color: var(--muted, #64748b);
   border-radius: 8px;
-  padding: 6px 4px;
+  padding: 5px 4px;
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
