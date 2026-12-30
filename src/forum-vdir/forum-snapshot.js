@@ -132,7 +132,15 @@
     if (!snap || typeof snap !== 'object') return snap;
     const Sites = root.LookonForumSites;
     const siteId = Sites?.normalizeSiteId ? Sites.normalizeSiteId(snap.siteId) : str(snap.siteId);
-    const contract = siteId === 'hipda' ? hipdaContract(snap)
+    // Idempotent: page normalizes then strips legacy fields; sidepanel
+    // normalizes again. Already-contract snapshots keep their fields,
+    // otherwise the second pass derives an empty wall from missing legacy.
+    const alreadyContract = !snap.v2exReference && !snap.hipdaDataWall && !snap.hipdaIdentity
+      && (snap.wall || snap.identity || snap.cards);
+    const contract = alreadyContract
+      ? { identity: snap.identity || null, wall: snap.wall || { metrics: [], action: null },
+          nav: snap.nav || { groups: [] }, cards: snap.cards || [] }
+      : siteId === 'hipda' ? hipdaContract(snap)
       : siteId === 'v2ex' ? v2exContract(snap)
       : { identity: null, wall: { metrics: [], action: null }, nav: { groups: [] }, cards: [] };
     const me = str(contract.identity?.username).toLowerCase();

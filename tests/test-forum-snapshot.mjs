@@ -78,3 +78,14 @@ const retired = normalize({ siteId: 'v2ex', pageUrl: 'https://www.v2ex.com/t/1',
 assert.equal(retired.v2exReference, undefined);
 assert.equal(retired.threads[1].quotesMe, true);
 console.log('test-forum-snapshot: ok');
+
+// Double normalize (page -> sidepanel) must preserve user data both sites.
+for (const legacy of [
+  { siteId: 'v2ex', pageUrl: 'https://edge.v2ex.com/', threads: [], v2exReference: { username: 'me', signOutUrl: 'https://edge.v2ex.com/signout?once=1', status: ['6 节点收藏', '17 主题收藏', '2 特别关注', '0 未读提醒', '今日已自动签到'], favoriteNodes: [] } },
+  { siteId: 'hipda', pageUrl: 'https://www.4d4y.com/', threads: [], hipdaIdentity: { uid: '9', username: 'me' }, hipdaDataWall: { posts: '10' } },
+]) {
+  const once = normalize(legacy);
+  const twice = normalize(once);
+  assert.equal(twice.identity?.username, 'me', legacy.siteId + ' identity survives double normalize');
+  assert.ok(twice.wall.metrics.length > 0, legacy.siteId + ' wall survives double normalize');
+}
