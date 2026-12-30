@@ -116,7 +116,18 @@
       const count = text.match(/(?:回复|repl(?:y|ies))\s*[:：]?\s*(\d+)/i) || text.match(/\b(\d+)\s*$/);
       const nodeName = nodeLink?.pathname?.split('/').filter(Boolean)[1] || '';
       let page = 1; try { page = Number(new URL(pageUrl).searchParams.get('p') || 1) || 1; } catch {}
-      threads.push({ kind: 'thread', tid, pid: '', floor: null, url: new URL(`/t/${tid}`, pageUrl).href, title, excerpt: text.slice(0, 240), node: nodeName ? { name: nodeName, title: textOf(nodeLink), url: absUrl(nodeLink.href, pageUrl) } : null, authorName: textOf(author), authorUrl: author?.href ? absUrl(author.href, pageUrl) : '', avatarUrl: avatar?.src ? absUrl(avatar.src, pageUrl) : '', replyCount: countEl ? Number.parseInt(textOf(countEl), 10) || 0 : (count ? Number(count[1]) : 0), listPage: page, element: row || link });
+      const authorName = textOf(author);
+      const avatarSrc = avatar?.getAttribute?.('src') || avatar?.src || avatar?.getAttribute?.('data-src') || '';
+      threads.push({
+        kind: 'thread', tid, pid: '', floor: null, url: new URL(`/t/${tid}`, pageUrl).href, title,
+        excerpt: text.slice(0, 240),
+        node: nodeName ? { name: nodeName, title: textOf(nodeLink), url: absUrl(nodeLink.href, pageUrl) } : null,
+        author: authorName, authorName, authorUrl: author?.href ? absUrl(author.href, pageUrl) : '',
+        avatarUrl: avatarSrc ? absUrl(avatarSrc, pageUrl) : '',
+        replyCount: countEl ? Number.parseInt(textOf(countEl), 10) || 0 : (count ? Number(count[1]) : 0),
+        replies: countEl ? Number.parseInt(textOf(countEl), 10) || 0 : (count ? Number(count[1]) : 0),
+        listPage: page, element: row || link,
+      });
     }
     let page = 1; try { page = Number(new URL(pageUrl).searchParams.get('p') || 1) || 1; } catch {}
     return { threads, posts: [], page, lastPage: page, graveEnabled: false, pagerUrls: {} };
@@ -293,17 +304,52 @@
     const identity = textOf(header).match(/V2EX\s*(?:member\s*#\s*|第\s*)([\d,]+)(?:\s*号会员)?[,，\s]*(?:joined on|加入于)\s*(\d{4}-\d{2}-\d{2})/i);
     const headerText = textOf(header);
     const countOf = (re) => headerText.match(re)?.[1]?.replace(/,/g, '') || '';
+    // Activity rank is approximate on V2EX ("尽量"); keep the digit only.
+    const activityRank = (headerText.match(/(?:今日)?活跃度排名\s*([\d,]+)/i) || headerText.match(/activity\s*rank(?:ing)?\s*#?\s*([\d,]+)/i))?.[1]?.replace(/,/g, '') || '';
+    const memberId = identity?.[1]?.replace(/,/g, '') || '';
+    // Prefer live once-token links from the profile actions; fall back to bare paths.
+    const actionHref = (re) => {
+      const hit = Array.from(header?.querySelectorAll?.('a[href]') || []).find((a) => re.test(a.getAttribute('href') || '') || re.test(textOf(a)));
+      if (hit?.getAttribute?.('href')) return absUrl(hit.getAttribute('href'), pageUrl);
+      const onclick = Array.from(header?.querySelectorAll?.('[onclick]') || []).find((el) => re.test(el.getAttribute('onclick') || '') || re.test(el.value || textOf(el)));
+      const m = String(onclick?.getAttribute?.('onclick') || '').match(/['`](\/(?:follow|unfollow|block|unblock)\/[^'`]+)['`]/i);
+      return m ? absUrl(m[1], pageUrl) : '';
+    };
+    const followUrl = actionHref(/\/(?:un)?follow\//i) || (memberId ? new URL(`/follow/${memberId}`, u).href : '');
+    const blockUrl = actionHref(/\/(?:un)?block\//i) || (memberId ? new URL(`/block/${memberId}`, u).href : '');
+    const list = parseV2exList(doc, pageUrl);
+    const pages = parseForumPages(header?.parentElement || doc?.querySelector?.('#Main') || doc);
+    const page = Number(u.searchParams.get('p') || list.page || pages.page || 1) || 1;
     const profile = {
       username, profileUrl: new URL(`/member/${encodeURIComponent(username)}`, u).href,
       avatarUrl: avatar?.src ? absUrl(avatar.src, pageUrl) : '', siteId: 'v2ex',
-      memberNumber: identity?.[1]?.replace(/,/g, '') || '', joinedDate: identity?.[2] || '',
+      memberNumber: memberId, joinedDate: identity?.[2] || '',
+      activityRank,
+      followUrl, blockUrl,
       bio: textOf(header?.querySelector('.tagline, .bio, .intro')),
       topicCount: countOf(/([\d,]+)\s*(?:个主题|主题|topics?)/i),
       replyCount: countOf(/([\d,]+)\s*(?:条回复|回复|replies)/i),
       subpage: /\/replies\/?$/i.test(u.pathname) ? 'replies' : 'topics',
     };
-    const topics = parseV2exList(doc, pageUrl).threads;
-    return { threads: topics, member: profile, nodes: [], page: 1, lastPage: 1, graveEnabled: false, pagerUrls: {} };
+    // Member pages can list the same /t/ id in timeline + topic rows.
+    const seen = new Set();
+    const topics = (list.threads || []).filter((row) => {
+      const tid = String(row.tid || '');
+      if (!tid || seen.has(tid)) return false;
+      seen.add(tid);
+      return true;
+    });
+    // lastPage 0 = pager absent / unknown (sidepanel may probe); else hard bound.
+    const parsedLast = Number(pages.lastPage) || 0;
+    return {
+      threads: topics,
+      member: profile,
+      nodes: [],
+      page,
+      lastPage: parsedLast > page ? parsedLast : (parsedLast === page && page > 1 ? page : 0),
+      graveEnabled: false,
+      pagerUrls: {},
+    };
   }
   function parseV2exPosts(doc, pageUrl) {
     const tid = v2exTopicId(pageUrl); const posts = [];

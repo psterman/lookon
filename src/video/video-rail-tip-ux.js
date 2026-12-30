@@ -756,12 +756,42 @@
         .tip-menu-txt { white-space: nowrap; }
         .tip-menu > summary {
           gap: 6px !important;
+          border: 1px solid #e2e8f0 !important;
+          background: #fff !important;
+          color: #475569 !important;
+          border-radius: 8px !important;
+          min-height: 28px !important;
+          padding: 3px 10px !important;
         }
         .tip-menu > summary .tip-ico { opacity: .75; }
         .tip-menu[open] > summary .tip-ico { opacity: 1; }
+        .tip-menu > summary:hover,
+        .tip-menu[open] > summary {
+          background: #f1f5f9 !important; color: #0f172a !important; border-color: #cbd5e1 !important;
+        }
+        /* Primary tools trigger — Soft Green (ui 3) */
+        .tip-menu.is-tools > summary,
+        .tip-menu[data-menu="tools"] > summary {
+          background: #ecfdf5 !important;
+          border-color: #a7f3d0 !important;
+          color: #047857 !important;
+          font-weight: 650 !important;
+        }
+        .tip-menu.is-tools > summary:hover,
+        .tip-menu.is-tools[open] > summary,
+        .tip-menu[data-menu="tools"] > summary:hover,
+        .tip-menu[data-menu="tools"][open] > summary {
+          background: #d1fae5 !important;
+          border-color: #6ee7b7 !important;
+          color: #047857 !important;
+        }
         .tip-menu-panel {
           transform-origin: top left;
           animation: lookon-tip-menu-in .14s ease-out;
+          padding: 6px !important;
+          border-radius: 12px !important;
+          border: 1px solid #e2e8f0 !important;
+          box-shadow: 0 10px 25px -5px rgba(0,0,0,.08), 0 8px 10px -6px rgba(0,0,0,.04) !important;
         }
         @keyframes lookon-tip-menu-in {
           from { opacity: 0; transform: translateY(-4px) scale(.98); }
@@ -770,25 +800,28 @@
         .tip-menu-panel button {
           display: inline-flex !important; align-items: center; gap: 8px;
           padding-left: 10px !important;
+          border-radius: 8px !important;
         }
         .tip-menu-panel button.is-checked::before { display: none; }
         .tip-menu-panel button.is-checked {
-          background: #eef6f1 !important;
-          font-weight: 750;
+          background: #ecfdf5 !important;
+          border: 1px solid #a7f3d0 !important;
+          color: #047857 !important;
+          font-weight: 700;
         }
-        .tip-menu-panel button.is-checked .tip-ico { color: #2f6b45; }
+        .tip-menu-panel button.is-checked .tip-ico { color: #047857; }
         .tip-follow-btns {
           display: inline-flex; align-items: center; gap: 4px; margin-left: auto;
         }
         .tip-follow-btns button {
           min-height: 28px; padding: 3px 10px; border-radius: 8px; cursor: pointer;
-          border: 1px solid #d1d5db; background: #fff; color: #1c3224;
+          border: 1px solid #e2e8f0; background: #fff; color: #475569;
           font: 650 11px/1.2 system-ui, sans-serif;
           display: inline-flex; align-items: center; gap: 5px;
         }
-        .tip-follow-btns button:hover { background: #f3f7f4; }
+        .tip-follow-btns button:hover { background: #f1f5f9; color: #0f172a; border-color: #cbd5e1; }
         .tip-follow-btns button.is-on {
-          background: #e8f3eb; border-color: #2f6b45; color: #1c3224;
+          background: #ecfdf5; border-color: #a7f3d0; color: #065f46;
         }
         .tip-follow-btns button:disabled { opacity: .45; cursor: default; }
         .tip-detail-acts { display: none !important; }
@@ -799,39 +832,39 @@
         }
         .tip-desk-item {
           margin: 0; padding: 8px 10px; border-radius: 10px;
-          background: #fff; border: 1px solid #d7e4da;
-          box-shadow: 0 1px 0 rgba(28,50,36,.04);
+          background: #fff; border: 1px solid #e2e8f0;
+          box-shadow: none;
           cursor: pointer; user-select: none;
           transition: background .14s ease, box-shadow .14s ease, border-color .14s ease;
         }
         .tip-desk-item:hover {
-          background: #f3f7f4; border-color: #c5d8cb;
+          background: #f8fafc; border-color: #cbd5e1;
         }
         .tip-desk-item.is-sel {
-          background: #e8f3eb;
-          border-color: #2f6b45;
-          box-shadow: inset 3px 0 0 #2f6b45, 0 1px 0 rgba(28,50,36,.04);
+          background: rgba(236,253,245,.85);
+          border-color: rgba(167,243,208,.9);
+          box-shadow: inset 0 0 0 1px rgba(167,243,208,.55);
         }
         .tip-desk-item.is-live {
           background: transparent; border-style: dashed; opacity: .88;
           position: sticky; top: 0; z-index: 1;
           backdrop-filter: blur(6px);
-          background: rgba(247,250,248,.92);
+          background: rgba(248,250,252,.92);
         }
         .tip-desk-item.is-live.is-sel {
           opacity: 1;
           border-style: solid;
-          background: #e8f3eb;
+          background: rgba(236,253,245,.85);
         }
         .tip-tpl-sep {
-          height: 1px; margin: 4px 6px; background: #e5ece7;
+          height: 1px; margin: 4px 6px; background: #f1f5f9;
         }
         .tip-tpl button.is-manage {
-          font-weight: 700; color: #2f6b45;
+          font-weight: 700; color: #065f46;
         }
         .tip-desk-item-t {
           display: block; font: 700 11px/1.2 system-ui, sans-serif;
-          color: #2f6b45; font-variant-numeric: tabular-nums; margin-bottom: 3px;
+          color: #065f46; font-variant-numeric: tabular-nums; margin-bottom: 3px;
         }
         .tip-desk-item-q {
           margin: 0; font: 650 12.5px/1.4 system-ui, sans-serif; color: #243b2c;
@@ -846,88 +879,89 @@
         }
         .tip-ctx {
           position: fixed; z-index: 30; min-width: 168px; padding: 5px;
-          border-radius: 10px; background: #fff; border: 1px solid #d7e4da;
-          box-shadow: 0 12px 28px rgba(28,50,36,.18);
+          border-radius: 10px; background: #fff; border: 1px solid #e5e7eb;
+          box-shadow: 0 10px 25px -5px rgba(0,0,0,.06), 0 8px 10px -6px rgba(0,0,0,.03);
           display: flex; flex-direction: column; gap: 1px;
           animation: lookon-tip-menu-in .12s ease-out;
         }
         .tip-ctx button {
           display: inline-flex; align-items: center; gap: 8px;
           width: 100%; min-height: 30px; padding: 5px 10px; border: 0;
-          border-radius: 7px; background: transparent; color: #1c3224;
+          border-radius: 7px; background: transparent; color: #0f172a;
           font: 600 12px/1.25 system-ui, sans-serif; text-align: left; cursor: pointer;
         }
-        .tip-ctx button:hover { background: #eef6f1; }
-        .tip-ctx-sep { height: 1px; margin: 4px 6px; background: #e5ece7; }
+        .tip-ctx button:hover { background: #f1f5f9; }
+        .tip-ctx-sep { height: 1px; margin: 4px 6px; background: #f1f5f9; }
         .tip-note-pop {
           position: absolute; inset: 0; z-index: 22;
           display: grid; place-items: center;
-          background: rgba(28,50,36,.28); padding: 16px;
+          background: rgba(15,23,42,.28); padding: 16px;
         }
         .tip-note-card {
           width: min(360px, 94%);
-          background: #fff; border-radius: 14px; border: 1px solid #d7e4da;
-          box-shadow: 0 16px 36px rgba(28,50,36,.2); padding: 14px 14px 12px;
+          background: #fff; border-radius: 14px; border: 1px solid #e5e7eb;
+          box-shadow: 0 16px 36px rgba(15,23,42,.14); padding: 14px 14px 12px;
           display: flex; flex-direction: column; gap: 10px;
         }
         .tip-note-card h3 {
-          margin: 0; font: 750 14px/1.3 system-ui, sans-serif; color: #1c3224;
+          margin: 0; font: 750 14px/1.3 system-ui, sans-serif; color: #0f172a;
         }
         .tip-note-card .tip-note-cue {
-          margin: 0; padding: 8px 10px; border-radius: 10px; background: #f3f7f4;
-          border: 1px solid #d7e4da;
+          margin: 0; padding: 8px 10px; border-radius: 10px; background: #f8fafc;
+          border: 1px solid #e2e8f0;
         }
         .tip-note-card .tip-note-cue-t {
-          display: block; font: 700 11px/1.2 system-ui, sans-serif; color: #2f6b45;
+          display: block; font: 700 11px/1.2 system-ui, sans-serif; color: #065f46;
           margin-bottom: 3px; font-variant-numeric: tabular-nums;
         }
         .tip-note-card .tip-note-cue-q {
-          margin: 0; font: 650 12.5px/1.4 system-ui, sans-serif; color: #243b2c;
+          margin: 0; font: 650 12.5px/1.4 system-ui, sans-serif; color: #334155;
           white-space: pre-wrap; word-break: break-word; max-height: 12vh; overflow: auto;
         }
         .tip-note-card label {
           display: flex; flex-direction: column; gap: 5px;
-          font: 650 11px/1.2 system-ui, sans-serif; color: #6f8576;
+          font: 650 11px/1.2 system-ui, sans-serif; color: #64748b;
         }
         .tip-note-card textarea {
           width: 100%; min-height: 64px; resize: vertical; box-sizing: border-box;
-          border-radius: 10px; border: 1px solid #d1d5db; padding: 8px 10px;
-          font: 12.5px/1.4 system-ui, sans-serif; color: #111827; background: #fff;
+          border-radius: 10px; border: 1px solid #e2e8f0; padding: 8px 10px;
+          font: 12.5px/1.4 system-ui, sans-serif; color: #0f172a; background: #fff;
         }
-        .tip-note-card textarea:focus { outline: none; border-color: #3d9b68; }
+        .tip-note-card textarea:focus { outline: none; border-color: #6ee7b7; }
         .tip-note-acts {
           display: flex; justify-content: flex-end; gap: 8px; padding-top: 2px;
         }
         .tip-note-acts button {
-          min-height: 32px; padding: 4px 14px; border-radius: 999px; cursor: pointer;
-          border: 1px solid #d1d5db; background: #fff; color: #111827;
+          min-height: 32px; padding: 4px 14px; border-radius: 10px; cursor: pointer;
+          border: 1px solid #e2e8f0; background: #fff; color: #475569;
           font: 650 12px system-ui, sans-serif;
         }
         .tip-note-acts button.primary {
-          border-color: #1c3224; background: #1c3224; color: #fff;
+          border-color: #a7f3d0; background: #ecfdf5; color: #065f46;
         }
+        .tip-note-acts button.primary:hover { background: #d1fae5; border-color: #6ee7b7; }
         .tip-row.is-desk-hit {
-          background: #e4f2e8 !important;
-          box-shadow: inset 3px 0 0 #2f6b45, inset 0 0 0 1px #b9d4c0;
+          background: rgba(236,253,245,.8) !important;
+          box-shadow: inset 0 0 0 1px rgba(167,243,208,.85) !important;
         }
         .tip-search-row button.tip-search-go {
-          background: #3d9b68 !important; border-color: #3d9b68 !important; color: #fff !important;
+          background: #ecfdf5 !important; border-color: #a7f3d0 !important; color: #065f46 !important;
           font-weight: 700 !important; padding: 2px 12px !important;
         }
-        .tip-search-row button.tip-search-go:hover { background: #4aad76 !important; }
+        .tip-search-row button.tip-search-go:hover { background: #d1fae5 !important; border-color: #6ee7b7 !important; }
         .tip-search-row button.tip-search-clear {
-          min-width: 30px; padding: 2px 0 !important; color: #6f8576 !important;
+          min-width: 30px; padding: 2px 0 !important; color: #64748b !important;
           border-color: transparent !important; background: transparent !important;
         }
         .tip-search-row button.tip-search-clear:hover {
-          color: #1c3224 !important; background: #eef6f1 !important;
+          color: #0f172a !important; background: #f1f5f9 !important;
         }
         .tip-search-row button.tip-search-clear[hidden] { display: none !important; }
         .tip-desk-item { cursor: pointer; }
         .tip-desk-item.is-sel {
-          background: #e8f3eb !important;
-          border-color: #2f6b45 !important;
-          box-shadow: inset 3px 0 0 #2f6b45, 0 1px 0 rgba(28,50,36,.04) !important;
+          background: rgba(236,253,245,.85) !important;
+          border-color: rgba(167,243,208,.9) !important;
+          box-shadow: inset 0 0 0 1px rgba(167,243,208,.55) !important;
         }
         .tip-desk-item {
           position: relative;
@@ -1042,43 +1076,185 @@
         :host(:not(.is-dark)) .rail.is-mark-bar .rail-dot.is-chapter.is-on i {
           background: #14532d;
         }
-        /* Native chapter headers inside the tip catalog — larger */
+        /* Native chapter headers inside the tip catalog — Soft Green */
         .tip-chapter {
           display: flex; align-items: center; gap: 10px;
           margin: 10px 6px 6px; padding: 10px 12px;
           border-radius: 10px;
           cursor: pointer;
-          color: #2f6b45;
-          background: #e8f5ee;
-          border: 1px solid rgba(47,107,69,.18);
-          box-shadow: inset 3px 0 0 #2f6b45;
+          color: #065f46;
+          background: rgba(236,253,245,.75);
+          border: 1px solid rgba(167,243,208,.75);
+          box-shadow: none;
           width: calc(100% - 12px);
           text-align: left;
           font: inherit;
         }
         .tip-chapter:hover {
-          background: #dcefe4;
-          border-color: rgba(47,107,69,.32);
+          background: #ecfdf5;
+          border-color: #a7f3d0;
         }
         .tip-chapter-t {
           flex: none;
           font: 750 12px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-          color: #4a6b58; letter-spacing: .02em;
+          color: #059669; letter-spacing: .02em;
         }
         .tip-chapter-q {
           margin: 0; min-width: 0; flex: 1;
           font: 800 15px/1.35 system-ui, sans-serif;
-          color: #14271c;
+          color: #0f172a;
           overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         }
         .tip-chapter-mark {
           flex: none;
           font: 800 12px/1 system-ui, sans-serif;
           letter-spacing: .08em;
-          color: #fff;
-          background: #2f6b45;
+          color: #065f46;
+          background: #ecfdf5;
+          border: 1px solid #a7f3d0;
           padding: 4px 7px;
           border-radius: 6px;
+        }
+        /* Soft Green dark — desk / search / menus (shared by bili/yt/openvid) */
+        :host(.is-appearance-dark) .tip-search-row input {
+          background: #202024 !important; border-color: #2e2e33 !important; color: #f4f4f5 !important;
+        }
+        :host(.is-appearance-dark) .tip-search-row input:focus {
+          border-color: rgba(52,211,153,.5) !important; background: #202024 !important;
+        }
+        :host(.is-appearance-dark) .tip-search-count,
+        :host(.is-appearance-dark) .tip-search-meta { color: #a1a1aa; }
+        :host(.is-appearance-dark) .tip-search-row button,
+        :host(.is-appearance-dark) .tip-search-row button.tip-search-go {
+          background: rgba(16,185,129,.14) !important;
+          border-color: rgba(52,211,153,.35) !important;
+          color: #6ee7b7 !important;
+        }
+        :host(.is-appearance-dark) .tip-search-row button:hover,
+        :host(.is-appearance-dark) .tip-search-row button.tip-search-go:hover {
+          background: rgba(16,185,129,.22) !important;
+          border-color: rgba(52,211,153,.5) !important;
+        }
+        :host(.is-appearance-dark) .tip-search-row button.tip-search-clear {
+          color: #a1a1aa !important; background: transparent !important; border-color: transparent !important;
+        }
+        :host(.is-appearance-dark) .tip-search-row button.tip-search-clear:hover {
+          color: #f4f4f5 !important; background: #27272a !important;
+        }
+        :host(.is-appearance-dark) .tip-menu > summary {
+          background: #202024 !important; border-color: #2e2e33 !important; color: #d4d4d8 !important;
+        }
+        :host(.is-appearance-dark) .tip-menu > summary:hover,
+        :host(.is-appearance-dark) .tip-menu[open] > summary {
+          background: #27272a !important; color: #f4f4f5 !important; border-color: #3f3f46 !important;
+        }
+        :host(.is-appearance-dark) .tip-menu.is-tools > summary,
+        :host(.is-appearance-dark) .tip-menu[data-menu="tools"] > summary,
+        :host(.is-appearance-dark) .tip-menu.is-tools > summary:hover,
+        :host(.is-appearance-dark) .tip-menu.is-tools[open] > summary,
+        :host(.is-appearance-dark) .tip-menu[data-menu="tools"] > summary:hover,
+        :host(.is-appearance-dark) .tip-menu[data-menu="tools"][open] > summary {
+          background: rgba(16,185,129,.14) !important;
+          border-color: rgba(52,211,153,.35) !important;
+          color: #6ee7b7 !important;
+        }
+        :host(.is-appearance-dark) .tip-menu-panel {
+          background: #18181b !important; border-color: #27272a !important;
+          box-shadow: 0 20px 25px -5px rgba(0,0,0,.45) !important;
+        }
+        :host(.is-appearance-dark) .tip-menu-panel button { color: #e4e4e7; border: 0 !important; }
+        :host(.is-appearance-dark) .tip-menu-panel button:hover { background: #27272a !important; }
+        :host(.is-appearance-dark) .tip-menu-panel button.is-checked {
+          background: rgba(16,185,129,.14) !important;
+          border: 1px solid rgba(52,211,153,.35) !important;
+          color: #6ee7b7 !important;
+        }
+        :host(.is-appearance-dark) .tip-menu-panel button.is-checked .tip-ico { color: #6ee7b7; }
+        :host(.is-appearance-dark) .tip-menu-sep { background: #27272a; }
+        :host(.is-appearance-dark) .tip-menu-label { color: #71717a; }
+        :host(.is-appearance-dark) .tip-follow-btns button {
+          background: #202024; border-color: #2e2e33; color: #d4d4d8;
+        }
+        :host(.is-appearance-dark) .tip-follow-btns button:hover {
+          background: #27272a; color: #fff; border-color: #3f3f46;
+        }
+        :host(.is-appearance-dark) .tip-follow-btns button.is-on {
+          background: rgba(16,185,129,.14); border-color: rgba(52,211,153,.35); color: #6ee7b7;
+        }
+        :host(.is-appearance-dark) .tip-desk-item {
+          background: #18181b; border-color: #27272a; color: #e4e4e7;
+        }
+        :host(.is-appearance-dark) .tip-desk-item:hover {
+          background: #202024; border-color: #3f3f46;
+        }
+        :host(.is-appearance-dark) .tip-desk-item.is-sel {
+          background: rgba(16,185,129,.14) !important;
+          border-color: rgba(52,211,153,.35) !important;
+          box-shadow: inset 0 0 0 1px rgba(52,211,153,.28) !important;
+        }
+        :host(.is-appearance-dark) .tip-desk-item.is-live {
+          background: rgba(24,24,27,.92); border-color: #3f3f46;
+        }
+        :host(.is-appearance-dark) .tip-desk-item.is-live.is-sel {
+          background: rgba(16,185,129,.14);
+        }
+        :host(.is-appearance-dark) .tip-desk-item-t { color: #6ee7b7; }
+        :host(.is-appearance-dark) .tip-desk-item-q { color: #e4e4e7; }
+        :host(.is-appearance-dark) .tip-desk-item-note { color: #a1a1aa; }
+        :host(.is-appearance-dark) .tip-desk-empty { color: #71717a; }
+        :host(.is-appearance-dark) .tip-ctx {
+          background: #18181b; border-color: #27272a;
+          box-shadow: 0 20px 25px -5px rgba(0,0,0,.45);
+        }
+        :host(.is-appearance-dark) .tip-ctx button { color: #e4e4e7; }
+        :host(.is-appearance-dark) .tip-ctx button:hover { background: #27272a; }
+        :host(.is-appearance-dark) .tip-ctx-sep,
+        :host(.is-appearance-dark) .tip-tpl-sep { background: #27272a; }
+        :host(.is-appearance-dark) .tip-note-pop { background: rgba(0,0,0,.55); }
+        :host(.is-appearance-dark) .tip-note-card {
+          background: #18181b; border-color: #27272a;
+        }
+        :host(.is-appearance-dark) .tip-note-card h3 { color: #f4f4f5; }
+        :host(.is-appearance-dark) .tip-note-card .tip-note-cue {
+          background: #202024; border-color: #2e2e33;
+        }
+        :host(.is-appearance-dark) .tip-note-card .tip-note-cue-t { color: #6ee7b7; }
+        :host(.is-appearance-dark) .tip-note-card .tip-note-cue-q { color: #e4e4e7; }
+        :host(.is-appearance-dark) .tip-note-card label { color: #a1a1aa; }
+        :host(.is-appearance-dark) .tip-note-card textarea {
+          background: #202024; border-color: #2e2e33; color: #f4f4f5;
+        }
+        :host(.is-appearance-dark) .tip-note-acts button {
+          background: #202024; border-color: #2e2e33; color: #d4d4d8;
+        }
+        :host(.is-appearance-dark) .tip-note-acts button.primary {
+          background: rgba(16,185,129,.14); border-color: rgba(52,211,153,.35); color: #6ee7b7;
+        }
+        :host(.is-appearance-dark) .tip-chapter {
+          color: #6ee7b7;
+          background: rgba(16,185,129,.12);
+          border-color: rgba(52,211,153,.32);
+        }
+        :host(.is-appearance-dark) .tip-chapter:hover {
+          background: rgba(16,185,129,.18);
+          border-color: rgba(52,211,153,.45);
+        }
+        :host(.is-appearance-dark) .tip-chapter-t { color: #6ee7b7; }
+        :host(.is-appearance-dark) .tip-chapter-q { color: #f4f4f5; }
+        :host(.is-appearance-dark) .tip-chapter-mark {
+          color: #6ee7b7; background: rgba(16,185,129,.14); border-color: rgba(52,211,153,.35);
+        }
+        :host(.is-appearance-dark) .tip-row.is-desk-hit {
+          background: rgba(16,185,129,.14) !important;
+          box-shadow: inset 0 0 0 1px rgba(52,211,153,.35) !important;
+        }
+        :host(.is-appearance-dark) .tip-side::-webkit-scrollbar-track,
+        :host(.is-appearance-dark) .tip-desk-list::-webkit-scrollbar-track {
+          background: #18181b;
+        }
+        :host(.is-appearance-dark) .tip-side::-webkit-scrollbar-thumb,
+        :host(.is-appearance-dark) .tip-desk-list::-webkit-scrollbar-thumb {
+          background: #3f3f46; border-radius: 8px;
         }
     `;
   }

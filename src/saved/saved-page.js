@@ -273,22 +273,28 @@
     style.textContent = `
       :host {
         font: 13px/1.4 system-ui, -apple-system, sans-serif; color: #1c3224;
-        /* One accent green for tip chrome (scrub / acts / row / toast). */
-        --lo-g: #34c759;
-        --lo-g-strong: #30d158;
-        --lo-g-ink: #248a3d;
-        --lo-g-soft: rgba(52,199,89,.16);
-        --lo-g-mid: rgba(52,199,89,.28);
-        --lo-g-fill: rgba(52,199,89,.55);
+        /* Soft green tokens — soft fill + thin ring (scheme Soft Button). */
+        --lo-g: #10b981;
+        --lo-g-strong: #059669;
+        --lo-g-ink: #065f46;
+        --lo-g-soft: #ecfdf5;
+        --lo-g-mid: rgba(167,243,208,.55);
+        --lo-g-fill: rgba(16,185,129,.35);
+        --lo-g-btn-bg: #ecfdf5;
+        --lo-g-btn-border: #a7f3d0;
+        --lo-g-btn-fg: #065f46;
       }
       :host(.is-dark) {
-        /* Same family as light — slightly brighter for dark surfaces, one ink tint. */
-        --lo-g: #30d158;
-        --lo-g-strong: #3dde67;
-        --lo-g-ink: #8de4a8;
-        --lo-g-soft: rgba(48,209,88,.14);
-        --lo-g-mid: rgba(48,209,88,.26);
-        --lo-g-fill: rgba(48,209,88,.48);
+        /* Dark Soft Green — translucent emerald, not solid neon. */
+        --lo-g: #34d399;
+        --lo-g-strong: #6ee7b7;
+        --lo-g-ink: #6ee7b7;
+        --lo-g-soft: rgba(16,185,129,.14);
+        --lo-g-mid: rgba(52,211,153,.35);
+        --lo-g-fill: rgba(52,211,153,.45);
+        --lo-g-btn-bg: rgba(16,185,129,.14);
+        --lo-g-btn-border: rgba(52,211,153,.35);
+        --lo-g-btn-fg: #6ee7b7;
       }
       * { box-sizing: border-box; }
       .fab, .fab-wrap, .fab-menu, .panel, .toast, .load, .rail, .tip,
@@ -759,10 +765,13 @@
       .tip-acts button:hover { background: rgba(120,120,128,.2); }
       .tip-acts button:active { transform: scale(.96); }
       .tip-acts button.primary {
-        background: var(--lo-g); color: #fff;
-        box-shadow: 0 4px 12px var(--lo-g-mid);
+        background: var(--lo-g-btn-bg); color: var(--lo-g-btn-fg);
+        border: 1px solid var(--lo-g-btn-border);
+        box-shadow: none;
       }
-      .tip-acts button.primary:hover { background: var(--lo-g-strong); }
+      .tip-acts button.primary:hover {
+        background: #d1fae5; border-color: #6ee7b7; color: #065f46;
+      }
       .tip-acts button:disabled { opacity: .55; cursor: wait; }
       /* Catalog: left AI reply + right question directory.
        * Fixed height + pinned top (no translateY(-50%)): hovering rows only swaps
@@ -1087,16 +1096,18 @@
         backdrop-filter: blur(18px) saturate(110%);
         -webkit-backdrop-filter: blur(18px) saturate(110%);
       }
-      /* Dark chat hosts: solid-ish surfaces so page chrome cannot recolor the tip. */
-      :host(.is-dark) .tip {
-        background: rgba(28,28,30,.96); color: #f2f2f7;
-        border-color: rgba(255,255,255,.12);
-        box-shadow: 0 18px 48px rgba(0,0,0,.35), 0 1px 0 rgba(255,255,255,.06) inset;
+      /* Soft Green dark tip — page dark OR lookon_appearance dark. */
+      :host(.is-dark) .tip,
+      :host(.is-appearance-dark) .tip {
+        background: #18181b; color: #f4f4f5;
+        border-color: #27272a;
+        box-shadow: 0 20px 25px -5px rgba(0,0,0,.45);
       }
-      :host(.is-dark) .tip-scrub {
-        background: rgba(44,44,46,.96); color: #f2f2f7;
-        border-color: rgba(255,255,255,.1);
-        box-shadow: 0 8px 28px rgba(0,0,0,.28), 0 1px 0 rgba(255,255,255,.06) inset;
+      :host(.is-dark) .tip-scrub,
+      :host(.is-appearance-dark) .tip-scrub {
+        background: #1c1c1f; color: #f4f4f5;
+        border-color: #27272a;
+        box-shadow: 0 8px 28px rgba(0,0,0,.35);
       }
       :host(.is-dark) .tip-scrub-preview { color: #d1d1d6; }
       :host(.is-dark) .tip-scrub-find,
@@ -1108,8 +1119,9 @@
         box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
       }
       :host(.is-dark) .tip-scrub-filters-search::placeholder { color: #aeaeb2; }
-      :host(.is-dark) .tip-side {
-        background: rgba(22,22,24,.55);
+      :host(.is-dark) .tip-side,
+      :host(.is-appearance-dark) .tip-side {
+        background: #18181b;
       }
       :host(.is-dark) .tip-scrub-track {
         background:
@@ -1134,13 +1146,15 @@
       :host(.is-dark) .tip-scrub.is-jumping .tip-scrub-preview {
         color: var(--lo-g-ink);
       }
-      :host(.is-dark) .tip-body {
-        background: rgba(28,28,30,.97); color: #f2f2f7;
-        border-color: rgba(255,255,255,.1);
-        box-shadow: 0 24px 56px rgba(0,0,0,.4), 0 1px 0 rgba(255,255,255,.06) inset;
+      :host(.is-dark) .tip-body,
+      :host(.is-appearance-dark) .tip-body {
+        background: #18181b; color: #f4f4f5;
+        border-color: #27272a;
+        box-shadow: 0 20px 25px -5px rgba(0,0,0,.45);
       }
-      :host(.is-dark) .tip-detail {
-        background: rgba(38,38,40,.92); border-right-color: rgba(255,255,255,.1);
+      :host(.is-dark) .tip-detail,
+      :host(.is-appearance-dark) .tip-detail {
+        background: rgba(18,18,20,.92); border-right-color: #27272a;
       }
       :host(.is-dark) .tip-detail-scroll {
         scrollbar-color: transparent transparent;
@@ -1202,30 +1216,41 @@
       :host(.is-dark) .tip-think > summary::before { border-left-color: var(--lo-g-ink); }
       :host(.is-dark) .tip-think > summary:hover { background: rgba(120,120,128,.28); }
       :host(.is-dark) .tip-think-body { color: #d1d1d6; }
-      :host(.is-dark) .tip-detail > .tip-acts {
-        background: rgba(38,38,40,.98);
-        border-top-color: rgba(255,255,255,.1);
+      :host(.is-dark) .tip-detail > .tip-acts,
+      :host(.is-appearance-dark) .tip-detail > .tip-acts {
+        background: #1c1c1f;
+        border-top-color: #27272a;
       }
-      /* Secondary acts: lifted gray chips so they read on dark panes. */
-      :host(.is-dark) .tip-acts button {
-        background: rgba(99,99,102,.88); color: #f2f2f7;
-        box-shadow: inset 0 0 0 0.5px rgba(255,255,255,.18);
+      /* Secondary acts: Soft Green ghost chips on dark panes. */
+      :host(.is-dark) .tip-acts button,
+      :host(.is-appearance-dark) .tip-acts button {
+        background: #202024; color: #d4d4d8;
+        border: 1px solid #2e2e33;
+        box-shadow: none;
       }
-      :host(.is-dark) .tip-acts button:hover {
-        background: rgba(120,120,128,.95);
+      :host(.is-dark) .tip-acts button:hover,
+      :host(.is-appearance-dark) .tip-acts button:hover {
+        background: #27272a; color: #fff; border-color: #3f3f46;
       }
       :host(.is-dark) .tip-acts button.primary {
-        background: var(--lo-g); color: #0b1f10;
-        box-shadow: 0 4px 14px var(--lo-g-mid);
+        background: var(--lo-g-btn-bg); color: var(--lo-g-btn-fg);
+        border: 1px solid var(--lo-g-btn-border);
+        box-shadow: none;
       }
-      :host(.is-dark) .tip-acts button.primary:hover { background: var(--lo-g-strong); }
+      :host(.is-dark) .tip-acts button.primary:hover {
+        background: rgba(16,185,129,.24); border-color: rgba(52,211,153,.55);
+      }
       :host(.is-dark) .tip-ask-input:focus {
         background: rgba(58,58,60,.98);
-        box-shadow: 0 0 0 3px var(--lo-g-mid);
+        box-shadow: 0 0 0 2px var(--lo-g-mid);
       }
       :host(.is-dark) .tip-ask button {
-        background: var(--lo-g); color: #0b1f10;
-        box-shadow: 0 4px 14px var(--lo-g-mid);
+        background: var(--lo-g-btn-bg); color: var(--lo-g-btn-fg);
+        border: 1px solid var(--lo-g-btn-border);
+        box-shadow: none;
+      }
+      :host(.is-dark) .tip-ask button:hover {
+        background: rgba(16,185,129,.24); border-color: rgba(52,211,153,.55);
       }
       :host(.is-dark) .tip-jump-banner {
         background: rgba(44,44,46,.94); color: #f2f2f7;
@@ -1243,21 +1268,77 @@
       :host(.is-dark) .tip-row.is-on .tip-row-q,
       :host(.is-dark) .tip-row.is-peek .tip-row-q { color: #fff; }
       :host(.is-dark) .tip-row:hover { background: rgba(120,120,128,.22); }
-      /* Directory: neutral wash + one accent bar (no second green slab). */
+      /* Directory: soft emerald wash + thin ring (scheme Soft Green highlight). */
       :host(.is-dark) .tip-row.is-on,
       :host(.is-dark) .tip-row.is-peek {
-        background: rgba(120,120,128,.24);
-        box-shadow: inset 3px 0 0 var(--lo-g);
+        background: rgba(16,185,129,.1);
+        box-shadow: inset 0 0 0 1px rgba(52,211,153,.4);
       }
       :host(.is-dark) .tip-row:focus-visible {
         outline-color: var(--lo-g-mid);
       }
-      :host(.is-dark) .tip-ask-input {
-        background: rgba(72,72,74,.9); color: #f2f2f7;
-        box-shadow: inset 0 0 0 0.5px rgba(255,255,255,.12);
+      :host(.is-dark) .tip-ask-input,
+      :host(.is-appearance-dark) .tip-ask-input {
+        background: #202024; color: #f4f4f5;
+        border: 1px solid #2e2e33;
+        box-shadow: none;
       }
-      :host(.is-dark) .tip-ask-input:focus { background: rgba(58,58,60,.98); }
-      :host(.is-dark) .tip-ask-input::placeholder { color: #8e8e93; }
+      :host(.is-dark) .tip-ask-input:focus,
+      :host(.is-appearance-dark) .tip-ask-input:focus { background: #202024; border-color: rgba(52,211,153,.5); }
+      :host(.is-dark) .tip-ask-input::placeholder,
+      :host(.is-appearance-dark) .tip-ask-input::placeholder { color: #71717a; }
+      :host(.is-appearance-dark) .tip-acts button.primary,
+      :host(.is-appearance-dark) .tip-ask button {
+        background: var(--lo-g-btn-bg); color: var(--lo-g-btn-fg);
+        border: 1px solid var(--lo-g-btn-border);
+        box-shadow: none;
+      }
+      :host(.is-appearance-dark) .tip-row.is-on,
+      :host(.is-appearance-dark) .tip-row.is-peek {
+        background: rgba(16,185,129,.1);
+        box-shadow: inset 0 0 0 1px rgba(52,211,153,.4);
+      }
+      /* Lookon light: Soft Green tip wins over page-dark host chrome. */
+      :host(.is-fab-light) .tip {
+        background: #ffffff; color: #0f172a;
+        border-color: #e5e7eb;
+        box-shadow: 0 10px 25px -5px rgba(0,0,0,.04), 0 8px 10px -6px rgba(0,0,0,.02);
+      }
+      :host(.is-fab-light) .tip-body {
+        background: #ffffff; color: #0f172a; border-color: #e5e7eb;
+      }
+      :host(.is-fab-light) .tip-side { background: #ffffff; }
+      :host(.is-fab-light) .tip-detail {
+        background: rgba(248,250,249,.9); border-right-color: #f1f5f9;
+      }
+      :host(.is-fab-light) .tip-detail > .tip-acts {
+        background: #ffffff; border-top-color: #f1f5f9;
+      }
+      :host(.is-fab-light) .tip-acts button {
+        background: #fff; color: #475569; border: 1px solid #e2e8f0; box-shadow: none;
+      }
+      :host(.is-fab-light) .tip-acts button:hover {
+        background: #f1f5f9; color: #0f172a; border-color: #cbd5e1;
+      }
+      :host(.is-fab-light) .tip-acts button.primary,
+      :host(.is-fab-light) .tip-ask button {
+        background: var(--lo-g-btn-bg); color: var(--lo-g-btn-fg);
+        border: 1px solid var(--lo-g-btn-border);
+      }
+      :host(.is-fab-light) .tip-ask-input {
+        background: #f8fafc; color: #0f172a; border: 1px solid #e2e8f0; box-shadow: none;
+      }
+      :host(.is-fab-light) .tip-ask-input:focus {
+        background: #fff; border-color: #6ee7b7;
+      }
+      :host(.is-fab-light) .tip-ask-input::placeholder { color: #94a3b8; }
+      :host(.is-fab-light) .tip-row { color: #5a7262; }
+      :host(.is-fab-light) .tip-row-q { color: #243b2c; }
+      :host(.is-fab-light) .tip-row.is-on,
+      :host(.is-fab-light) .tip-row.is-peek {
+        background: rgba(236,253,245,.8);
+        box-shadow: inset 0 0 0 1px rgba(167,243,208,.8);
+      }
       /* While catalog is open, dim page-edge rail so it stays auxiliary — not mixed with tip scrollbar. */
       :host(.is-catalog-open) .rail {
         opacity: .34;
@@ -1385,11 +1466,18 @@
         border-left: 3px solid #c5d9cb; color: #3d5646;
       }
       .tip-detail-a.md-lite .md-cue {
-        margin: 0 0 0.35em;
+        display: flex; align-items: flex-start; gap: 8px;
+        margin: 0; padding: 6px 8px; border-radius: 10px;
         font-variant-numeric: tabular-nums;
+        transition: background .15s ease;
       }
+      .tip-detail-a.md-lite .md-cue:hover { background: rgba(248,250,252,.8); }
       .tip-detail-a.md-lite .md-cue-t {
-        color: #6f8576; font-weight: 650; margin-right: 0.25em;
+        flex: none; display: inline-block; margin: 0;
+        padding: 2px 7px; border-radius: 6px;
+        background: #ecfdf5; color: #065f46;
+        border: 1px solid rgba(167,243,208,.6);
+        font: 600 11px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       }
       .tip-think {
         margin: 0 0 0.65em;
@@ -1560,8 +1648,8 @@
       .tip-row .tip-acts { margin-top: 4px; justify-content: flex-end; }
       .tip-row:hover { background: rgba(120,120,128,.08); }
       .tip-row.is-on, .tip-row.is-peek {
-        background: rgba(120,120,128,.12);
-        box-shadow: inset 3px 0 0 var(--lo-g);
+        background: rgba(236,253,245,.9);
+        box-shadow: inset 0 0 0 1px rgba(167,243,208,.7);
       }
       .tip-row:focus-visible { outline: 2px solid var(--lo-g-mid); outline-offset: 1px; }
       .tip-ask {
@@ -1570,22 +1658,23 @@
       }
       .tip-ask-input {
         flex: 1; min-width: 0; padding: 8px 12px; border-radius: 980px;
-        border: 0; background: rgba(120,120,128,.12); color: #1c1c1e;
+        border: 1px solid #e2e8f0; background: #f8fafc; color: #1c1c1e;
         font: 13px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
         text-align: left; direction: ltr;
       }
       .tip-ask-input:focus {
         outline: none;
-        box-shadow: 0 0 0 3px var(--lo-g-mid);
-        background: rgba(255,255,255,.88);
+        box-shadow: 0 0 0 2px var(--lo-g-mid);
+        background: #fff; border-color: #6ee7b7;
       }
       .tip-ask-input::placeholder { color: #8a9b8e; text-align: left; }
       .tip-ask button {
         flex: 0 0 auto; min-height: 32px; min-width: 32px; padding: 4px 14px; border-radius: 980px;
-        border: 0; background: var(--lo-g); color: #fff;
+        border: 1px solid var(--lo-g-btn-border); background: var(--lo-g-btn-bg); color: var(--lo-g-btn-fg);
         font: 600 12px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; cursor: pointer;
-        box-shadow: 0 4px 12px var(--lo-g-mid);
+        box-shadow: none;
       }
+      .tip-ask button:hover { background: #d1fae5; border-color: #6ee7b7; }
       .tip-ask button:disabled { opacity: .65; cursor: wait; }
       .panel {
         position: absolute; right: 0; bottom: 52px;
@@ -2087,11 +2176,13 @@
     ui.host.classList.toggle('is-dark', dark);
   }
 
-  /** FAB popup follows Lookon appearance pref (default light), independent of page chrome. */
+  /** FAB + tip Soft Green follow Lookon appearance (independent of page chrome). */
   function syncFabAppearance(raw) {
     if (!ui?.host) return;
     const apply = (v) => {
-      ui.host.classList.toggle('is-fab-light', String(v || '') !== 'dark');
+      const light = String(v || '') !== 'dark';
+      ui.host.classList.toggle('is-fab-light', light);
+      ui.host.classList.toggle('is-appearance-dark', !light);
     };
     if (raw !== undefined) {
       apply(raw);

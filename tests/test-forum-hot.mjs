@@ -40,10 +40,47 @@ assert.ok(paint.includes('dayChanged'), 'baseline rotates daily, not per repaint
 assert.ok(!paint.includes('hotBriefLastWrite[siteId] || 0) >'), 'no 10-min baseline rotation zeroing delta');
 assert.ok(paint.indexOf('HOT_BRIEF_KEY') < paint.indexOf('if (!brief.items.length)'), 'baseline write precedes empty return');
 assert.ok(paint.includes("pageKind === 'search'"), 'search results hide board hot brief');
-assert.match(sp, /此处没有阅读记录/, 'empty read copy uses 此处');
+assert.ok(!/forumVdirReadingStats\.textContent\s*=\s*['"]此处没有阅读记录['"]/.test(sp), 'empty read strip is not filled with placeholder copy');
+assert.match(sp, /读完 \$\{read\} 帖 · 读到一半 \$\{partial\} 帖/, 'read strip still reports counts when present');
 assert.match(sp, /ensureForumVdirReadOverlay/, 'member/search lists overlay local read state');
+assert.match(sp, /loadV2exMemberTopicPage/, 'member scroll loads member pages, not latest stream');
+assert.match(sp, /is-member-record/, 'member record rows get a dedicated display class');
+assert.match(sp, /context\?\.kind === 'member'[\s\S]*loadV2exMemberTopicPage/, 'load-more on member pages stays on member records');
+assert.match(sp, /v2exHomeTabFilters/, 'V2EX home board tabs available in the filter bar');
+assert.ok(!/memberList && isV2ex[\s\S]{0,400}他的回复/.test(sp), 'V2EX member filters omit unused replies chip');
+assert.match(sp, /特别关注/, 'member wall exposes follow action');
 const digitOnly = H.briefing(
   [{ tid: '9', title: '1', replies: 99 }, { tid: '8', title: '正常标题', replies: 3 }],
   { hotSource: 'personal', prev: {} },
 );
 assert.ok(!digitOnly.items.some((i) => i.title === '1'), 'digit-only titles excluded from briefing');
+
+// Per-node / per-board baseline scopes — switching nodes must not share deltas.
+assert.equal(
+  H.scopeKey({ siteId: 'v2ex', pageUrl: 'https://www.v2ex.com/go/python', context: { kind: 'node', nodeName: 'python', nodeTitle: 'Python' } }),
+  'v2ex:node:python',
+);
+assert.equal(
+  H.scopeLabel({ siteId: 'v2ex', pageUrl: 'https://www.v2ex.com/go/python', context: { kind: 'node', nodeName: 'python', nodeTitle: 'Python' } }),
+  'Python',
+);
+assert.equal(
+  H.scopeKey({ siteId: 'v2ex', pageUrl: 'https://www.v2ex.com/?tab=tech', context: { kind: 'stream' } }),
+  'v2ex:tab:tech',
+);
+assert.notEqual(
+  H.scopeKey({ siteId: 'v2ex', pageUrl: 'https://www.v2ex.com/go/python', context: { kind: 'node', nodeName: 'python' } }),
+  H.scopeKey({ siteId: 'v2ex', pageUrl: 'https://www.v2ex.com/go/jobs', context: { kind: 'node', nodeName: 'jobs' } }),
+  'different nodes keep separate baselines',
+);
+assert.equal(
+  H.scopeKey({ siteId: 'hipda', pageUrl: 'https://www.4d4y.com/forum-2-1.html', context: { kind: 'board' } }),
+  'hipda:board:2',
+);
+assert.equal(
+  H.scopeKey({ siteId: 'hipda', pageUrl: 'https://www.4d4y.com/forumdisplay.php?fid=57', context: { kind: 'board' } }),
+  'hipda:board:57',
+);
+assert.ok(paint.includes('scopeKey'), 'paintHotBrief uses per-node scopeKey');
+assert.ok(paint.includes('scopeLabel'), 'paintHotBrief shows scope label in header');
+assert.ok(!/stored\[siteId\]\?\.baseline/.test(paint), 'baseline no longer keyed by bare siteId');

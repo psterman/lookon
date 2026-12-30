@@ -2141,10 +2141,10 @@
         .tip {
           position: fixed; left: 0; top: 0;
           width: min(${TIP_W}px, 88vw); max-width: min(${TIP_W}px, 88vw);
-          max-height: min(78vh, ${TIP_H}px); padding: 0; border-radius: 12px;
-          background: rgba(255,255,255,.98); color: #1c3224;
-          border: 1px solid rgba(137,155,141,.45);
-          box-shadow: 0 12px 28px rgba(28,50,36,.14);
+          max-height: min(78vh, ${TIP_H}px); padding: 0; border-radius: 16px;
+          background: #ffffff; color: #0f172a;
+          border: 1px solid #e5e7eb;
+          box-shadow: 0 10px 25px -5px rgba(0,0,0,.04), 0 8px 10px -6px rgba(0,0,0,.02);
           opacity: 0; visibility: hidden; pointer-events: none;
           display: flex; flex-direction: row; align-items: stretch;
           overflow: hidden; z-index: 4;
@@ -2159,7 +2159,7 @@
         .tip-detail {
           flex: 1 1 46%; min-width: 0; overflow: auto;
           padding: 12px 12px 10px; text-align: left;
-          background: #f7faf8; border-right: 1px solid #d7e4da;
+          background: rgba(248,250,252,.8); border-right: 1px solid #f1f5f9;
           display: flex; flex-direction: column; gap: 8px;
         }
         .tip-detail-lab {
@@ -2168,14 +2168,14 @@
         }
         .tip-detail-t {
           margin: 0; font: 700 12px/1.2 system-ui, sans-serif;
-          color: #2f6b45; font-variant-numeric: tabular-nums;
+          color: #065f46; font-variant-numeric: tabular-nums;
         }
         .tip-detail-q {
           margin: 0; font: 650 13.5px/1.45 system-ui, sans-serif;
           color: #243b2c; white-space: pre-wrap; word-break: break-word;
         }
         .tip-detail-batch {
-          margin: 0; padding-top: 8px; border-top: 1px dashed #d7e4da;
+          margin: 0; padding-top: 8px; border-top: 1px dashed #e2e8f0;
           font: 400 12px/1.45 system-ui, sans-serif; color: #5f7464;
           white-space: pre-wrap; max-height: 22vh; overflow: auto; flex: 1;
         }
@@ -2185,28 +2185,34 @@
         .tip-detail-acts button,
         .tip-tools button,
         .tip-export-row button {
-          min-height: 28px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
-          border: 1px solid #d1d5db; background: #fff; color: #111827;
+          min-height: 28px; padding: 4px 10px; border-radius: 8px; cursor: pointer;
+          border: 1px solid #e2e8f0; background: #fff; color: #475569;
           font: 600 11px system-ui, sans-serif;
+          transition: background .15s ease, border-color .15s ease, color .15s ease;
         }
         .tip-detail-acts button:hover,
         .tip-tools button:hover,
-        .tip-export-row button:hover { background: #f3f4f6; }
+        .tip-export-row button:hover { background: #f1f5f9; color: #0f172a; border-color: #cbd5e1; }
         .tip-detail-acts button.primary,
         .tip-tools button.primary,
         .tip-export-row button.primary {
-          border-color: #111827; box-shadow: inset 0 0 0 1px #111827;
+          background: #ecfdf5; border-color: #a7f3d0; color: #065f46; box-shadow: none;
+        }
+        .tip-detail-acts button.primary:hover,
+        .tip-tools button.primary:hover,
+        .tip-export-row button.primary:hover {
+          background: #d1fae5; border-color: #6ee7b7;
         }
         .tip-detail-acts button.is-on,
         .tip-tools button.is-on,
         .tip-export-row button.is-on {
-          background: #e8f3eb; border-color: #2f6b45; color: #1c3224;
+          background: #ecfdf5; border-color: #a7f3d0; color: #065f46;
         }
         .tip-tpl {
           position: absolute; left: 12px; top: 48px; z-index: 32;
           width: min(260px, 42%); max-height: min(260px, 46%); overflow: auto;
-          background: #fff; border: 1px solid #d7e4da; border-radius: 10px;
-          box-shadow: 0 12px 28px rgba(28,50,36,.18); padding: 6px;
+          background: #fff; border: 1px solid #e5e7eb; border-radius: 10px;
+          box-shadow: 0 10px 25px -5px rgba(0,0,0,.06), 0 8px 10px -6px rgba(0,0,0,.03); padding: 6px;
         }
         .tip-tpl[hidden] { display: none !important; }
         .tip-tpl button {
@@ -2242,29 +2248,29 @@
           cursor: pointer; color: #5a7262; font: inherit; user-select: none;
           transition: background .16s ease, box-shadow .16s ease, color .16s ease;
         }
-        .tip-row:hover { background: #f3f7f4; color: #3d6a4c; }
+        .tip-row:hover { background: #f8fafc; color: #334155; }
         .tip-row.is-peek,
         .tip-row.is-on {
-          background: #eef6ef;
-          box-shadow: inset 0 0 0 1px #d5e6d9;
-          color: #1c3224;
+          background: rgba(236,253,245,.8);
+          box-shadow: inset 0 0 0 1px rgba(167,243,208,.8);
+          color: #0f172a;
         }
         .tip-row.is-sel {
-          background: #e8f3eb;
-          box-shadow: inset 0 0 0 1px #cfe0d4;
+          background: #f1f5f9;
+          box-shadow: inset 0 0 0 1px #e2e8f0;
         }
         .tip-row.is-on.is-sel,
         .tip-row.is-peek.is-sel {
-          background: #e4f2e8;
-          box-shadow: inset 0 0 0 1px #b9d4c0;
+          background: rgba(236,253,245,.9);
+          box-shadow: inset 0 0 0 1px rgba(167,243,208,.9);
         }
         .tip-row-check-wrap {
           display: grid; place-items: center; width: 28px; height: 28px;
           margin: -4px 0 0 -4px; border-radius: 8px;
         }
-        .tip-row-check-wrap:hover { background: rgba(47,107,69,.08); }
+        .tip-row-check-wrap:hover { background: rgba(16,185,129,.08); }
         .tip-row-check {
-          width: 14px; height: 14px; accent-color: #2f6b45; cursor: pointer;
+          width: 14px; height: 14px; accent-color: #10b981; cursor: pointer;
           pointer-events: auto;
         }
         .tip-row-body { min-width: 0; }
@@ -2278,9 +2284,11 @@
         .tip-row.is-sel .tip-row-del { display: grid; }
         .tip-row-del:hover { background: rgba(217,72,72,.12); opacity: 1; }
         .tip-row-t {
-          display: block; font: 700 11px/1.2 system-ui, sans-serif;
-          color: #2f6b45; font-variant-numeric: tabular-nums; margin-bottom: 2px;
+          display: block; font: 600 11px/1.2 system-ui, sans-serif;
+          color: #94a3b8; font-variant-numeric: tabular-nums; margin-bottom: 2px;
         }
+        .tip-row.is-on .tip-row-t,
+        .tip-row.is-peek .tip-row-t { color: #065f46; }
         .tip-row-q {
           margin: 0; font: 650 12.5px/1.4 system-ui, sans-serif; color: #243b2c;
           display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
@@ -2293,21 +2301,21 @@
           -webkit-line-clamp: 6; color: #1c3224;
         }
         .tip-ask {
-          flex: none; display: flex; gap: 6px; padding: 8px 10px 10px;
-          border-top: 1px solid #e5ece7; background: #fafcfb;
+          flex: none; display: flex; gap: 8px; padding: 10px 12px 12px;
+          border-top: 1px solid #f1f5f9; background: #fff;
         }
         .tip-ask-input {
-          flex: 1; min-width: 0; height: 34px; border-radius: 10px;
-          border: 1px solid #d1d5db; padding: 0 10px;
-          font: 12.5px system-ui, sans-serif; color: #111827; background: #fff;
+          flex: 1; min-width: 0; height: 36px; border-radius: 12px;
+          border: 1px solid #e2e8f0; padding: 0 12px;
+          font: 12.5px system-ui, sans-serif; color: #0f172a; background: #f8fafc;
         }
-        .tip-ask-input:focus { outline: none; border-color: #3d9b68; }
+        .tip-ask-input:focus { outline: none; border-color: #6ee7b7; background: #fff; }
         .tip-ask-send {
-          appearance: none; border: 0; border-radius: 10px; padding: 0 12px;
-          background: #3d9b68; color: #fff; font: 600 12px system-ui, sans-serif;
+          appearance: none; border: 1px solid #a7f3d0; border-radius: 12px; padding: 0 14px;
+          background: #ecfdf5; color: #065f46; font: 600 12px system-ui, sans-serif;
           cursor: pointer; white-space: nowrap;
         }
-        .tip-ask-send:hover { background: #4aad76; }
+        .tip-ask-send:hover { background: #d1fae5; border-color: #6ee7b7; }
         .tip-ask-send:disabled { opacity: .65; cursor: wait; }
         .tip-toast {
           position: absolute; left: 12px; bottom: 52px; z-index: 7;
@@ -2317,8 +2325,8 @@
         }
         .tip-toast.is-on { opacity: 1; }
         .tip-row.is-loading {
-          background: rgba(61,155,104,.12);
-          box-shadow: inset 3px 0 0 #3d9b68;
+          background: rgba(236,253,245,.7);
+          box-shadow: inset 0 0 0 1px rgba(167,243,208,.8);
         }
         .tip-row.is-loading .tip-row-t {
           display: inline-flex; align-items: center; gap: 6px;
@@ -2326,8 +2334,8 @@
         .tip-row.is-loading .tip-row-t::after {
           content: '';
           width: 10px; height: 10px; border-radius: 50%; flex: none;
-          border: 1.5px solid rgba(61,155,104,.22);
-          border-top-color: #3d9b68;
+          border: 1.5px solid rgba(167,243,208,.55);
+          border-top-color: #34d399;
           animation: lookon-tip-spin .7s linear infinite;
         }
         .tip-row.is-loading .tip-row-q {
@@ -2345,11 +2353,11 @@
           padding: 0 12px 6px;
         }
         .tip-search-row input {
-          flex: 1; min-width: 0; height: 30px; border-radius: 8px;
-          border: 1px solid #d7e4da; background: #fff; padding: 0 10px;
-          font: 12px/1.2 system-ui, sans-serif; color: #1c3224;
+          flex: 1; min-width: 0; height: 32px; border-radius: 8px;
+          border: 1px solid #e2e8f0; background: #f8fafc; padding: 0 10px;
+          font: 12px/1.2 system-ui, sans-serif; color: #0f172a;
         }
-        .tip-search-row input:focus { outline: none; border-color: #3d9b68; }
+        .tip-search-row input:focus { outline: none; border-color: #6ee7b7; background: #fff; }
         .tip-search-count {
           font: 650 11px system-ui, sans-serif; color: #6f8576;
           min-width: 2.8em; text-align: center; font-variant-numeric: tabular-nums;
@@ -2360,14 +2368,15 @@
         }
         .tip-search-meta[hidden] { display: none !important; }
         .tip-search-row button {
-          min-height: 30px; padding: 2px 8px; border-radius: 8px; cursor: pointer;
-          border: 1px solid #d1d5db; background: #fff; color: #111827;
+          min-height: 32px; padding: 2px 12px; border-radius: 8px; cursor: pointer;
+          border: 1px solid #a7f3d0; background: #ecfdf5; color: #065f46;
           font: 600 11px system-ui, sans-serif;
         }
-        .tip-row.is-hit { background: rgba(61,155,104,.07); }
+        .tip-search-row button:hover { background: #d1fae5; border-color: #6ee7b7; }
+        .tip-row.is-hit { background: rgba(236,253,245,.5); }
         .tip-row.is-hit-on {
-          background: #e8f3eb;
-          box-shadow: inset 3px 0 0 #3d9b68;
+          background: rgba(236,253,245,.8);
+          box-shadow: inset 0 0 0 1px rgba(167,243,208,.8);
         }
         .tip-row-zh {
           margin: 2px 0 0; font: 400 12px/1.35 system-ui, sans-serif; color: #6f8576;
@@ -2385,14 +2394,14 @@
           margin: 0 12px 8px;
           padding: 7px 10px 9px;
           border-radius: 8px;
-          background: #eef6f1;
+          background: #ecfdf5;
           font: 650 11px/1.3 system-ui, sans-serif;
-          color: #2f6b45;
+          color: #065f46;
           overflow: hidden;
         }
         .tip-tr-progress i {
           position: absolute; left: 0; bottom: 0; height: 3px;
-          background: #3d9b68; border-radius: 0 2px 2px 0;
+          background: #6ee7b7; border-radius: 0 2px 2px 0;
           display: block;
         }
         .tip-menubar {
@@ -2411,14 +2420,14 @@
         .tip-menu > summary::-webkit-details-marker { display: none; }
         .tip-menu > summary:hover,
         .tip-menu[open] > summary {
-          background: #e8f3eb; color: #1c3224;
+          background: #f1f5f9; color: #0f172a;
         }
         .tip-menu-panel {
           position: absolute; left: 0; top: calc(100% + 2px); z-index: 12;
           min-width: 168px; padding: 5px;
           border-radius: 10px; background: #fff;
-          border: 1px solid #d7e4da;
-          box-shadow: 0 12px 28px rgba(28,50,36,.16);
+          border: 1px solid #e5e7eb;
+          box-shadow: 0 10px 25px -5px rgba(0,0,0,.06), 0 8px 10px -6px rgba(0,0,0,.03);
           display: flex; flex-direction: column; gap: 1px;
         }
         .tip-menu-panel button {
@@ -2429,12 +2438,12 @@
           position: relative; box-shadow: none !important;
         }
         .tip-menu-panel button:hover {
-          background: #eef6f1 !important;
+          background: #f1f5f9 !important;
         }
         .tip-menu-panel button.is-checked::before {
           content: "✓";
           position: absolute; left: 8px; top: 50%; transform: translateY(-50%);
-          font-size: 11px; font-weight: 800; color: #2f6b45;
+          font-size: 11px; font-weight: 800; color: #065f46;
         }
         .tip-menu-sep {
           height: 1px; margin: 4px 6px; background: #e5ece7;
@@ -2463,8 +2472,8 @@
         }
         .tip-export-card {
           width: min(320px, 92%);
-          background: #fff; border: 1px solid #d7e4da; border-radius: 12px;
-          box-shadow: 0 12px 28px rgba(28,50,36,.18);
+          background: #fff; border: 1px solid #e5e7eb; border-radius: 12px;
+          box-shadow: 0 10px 25px -5px rgba(0,0,0,.06), 0 8px 10px -6px rgba(0,0,0,.03);
           padding: 14px 14px 12px;
         }
         .tip-export-card h3 {
@@ -2485,7 +2494,7 @@
           font: 650 11px system-ui, sans-serif; color: #6f8576;
         }
         .tip-export-name input {
-          height: 32px; border-radius: 8px; border: 1px solid #d7e4da;
+          height: 32px; border-radius: 8px; border: 1px solid #e5e7eb;
           padding: 0 10px; font: 12.5px system-ui, sans-serif; color: #1c3224;
         }
         .tip-export-acts {
@@ -2497,7 +2506,114 @@
           font: 600 12px system-ui, sans-serif;
         }
         .tip-export-acts button.primary {
-          border-color: #2f6b45; background: #3d9b68; color: #fff;
+          border-color: #a7f3d0; background: #ecfdf5; color: #065f46;
+        }
+        /* Soft Green dark tip — follows lookon_appearance (is-appearance-dark) */
+        :host(.is-appearance-dark) .tip {
+          background: #18181b; color: #f4f4f5; border-color: #27272a;
+          box-shadow: 0 20px 25px -5px rgba(0,0,0,.45);
+        }
+        :host(.is-appearance-dark) .tip-detail {
+          background: rgba(18,18,20,.9); border-right-color: #27272a;
+        }
+        :host(.is-appearance-dark) .tip-detail-lab,
+        :host(.is-appearance-dark) .tip-kicker { color: #a1a1aa; }
+        :host(.is-appearance-dark) .tip-detail-t { color: #6ee7b7; }
+        :host(.is-appearance-dark) .tip-detail-q { color: #e4e4e7; }
+        :host(.is-appearance-dark) .tip-detail-batch {
+          border-top-color: #27272a; color: #a1a1aa;
+        }
+        :host(.is-appearance-dark) .tip-detail-acts button,
+        :host(.is-appearance-dark) .tip-tools button,
+        :host(.is-appearance-dark) .tip-export-row button {
+          background: #202024; border-color: #2e2e33; color: #d4d4d8;
+        }
+        :host(.is-appearance-dark) .tip-detail-acts button:hover,
+        :host(.is-appearance-dark) .tip-tools button:hover,
+        :host(.is-appearance-dark) .tip-export-row button:hover {
+          background: #27272a; color: #fff; border-color: #3f3f46;
+        }
+        :host(.is-appearance-dark) .tip-detail-acts button.primary,
+        :host(.is-appearance-dark) .tip-tools button.primary,
+        :host(.is-appearance-dark) .tip-export-row button.primary,
+        :host(.is-appearance-dark) .tip-detail-acts button.is-on,
+        :host(.is-appearance-dark) .tip-tools button.is-on,
+        :host(.is-appearance-dark) .tip-export-row button.is-on {
+          background: rgba(16,185,129,.14); border-color: rgba(52,211,153,.35); color: #6ee7b7;
+        }
+        :host(.is-appearance-dark) .tip-detail-acts button.primary:hover,
+        :host(.is-appearance-dark) .tip-tools button.primary:hover,
+        :host(.is-appearance-dark) .tip-export-row button.primary:hover {
+          background: rgba(16,185,129,.22); border-color: rgba(52,211,153,.5);
+        }
+        :host(.is-appearance-dark) .tip-tpl {
+          background: #18181b; border-color: #27272a;
+          box-shadow: 0 20px 25px -5px rgba(0,0,0,.45);
+        }
+        :host(.is-appearance-dark) .tip-tpl button { color: #e4e4e7; }
+        :host(.is-appearance-dark) .tip-tpl button:hover { background: #27272a; }
+        :host(.is-appearance-dark) .tip-side { background: #18181b; }
+        :host(.is-appearance-dark) .tip-row { color: #a1a1aa; }
+        :host(.is-appearance-dark) .tip-row:hover { background: #27272a; color: #f4f4f5; }
+        :host(.is-appearance-dark) .tip-row.is-peek,
+        :host(.is-appearance-dark) .tip-row.is-on {
+          background: rgba(16,185,129,.14);
+          box-shadow: inset 0 0 0 1px rgba(52,211,153,.35);
+          color: #f4f4f5;
+        }
+        :host(.is-appearance-dark) .tip-row.is-sel {
+          background: #202024;
+          box-shadow: inset 0 0 0 1px #2e2e33;
+        }
+        :host(.is-appearance-dark) .tip-row.is-on.is-sel,
+        :host(.is-appearance-dark) .tip-row.is-peek.is-sel {
+          background: rgba(16,185,129,.18);
+          box-shadow: inset 0 0 0 1px rgba(52,211,153,.45);
+        }
+        :host(.is-appearance-dark) .tip-row-t { color: #71717a; }
+        :host(.is-appearance-dark) .tip-row.is-on .tip-row-t,
+        :host(.is-appearance-dark) .tip-row.is-peek .tip-row-t { color: #6ee7b7; }
+        :host(.is-appearance-dark) .tip-row-q { color: #d4d4d8; }
+        :host(.is-appearance-dark) .tip-row.is-on .tip-row-q,
+        :host(.is-appearance-dark) .tip-row.is-peek .tip-row-q,
+        :host(.is-appearance-dark) .tip-row.is-hit .tip-row-q,
+        :host(.is-appearance-dark) .tip-row.is-bi .tip-row-q { color: #f4f4f5; }
+        :host(.is-appearance-dark) .tip-ask {
+          border-top-color: #27272a; background: #1c1c1f;
+        }
+        :host(.is-appearance-dark) .tip-ask-input {
+          background: #202024; border-color: #2e2e33; color: #f4f4f5;
+        }
+        :host(.is-appearance-dark) .tip-ask-input:focus {
+          border-color: rgba(52,211,153,.5); background: #202024;
+        }
+        :host(.is-appearance-dark) .tip-ask-send {
+          background: rgba(16,185,129,.14); border-color: rgba(52,211,153,.35); color: #6ee7b7;
+        }
+        :host(.is-appearance-dark) .tip-ask-send:hover {
+          background: rgba(16,185,129,.22); border-color: rgba(52,211,153,.5);
+        }
+        :host(.is-appearance-dark) .tip-row.is-loading {
+          background: rgba(16,185,129,.12);
+          box-shadow: inset 0 0 0 1px rgba(52,211,153,.32);
+        }
+        :host(.is-appearance-dark) .tip-export-pop { background: rgba(0,0,0,.55); }
+        :host(.is-appearance-dark) .tip-export-card {
+          background: #18181b; border-color: #27272a;
+        }
+        :host(.is-appearance-dark) .tip-export-card h3 { color: #f4f4f5; }
+        :host(.is-appearance-dark) .tip-export-card fieldset { border-color: #27272a; }
+        :host(.is-appearance-dark) .tip-export-card legend,
+        :host(.is-appearance-dark) .tip-export-name { color: #a1a1aa; }
+        :host(.is-appearance-dark) .tip-export-card label { color: #e4e4e7; }
+        :host(.is-appearance-dark) .tip-export-name input {
+          background: #202024; border-color: #2e2e33; color: #f4f4f5;
+        }
+        :host(.is-appearance-dark) .tip-export-acts button {
+          background: #202024; border-color: #2e2e33; color: #d4d4d8;
+        }
+        :host(.is-appearance-dark) .tip-export-acts button.primary {
+          background: rgba(16,185,129,.14); border-color: rgba(52,211,153,.35); color: #6ee7b7;
         }
       </style>
       <div class="scrim" part="scrim" hidden></div>
@@ -2509,6 +2625,7 @@
     tipEl = shadow.querySelector('.tip');
     scrimEl = shadow.querySelector('.scrim');
     syncRailTheme();
+    syncAppearancePref();
     applyRailMark();
     scrimEl.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -2551,6 +2668,26 @@
       /* ignore */
     }
     root.classList.toggle('is-dark', dark);
+  }
+
+  /** Tip Soft Green dark follows Lookon appearance (independent of page rail marks). */
+  const APPEARANCE_KEY = 'lookon_appearance';
+  function syncAppearancePref(raw) {
+    if (!root) return;
+    const apply = (v) => {
+      root.classList.toggle('is-appearance-dark', String(v || '') === 'dark');
+    };
+    if (raw !== undefined) {
+      apply(raw);
+      return;
+    }
+    try {
+      chrome.storage.local.get(APPEARANCE_KEY, (data) => {
+        apply(data && data[APPEARANCE_KEY]);
+      });
+    } catch {
+      apply('light');
+    }
   }
 
   function tipIsOpen() {
@@ -3487,6 +3624,7 @@
     );
 
     const toolsMenu = mkMenu(L('menuTools') || '工具', 'tools');
+    toolsMenu.wrap.classList.add('is-tools');
     toolsMenu.panel.append(
       mkMenuItem(L('seekPlay'), '', '', () => {
         const s = segments[focusIdx];
@@ -3907,6 +4045,7 @@
     }
     if (!ensure() || !railEl) return;
     syncRailTheme();
+    syncAppearancePref();
     applyRailMark();
     railEl.replaceChildren();
     railEl.hidden = false;
@@ -4387,6 +4526,9 @@
   try {
     chrome.storage?.onChanged?.addListener((changes, area) => {
       if (area !== 'local') return;
+      if (changes[APPEARANCE_KEY]) {
+        syncAppearancePref(changes[APPEARANCE_KEY].newValue);
+      }
       if (changes[CATALOG_STYLE_KEY]) {
         const raw = changes[CATALOG_STYLE_KEY].newValue;
         const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};

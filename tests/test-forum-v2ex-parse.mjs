@@ -87,11 +87,22 @@ for (const identity of [
   'V2EX member #636628, joined on 2023-06-30',
   'V2EX 第 636628 号会员，加入于 2023-06-30',
 ]) {
-  const profilePage = parseHTML(`<div id="Main"><div class="box"><h1>alice</h1><span>${identity}</span></div></div>`).document;
-  const { member } = P.parseV2exMember(profilePage, 'https://www.v2ex.com/member/alice/replies');
+  const profilePage = parseHTML(`<div id="Main"><div class="box"><h1>alice</h1><span>${identity}</span><div>今日活跃度排名 7876</div>
+    <a href="/follow/636628?once=9">加入特别关注</a>
+    <a href="/block/636628?t=1">Block</a>
+  </div>
+    <div class="cell item"><span class="item_title"><a class="topic-link" href="/t/101">主题甲</a></span></div>
+    <div class="cell item"><span class="item_title"><a class="topic-link" href="/t/101">主题甲</a></span></div>
+    <div class="cell item"><span class="item_title"><a class="topic-link" href="/t/102">主题乙</a></span></div>
+  </div>`).document;
+  const { member, threads } = P.parseV2exMember(profilePage, 'https://www.v2ex.com/member/alice/replies');
   assert.equal(member.memberNumber, '636628');
   assert.equal(member.joinedDate, '2023-06-30');
+  assert.equal(member.activityRank, '7876');
   assert.equal(member.profileUrl, 'https://www.v2ex.com/member/alice');
+  assert.match(member.followUrl, /\/follow\/636628/);
+  assert.match(member.blockUrl, /\/block\/636628/);
+  assert.deepEqual(threads.map((t) => t.tid), ['101', '102'], 'member topics dedupe by tid');
 }
 const realistic = parseHTML(`<html><body><h1>示例主题</h1>
   <div class="cell"><div class="topic_content">正文内容，包含真实主题正文。</div></div>

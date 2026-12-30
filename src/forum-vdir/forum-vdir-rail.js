@@ -30,74 +30,86 @@
 }
 * { box-sizing: border-box; font-family: Inter, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
 :host {
-  --accent: #16a34a;
-  --accent-dark: #15803d;
-  --accent-soft: #f0fdf4;
-  --accent-ring: #86efac;
-  --ink: #172019;
-  --muted: #667067;
-  --line: #dde2dc;
-  --slate: #849288;
+  /* Soft Green — align ui (4).html tab 3 */
+  --accent: #059669;
+  --accent-dark: #047857;
+  --accent-soft: #ecfdf5;
+  --accent-ring: #a7f3d0;
+  --ink: #0f172a;
+  --muted: #64748b;
+  --line: #e2e8f0;
+  --slate: #94a3b8;
+  --soft-btn-bg: #ecfdf5;
+  --soft-btn-border: #a7f3d0;
+  --soft-btn-fg: #047857;
+  --ghost-btn-bg: #ffffff;
+  --ghost-btn-border: #e2e8f0;
+  --ghost-btn-fg: #475569;
 }
 .wrap {
   position: absolute;
   right: 6px;
   top: 44px;
   bottom: 16px;
-  width: 60px;
+  width: 56px;
   z-index: 1;
   pointer-events: none;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  padding: 8px 4px;
+  align-items: center;
+  padding: 10px 6px;
   border-radius: 16px;
+  /* ui(4): transparent rail — no frosted track */
   background: transparent;
+  border: 1px solid transparent;
   overflow: visible;
-  transition:
-    opacity 0.32s ease,
-    background-color 0.25s ease,
-    box-shadow 0.25s ease;
-  opacity: 0.58;
+  transition: opacity 0.32s ease;
+  opacity: 0.72;
+  filter: drop-shadow(0 0 1px rgba(100, 116, 139, 0.45));
 }
 .wrap.is-hot {
   opacity: 1;
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: -4px 0 24px rgba(22, 65, 42, 0.06), inset 0 0 0 1px rgba(255, 255, 255, 0.8);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 0 1.5px rgba(100, 116, 139, 0.55));
 }
-.wrap.is-idle { opacity: 0.58; }
-.wrap.is-dim { opacity: 0.72; }
+.wrap.is-idle { opacity: 0.72; }
+.wrap.is-dim { opacity: 0.8; }
 .top-pill {
   pointer-events: auto;
   cursor: pointer;
   flex: 0 0 auto;
-  font-size: 11px;
-  font-weight: 600;
-  color: #475569;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(203, 213, 225, 0.85);
-  padding: 3px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* Compact P2/32 — avoid「目录 ·」overflow clip */
+  font-size: 10px;
+  font-weight: 700;
+  color: #0f172a;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  padding: 2px 8px;
   border-radius: 999px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
-  margin-bottom: 6px;
-  letter-spacing: -0.02em;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  margin-bottom: 8px;
+  letter-spacing: 0.01em;
   transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
   white-space: nowrap;
+  max-width: 100%;
 }
 .wrap.is-hot .top-pill {
-  background: var(--accent);
-  color: #fff;
-  border-color: var(--accent);
+  background: #ffffff;
+  color: #0f172a;
+  border-color: #cbd5e1;
 }
 .top-pill.is-flash {
   animation: vdir-page-flash 0.7s ease;
 }
 @keyframes vdir-page-flash {
-  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.55); }
-  35% { transform: scale(1.12); box-shadow: 0 0 0 6px rgba(22, 163, 74, 0.2); background: var(--accent); color: #fff; border-color: var(--accent); }
-  100% { transform: scale(1); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04); }
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(5, 150, 105, 0.4); }
+  35% { transform: scale(1.08); box-shadow: 0 0 0 6px rgba(5, 150, 105, 0.18); border-color: #a7f3d0; }
+  100% { transform: scale(1); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08); }
 }
 .rail-canvas {
   pointer-events: auto;
@@ -123,15 +135,15 @@
   pointer-events: none;
   position: fixed;
   z-index: 2147483001;
-  width: 300px;
-  max-width: min(300px, calc(100vw - 80px));
-  padding: 13px 14px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.96);
+  width: 360px;
+  max-width: min(360px, calc(100vw - 80px));
+  padding: 18px 18px 16px;
+  border-radius: 16px;
+  background: #ffffff;
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--line);
-  box-shadow: 0 14px 36px rgba(22, 65, 42, 0.14), 0 2px 6px rgba(0, 0, 0, 0.04);
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.04);
   color: var(--ink);
   opacity: 0;
   transform: translateX(8px) scale(0.97);
@@ -157,7 +169,7 @@
 }
 .preview.is-tier-bg {
   border-color: var(--accent-ring);
-  box-shadow: 0 14px 36px rgba(22, 163, 74, 0.16), 0 0 0 1px rgba(255,255,255,0.5) inset;
+  box-shadow: 0 14px 36px rgba(5, 150, 105, 0.16), 0 0 0 1px rgba(255,255,255,0.5) inset;
 }
 .preview.is-tier-cancel {
   border: 1.5px dashed #dc2626;
@@ -180,13 +192,13 @@
 }
 .preview .card-page-tag {
   flex: 0 0 auto;
-  padding: 2px 6px;
-  font-size: 10px;
-  font-weight: 700;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
   border-radius: 6px;
-  background: var(--accent-soft);
-  color: var(--accent-dark);
-  border: 1px solid #bbf7d0;
+  background: var(--soft-btn-bg);
+  color: var(--soft-btn-fg);
+  border: 1px solid var(--soft-btn-border);
 }
 .preview .card-badge {
   flex: 0 0 auto;
@@ -209,10 +221,10 @@
   white-space: nowrap;
 }
 .preview .title {
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.35;
-  color: #111827;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #0f172a;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -222,16 +234,16 @@
 }
 .preview.is-tier-cancel .title { text-decoration: line-through; }
 .preview.is-pinned {
-  width: 340px;
-  max-width: min(340px, calc(100vw - 80px));
-  box-shadow: 0 16px 40px rgba(22, 65, 42, 0.18), 0 0 0 1px rgba(22, 163, 74, 0.25);
-  border-color: var(--accent-ring);
+  width: 360px;
+  max-width: min(360px, calc(100vw - 80px));
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.06), 0 8px 10px -6px rgba(0, 0, 0, 0.03);
+  border-color: #e5e7eb;
 }
 .preview .pv-rate {
   margin: 4px 0 0;
   padding: 0 2px;
-  font: 600 11px/1.4 system-ui, sans-serif;
-  color: #c2410c;
+  font: 500 11px/1.4 system-ui, sans-serif;
+  color: #94a3b8;
 }
 .preview .pv-rate[hidden] { display: none !important; }
 .preview .pv-rate .sig-hid {
@@ -241,11 +253,11 @@
 }
 .preview .pv-body {
   margin: 8px 0 0;
-  padding-top: 8px;
-  border-top: 1px solid #e8ece8;
-  font-size: 12px;
-  line-height: 1.5;
-  color: #374151;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #64748b;
   white-space: pre-wrap;
   word-break: break-word;
   max-height: 140px;
@@ -255,36 +267,40 @@
 .preview .pv-hots[hidden],
 .preview .pv-nav[hidden] { display: none !important; }
 .preview .pv-hots {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid #e8ece8;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid #f1f5f9;
+  border-radius: 12px;
+  background: rgba(248, 250, 252, 0.9);
 }
 .preview .pv-hots .h {
   font-size: 11px;
-  font-weight: 700;
-  color: #64748b;
-  margin-bottom: 4px;
+  font-weight: 600;
+  color: #94a3b8;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-bottom: 6px;
 }
 .preview .pv-hots ul {
   margin: 0;
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 4px;
+  gap: 6px;
 }
 .preview .pv-hots li {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11.5px;
-  color: #334155;
+  font-size: 12.5px;
+  color: #475569;
   line-height: 1.35;
 }
 .preview .pv-hots .likes {
   flex: 0 0 auto;
-  color: #b45309;
+  color: #d97706;
   font-weight: 650;
-  font-size: 10.5px;
+  font-size: 11px;
 }
 .preview .pv-nav {
   display: flex;
@@ -293,20 +309,28 @@
   gap: 6px;
   margin-top: 10px;
   padding-top: 8px;
-  border-top: 1px solid #e8ece8;
+  border-top: 1px solid #f1f5f9;
 }
 .preview .pv-nav button {
   appearance: none;
-  border: 1px solid #bbf7d0;
-  background: var(--accent-soft);
-  color: var(--accent-dark);
-  border-radius: 999px;
-  padding: 4px 9px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  color: #64748b;
+  border-radius: 10px;
+  padding: 5px 10px;
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
   cursor: pointer;
 }
-.preview .pv-nav button:hover { background: #dcfce7; }
+.preview .pv-nav button:hover { background: #f1f5f9; color: #0f172a; border-color: #cbd5e1; }
+.preview .pv-nav button[data-nav-open] {
+  background: var(--soft-btn-bg);
+  border-color: var(--soft-btn-border);
+  color: var(--soft-btn-fg);
+}
+.preview .pv-nav button[data-nav-open]:hover {
+  background: #d1fae5; border-color: #6ee7b7; color: var(--soft-btn-fg);
+}
 .preview .pv-nav .cnt {
   margin-left: auto;
   font-size: 11px;
@@ -344,8 +368,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid #f3f4f6;
+  padding-top: 8px;
+  border-top: 0;
   font-size: 11px;
   color: #6b7280;
 }
@@ -356,26 +380,26 @@
   min-width: 0;
 }
 .preview .av {
-  width: 32px;
-  height: 32px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   object-fit: cover;
-  background: var(--accent-soft);
-  border: 1px solid #bbf7d0;
+  background: #ecfdf5;
+  border: 1px solid rgba(167, 243, 208, 0.6);
   display: block;
   flex: 0 0 auto;
 }
 .preview .av-fallback {
-  width: 32px;
-  height: 32px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--accent-soft);
-  color: var(--accent-dark);
-  border: 1px solid #bbf7d0;
-  font-size: 12px;
-  font-weight: 700;
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid rgba(167, 243, 208, 0.6);
+  font-size: 11px;
+  font-weight: 600;
   flex: 0 0 auto;
 }
 .preview .av-fallback[hidden], .preview .av[hidden] { display: none; }
@@ -428,10 +452,24 @@
   display: none;
 }
 .jump-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   font-size: 12px;
   font-weight: 700;
-  color: var(--accent-dark);
-  margin-bottom: 8px;
+  color: var(--ink);
+  margin-bottom: 10px;
+}
+.jump-panel-head .jump-page-badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--soft-btn-bg);
+  border: 1px solid var(--soft-btn-border);
+  color: var(--soft-btn-fg);
 }
 .jump-modes {
   display: grid;
@@ -441,9 +479,9 @@
 }
 .jump-modes button {
   appearance: none;
-  border: 1px solid #bbf7d0;
-  background: var(--accent-soft);
-  color: var(--accent-dark);
+  border: 1px solid var(--soft-btn-border);
+  background: var(--soft-btn-bg);
+  color: var(--soft-btn-fg);
   border-radius: 8px;
   padding: 6px 8px;
   font-size: 12px;
@@ -451,51 +489,57 @@
   cursor: pointer;
 }
 .jump-modes button.is-on {
-  background: var(--accent);
-  color: #fff;
-  border-color: var(--accent);
+  /* Soft Green — not solid emerald + white */
+  background: #d1fae5;
+  color: var(--soft-btn-fg);
+  border-color: #6ee7b7;
 }
-.jump-modes[data-floor-off] { grid-template-columns: 1fr; }
-.jump-modes[data-floor-off] button[data-jump-mode="floor"] { display: none; }
+/* List pages: hide mode row (ui4 jump card has input only); posts keep page/floor */
+.jump-modes[data-floor-off] { display: none; }
 .jump-input-row {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
 }
 .jump-input-row input {
   flex: 1 1 auto;
   min-width: 0;
-  height: 34px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  padding: 0 10px;
-  font-size: 14px;
+  height: 36px;
+  border-radius: 12px;
+  border: 1px solid #cbd5e1;
+  padding: 0 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--ink);
-  background: #fff;
+  background: #f8fafc;
   outline: none;
 }
 .jump-input-row input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.18);
+  border-color: #6ee7b7;
+  background: #fff;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.15);
 }
 .jump-input-row button[data-jump-go] {
   flex: 0 0 auto;
-  height: 34px;
-  padding: 0 12px;
-  border: none;
-  border-radius: 10px;
-  background: var(--accent);
-  color: #fff;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--soft-btn-border);
+  border-radius: 12px;
+  background: var(--soft-btn-bg);
+  color: var(--soft-btn-fg);
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
 }
+.jump-input-row button[data-jump-go]:hover {
+  background: #d1fae5;
+  border-color: #6ee7b7;
+}
 .jump-tip {
   margin-top: 8px;
   font-size: 11px;
-  color: var(--muted);
-  text-align: center;
+  color: #94a3b8;
+  text-align: left;
   line-height: 1.4;
 }
 .jump-chrome {
@@ -503,102 +547,326 @@
   grid-template-columns: repeat(4, 1fr);
   gap: 6px;
   margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px solid #f3f4f6;
+  padding-top: 10px;
+  border-top: 1px solid #e2e8f0;
 }
 .jump-chrome button {
   appearance: none;
-  border: 1px solid var(--line);
-  background: #fff;
-  color: var(--ink);
+  border: 1px solid var(--ghost-btn-border);
+  background: var(--ghost-btn-bg);
+  color: var(--ghost-btn-fg);
   border-radius: 8px;
-  padding: 6px 4px;
+  padding: 7px 4px;
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
   line-height: 1.2;
 }
 .jump-chrome button:hover:not(:disabled) {
-  border-color: #bbf7d0;
-  background: var(--accent-soft);
-  color: var(--accent-dark);
+  border-color: #cbd5e1;
+  background: #f1f5f9;
+  color: #0f172a;
 }
 .jump-chrome button:disabled {
-  opacity: 0.38;
+  opacity: 0.4;
   cursor: not-allowed;
-  color: #9ca3af;
+  color: #94a3b8;
 }
 .gesture {
   margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px solid #f3f4f6;
+  padding-top: 10px;
+  border-top: 1px solid #f1f5f9;
 }
 .gesture-track {
   position: relative;
-  height: 34px;
-  border-radius: 12px;
-  background: var(--accent-soft);
-  overflow: hidden;
-  border: 1px solid #bbf7d0;
+  min-height: 40px;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+  border: 0;
 }
 .gesture-hand {
   position: absolute;
-  top: 3px;
-  left: 3px;
-  width: calc(33.333% - 4px);
-  height: calc(100% - 6px);
-  border-radius: 10px;
-  background: var(--accent);
-  box-shadow: 0 1px 4px rgba(22, 163, 74, 0.28);
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  opacity: 0;
   pointer-events: none;
-  transition: background 0.12s, transform 0.12s;
-  will-change: left;
   z-index: 0;
 }
-.gesture-hand.is-snap {
-  transition: left 0.14s ease-out, background 0.12s, transform 0.12s;
-}
+.gesture-hand.is-snap { transition: none; }
 .gesture-hand svg { display: none; }
-.preview.is-tier-bg .gesture-hand { background: var(--accent); }
-.preview.is-tier-cancel .gesture-hand {
-  background: #b91c1c;
-  transform: none;
-}
+.preview.is-tier-bg .gesture-hand,
+.preview.is-tier-cancel .gesture-hand { opacity: 0; }
 .gesture-segs {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  align-items: stretch;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   z-index: 1;
 }
 .gesture-segs button {
   appearance: none;
-  border: none;
-  background: transparent;
-  display: flex;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   margin: 0;
-  border-radius: 10px;
+  height: 40px;
+  border-radius: 12px;
   text-align: center;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--accent-dark);
+  color: #64748b;
   cursor: pointer;
   pointer-events: auto;
-  transition: none;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.1s ease;
 }
-.gesture-segs button.is-on { color: #fff !important; }
-.gesture-segs button:hover:not(.is-on) { color: #166534; }
+.gesture-segs button[data-tier="0"] {
+  flex: 1 1 auto;
+  background: var(--soft-btn-bg);
+  border-color: var(--soft-btn-border);
+  color: var(--soft-btn-fg);
+}
+.gesture-segs button[data-tier="0"]:hover,
+.gesture-segs button[data-tier="0"].is-on {
+  background: #d1fae5;
+  border-color: #6ee7b7;
+  color: var(--soft-btn-fg);
+}
+.gesture-segs button[data-tier="1"] {
+  flex: 0 0 auto;
+  padding: 0 14px;
+}
+.gesture-segs button[data-tier="1"]:hover,
+.gesture-segs button[data-tier="1"].is-on {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+.gesture-segs button[data-tier="2"] {
+  flex: 0 0 auto;
+  width: 40px;
+  padding: 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1;
+}
+.gesture-segs button[data-tier="2"]:hover,
+.gesture-segs button[data-tier="2"].is-on {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+.gesture-segs button:active { transform: scale(0.98); }
 .gesture-tip {
-  margin-top: 6px;
+  margin-top: 8px;
   font-size: 11px;
-  color: var(--muted);
+  color: #94a3b8;
   text-align: center;
+  line-height: 1.45;
 }
-.preview.is-tier-bg .gesture-tip { color: var(--accent-dark); font-weight: 600; }
+.gesture-tip kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  margin: 0 1px;
+  border-radius: 4px;
+  border: 1px solid #e2e8f0;
+  background: #f1f5f9;
+  color: #64748b;
+  font: 500 11px/1.4 system-ui, sans-serif;
+}
+.preview.is-tier-bg .gesture-tip { color: var(--soft-btn-fg); font-weight: 600; }
 .preview.is-tier-cancel .gesture-tip { color: #b91c1c; }
+/* —— Soft Green dark (lookon_appearance) —— */
+:host(.is-dark) {
+  --accent: #6ee7b7;
+  --accent-dark: #6ee7b7;
+  --accent-soft: rgba(16, 185, 129, 0.14);
+  --accent-ring: rgba(52, 211, 153, 0.45);
+  --ink: #f4f4f5;
+  --muted: #a1a1aa;
+  --line: #27272a;
+  --slate: #71717a;
+  --soft-btn-bg: rgba(16, 185, 129, 0.14);
+  --soft-btn-border: rgba(16, 185, 129, 0.35);
+  --soft-btn-fg: #6ee7b7;
+  --ghost-btn-bg: #27272a;
+  --ghost-btn-border: #3f3f46;
+  --ghost-btn-fg: #e4e4e7;
+  color: #e4e4e7;
+}
+:host(.is-dark) .wrap {
+  filter: drop-shadow(0 0 1.2px rgba(161, 161, 170, 0.55));
+}
+:host(.is-dark) .wrap.is-hot {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 0 1.6px rgba(161, 161, 170, 0.7));
+}
+:host(.is-dark) .top-pill,
+:host(.is-dark) .wrap.is-hot .top-pill {
+  background: #18181b;
+  color: #f4f4f5;
+  border-color: #3f3f46;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+:host(.is-dark) .preview {
+  background: #18181b;
+  border-color: #27272a;
+  color: #e4e4e7;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.45), 0 8px 10px -6px rgba(0, 0, 0, 0.2);
+}
+:host(.is-dark) .jump-panel-head { color: #f4f4f5; }
+:host(.is-dark) .jump-panel-head .jump-page-badge {
+  background: var(--soft-btn-bg);
+  border-color: var(--soft-btn-border);
+  color: var(--soft-btn-fg);
+}
+:host(.is-dark) .jump-tip { color: #71717a; }
+:host(.is-dark) .preview::after {
+  background: #18181b;
+  border-top-color: #27272a;
+  border-right-color: #27272a;
+}
+:host(.is-dark) .preview .card-page-tag {
+  background: rgba(16, 185, 129, 0.14);
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.32);
+}
+:host(.is-dark) .preview .card-stats,
+:host(.is-dark) .preview .pv-rate,
+:host(.is-dark) .preview .meta,
+:host(.is-dark) .preview .card-foot,
+:host(.is-dark) .preview .card-time,
+:host(.is-dark) .preview .card-last { color: #a1a1aa; }
+:host(.is-dark) .preview .title { color: #f4f4f5; }
+:host(.is-dark) .preview .pv-body { color: #a1a1aa; }
+:host(.is-dark) .preview .pv-hots {
+  background: rgba(32, 32, 36, 0.9);
+  border-color: #27272a;
+}
+:host(.is-dark) .preview .pv-hots .h { color: #71717a; }
+:host(.is-dark) .preview .pv-hots li { color: #d4d4d8; }
+:host(.is-dark) .preview .pv-hots .likes { color: #fbbf24; }
+:host(.is-dark) .preview .pv-nav { border-top-color: #27272a; }
+:host(.is-dark) .preview .pv-nav button {
+  background: #202024;
+  border-color: #2e2e33;
+  color: #d4d4d8;
+}
+:host(.is-dark) .preview .pv-nav button:hover {
+  background: #27272a;
+  color: #fff;
+  border-color: #3f3f46;
+}
+:host(.is-dark) .preview .pv-nav button[data-nav-open] {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: #6ee7b7;
+}
+:host(.is-dark) .preview .pv-nav button[data-nav-open]:hover {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.5);
+}
+:host(.is-dark) .preview .av,
+:host(.is-dark) .preview .av-fallback {
+  background: rgba(16, 185, 129, 0.14);
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.32);
+}
+:host(.is-dark) .preview .av-author { color: #e4e4e7; }
+:host(.is-dark) .preview .card-last strong { color: #d4d4d8; }
+:host(.is-dark) .jump-modes button {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: #6ee7b7;
+}
+:host(.is-dark) .jump-modes button.is-on {
+  /* Soft Green — translucent emerald, not solid fill + white text */
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #6ee7b7;
+}
+:host(.is-dark) .jump-input-row input {
+  background: #09090b;
+  border-color: #2e2e33;
+  color: #f4f4f5;
+  caret-color: #6ee7b7;
+}
+:host(.is-dark) .jump-input-row input::selection {
+  background: rgba(52, 211, 153, 0.35);
+  color: #f4f4f5;
+}
+:host(.is-dark) .jump-input-row input::-moz-selection {
+  background: rgba(52, 211, 153, 0.35);
+  color: #f4f4f5;
+}
+:host(.is-dark) .jump-input-row input:focus {
+  border-color: rgba(52, 211, 153, 0.5);
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+}
+:host(.is-dark) .jump-input-row button[data-jump-go] {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: #6ee7b7;
+}
+:host(.is-dark) .jump-input-row button[data-jump-go]:hover {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.55);
+}
+:host(.is-dark) .jump-chrome { border-top-color: #27272a; }
+:host(.is-dark) .jump-chrome button {
+  background: #27272a;
+  border-color: #3f3f46;
+  color: #e4e4e7;
+}
+:host(.is-dark) .jump-chrome button:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: #6ee7b7;
+}
+:host(.is-dark) .jump-chrome button:disabled {
+  opacity: 0.45;
+  color: #71717a;
+  background: #202024;
+  border-color: #2e2e33;
+}
+:host(.is-dark) .gesture { border-top-color: #27272a; }
+:host(.is-dark) .gesture-segs button {
+  background: #202024;
+  border-color: #2e2e33;
+  color: #a1a1aa;
+}
+:host(.is-dark) .gesture-segs button[data-tier="0"] {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: #6ee7b7;
+}
+:host(.is-dark) .gesture-segs button[data-tier="0"]:hover,
+:host(.is-dark) .gesture-segs button[data-tier="0"].is-on {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.5);
+  color: #6ee7b7;
+}
+:host(.is-dark) .gesture-segs button[data-tier="1"]:hover,
+:host(.is-dark) .gesture-segs button[data-tier="1"].is-on,
+:host(.is-dark) .gesture-segs button[data-tier="2"]:hover,
+:host(.is-dark) .gesture-segs button[data-tier="2"].is-on {
+  background: #27272a;
+  color: #fff;
+  border-color: #3f3f46;
+}
+:host(.is-dark) .gesture-tip { color: #71717a; }
+:host(.is-dark) .gesture-tip kbd {
+  background: #27272a;
+  border-color: #3f3f46;
+  color: #a1a1aa;
+}
+:host(.is-dark) .preview.is-tier-bg .gesture-tip { color: #6ee7b7; }
 `;
 
   function tagLabel(id) {
@@ -641,7 +909,7 @@
     if (!C) throw new Error('LookonForumVdirCore missing');
 
     /** Guomu single-column width (code_artifact). */
-    const RAIL_W = 60;
+    const RAIL_W = 62;
     /** Fisheye sigma in CSS px (Guomu wave). */
     const FISH_SIGMA_PX = 38;
     const RIGHT_INSET = 6;
@@ -780,7 +1048,7 @@
           <span class="card-badge" data-badge hidden></span>
         </div>
         <span class="card-stats" data-stats></span>
-        <button type="button" data-star aria-label="收藏帖子" title="收藏帖子" style="border:0;background:transparent;color:#b88916;font:16px system-ui;cursor:pointer;padding:0 2px">☆</button>
+        <button type="button" data-star aria-label="收藏帖子" title="收藏帖子" style="border:0;background:transparent;color:#cbd5e1;font:16px system-ui;cursor:pointer;padding:2px;border-radius:8px">☆</button>
       </div>
       <div class="title" data-title></div>
       <div class="meta" data-meta></div>
@@ -811,14 +1079,17 @@
           <div class="gesture-segs">
             <button type="button" data-tier="0">跳转</button>
             <button type="button" data-tier="1">后台打开</button>
-            <button type="button" data-tier="2">取消</button>
+            <button type="button" data-tier="2" title="取消" aria-label="取消">×</button>
           </div>
           <div class="gesture-hand" aria-hidden="true"></div>
         </div>
-        <div class="gesture-tip" data-gesture-tip>点按钮 · 中键后台 · 左拖切换动作</div>
+        <div class="gesture-tip" data-gesture-tip>按 <kbd>Space</kbd> 固定卡片，再用 <kbd>J/K</kbd> 上下扫</div>
       </div>
       <div class="jump-panel" data-jump-panel>
-        <div class="jump-panel-head" data-jump-head>快捷跳转</div>
+        <div class="jump-panel-head" data-jump-head>
+          <span>快捷跳转</span>
+          <span class="jump-page-badge" data-jump-page-badge>P1 / 1</span>
+        </div>
         <div class="jump-modes" data-jump-modes>
           <button type="button" data-jump-mode="page" class="is-on">跳到页</button>
           <button type="button" data-jump-mode="floor">跳到楼</button>
@@ -827,7 +1098,7 @@
           <input data-jump-input type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="输入数字" />
           <button type="button" data-jump-go>前往</button>
         </div>
-        <div class="jump-tip" data-jump-tip>输入页码后回车 · 帖内可切「跳到楼」</div>
+        <div class="jump-tip" data-jump-tip>输入页码后回车前往该页目录</div>
         <div class="jump-chrome" data-jump-chrome>
           <button type="button" data-chrome="back" title="后退">后退</button>
           <button type="button" data-chrome="forward" title="前进">前进</button>
@@ -857,6 +1128,7 @@
     const jumpInput = preview.querySelector('[data-jump-input]');
     const jumpGoBtn = preview.querySelector('[data-jump-go]');
     const jumpTip = preview.querySelector('[data-jump-tip]');
+    const jumpPageBadge = preview.querySelector('[data-jump-page-badge]');
     const jumpChrome = preview.querySelector('[data-jump-chrome]');
     const chromeBackBtn = preview.querySelector('[data-chrome="back"]');
     const chromeFwdBtn = preview.querySelector('[data-chrome="forward"]');
@@ -1208,7 +1480,7 @@
       lastTicks = ticks;
       if (topPill) {
         const total = Math.max(meta.lastPage, meta.loadedThrough, viewPage, 1);
-        topPill.textContent = `目录 · P${viewPage}/${total}`;
+        topPill.textContent = `P${viewPage}/${total}`;
         topPill.title = '打开过目侧栏，查看版块统计与帖子目录';
       }
       return {
@@ -1225,6 +1497,14 @@
       };
     }
 
+    function isRailDark() {
+      try {
+        return !!(api.shadow && api.shadow.host && api.shadow.host.classList.contains('is-dark'));
+      } catch {
+        return false;
+      }
+    }
+
     function paint() {
       const list = threads();
       const o = opts();
@@ -1239,6 +1519,7 @@
       const now = performance.now();
       const flashT = pageFlashUntil > now ? (pageFlashUntil - now) / PAGE_FLASH_MS : 0;
       const idleDim = !marksHot;
+      const dark = isRailDark();
       const pageProgress = new Map();
       const pageUpdates = new Map();
       const layersAll = o.viewPrefs?.layers || {};
@@ -1271,7 +1552,14 @@
           const hoverGap =
             pageFocus >= Number(tick.fromPage) && pageFocus <= Number(tick.toPage);
           ctx.globalAlpha = idleDim && !hoverGap ? 0.35 : hoverGap || weight > 0.2 ? 0.85 : 0.55;
-          ctx.fillStyle = hoverGap ? 'rgba(22, 163, 74, 0.45)' : 'rgba(148, 163, 184, 0.55)';
+          // High-contrast scrub track (ui4 transparent rail)
+          ctx.fillStyle = hoverGap
+            ? dark
+              ? 'rgba(16, 185, 129, 0.55)'
+              : 'rgba(16, 185, 129, 0.45)'
+            : dark
+              ? 'rgba(113, 113, 122, 0.85)'
+              : 'rgba(100, 116, 139, 0.7)';
           if (ctx.roundRect) {
             ctx.beginPath();
             ctx.roundRect(left * dpr, top * dpr, trackW * dpr, gh * dpr, 2 * dpr);
@@ -1282,7 +1570,13 @@
           // Hash marks hint density of skipped pages
           const span = Math.max(1, Number(tick.toPage) - Number(tick.fromPage) + 1);
           const marks = Math.min(6, span);
-          ctx.fillStyle = hoverGap ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.7)';
+          ctx.fillStyle = hoverGap
+            ? dark
+              ? 'rgba(244,244,245,0.85)'
+              : 'rgba(255,255,255,0.9)'
+            : dark
+              ? 'rgba(244,244,245,0.45)'
+              : 'rgba(255,255,255,0.7)';
           for (let m = 0; m < marks; m++) {
             const my = top + ((m + 0.5) / marks) * gh;
             ctx.fillRect((left + 1) * dpr, my * dpr, (trackW - 2) * dpr, 1.2 * dpr);
@@ -1327,52 +1621,99 @@
             ctx.stroke();
           }
 
+          // ui(4): solid emerald current badge + white label; idle = surface pill
           if (tick.error) {
-            ctx.fillStyle = hover || isView ? '#dc2626' : '#fca5a5';
+            ctx.fillStyle = dark
+              ? hover || isView
+                ? '#7f1d1d'
+                : '#450a0a'
+              : hover || isView
+                ? '#fecaca'
+                : '#fee2e2';
           } else if (tick.loading) {
-            ctx.fillStyle = hover || isView ? '#ca8a04' : '#fde68a';
+            ctx.fillStyle = dark
+              ? hover || isView
+                ? '#78350f'
+                : '#451a03'
+              : hover || isView
+                ? '#fde68a'
+                : '#fef3c7';
           } else if (isView || hover) {
-            const grd = ctx.createLinearGradient(left * dpr, 0, (left + pw) * dpr, 0);
-            grd.addColorStop(0, hover ? '#22c55e' : '#16a34a');
-            grd.addColorStop(1, hover ? '#16a34a' : '#15803d');
-            ctx.fillStyle = grd;
+            ctx.fillStyle = hover && !isView ? '#10b981' : '#059669';
           } else {
-            ctx.fillStyle = tick.loaded
-              ? idleDim
-                ? 'rgba(241, 245, 249, 0.95)'
-                : 'rgba(226, 232, 240, 0.95)'
-              : 'rgba(226, 232, 240, 0.65)';
+            ctx.fillStyle = dark
+              ? tick.loaded
+                ? '#18181b'
+                : 'rgba(24, 24, 27, 0.85)'
+              : tick.loaded
+                ? '#ffffff'
+                : 'rgba(255, 255, 255, 0.88)';
           }
+          // Drop-shadow so badges stay readable on any page bg
+          ctx.shadowColor = isView || hover
+            ? 'rgba(5, 150, 105, 0.35)'
+            : dark
+              ? 'rgba(0, 0, 0, 0.45)'
+              : 'rgba(15, 23, 42, 0.12)';
+          ctx.shadowBlur = (isView || hover ? 6 : 3) * dpr;
+          ctx.shadowOffsetY = 1 * dpr;
           ctx.beginPath();
-          if (ctx.roundRect) ctx.roundRect(left * dpr, top * dpr, pw * dpr, ph * dpr, rx * dpr);
+          if (ctx.roundRect) ctx.roundRect(left * dpr, top * dpr, pw * dpr, ph * dpr, Math.min(rx, 10) * dpr);
           else ctx.rect(left * dpr, top * dpr, pw * dpr, ph * dpr);
           ctx.fill();
-          if (!isView && !hover) {
-            ctx.strokeStyle = isDom ? 'rgba(22, 163, 74, 0.75)' : 'rgba(255,255,255,0.95)';
-            ctx.lineWidth = (isDom ? 1.5 : 1) * dpr;
-            ctx.stroke();
-          }
+          ctx.shadowBlur = 0;
+          ctx.shadowOffsetY = 0;
+          ctx.strokeStyle = isView || hover
+            ? dark
+              ? 'rgba(255, 255, 255, 0.28)'
+              : 'rgba(255, 255, 255, 0.85)'
+            : isDom
+              ? dark
+                ? 'rgba(52, 211, 153, 0.45)'
+                : 'rgba(16, 185, 129, 0.55)'
+              : dark
+                ? '#3f3f46'
+                : '#cbd5e1';
+          ctx.lineWidth = (isView || hover ? 1.5 : 1) * dpr;
+          ctx.stroke();
           if (isView && flashT > 0) {
-            ctx.shadowColor = 'rgba(22, 163, 74, 0.55)';
-            ctx.shadowBlur = (6 + flashT * 10) * dpr;
+            ctx.shadowColor = 'rgba(5, 150, 105, 0.45)';
+            ctx.shadowBlur = (4 + flashT * 10) * dpr;
             ctx.fill();
             ctx.shadowBlur = 0;
           }
-          ctx.fillStyle = isView || hover ? '#fff' : isDom ? '#15803d' : '#334155';
+          ctx.fillStyle =
+            tick.error
+              ? dark
+                ? '#fecaca'
+                : '#991b1b'
+              : tick.loading
+                ? dark
+                  ? '#fde68a'
+                  : '#92400e'
+                : isView || hover
+                  ? '#ffffff'
+                  : isDom
+                    ? dark
+                      ? '#6ee7b7'
+                      : '#047857'
+                    : dark
+                      ? '#a1a1aa'
+                      : '#475569';
           const fontPx = Math.max(10, (near ? 11 : 10) * dpr * Math.min(1.08, scale));
-          ctx.font = `700 ${fontPx}px Inter, system-ui, sans-serif`;
+          ctx.font = `${isView || hover ? 700 : 600} ${fontPx}px Inter, system-ui, sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText(label, (left + pw / 2) * dpr, tick.mid * dpr + 0.5 * dpr);
           const progress = pageProgress.get(tick.page);
           if (tick.loaded && progress?.read) {
             const height = ph * progress.read / progress.total;
-            ctx.fillStyle = '#8468bf';
+            ctx.fillStyle = dark ? '#71717a' : '#94a3b8';
             ctx.fillRect(Math.max(1, left - 4) * dpr, (top + ph - height) * dpr, 2 * dpr, height * dpr);
           }
           if (tick.loaded && pageUpdates.get(tick.page)) {
             ctx.globalAlpha = 1;
-            ctx.fillStyle = '#ef5d58';
+            ctx.fillStyle = '#fb7185';
             ctx.beginPath();
             ctx.arc((left - 7) * dpr, (top + 3) * dpr, 2.2 * dpr, 0, Math.PI * 2);
             ctx.fill();
@@ -1390,23 +1731,30 @@
         const barH = focused || weight > 0.45 ? 3.5 : 2.5;
         const right = cssW - 2;
         const left = right - barW;
-        let fill = '#94a3b8';
-        let alpha = (idleDim ? 0.28 : 0.55) + weight * 0.45;
+        // ui(4) high-contrast ticks: slate / emerald / amber (+ drop-shadow via wrap)
+        let fill = dark ? '#71717a' : '#64748b';
+        let alpha = (idleDim ? 0.55 : 0.82) + weight * 0.18;
         if (t.isSticky) {
-          fill = '#ef4444';
-          alpha = focused || weight > 0.3 ? 0.9 : idleDim ? 0.45 : 0.75;
+          fill = '#fb7185';
+          alpha = focused || weight > 0.3 ? 0.95 : idleDim ? 0.55 : 0.85;
         } else if (cls.isPopular) {
           fill = '#f59e0b';
-          alpha = focused || weight > 0.3 ? 0.9 : idleDim ? 0.4 : 0.75;
-        } else if (focused || weight > 0.35) {
-          fill = '#16a34a';
+          alpha = focused || weight > 0.3 ? 0.95 : idleDim ? 0.55 : 0.85;
+        } else if (focused) {
+          fill = '#10b981';
+          alpha = 1;
+        } else if (weight > 0.35) {
+          fill = '#10b981';
           alpha = 0.95;
+        } else if (weight > 0.15) {
+          fill = dark ? '#34d399' : '#059669';
+          alpha = idleDim ? 0.55 : 0.85;
         }
         if (t.__vdirDim) alpha *= 0.3;
         if (state.ignored) alpha *= 0.22;
         if (layers.tags === false && !focused) {
-          fill = '#94a3b8';
-          alpha = idleDim ? 0.28 : 0.55;
+          fill = dark ? '#71717a' : '#94a3b8';
+          alpha = idleDim ? 0.45 : 0.7;
         }
         if (layers.read !== false && (state.read || o.readSet?.has(String(t.tid)))) alpha *= 0.48;
         ctx.globalAlpha = alpha;
@@ -1420,20 +1768,20 @@
         ctx.fill();
         if (layers.star !== false && o.isStarred?.(t)) {
           ctx.globalAlpha = 1;
-          ctx.fillStyle = '#d49a14';
+          ctx.fillStyle = '#f59e0b';
           ctx.beginPath();
           ctx.arc(Math.max(2, left - 4) * dpr, tick.mid * dpr, 2.2 * dpr, 0, Math.PI * 2);
           ctx.fill();
         }
         if (layers.new !== false && Number(state.newReplies || t.newReplies) > 0) {
           ctx.globalAlpha = 1;
-          ctx.fillStyle = '#ef5d58';
+          ctx.fillStyle = '#fb7185';
           ctx.beginPath();
           ctx.arc(Math.max(2, left - 4) * dpr, (tick.mid + 4) * dpr, 2.1 * dpr, 0, Math.PI * 2);
           ctx.fill();
         }
         if (focused) {
-          ctx.shadowColor = 'rgba(22, 163, 74, 0.45)';
+          ctx.shadowColor = 'rgba(16, 185, 129, 0.45)';
           ctx.shadowBlur = 8 * dpr;
           ctx.fill();
           ctx.shadowBlur = 0;
@@ -1635,45 +1983,52 @@
       api.onProfile(t);
     }
 
+    function setGestureTip(html) {
+      if (!gestureTip) return;
+      gestureTip.innerHTML = html;
+    }
+
+    function idleGestureTip(pinnedNow) {
+      return pinnedNow
+        ? '<kbd>J/K</kbd> 上下扫 · <kbd>Space</kbd> 取消固定 · <kbd>Enter</kbd> 打开'
+        : '按 <kbd>Space</kbd> 固定卡片，再用 <kbd>J/K</kbd> 上下扫';
+    }
+
     function updateGesture(tier, leftPx) {
       const t = Math.max(0, Math.min(2, Number(tier) || 0));
-      const track = preview.querySelector('.gesture-track');
-      const trackW = track?.clientWidth || 300;
-      const segW = trackW / 3;
-      const handW = Math.max(24, segW - 6);
-      gestureHand.style.width = `${handW}px`;
-
-      let handLeft = 3 + t * segW;
       let activeTier = t;
       const dragging = scrubbing && leftPx != null;
       if (dragging) {
         const th = C.normalizeThresholds(opts().thresholds);
         const max = th.releaseCancelPx || 104;
         const p = Math.min(1, Math.max(0, (Number(leftPx) || 0) / max));
-        handLeft = 3 + p * (trackW - handW - 6);
-        // Text highlight follows the hand center — never lag behind the pill
-        const center = handLeft + handW / 2;
-        activeTier = Math.max(0, Math.min(2, Math.floor(center / Math.max(1, segW))));
+        activeTier = Math.max(0, Math.min(2, Math.floor(p * 3)));
         gestureHand.classList.remove('is-snap');
       } else {
         gestureHand.classList.add('is-snap');
       }
-      gestureHand.style.left = `${handLeft}px`;
+      // Soft buttons no longer use a sliding capsule hand — keep highlight only.
+      gestureHand.style.width = '0';
+      gestureHand.style.left = '0';
       gestureSegs.forEach((seg) => {
         seg.classList.toggle('is-on', Number(seg.getAttribute('data-tier')) === activeTier);
       });
-      if (isPostMode()) {
-        if (activeTier === 0) gestureTip.textContent = scrubbing ? '松手 → 跳转楼层' : '跳转楼层';
-        else if (activeTier === 1) gestureTip.textContent = scrubbing ? '松手 → 回复' : '回复';
-        else gestureTip.textContent = scrubbing ? '松手 → 查看资料' : '查看资料';
-      } else if (activeTier === 0) gestureTip.textContent = scrubbing ? '松手 → 打开此帖' : '打开此帖';
-      else if (activeTier === 1) gestureTip.textContent = scrubbing ? '松手 → 后台打开' : '后台打开';
-      else gestureTip.textContent = scrubbing ? '松手 → 取消' : '取消';
+      if (scrubbing) {
+        if (isPostMode()) {
+          if (activeTier === 0) setGestureTip('松手 → 跳转楼层');
+          else if (activeTier === 1) setGestureTip('松手 → 回复');
+          else setGestureTip('松手 → 查看资料');
+        } else if (activeTier === 0) setGestureTip('松手 → 打开此帖');
+        else if (activeTier === 1) setGestureTip('松手 → 后台打开');
+        else setGestureTip('松手 → 取消');
+      } else {
+        setGestureTip(idleGestureTip(pinned));
+      }
     }
 
     function placePreview() {
       const rect = canvas.getBoundingClientRect();
-      const cardW = preview.offsetWidth || 300;
+      const cardW = preview.offsetWidth || 360;
       const cardH = preview.offsetHeight || 160;
       // Keep a tight gap so the pointer can cross into the card
       let left = rect.left - cardW - 4;
@@ -1735,6 +2090,12 @@
 
     function syncJumpPanel(seedPage) {
       const postMode = isPostMode();
+      const meta = pageMeta();
+      const seed = Number(seedPage) || viewPage || 1;
+      const total = Math.max(meta.lastPage, meta.loadedThrough, viewPage, seed, 1);
+      if (jumpPageBadge) {
+        jumpPageBadge.textContent = `P${seed} / ${total}`;
+      }
       if (jumpModesEl) {
         if (postMode) jumpModesEl.removeAttribute('data-floor-off');
         else {
@@ -1753,7 +2114,6 @@
           : '输入页码后回车前往该页目录';
       }
       if (jumpInput) {
-        const seed = Number(seedPage) || viewPage || 1;
         if (!jumpInput.value || document.activeElement !== jumpInput) {
           jumpInput.value = String(seed);
           jumpInput.select?.();
@@ -1981,6 +2341,7 @@
       if (starButton) {
         const starred = !!o.isStarred?.(t);
         starButton.textContent = starred ? '★' : '☆';
+        starButton.style.color = starred ? '#f59e0b' : '#cbd5e1';
         starButton.title = starred ? '取消收藏' : '收藏帖子';
         starButton.onclick = (e) => { e.preventDefault(); e.stopPropagation(); api.onToggleStar?.(t); paint(); };
       }
@@ -2131,21 +2492,21 @@
       if (postMode) {
         if (b0) b0.textContent = '跳转';
         if (b1) b1.textContent = '回复';
-        if (b2) b2.textContent = '查看资料';
-        if (!scrubbing) {
-          gestureTip.textContent = pinned
-            ? 'J/K 上下扫 · Space 取消固定 · Enter 打开'
-            : 'Space 固定卡片，再用 J/K 上下扫';
+        if (b2) {
+          b2.textContent = '资料';
+          b2.title = '查看资料';
+          b2.setAttribute('aria-label', '查看资料');
         }
+        if (!scrubbing) setGestureTip(idleGestureTip(pinned));
       } else {
         if (b0) b0.textContent = '跳转';
         if (b1) b1.textContent = '后台打开';
-        if (b2) b2.textContent = '取消';
-        if (!scrubbing) {
-          gestureTip.textContent = pinned
-            ? 'J/K 上下扫 · Space 取消固定 · Enter 打开'
-            : 'Space 固定卡片，再用 J/K 上下扫';
+        if (b2) {
+          b2.textContent = '×';
+          b2.title = '取消';
+          b2.setAttribute('aria-label', '取消');
         }
+        if (!scrubbing) setGestureTip(idleGestureTip(pinned));
       }
       try {
         canvas.focus({ preventScroll: true });
@@ -2625,6 +2986,48 @@
     canvas.addEventListener('mousedown', onMouseDownMiddle);
     canvas.addEventListener('wheel', onWheel, { passive: false });
 
+    const APPEARANCE_KEY = 'lookon_appearance';
+    function applyRailAppearance(raw) {
+      const host = api.shadow && api.shadow.host;
+      if (!host) return;
+      const dark = String(raw || '') === 'dark';
+      host.classList.toggle('is-dark', dark);
+      // CSS updates instantly; canvas must be redrawn explicitly.
+      paint();
+      if (dark) {
+        keyHelp.style.background = '#18181b';
+        keyHelp.style.color = '#e4e4e7';
+        keyHelp.style.borderColor = '#27272a';
+      } else {
+        keyHelp.style.background = '#fff';
+        keyHelp.style.color = '#243244';
+        keyHelp.style.borderColor = '#dbe3e8';
+      }
+    }
+    function syncRailAppearance(raw) {
+      if (raw !== undefined) {
+        applyRailAppearance(raw);
+        return;
+      }
+      try {
+        chrome.storage.local.get(APPEARANCE_KEY, (data) => {
+          applyRailAppearance(data && data[APPEARANCE_KEY]);
+        });
+      } catch {
+        applyRailAppearance('light');
+      }
+    }
+    function onAppearanceChanged(changes, area) {
+      if (area !== 'local' || !changes[APPEARANCE_KEY]) return;
+      applyRailAppearance(changes[APPEARANCE_KEY].newValue);
+    }
+    try {
+      chrome.storage.onChanged.addListener(onAppearanceChanged);
+    } catch {
+      /* ignore */
+    }
+    syncRailAppearance();
+
     const ro = new ResizeObserver(() => resize());
     ro.observe(canvas);
     ro.observe(wrap);
@@ -2654,6 +3057,11 @@
         window.removeEventListener('keydown', onHelpKeyDown, true);
         window.removeEventListener('keyup', onHelpKeyUp, true);
         window.removeEventListener('pointerdown', onHelpPointer, true);
+        try {
+          chrome.storage.onChanged.removeListener(onAppearanceChanged);
+        } catch {
+          /* ignore */
+        }
         cancelHidePreview();
         if (flashRaf) cancelAnimationFrame(flashRaf);
         pageFlashUntil = 0;

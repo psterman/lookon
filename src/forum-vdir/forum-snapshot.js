@@ -26,6 +26,11 @@
     const v = str(value);
     return v && v !== '0' || value === 0 ? { label, value: v || '0', ...(href ? { href } : {}) } : null;
   };
+  // V2EX member wall: join date shows the year only (2023-08-03 → 2023).
+  const joinedYear = (raw) => {
+    const m = str(raw).match(/(\d{4})/);
+    return m ? m[1] : '';
+  };
   // Discuz stealth: 「隐身」or a literal 0h must not read as real online time.
   const hipdaOnlineMetric = (raw, label = '本月在线') => {
     const s = str(raw);
@@ -143,6 +148,9 @@
           profileUrl: str(member.profileUrl) || `${origin}/member/${encodeURIComponent(str(member.username))}`,
           memberNumber: str(member.memberNumber),
           joinedDate: str(member.joinedDate),
+          activityRank: str(member.activityRank),
+          followUrl: str(member.followUrl),
+          blockUrl: str(member.blockUrl),
           bio: str(member.bio),
           topicCount: str(member.topicCount),
           replyCount: str(member.replyCount),
@@ -167,21 +175,26 @@
       action: { label: str(data.signStatus) || (data.signOutUrl || data.username || (data.status||[]).length ? '今日签到' : '登录后签到'), href: `${origin}/mission/daily` },
     };
     // Member pages always paint the profile-in-view metrics (not 节点/收藏 counts).
+    const joinYear = joinedYear(subject?.joinedDate);
+    const subjectActions = subject && viewingOther ? [
+      subject.followUrl && { label: '特别关注', href: subject.followUrl },
+      subject.blockUrl && { label: 'Block', href: subject.blockUrl },
+    ].filter(Boolean) : [];
     const subjectWall = subject ? {
       mode: viewingOther ? 'subject' : 'self',
       metrics: [
         metric('用户', subject.username),
         metric('会员编号', subject.memberNumber),
-        metric('加入', subject.joinedDate),
+        metric('加入', joinYear),
+        // V2EX ranks are approximate — label keeps「尽量」so the wall doesn't read as exact.
+        metric('尽量活跃', subject.activityRank),
         metric('主题', subject.topicCount || String((snap.threads || []).length || '')),
-        metric('回复', subject.replyCount),
       ].filter(Boolean),
-      action: subject.profileUrl ? {
-        label: subject.subpage === 'replies'
-          ? (selfMember ? '我的回复' : '他的回复')
-          : (selfMember ? '我的主题' : '他的主题'),
-        href: subject.subpage === 'replies' ? `${subject.profileUrl}/replies` : subject.profileUrl,
-      } : null,
+      // Own page: keep「我的主题」. Other member: follow/block (replies chip is unused on V2EX).
+      action: selfMember && subject.profileUrl
+        ? { label: '我的主题', href: subject.profileUrl }
+        : (subjectActions[0] || null),
+      actions: subjectActions,
     } : null;
     return {
       // identity = logged-in user only; subject = profile being viewed.
@@ -194,16 +207,12 @@
           ['相关节点', data.relatedNodes], ['热门节点', data.hotNodes], ['最近新增', data.recentNodes],
         ].map(([label, rows]) => ({ label, items: items(rows) })).filter((g) => g.items.length),
       },
+      // Member wall already shows identity metrics — cards only carry the topic list
+      // for reference views, not a second profile strip in the directory.
       cards: onMemberPage
         ? [
-            { slot: 'identity', title: selfMember ? '我的资料' : '资料用户', groups: [
-              { label: subject.username, layout: 'metrics', rows: [
-                ['会员编号', subject.memberNumber], ['加入日期', subject.joinedDate],
-                ['主题', subject.topicCount], ['回复', subject.replyCount],
-              ].filter((r) => str(r[1])) },
-            ] },
             { slot: 'stream', title: selfMember ? '我的主题' : '他的主题', groups: [
-              { label: '当前列表', layout: 'topics', rows: (snap.threads || []).slice(0, 8).map((t) => ({ title: str(t.title), url: str(t.url) })).filter((r) => r.title) },
+              { label: '会员记录', layout: 'topics', rows: (snap.threads || []).slice(0, 12).map((t) => ({ title: str(t.title), url: str(t.url) })).filter((r) => r.title) },
             ] },
           ]
         : [

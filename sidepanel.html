@@ -62,8 +62,11 @@
           transform: none;
         }
       }
-      button.ghost:hover { color: var(--ink); border-color: var(--ring); background: var(--hover); }
-      button.primary:hover:not(:disabled) { background: var(--fill-hover); border-color: var(--fill-hover); }
+      button.ghost:hover { color: var(--ink); border-color: color-mix(in srgb, var(--ghost-btn-border) 60%, var(--muted)); background: var(--hover); }
+      button.primary:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--soft-btn-bg) 65%, var(--accent-soft));
+        border-color: color-mix(in srgb, var(--soft-btn-border) 70%, var(--accent));
+      }
       button.ghost:active:not(:disabled),
       button.primary:active:not(:disabled),
       button.icon-btn:active:not(:disabled),
@@ -291,19 +294,22 @@
         display: flex; flex-direction: column; gap: 2px;
         width: 100%; text-align: left; border: 0; background: transparent;
         padding: 9px 12px; cursor: pointer; color: var(--ink);
-        font: inherit; border-radius: 0;
-        border-left: 2px solid transparent;
+        font: inherit; border-radius: 12px;
+        border-left: 0;
+        margin: 0 4px; width: calc(100% - 8px);
       }
       .bili-cat-row:hover { background: var(--hover); }
       .bili-cat-row.is-on,
       .bili-cat-row.is-peek {
         background: var(--accent-soft);
-        border-left-color: var(--primary);
+        box-shadow: inset 0 0 0 1px var(--soft-btn-border);
       }
       .bili-cat-t {
-        font-size: 11px; font-weight: 700; color: var(--primary);
+        font-size: 11px; font-weight: 600; color: var(--muted);
         font-variant-numeric: tabular-nums; letter-spacing: 0.02em;
       }
+      .bili-cat-row.is-on .bili-cat-t,
+      .bili-cat-row.is-peek .bili-cat-t { color: var(--soft-btn-fg); }
       .bili-cat-q {
         margin: 0; font-size: 12.5px; line-height: 1.45;
         color: var(--ink);
@@ -376,9 +382,12 @@
       }
       .bili-nosub-btn:hover { background: var(--hover); }
       .bili-nosub-btn.is-primary {
-        background: var(--primary); color: #fff; border-color: transparent;
+        background: var(--soft-btn-bg); color: var(--soft-btn-fg); border-color: var(--soft-btn-border);
       }
-      .bili-nosub-btn.is-primary:hover { filter: brightness(1.05); }
+      .bili-nosub-btn.is-primary:hover {
+        background: color-mix(in srgb, var(--soft-btn-bg) 70%, var(--accent-soft));
+        border-color: color-mix(in srgb, var(--soft-btn-border) 70%, var(--accent));
+      }
       .bili-nosub-file { display: inline-flex; align-items: center; cursor: pointer; }
       .bili-nosub-import { margin-top: 10px; }
       .bili-nosub-ta {
@@ -774,7 +783,7 @@
       .forum-vdir-pane[hidden] { display: none !important; }
       .forum-vdir-pane-close {
         position: absolute; top: 8px; right: 8px; z-index: 2;
-        appearance: none; border: 0; background: rgba(255,255,255,.94); color: var(--muted);
+        appearance: none; border: 0; background: var(--ghost-btn-bg); color: var(--muted);
         font: inherit; font-size: 18px; line-height: 1; cursor: pointer;
         width: 28px; height: 28px; border-radius: 8px;
         box-shadow: 0 0 0 1px var(--line);
@@ -784,47 +793,53 @@
       }
       .forum-vdir-pane-list {
         flex: 1; min-height: 0; overflow: auto;
-        padding: 12px 12px 12px;
-        /* Room for left-edge circular FABs so row acts aren't covered. */
-        padding-left: 52px;
-        display: flex; flex-direction: column; gap: 10px;
+        padding: 12px 12px 56px;
+        /* Room for right-edge circular FABs. */
+        padding-right: 52px;
+        display: flex; flex-direction: column; gap: 12px;
+        /* Theme-aware wash — never mix light #f8fafc into dark bg (gray band). */
+        background: color-mix(in srgb, var(--bg) 88%, var(--surface-2));
       }
-      /* Circular icon FABs on the left — clear of 资料/解读 row on the right. */
+      /* Frosted circular FABs — green only on hover (scheme). */
       .forum-vdir-fabs {
         position: absolute;
-        left: 8px;
-        bottom: 14px;
+        right: 14px;
+        bottom: 16px;
         z-index: 4;
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        gap: 8px;
         pointer-events: none;
       }
       .forum-vdir-fabs[hidden] { display: none !important; }
       .forum-vdir-fab {
         pointer-events: auto;
         appearance: none;
-        border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--soft-line));
-        background: color-mix(in srgb, #fff 92%, var(--accent-soft));
-        color: var(--accent);
+        border: 1px solid var(--ghost-btn-border);
+        background: color-mix(in srgb, var(--card) 92%, transparent);
+        color: var(--muted);
         border-radius: 50%;
-        width: 40px;
-        height: 40px;
-        min-width: 40px;
+        width: 36px;
+        height: 36px;
+        min-width: 36px;
         padding: 0;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         cursor: pointer;
-        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        box-shadow: var(--shadow-soft);
+        transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
       }
       .forum-vdir-fab:hover {
-        background: color-mix(in srgb, var(--accent-soft) 75%, #fff);
-        border-color: var(--accent);
+        background: var(--soft-btn-bg);
+        color: var(--soft-btn-fg);
+        border-color: var(--soft-btn-border);
       }
       .forum-vdir-fab svg {
-        width: 18px;
-        height: 18px;
+        width: 16px;
+        height: 16px;
         display: block;
         flex: none;
       }
@@ -856,22 +871,23 @@
       .forum-vdir-hero-actions:empty,
       .forum-vdir-hero-actions:not(:has(> :not([hidden]))) { display: none; }
       .forum-vdir-hero-action {
-        margin: 0; border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
-        padding: 3px 8px; border-radius: 999px;
-        background: var(--accent-soft); color: var(--accent);
-        font: inherit; font-size: 11px; font-weight: 700;
+        margin: 0; border: 1px solid var(--soft-btn-border);
+        padding: 4px 10px; border-radius: 10px;
+        background: var(--soft-btn-bg); color: var(--soft-btn-fg);
+        font: inherit; font-size: 11px; font-weight: 600;
         cursor: pointer; max-width: 100%;
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
       .forum-vdir-hero-action:hover {
-        border-color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 60%, #fff);
+        border-color: color-mix(in srgb, var(--soft-btn-border) 70%, var(--accent));
+        background: color-mix(in srgb, var(--soft-btn-bg) 70%, var(--accent-soft));
       }
       .forum-vdir-hero-action.is-resume {
-        background: var(--accent); color: #fff; border-color: var(--accent);
+        background: var(--soft-btn-bg); color: var(--soft-btn-fg); border-color: var(--soft-btn-border);
       }
       .forum-vdir-hero-action.is-ghost {
-        background: transparent; border-color: transparent; color: var(--muted);
-        padding-left: 4px; padding-right: 4px;
+        background: var(--ghost-btn-bg); border-color: var(--ghost-btn-border); color: var(--ghost-btn-fg);
+        padding-left: 8px; padding-right: 8px;
       }
       .forum-vdir-hero-action.is-ghost:hover { color: var(--accent); }
       .forum-vdir-toolbar {
@@ -886,21 +902,23 @@
       }
       .forum-vdir-filters::-webkit-scrollbar { display: none; }
       .forum-vdir-filters button {
-        appearance: none; border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
-        background: #fff; color: #51456e; border-radius: 999px;
-        padding: 4px 8px; font: inherit; font-size: 11px; font-weight: 650; cursor: pointer;
+        appearance: none; border: 1px solid #e2e8f0;
+        background: #fff; color: #475569; border-radius: 999px;
+        padding: 5px 11px; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer;
         flex: none; white-space: nowrap; line-height: 1.2;
+        transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
       }
+      .forum-vdir-filters button:hover { background: #f1f5f9; }
       .forum-vdir-filters button.is-icon {
         width: 28px; height: 28px; padding: 0;
         display: grid; place-items: center;
         border-radius: 8px; font-size: 13px;
       }
       .forum-vdir-filters button.is-on {
-        background: var(--accent-hover); color: #fff; border-color: transparent;
+        background: #0f172a; color: #fff; border-color: #0f172a;
       }
       .forum-vdir-filters button.is-tree.is-on {
-        background: #e8f5ef; color: var(--accent-hover); border-color: var(--accent-hover);
+        background: #0f172a; color: #fff; border-color: #0f172a;
       }
       .forum-vdir-jump {
         display: flex; flex-wrap: nowrap; gap: 4px; align-items: center;
@@ -910,27 +928,31 @@
         display: inline-flex; gap: 2px;
       }
       .forum-vdir-jump .fv-jump-modes button {
-        appearance: none; border: 0; border-radius: 7px; padding: 4px 7px;
-        font: inherit; font-size: 10px; font-weight: 700; cursor: pointer;
-        background: #e8f5ef; color: var(--accent-hover); white-space: nowrap;
+        appearance: none; border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 8px;
+        font: inherit; font-size: 10px; font-weight: 600; cursor: pointer;
+        background: #fff; color: #64748b; white-space: nowrap;
       }
       .forum-vdir-jump .fv-jump-modes button.is-on {
-        background: var(--accent-hover); color: #fff;
+        background: #ecfdf5; color: #065f46; border-color: #a7f3d0;
       }
       .forum-vdir-jump .fv-jump-modes[data-floor-off] [data-jump-mode="floor"] {
         display: none;
       }
       .forum-vdir-jump input {
-        width: 44px; min-width: 44px; max-width: 56px; flex: none;
-        border: 1px solid var(--line); border-radius: 7px;
-        padding: 4px 6px; font: inherit; font-size: 12px; font-weight: 700;
-        color: var(--ink); background: #fff; text-align: center;
+        width: 36px; min-width: 36px; max-width: 48px; flex: none; height: 28px;
+        border: 1px solid #e2e8f0; border-radius: 8px;
+        padding: 0 4px; font: inherit; font-size: 12px; font-weight: 600;
+        color: #334155; background: #fff; text-align: center;
+      }
+      .forum-vdir-jump input:focus {
+        outline: none; border-color: #6ee7b7;
       }
       .forum-vdir-jump .fv-jump-go {
-        appearance: none; border: 0; border-radius: 7px; padding: 4px 8px;
-        background: var(--accent-hover); color: #fff; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer;
+        appearance: none; border: 1px solid #a7f3d0; border-radius: 8px; padding: 0 10px; height: 28px;
+        background: #ecfdf5; color: #065f46; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
         white-space: nowrap;
       }
+      .forum-vdir-jump .fv-jump-go:hover { background: #d1fae5; border-color: #6ee7b7; }
       .forum-vdir-jump .fv-jump-tip {
         position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
         overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
@@ -1005,22 +1027,23 @@
       }
       .forum-vdir-row {
         display: flex; align-items: flex-start; gap: 10px;
-        padding: 12px 12px; cursor: pointer;
-        background: var(--card);
-        border: 1px solid var(--line);
-        border-radius: 14px;
-        border-left: 3px solid transparent;
-        box-shadow: 0 4px 14px rgba(22, 65, 42, 0.05);
+        padding: 14px 14px; cursor: pointer;
+        background: #ffffff;
+        border: 1px solid rgba(226, 232, 240, 0.9);
+        border-radius: 16px;
+        border-left: 1px solid rgba(226, 232, 240, 0.9);
+        box-shadow: none;
+        transition: border-color 0.15s ease;
       }
       .forum-vdir-row:hover {
-        background: color-mix(in srgb, var(--card) 88%, var(--accent-soft));
-        border-color: color-mix(in srgb, var(--line) 55%, var(--soft-line));
+        background: #ffffff;
+        border-color: #cbd5e1;
       }
       .forum-vdir-row.is-on {
-        border-color: var(--ring);
-        border-left-color: var(--accent);
-        background: var(--accent-soft);
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 45%, transparent);
+        border-color: #a7f3d0;
+        border-left-color: #a7f3d0;
+        background: #ffffff;
+        box-shadow: 0 0 0 1px color-mix(in srgb, #a7f3d0 55%, transparent);
       }
       .forum-vdir-row.is-update-hit {
         border-left-color: #c46925;
@@ -1046,7 +1069,7 @@
       .forum-vdir-row .fv-title {
         overflow-wrap: anywhere; word-break: break-word;
         flex: 1 1 8rem; min-width: 0;
-        font-size: 14px; font-weight: 700; color: var(--ink); line-height: 1.35;
+        font-size: 13.5px; font-weight: 600; color: #0f172a; line-height: 1.4;
         display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
         overflow: hidden;
       }
@@ -1146,19 +1169,20 @@
       }
       .forum-vdir-row .fv-video-status:empty { display: none; }
       .forum-vdir-row .fv-video-status.is-err { color: var(--forum-heat); }
+      /* ui (3): neutral subtle wash — no yellow clash with Soft Green */
       .forum-vdir-row .fv-hots {
-        margin-top: 8px; padding: 8px 10px;
-        border-radius: var(--radius-md); background: color-mix(in srgb, var(--warn-bg) 70%, #fff);
-        border: 1px solid #fed7aa;
-        display: flex; flex-direction: column; gap: 6px;
+        margin-top: 8px; padding: 9px 11px;
+        border-radius: 12px; background: var(--surface-2);
+        border: 1px solid var(--line);
+        display: flex; flex-direction: column; gap: 4px;
       }
       .forum-vdir-row .fv-hots:empty { display: none; }
       .forum-vdir-row .fv-hot {
-        font-size: 13.5px; line-height: 1.45; font-weight: 650; color: #9a3412;
+        font-size: 11.5px; line-height: 1.45; font-weight: 500; color: var(--muted);
       }
       .forum-vdir-row .fv-hot small {
-        display: inline-block; margin-right: 6px; padding: 1px 6px; border-radius: 999px;
-        background: #ffedd5; color: #c2410c; font-size: 11px; font-weight: 700;
+        display: inline-block; margin-right: 6px; padding: 0;
+        background: transparent; color: #d97706; font-size: 11.5px; font-weight: 700;
       }
       .forum-vdir-row .fv-sub {
         margin-top: 7px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
@@ -1166,26 +1190,67 @@
       }
       .forum-vdir-row .fv-tag {
         display: inline-flex; align-items: center; gap: 2px;
-        padding: 1px 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted);
+        padding: 2px 8px; border-radius: 6px; background: #f1f5f9; color: #475569; font-weight: 500;
+        border: 0;
       }
+      .forum-vdir-row .fv-later-btn {
+        appearance: none; cursor: pointer; font: inherit;
+        background: #f1f5f9; color: #475569; border: 0;
+        padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 500;
+      }
+      .forum-vdir-row .fv-later-btn:hover { background: #e2e8f0; color: #0f172a; }
       .forum-vdir-row .fv-tag.is-digest { background: #fef9c3; color: var(--forum-digest); }
       .forum-vdir-row .fv-tag.is-popular { background: #fee2e2; color: var(--forum-heat); }
       .forum-vdir-row .fv-tag.is-neu { background: #ecfdf5; color: var(--accent-hover); }
       .forum-vdir-row .fv-tag.is-grave { background: var(--surface-2); color: var(--muted); }
       .forum-vdir-row .fv-acts {
         margin-top: 8px; display: flex; flex-direction: row; flex-wrap: wrap;
-        gap: 6px; align-items: center; min-width: 0; width: 100%;
+        gap: 6px; align-items: center; justify-content: flex-end; min-width: 0; width: 100%;
       }
       .forum-vdir-row .fv-acts button {
-        appearance: none; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--soft-line));
-        background: #fff; color: var(--accent);
-        border-radius: 7px; padding: 4px 10px;
-        font: inherit; font-size: 11px; font-weight: 650; cursor: pointer;
+        appearance: none; border: 1px solid #e2e8f0;
+        background: #fff; color: #64748b;
+        border-radius: 8px; padding: 4px 10px;
+        font: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
         white-space: nowrap; flex: 0 0 auto;
+        transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
       }
-      .forum-vdir-row .fv-acts button:hover {
-        background: color-mix(in srgb, var(--accent-soft) 55%, var(--soft-line));
-        border-color: var(--accent);
+      .forum-vdir-row .fv-acts button.is-primary,
+      .forum-vdir-row .fv-acts button[data-act="ask"] {
+        background: #ecfdf5; border-color: #a7f3d0; color: #065f46;
+      }
+      .forum-vdir-row .fv-acts button.is-primary:hover,
+      .forum-vdir-row .fv-acts button[data-act="ask"]:hover {
+        background: #d1fae5; border-color: #6ee7b7;
+      }
+      .forum-vdir-row .fv-acts button.is-ghost,
+      .forum-vdir-row .fv-acts button[data-act="bg"],
+      .forum-vdir-row .fv-acts button[data-act="more"] {
+        background: #fff; border-color: #e2e8f0; color: #64748b;
+      }
+      .forum-vdir-row .fv-acts button.is-ghost:hover,
+      .forum-vdir-row .fv-acts button[data-act="bg"]:hover,
+      .forum-vdir-row .fv-acts button[data-act="more"]:hover {
+        background: #f1f5f9; color: #0f172a; border-color: #cbd5e1;
+      }
+      .forum-vdir-row .fv-more {
+        position: relative; flex: 0 0 auto;
+      }
+      .forum-vdir-row .fv-more-menu {
+        position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 5;
+        min-width: 96px; padding: 4px;
+        border: 1px solid #e2e8f0; border-radius: 10px;
+        background: #fff; box-shadow: 0 8px 20px rgba(15, 23, 42, 0.1);
+        display: flex; flex-direction: column; gap: 2px;
+      }
+      .forum-vdir-row .fv-more-menu[hidden] { display: none !important; }
+      .forum-vdir-row .fv-more-menu button {
+        width: 100%; justify-content: flex-start; text-align: left;
+        border: 0; background: transparent; color: #334155;
+        border-radius: 7px; padding: 6px 8px; font-weight: 500;
+      }
+      .forum-vdir-row .fv-more-menu button:hover {
+        background: #f1f5f9; color: #0f172a; border-color: transparent;
       }
       .forum-vdir-pane-foot {
         flex: none; padding: 8px 12px 12px; text-align: center;
@@ -1198,7 +1263,9 @@
       body.is-forum-vdir-chrome-hidden .forum-vdir-toolbar,
       body.is-forum-vdir-chrome-hidden .forum-vdir-pane-close,
       body.is-forum-vdir-chrome-hidden .forum-vdir-pane-foot,
-      body.is-forum-vdir-chrome-hidden .composer {
+      body.is-forum-vdir-chrome-hidden .composer,
+      body.is-forum-vdir-chrome-hidden #forumHotBrief,
+      body.is-forum-vdir-chrome-hidden #forumReminders {
         display: none !important;
       }
       /* Keep the composer out of the way on directory/topic-stream pages;
@@ -1207,6 +1274,16 @@
       .forum-data-wall {
         display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
         align-items: start; gap: 10px; padding: 10px; font-size: 12px;
+      }
+      .forum-data-wall.is-member-record {
+        grid-template-columns: 1fr; padding: 0 0 8px; gap: 8px;
+      }
+      .forum-data-wall.is-member-record .forum-wall-card {
+        padding: 10px 12px;
+      }
+      .forum-vdir-row.is-member-record {
+        border-color: #d7ebe2;
+        background: #fbfffc;
       }
       .forum-wall-card {
         min-width: 0; padding: 12px; border: 1px solid var(--border-color, #dce9e2);
@@ -1231,13 +1308,28 @@
       .forum-wall-metrics strong { font-size: 14px; font-variant-numeric: tabular-nums; }
       .forum-wall-topics li + li { border-top: 1px solid var(--border-color, #dce9e2); }
       .forum-wall-topics a { display: block; padding: 6px 0; }
-      .v2ex-header-metrics { display:flex; align-items:center; gap:10px; margin-bottom:8px; padding:8px 10px; border:1px solid #dce9e2; border-radius:9px; background:#fbfffc; }
-      .v2ex-header-avatar { width:30px; height:30px; border-radius:8px; display:grid; place-items:center; background:#dff1e9 center/cover; color:#168451; font-weight:800; }
+      .v2ex-header-metrics { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:8px; padding:12px 14px; border:1px solid rgba(226,232,240,.9); border-radius:16px; background:#fff; }
+      .v2ex-header-avatar { width:30px; height:30px; border-radius:8px; display:grid; place-items:center; background:#dff1e9 center/cover no-repeat; color:#168451; font-weight:800; }
+      .v2ex-header-avatar.is-fallback { background:#dff1e9; }
+      .v2ex-data-face { display:flex; flex-direction:column; align-items:center; gap:4px; min-width:52px; max-width:76px; }
+      .v2ex-data-name { color:#168451; font-size:11px; font-weight:700; line-height:1.2; max-width:72px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:center; }
       .v2ex-header-metrics span { display:grid; min-width:34px; text-align:center; }
       .v2ex-header-metrics a { display:grid; min-width:34px; text-align:center; color:inherit; text-decoration:none; }
       .v2ex-header-metrics a:hover { color:#168451; }
-      .v2ex-signin-link { margin-left:auto; padding:4px 7px; border:1px solid #9bd8ba; border-radius:7px; color:#168451 !important; white-space:nowrap; text-decoration:none; font-size:11px; }
-      .hipda-data-wall { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px; padding:8px 10px; border:1px solid #e3e8ea; border-radius:9px; background:#fff; }
+      .v2ex-signin-link {
+        margin-left:auto; padding:5px 11px; border:1px solid #a7f3d0; border-radius:12px;
+        background:#ecfdf5; color:#065f46 !important; white-space:nowrap; text-decoration:none;
+        font-size:12px; font-weight:600;
+      }
+      .v2ex-header-metrics .v2ex-signin-link + .v2ex-signin-link { margin-left:6px; }
+      .v2ex-signin-link.is-follow { border-color:#a7f3d0; background:#ecfdf5; color:#065f46 !important; }
+      .v2ex-signin-link.is-block {
+        border-color:#e2e8f0; background:#fff; color:#64748b !important; font-weight:500;
+      }
+      .v2ex-signin-link.is-block:hover {
+        border-color:#fecaca; background:#fff1f2; color:#e11d48 !important;
+      }
+      .hipda-data-wall { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px; padding:12px 14px; border:1px solid rgba(226,232,240,.9); border-radius:16px; background:#fff; }
       .hipda-data-wall span { display:grid; grid-template-rows:auto auto; align-content:center; min-width:62px; max-width:100%; text-align:center; overflow-wrap:anywhere; }
       .hipda-data-face { display:flex; flex-direction:column; align-items:center; gap:4px; min-width:52px; max-width:76px; }
       .hipda-data-avatar { width:34px; height:34px; border-radius:8px; object-fit:cover; display:block; background:#e8eef0; }
@@ -1253,10 +1345,219 @@
       body.is-forum-vdir-list #forumVdirJump { display: none; }
       .v2ex-workbench[data-v2ex="1"]:has(.v2ex-node-column[hidden]) { grid-template-columns: minmax(0, 1fr); }
       #forumVdirList { overscroll-behavior-y:contain; }
-      .forum-hot-brief { margin:6px 10px; padding:8px 10px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--surface); font-size:12px; line-height:1.6; }
-      .forum-hot-brief > div:first-child { font-weight:700; color:var(--accent); font-size:11px; letter-spacing:.04em; }
-      .forum-hot-brief button { display:flex; width:100%; align-items:center; gap:6px; text-align:left; background:none; border:0; padding:3px 0; color:var(--ink); font-size:12px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-      .forum-hot-brief button:hover { color:var(--accent); }
+      /* ui (3): white card + 3px emerald left rail — drop full green wash */
+      .forum-hot-brief {
+        margin:0 12px; padding:12px 14px;
+        border:1px solid var(--line); border-radius:16px;
+        border-left:3px solid #10b981;
+        background: var(--card); font-size:12px; line-height:1.6;
+      }
+      .forum-hot-brief > div:first-child {
+        font-weight:600; color: var(--ink); font-size:11px; letter-spacing:.02em;
+      }
+      .forum-hot-brief button {
+        display:flex; width:100%; align-items:center; gap:6px; text-align:left;
+        background:none; border:0; padding:3px 0; color: var(--muted);
+        font-size:12px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+      }
+      .forum-hot-brief button:hover { color: var(--soft-btn-fg); }
+      /* —— Soft Green dark: forum sidebar / V2EX walls / MD interpret —— */
+      html[data-theme="dark"] .forum-vdir-filters button {
+        background: var(--ghost-btn-bg); border-color: var(--ghost-btn-border); color: var(--ghost-btn-fg);
+      }
+      html[data-theme="dark"] .forum-vdir-filters button:hover { background: var(--hover); color: var(--ink); }
+      html[data-theme="dark"] .forum-vdir-filters button.is-on,
+      html[data-theme="dark"] .forum-vdir-filters button.is-tree.is-on {
+        background: #f4f4f5; color: #09090b; border-color: #f4f4f5;
+      }
+      html[data-theme="dark"] .forum-vdir-jump .fv-jump-modes button {
+        background: var(--ghost-btn-bg); border-color: var(--ghost-btn-border); color: var(--muted);
+      }
+      html[data-theme="dark"] .forum-vdir-jump .fv-jump-modes button.is-on {
+        background: var(--soft-btn-bg); color: var(--soft-btn-fg); border-color: var(--soft-btn-border);
+      }
+      html[data-theme="dark"] .forum-vdir-jump input {
+        background: var(--surface-2); border-color: var(--ghost-btn-border); color: var(--ink);
+      }
+      html[data-theme="dark"] .forum-vdir-jump input:focus { border-color: var(--soft-btn-border); }
+      html[data-theme="dark"] .forum-vdir-jump .fv-jump-go {
+        background: var(--soft-btn-bg); border-color: var(--soft-btn-border); color: var(--soft-btn-fg);
+      }
+      html[data-theme="dark"] .forum-vdir-jump .fv-jump-go:hover {
+        background: rgba(16,185,129,.22); border-color: rgba(52,211,153,.5);
+      }
+      html[data-theme="dark"] .forum-vdir-row {
+        background: var(--card); border-color: var(--line);
+      }
+      html[data-theme="dark"] .forum-vdir-row:hover {
+        background: var(--card); border-color: #3f3f46;
+      }
+      html[data-theme="dark"] .forum-vdir-row.is-on {
+        border-color: var(--soft-btn-border); border-left-color: var(--soft-btn-border);
+        background: var(--card);
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--soft-btn-border) 55%, transparent);
+      }
+      html[data-theme="dark"] .forum-vdir-row .fv-title { color: var(--ink); }
+      html[data-theme="dark"] .forum-vdir-row .fv-body { color: var(--muted); }
+      html[data-theme="dark"] .forum-vdir-row .fv-user-acts .fv-user-act { color: var(--muted); }
+      html[data-theme="dark"] .forum-vdir-row .fv-user-acts .fv-user-act:hover { color: var(--accent); }
+      html[data-theme="dark"] .forum-vdir-row .fv-video { background: var(--surface-2); }
+      html[data-theme="dark"] .forum-vdir-row .fv-video-play {
+        background: var(--soft-btn-bg); border-color: var(--soft-btn-border); color: var(--soft-btn-fg);
+      }
+      html[data-theme="dark"] .forum-vdir-row .fv-hots {
+        background: var(--surface-2); border-color: var(--line);
+      }
+      html[data-theme="dark"] .forum-vdir-row .fv-hot { color: var(--muted); }
+      html[data-theme="dark"] .forum-vdir-row .fv-hot small { color: #fbbf24; }
+      html[data-theme="dark"] .forum-vdir-row .fv-tag {
+        background: var(--surface-2); color: var(--muted);
+      }
+      html[data-theme="dark"] .forum-vdir-row .fv-later-btn {
+        background: var(--surface-2); color: var(--muted);
+      }
+      html[data-theme="dark"] .forum-vdir-row .fv-later-btn:hover {
+        background: var(--hover); color: var(--ink);
+      }
+      html[data-theme="dark"] .forum-vdir-row .fv-tag.is-digest { background: rgba(251,191,36,.12); color: #fbbf24; }
+      html[data-theme="dark"] .forum-vdir-row .fv-tag.is-popular { background: rgba(248,113,113,.12); color: #f87171; }
+      html[data-theme="dark"] .forum-vdir-row .fv-tag.is-neu { background: var(--accent-soft); color: var(--accent); }
+      html[data-theme="dark"] .forum-vdir-row .fv-acts button {
+        background: var(--ghost-btn-bg); border-color: var(--ghost-btn-border); color: var(--ghost-btn-fg);
+      }
+      html[data-theme="dark"] .forum-vdir-row .fv-acts button.is-primary,
+      html[data-theme="dark"] .forum-vdir-row .fv-acts button[data-act="ask"] {
+        background: var(--soft-btn-bg); border-color: var(--soft-btn-border); color: var(--soft-btn-fg);
+      }
+      html[data-theme="dark"] .forum-vdir-row .fv-acts button.is-primary:hover,
+      html[data-theme="dark"] .forum-vdir-row .fv-acts button[data-act="ask"]:hover {
+        background: rgba(16,185,129,.22); border-color: rgba(52,211,153,.5);
+      }
+      html[data-theme="dark"] .forum-vdir-row .fv-acts button.is-ghost,
+      html[data-theme="dark"] .forum-vdir-row .fv-acts button[data-act="bg"],
+      html[data-theme="dark"] .forum-vdir-row .fv-acts button[data-act="more"] {
+        background: var(--ghost-btn-bg); border-color: var(--ghost-btn-border); color: var(--ghost-btn-fg);
+      }
+      html[data-theme="dark"] .forum-vdir-row .fv-acts button.is-ghost:hover,
+      html[data-theme="dark"] .forum-vdir-row .fv-acts button[data-act="bg"]:hover,
+      html[data-theme="dark"] .forum-vdir-row .fv-acts button[data-act="more"]:hover {
+        background: var(--hover); color: var(--ink); border-color: #3f3f46;
+      }
+      html[data-theme="dark"] .forum-vdir-row .fv-more-menu {
+        background: var(--card); border-color: var(--line);
+        box-shadow: var(--shadow);
+      }
+      html[data-theme="dark"] .forum-vdir-row .fv-more-menu button { color: var(--ink); }
+      html[data-theme="dark"] .forum-vdir-row .fv-more-menu button:hover {
+        background: var(--hover); color: var(--ink);
+      }
+      html[data-theme="dark"] .forum-hot-brief {
+        background: var(--card); border-color: var(--line); border-left-color: #34d399;
+      }
+      html[data-theme="dark"] .forum-hot-brief > div:first-child { color: var(--ink); }
+      html[data-theme="dark"] .forum-hot-brief button { color: var(--muted); }
+      html[data-theme="dark"] .forum-hot-brief button:hover { color: var(--accent); }
+      html[data-theme="dark"] .v2ex-header-metrics,
+      html[data-theme="dark"] .hipda-data-wall {
+        background: var(--card); border-color: var(--line);
+      }
+      html[data-theme="dark"] .v2ex-header-avatar,
+      html[data-theme="dark"] .v2ex-header-avatar.is-fallback {
+        background: var(--accent-soft); color: var(--accent);
+      }
+      html[data-theme="dark"] .v2ex-data-name,
+      html[data-theme="dark"] .v2ex-header-metrics b { color: var(--accent); }
+      html[data-theme="dark"] .v2ex-header-metrics small,
+      html[data-theme="dark"] .hipda-data-wall small { color: var(--muted); }
+      html[data-theme="dark"] .v2ex-signin-link,
+      html[data-theme="dark"] .v2ex-signin-link.is-follow {
+        background: var(--soft-btn-bg); border-color: var(--soft-btn-border); color: var(--soft-btn-fg) !important;
+      }
+      html[data-theme="dark"] .v2ex-signin-link.is-block {
+        background: var(--ghost-btn-bg); border-color: var(--ghost-btn-border); color: var(--ghost-btn-fg) !important;
+      }
+      html[data-theme="dark"] .v2ex-signin-link.is-block:hover {
+        border-color: var(--danger-line); background: var(--danger-bg); color: var(--danger) !important;
+      }
+      html[data-theme="dark"] .hipda-data-wall b,
+      html[data-theme="dark"] .hipda-data-name { color: var(--accent); }
+      html[data-theme="dark"] .forum-vdir-row.is-member-record {
+        border-color: var(--line); background: var(--card);
+      }
+      html[data-theme="dark"] .msg-wrap.is-user .msg {
+        background: var(--card); color: var(--ink); border-color: var(--line);
+      }
+      html[data-theme="dark"] .msg.is-md .md-cue:hover { background: var(--hover); }
+      html[data-theme="dark"] .msg.is-md .md-cue-t {
+        background: var(--soft-btn-bg); color: var(--soft-btn-fg); border-color: var(--soft-btn-border);
+      }
+      html[data-theme="dark"] .msg.is-md h2 {
+        color: var(--ink); background: var(--card); border-color: var(--line);
+      }
+      html[data-theme="dark"] .msg.is-md h2 + p,
+      html[data-theme="dark"] .msg.is-md h2 + ul,
+      html[data-theme="dark"] .msg.is-md h2 + ol {
+        background: var(--card); border-color: var(--line);
+      }
+      html[data-theme="dark"] .msg.is-md h2 + .md-cue,
+      html[data-theme="dark"] .msg.is-md h2 ~ .md-cue + .md-cue {
+        background: var(--card);
+        border-left-color: var(--line); border-right-color: var(--line);
+      }
+      html[data-theme="dark"] .msg.is-md .md-cue:has(+ :not(.md-cue)),
+      html[data-theme="dark"] .msg.is-md .md-cue:last-child {
+        border-bottom-color: var(--line);
+      }
+      html[data-theme="dark"] .forum-vdir-pane-list {
+        background: var(--bg);
+      }
+      html[data-theme="dark"] #log {
+        background: var(--bg);
+      }
+      html[data-theme="dark"] .forum-vdir-fab {
+        background: #202024;
+        border-color: #2e2e33;
+        color: #a1a1aa;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+      }
+      html[data-theme="dark"] .forum-vdir-fab:hover {
+        background: rgba(16, 185, 129, 0.14);
+        border-color: rgba(52, 211, 153, 0.35);
+        color: #6ee7b7;
+      }
+      html[data-theme="dark"] .forum-vdir-pane-close {
+        background: #202024; color: #a1a1aa;
+      }
+      html[data-theme="dark"] .bili-switch-ui {
+        background: #3f3f46;
+        box-shadow: inset 0 0 0 1px rgba(255,255,255,.04);
+      }
+      html[data-theme="dark"] .bili-switch-ui::after {
+        background: #f4f4f5;
+      }
+      html[data-theme="dark"] .bili-switch input:checked + .bili-switch-ui {
+        background: rgba(16,185,129,.45);
+      }
+      html[data-theme="dark"] .bili-search input,
+      html[data-theme="dark"] .bili-notes-compose input {
+        background: #202024 !important;
+        border-color: #2e2e33 !important;
+        color: #f4f4f5 !important;
+      }
+      html[data-theme="dark"] .bili-search button,
+      html[data-theme="dark"] .bili-notes-compose button {
+        background: var(--soft-btn-bg);
+        border-color: var(--soft-btn-border);
+        color: var(--soft-btn-fg);
+      }
+      html[data-theme="dark"] .msg.is-md .md-cue:hover { background: var(--hover); }
+      html[data-theme="dark"] ::-webkit-scrollbar-track {
+        background: #18181b;
+      }
+      html[data-theme="dark"] ::-webkit-scrollbar-thumb {
+        background: #3f3f46;
+        border-radius: 8px;
+      }
       .fv-user-avatar { width:16px; height:16px; border-radius:50%; vertical-align:-3px; margin-right:4px; }
       .fv-quote-preview { display:block; width:100%; text-align:left; margin:4px 0; padding:4px 8px; border-left:3px solid var(--accent); background:var(--surface); color:var(--muted); font-size:12px; cursor:pointer; }
       #forumVdirList > * { flex-shrink:0; }
@@ -1289,13 +1590,14 @@
       .forum-vdir-dock button {
         appearance: none; width: 100%;
         display: flex; align-items: center; justify-content: center; gap: 8px;
-        border: 1.5px solid var(--accent); background: #fff;
-        color: var(--accent-hover); border-radius: var(--radius-md); padding: 11px 14px;
+        border: 1.5px solid var(--soft-btn-border); background: var(--soft-btn-bg);
+        color: var(--soft-btn-fg); border-radius: var(--radius-md); padding: 11px 14px;
         font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
-        box-shadow: 0 1px 0 rgba(22, 163, 74, 0.12);
+        box-shadow: var(--shadow-soft);
       }
       .forum-vdir-dock button:hover {
-        background: var(--accent-soft); border-color: var(--accent-hover);
+        background: color-mix(in srgb, var(--soft-btn-bg) 70%, var(--accent-soft));
+        border-color: color-mix(in srgb, var(--soft-btn-border) 70%, var(--accent));
       }
       .forum-vdir-dock button .fv-dock-ico {
         flex: none; width: 16px; height: 16px; display: block;
@@ -1311,6 +1613,8 @@
         flex: 1; min-height: 0; overflow: auto;
         padding: 18px 30px 24px 16px; display: flex; flex-direction: column; gap: 16px;
         font-size: var(--msg-font, 15px);
+        /* Theme-aware wash — never hardcode light slate (gray band in dark). */
+        background: color-mix(in srgb, var(--surface-2) 35%, transparent);
       }
       /* Overlay nav never steal #log width (avoids content jitter). */
       .log-nav {
@@ -1669,8 +1973,9 @@
         box-shadow: inset 0 0 0 1px var(--speak-line);
       }
       .msg-wrap.is-user .msg {
-        padding: 8px 12px; border-radius: var(--radius);
-        background: var(--accent-soft); color: var(--ink);
+        padding: 10px 14px; border-radius: 16px;
+        background: #fff; color: #0f172a;
+        border: 1px solid rgba(226,232,240,.9);
       }
       .msg-wrap.is-user.is-speaking .msg {
         box-shadow: inset 0 0 0 1px var(--speak-line);
@@ -1707,6 +2012,59 @@
       .msg.is-md pre code { background: transparent; padding: 0; }
       .msg.is-md a { color: var(--primary); }
       .msg.is-md hr { border: 0; border-top: 1px solid var(--line); margin: .6em 0; }
+      /* Interpretation chapters: soft timestamp badges (scheme tab 6). */
+      .msg.is-md .md-cue {
+        display: flex; align-items: flex-start; gap: 10px;
+        margin: 0; padding: 8px; border-radius: 12px;
+        transition: background .15s ease;
+      }
+      .msg.is-md .md-cue:hover { background: #f8fafc; }
+      .msg.is-md .md-cue-t {
+        flex: none; display: inline-block;
+        margin: 0; padding: 2px 8px; border-radius: 6px;
+        background: #ecfdf5; color: #065f46;
+        border: 1px solid rgba(167, 243, 208, 0.6);
+        font: 600 11px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        text-decoration: none;
+      }
+      /* Card-like reading blocks under 概要 / 章节 (scheme tab 6). */
+      .msg.is-md h2 {
+        margin: 1.25em 0 0; padding: 14px 14px 8px;
+        font-size: 11px; font-weight: 700; letter-spacing: .06em;
+        text-transform: uppercase; color: #0f172a;
+        background: #fff; border: 1px solid rgba(226,232,240,.9);
+        border-bottom: 0; border-radius: 16px 16px 0 0;
+      }
+      .msg.is-md h2:first-child { margin-top: 0; }
+      .msg.is-md h2 + p,
+      .msg.is-md h2 + ul,
+      .msg.is-md h2 + ol {
+        margin: 0; padding: 4px 14px 14px;
+        background: #fff; border: 1px solid rgba(226,232,240,.9);
+        border-top: 0; border-radius: 0 0 16px 16px;
+      }
+      .msg.is-md h2 + .md-cue {
+        margin: 0; padding: 6px 14px;
+        background: #fff;
+        border-left: 1px solid rgba(226,232,240,.9);
+        border-right: 1px solid rgba(226,232,240,.9);
+        border-radius: 0;
+      }
+      .msg.is-md h2 ~ .md-cue + .md-cue {
+        margin: 0; padding: 6px 14px;
+        background: #fff;
+        border-left: 1px solid rgba(226,232,240,.9);
+        border-right: 1px solid rgba(226,232,240,.9);
+      }
+      .msg.is-md .md-cue:has(+ :not(.md-cue)),
+      .msg.is-md .md-cue:last-child {
+        padding-bottom: 14px;
+        border-bottom: 1px solid rgba(226,232,240,.9);
+        border-radius: 0 0 16px 16px;
+      }
+      .msg-wrap:not(.is-user) .msg.is-md {
+        padding: 4px 2px 8px;
+      }
       .msg-acts { display: flex; flex-wrap: wrap; gap: 2px; }
       .msg-acts button {
         appearance: none; border: 0; background: transparent;
@@ -1823,9 +2181,9 @@
         50% { box-shadow: 0 0 0 6px rgba(22, 163, 74, 0); }
       }
       .ask-box {
-        border: 1px solid var(--line); border-radius: 15px; background: var(--card);
+        border: 1px solid #e2e8f0; border-radius: 15px; background: var(--card);
         padding: 10px 10px 7px; position: relative;
-        box-shadow: var(--shadow-soft);
+        box-shadow: 0 1px 2px rgba(15,23,42,.04);
         overflow: visible;
       }
       .ask-coach-tip {
@@ -1880,17 +2238,18 @@
       @media (prefers-reduced-motion: reduce) {
         #btnSaved.is-coach { animation: none; }
       }
-      .ask-box:focus-within { border-color: var(--ring); }
+      .ask-box:focus-within { border-color: #6ee7b7; }
       /* Prefer inset rings on tool icons so min-width layouts never clip the green frame. */
       .ask-tools .icon-btn:focus-visible {
         outline: none;
-        box-shadow: inset 0 0 0 1.5px var(--focus);
+        box-shadow: inset 0 0 0 1.5px #6ee7b7;
       }
       .ask-tools .icon-btn.is-on {
-        box-shadow: inset 0 0 0 1px var(--ring);
+        box-shadow: inset 0 0 0 1px #a7f3d0;
+        background: #ecfdf5; color: #065f46;
       }
       .ask-box.is-busy {
-        border-color: var(--ring); background: var(--card);
+        border-color: #a7f3d0; background: var(--card);
       }
       .ask-box.is-busy textarea { cursor: text; color: var(--ink); }
       .ask-box textarea {
@@ -1921,6 +2280,19 @@
         position: relative;
       }
       button.icon-btn svg { width: 18px; height: 18px; display: block; }
+      button.icon-btn svg[hidden] { display: none !important; }
+      /* Appearance toggle: CSS-only sun/moon swap — never fight [hidden] + display:block. */
+      #btnAppearanceToggle .appearance-ico {
+        width: 18px; height: 18px; stroke: currentColor; fill: none; flex: none;
+      }
+      #btnAppearanceToggle .appearance-ico-sun { display: none !important; }
+      #btnAppearanceToggle .appearance-ico-moon { display: block !important; }
+      #btnAppearanceToggle.is-dark-on .appearance-ico-moon { display: none !important; }
+      #btnAppearanceToggle.is-dark-on .appearance-ico-sun { display: block !important; }
+      html[data-theme="dark"] #btnAppearanceToggle { color: #a1a1aa; }
+      html[data-theme="dark"] #btnAppearanceToggle:hover {
+        color: #6ee7b7; background: rgba(16, 185, 129, 0.14);
+      }
       button.icon-btn .saved-entry-ico {
         width: 18px; height: 18px; display: block; object-fit: contain; border-radius: 4px;
       }
@@ -1955,21 +2327,27 @@
         background: transparent; border-color: var(--line);
       }
       button.ghost, button.primary {
-        appearance: none; border: 1px solid var(--line); border-radius: 8px;
-        background: var(--card); padding: 7px 10px; font: inherit; font-weight: 560;
-        cursor: pointer; color: var(--ink); white-space: nowrap;
+        appearance: none; border: 1px solid var(--ghost-btn-border); border-radius: 10px;
+        background: var(--ghost-btn-bg); padding: 7px 12px; font: inherit; font-weight: 600;
+        cursor: pointer; color: var(--ghost-btn-fg); white-space: nowrap;
+        transition: background .15s ease, border-color .15s ease, color .15s ease;
       }
-      button.ghost { background: transparent; color: var(--muted); }
-      button.primary { background: var(--fill); border-color: var(--fill); color: var(--on-primary); }
-      /* Dark: primary = deep-green text, no fill */
+      button.ghost { background: var(--ghost-btn-bg); color: var(--ghost-btn-fg); }
+      button.ghost:hover:not(:disabled) {
+        background: var(--hover); color: var(--ink); border-color: color-mix(in srgb, var(--ghost-btn-border) 60%, var(--muted));
+      }
+      button.primary {
+        background: var(--soft-btn-bg); border-color: var(--soft-btn-border); color: var(--soft-btn-fg);
+      }
+      button.primary:hover:not(:disabled) { background: #d1fae5; border-color: #6ee7b7; }
       html[data-theme="dark"] button.primary {
-        background: transparent; border-color: transparent; color: #3d9b68;
+        background: rgba(16,185,129,.14); border-color: rgba(52,211,153,.35); color: #6ee7b7;
       }
       html[data-theme="dark"] button.primary:hover:not(:disabled) {
-        background: transparent; border-color: var(--line); color: #61c88e;
+        background: rgba(16,185,129,.24); border-color: rgba(52,211,153,.55); color: #a7f3d0;
       }
       html[data-theme="dark"] button.primary:active:not(:disabled) {
-        background: transparent; color: #79d79e;
+        background: rgba(16,185,129,.28); color: #a7f3d0;
       }
       button:disabled { opacity: .55; cursor: not-allowed; }
       .model-pick {
@@ -2107,19 +2485,21 @@
         filter: invert(1);
       }
       .send-btn {
-        width: 40px; height: 40px; border-radius: 11px; border: 0;
-        background: var(--fill); color: var(--on-primary); cursor: pointer;
+        width: 40px; height: 40px; border-radius: 12px;
+        border: 1px solid #a7f3d0;
+        background: #ecfdf5; color: #065f46; cursor: pointer;
         display: grid; place-items: center; padding: 0; flex: none;
+        transition: background .15s ease, border-color .15s ease;
       }
       .send-btn svg { width: 17px; height: 17px; display: block; }
-      .send-btn:hover:not(:disabled) { background: var(--fill-hover); }
+      .send-btn:hover:not(:disabled) { background: #d1fae5; border-color: #6ee7b7; }
       .send-btn.is-empty {
-        background: var(--soft-line-2); color: var(--fill); cursor: not-allowed;
+        background: #f1f5f9; color: #94a3b8; border-color: #e2e8f0; cursor: not-allowed;
         box-shadow: none; opacity: .85;
       }
       .send-btn.is-busy,
       .send-btn.is-sending {
-        background: var(--soft-line); color: var(--primary); cursor: pointer;
+        background: #ecfdf5; color: #065f46; border-color: #a7f3d0; cursor: pointer;
         box-shadow: none;
       }
       .send-btn.is-busy:disabled,
@@ -5784,6 +6164,10 @@
         </div>
       </header>
       <div class="app-top-tools">
+        <button type="button" class="icon-btn" id="btnAppearanceToggle" title="切换暗色模式" aria-label="切换暗色模式" data-i18n-title="appearanceToggleToDark" data-i18n-aria="appearanceToggleToDark">
+          <svg class="appearance-ico appearance-ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 14.2A7.6 7.6 0 0 1 9.8 3.8 8.2 8.2 0 1 0 20.2 14.2z"/></svg>
+          <svg class="appearance-ico appearance-ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.05 5.05l1.55 1.55M17.4 17.4l1.55 1.55M18.95 5.05l-1.55 1.55M6.6 17.4l-1.55 1.55"/></svg>
+        </button>
         <button type="button" class="icon-btn" id="btnHistory" title="历史对话" aria-label="历史对话" data-i18n-title="history" data-i18n-aria="history">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
         </button>

@@ -135,14 +135,24 @@ assert.equal(hstealth.wall.metrics.find((m) => m.label === '本月在线')?.stea
 
 const vOther = normalize({
   siteId: 'v2ex', pageUrl: 'https://www.v2ex.com/member/other', threads: [{ title: 'T', url: '/t/1' }],
-  member: { username: 'other', memberNumber: '42', joinedDate: '2020-01-01', topicCount: '3', replyCount: '9' },
+  member: {
+    username: 'other', memberNumber: '42', joinedDate: '2020-01-01', activityRank: '7876',
+    topicCount: '3', replyCount: '9',
+    followUrl: 'https://www.v2ex.com/follow/42?once=1',
+    blockUrl: 'https://www.v2ex.com/block/42?t=1',
+  },
   v2exReference: { username: 'me', signOutUrl: '/signout?once=1', status: ['6 节点收藏', '17 主题收藏'], favoriteNodes: [] },
 });
 assert.equal(vOther.identity.username, 'me');
 assert.equal(vOther.subject.username, 'other');
 assert.equal(vOther.wall.mode, 'subject');
 assert.equal(vOther.wall.metrics.find((m) => m.label === '用户')?.value, 'other');
+assert.equal(vOther.wall.metrics.find((m) => m.label === '加入')?.value, '2020', 'join date shows year only');
+assert.equal(vOther.wall.metrics.find((m) => m.label === '尽量活跃')?.value, '7876');
 assert.ok(!vOther.wall.metrics.some((m) => m.label === '节点'), 'other-member wall is not own account metrics');
+assert.ok(!vOther.cards.some((c) => c.slot === 'identity'), 'member identity card not duplicated under the wall');
+assert.equal(vOther.cards.find((c) => c.slot === 'stream')?.groups?.[0]?.label, '会员记录');
+assert.deepEqual(vOther.wall.actions?.map((a) => a.label), ['特别关注', 'Block']);
 
 // Own member page: still show profile metrics (not 节点/收藏), mode stays self.
 const vSelfMember = normalize({
@@ -153,6 +163,7 @@ const vSelfMember = normalize({
 assert.equal(vSelfMember.wall.mode, 'self');
 assert.equal(vSelfMember.wall.metrics.find((m) => m.label === '用户')?.value, 'ale');
 assert.equal(vSelfMember.wall.metrics.find((m) => m.label === '会员编号')?.value, '7');
+assert.equal(vSelfMember.wall.metrics.find((m) => m.label === '加入')?.value, '2019');
 assert.ok(!vSelfMember.wall.metrics.some((m) => m.label === '节点'), 'own member page wall is profile metrics');
 assert.equal(vSelfMember.wall.action?.label, '我的主题');
 console.log('test-forum-snapshot: ok');
