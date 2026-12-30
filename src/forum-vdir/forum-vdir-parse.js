@@ -1536,11 +1536,16 @@
       const body = text(doc.querySelector('#detail-desc, .note-content .desc, .desc'));
       const authorEl = doc.querySelector('.author-wrapper .name, .author .name, a[href*="/user/profile/"]');
       threads.push({ kind: 'post', tid: '', floor: 1, title, excerpt: body.slice(0, 1200), author: text(authorEl), authorName: text(authorEl), isOp: true, url: pageUrl });
-      doc.querySelectorAll('.comment-item, .comments-el .comment').forEach((el, i) => {
+      const comments = [];
+      doc.querySelectorAll('.comment-item, .comments-el .comment, .comment').forEach((el) => {
         const name = text(el.querySelector('.name, .author'));
         const content = text(el.querySelector('.content, .note-text'));
-        if (content) threads.push({ kind: 'post', tid: '', floor: i + 2, excerpt: content.slice(0, 1200), authorName: name, url: pageUrl });
+        const likeText = text(el.querySelector('.like .count, .like-wrapper, .count'));
+        if (content) comments.push({ author: name, authorName: name, excerpt: content.slice(0, 1200), likes: Number(String(likeText).replace(/[^0-9.]/g, '')) || 0 });
       });
+      comments.sort((a, b) => b.likes - a.likes);
+      comments.forEach((c, i) => threads.push({ kind: 'post', tid: '', floor: i + 2, url: pageUrl, ...c }));
+      if (threads[0]) { threads[0].replies = comments.length; threads[0].hotComments = comments.slice(0, 3).map((c) => ({ text: c.excerpt.slice(0, 160), likes: c.likes })); }
     } else {
       doc.querySelectorAll('a[href*="/explore/"], a[href*="/discovery/item/"]').forEach((a) => {
         const href = a.getAttribute('href') || '';
