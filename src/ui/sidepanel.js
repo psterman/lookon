@@ -16672,7 +16672,12 @@ function fillForumVdirRowPreview(row, t, isThreadMode) {
   fillForumVdirRowVideo(row, t, isThreadMode);
   if (!hotsEl) return;
   hotsEl.replaceChildren();
-  if (!isThreadMode && Array.isArray(t.hotComments)) {
+  // List: only the first card (or the selected one) shows hot comments so
+  // skimming other titles stays OP-body-first. Thread: hot pin only on OP.
+  const isFirstListRow = !isThreadMode && row === forumVdirList?.querySelector?.('.forum-vdir-row');
+  const isSelected = !isThreadMode && String(t.tid || '') === String(forumVdirSelTid || '');
+  const showListHots = isFirstListRow || isSelected;
+  if (!isThreadMode && showListHots && Array.isArray(t.hotComments)) {
     for (const hot of t.hotComments.slice(0, 2)) {
       const text = cleanForumVdirBody(hot.text || '');
       if (!text) continue;
@@ -16685,7 +16690,7 @@ function fillForumVdirRowPreview(row, t, isThreadMode) {
       line.appendChild(document.createTextNode(text.slice(0, 140)));
       hotsEl.appendChild(line);
     }
-  } else if (isThreadMode && Number(t.floor) === 1 && Array.isArray(forumVdirSnap?.hotComments)) {
+  } else if (isThreadMode && t.isOp && Array.isArray(forumVdirSnap?.hotComments)) {
     for (const hot of forumVdirSnap.hotComments.slice(0, 2)) {
       const text = cleanForumVdirBody(hot.text || '');
       if (!text) continue;

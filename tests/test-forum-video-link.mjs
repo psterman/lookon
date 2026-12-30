@@ -111,6 +111,9 @@ assert.match(side, /forum-vdir:daily-checkin|daily-checkin/, 'sidepanel wires V2
 assert.match(side, /shouldFoldReply/, 'sidepanel folds long replies');
 assert.match(side, /heatScore|scoreHeat|fv-heat-pin/, 'sidepanel paints heat pin');
 assert.doesNotMatch(side, /slice\(0,\s*1600\)/, 'expand no longer hard-truncates at 1600');
+assert.match(side, /isFirstListRow|showListHots/, 'list hot comments only on first/selected row');
+const rail = readFileSync(join(root, 'src/forum-vdir/forum-vdir-rail.js'), 'utf8');
+assert.match(rail, /idx === pageFirst/, 'rail hover hots only for first tick (or pinned)');
 
 const page = readFileSync(join(root, 'src/forum-vdir/forum-vdir-page.js'), 'utf8');
 assert.match(page, /site_disabled/, 'check-in gated when site off');

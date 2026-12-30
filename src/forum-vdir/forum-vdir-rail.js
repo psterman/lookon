@@ -2454,8 +2454,13 @@
         }
       }
       if (hotsEl) {
-        hotsEl.hidden = !showBody;
-        if (showBody) fillHotList(t, postMode);
+        // List hover: only the first tick on this page (or a pinned card) shows
+        // hot comments — otherwise every skim steals attention from the OP body.
+        const pageFirst = idxsForPage(viewPage)[0];
+        const showHots = showBody && (postMode || pinned || idx === pageFirst);
+        hotsEl.hidden = !showHots;
+        if (showHots) fillHotList(t, postMode);
+        else if (hotListEl) hotListEl.replaceChildren();
       }
       if (expandBtn) {
         // Body shows at hover level 2 by default — expand is only a fallback.
