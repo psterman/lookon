@@ -2273,6 +2273,10 @@
         if (t) rail?.showThread?.(t);
       }, true);
     }
+    if (caps.cards && mode === 'thread' && !window.__lookonXhsWall) {
+      window.__lookonXhsWall = location.href;
+      chrome.runtime.sendMessage({ type: 'forum-vdir:focus-sidepanel', payload: buildSnapshotPayload() }).catch(() => {});
+    }
     if (caps.cards && !xhsObserver) {
       let timer = 0;
       xhsObserver = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(() => { parseNow(); rail?.refresh?.(); publishSnapshot(); }, 600); });
