@@ -43,7 +43,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | | |
 |---|---|
-| Version | `0.11.64` (`manifest.json`) · [Releases](https://github.com/psterman/lookon/releases) |
+| Version | `0.11.65` (`manifest.json`) · [Releases](https://github.com/psterman/lookon/releases) |
 | Repo | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | Install | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · load unpacked on Edge |
 | Updates | [Website update list](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md) |
@@ -66,12 +66,12 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/local-import-banner.png" alt="Local client import · 11 sources" width="880" />
 </p>
 
-### Recent updates (0.11.63 → 0.11.64)
+### Recent updates (0.11.64 → 0.11.65)
 
 | Version | Highlights |
 |---|---|
-| **0.11.64** | Fixed V2EX list author detection and carried username, member data, and view counts into cards; Improved 4d4y post-level parsing and forum preview card layout |
-| **0.11.63** | (see CHANGELOG) |
+| **0.11.65** | V2EX hover cards now show the body preview by default and keep the Preview button visible; The Preview button pins the card and opens hot replies |
+| **0.11.64** | (see CHANGELOG) |
 
 Full notes: [Website update list](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md).
 

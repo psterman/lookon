@@ -8,6 +8,31 @@
   "sourceChangelog": "https://github.com/psterman/lookon/blob/main/CHANGELOG.md",
   "releases": [
     {
+      "version": "0.11.65",
+      "date": "2026-12-30",
+      "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.65",
+      "title": {
+        "zh": "V2EX 悬浮卡片默认显示正文预览，并保留可见的预览按钮；预览按钮可固定卡片并查看热门回复",
+        "en": "V2EX hover cards now show the body preview by default and keep the Previ"
+      },
+      "summary": {
+        "zh": "V2EX 悬浮卡片默认显示正文预览，并保留可见的预览按钮；预览按钮可固定卡片并查看热门回复。",
+        "en": "V2EX hover cards now show the body preview by default and keep the Preview button visible; The Preview button pins the card and opens hot replies"
+      },
+      "specs": [
+        {
+          "id": "spec-1",
+          "zh": "V2EX 悬浮卡片默认显示正文预览，并保留可见的预览按钮",
+          "en": "V2EX hover cards now show the body preview by default and keep the Preview button visible"
+        },
+        {
+          "id": "spec-2",
+          "zh": "预览按钮可固定卡片并查看热门回复",
+          "en": "The Preview button pins the card and opens hot replies"
+        }
+      ]
+    },
+    {
       "version": "0.11.64",
       "date": "2026-12-30",
       "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.64",

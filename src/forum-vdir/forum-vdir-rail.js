@@ -2738,7 +2738,9 @@
         else if (hotListEl) hotListEl.replaceChildren();
       }
       if (expandBtn) {
-        expandBtn.hidden = postMode;
+        // V2EX keeps the body preview visible by default. The button remains
+        // available so the user can pin the card and inspect hot replies.
+        expandBtn.hidden = postMode && !isV2exSite();
         expandBtn.textContent = showNav ? '收起预览' : '预览';
         expandBtn.setAttribute('aria-expanded', String(showNav));
         expandBtn.onclick = (event) => {

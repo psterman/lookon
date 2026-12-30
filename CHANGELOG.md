@@ -2,6 +2,17 @@
 
 格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本号与 `manifest.json` 对齐。
 
+## [0.11.65] — 2026-12-30
+
+### 修复 / 增强
+
+- V2EX 悬浮卡片默认显示正文预览，并保留可见的预览按钮
+- 预览按钮可固定卡片并查看热门回复
+
+### 维护
+
+- 版本 `0.11.65`（Chrome / Edge 商店包）
+- 发布脚本：`node scripts/release.mjs`
 ## [0.11.64] — 2026-12-30
 
 ### 修复 / 增强

@@ -50,7 +50,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | | |
 |---|---|
-| 版本 | `0.11.64`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
+| 版本 | `0.11.65`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
 | 仓库 | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | 关注 | [X @stolenothers](https://x.com/stolenothers) |
 | 安装 | [Chrome 应用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · [源码 ZIP](https://github.com/psterman/lookon/archive/refs/heads/main.zip) · Edge 可加载已解压扩展 |
@@ -76,12 +76,12 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/local-import-banner.png" alt="本机客户端导入 · 11 个源" width="880" />
 </p>
 
-### 近期更新（0.11.63 → 0.11.64）
+### 近期更新（0.11.64 → 0.11.65）
 
 | 版本 | 要点 |
 |---|---|
-| **0.11.64** | 修复 V2EX 帖子列表作者探针，补齐用户名、会员资料和浏览数传递；优化 4d4y 发帖数级别与论坛预览卡片布局 |
-| **0.11.63** | （见 CHANGELOG） |
+| **0.11.65** | V2EX 悬浮卡片默认显示正文预览，并保留可见的预览按钮；预览按钮可固定卡片并查看热门回复 |
+| **0.11.64** | （见 CHANGELOG） |
 
 完整条目见 [网站更新列表](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md)。
 

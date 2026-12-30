@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 版本 | `0.11.64` · [Releases](https://github.com/psterman/lookon/releases) |
+| 版本 | `0.11.65` · [Releases](https://github.com/psterman/lookon/releases) |
 | 安裝 | [Chrome 應用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 隱私 | https://www.onetone.app/lookon-privacy.html |
 | 授權 | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="本機用戶端匯入 · 11 個來源" width="880" />
 </p>
 
-### 近期更新（0.11.63 → 0.11.64）
+### 近期更新（0.11.64 → 0.11.65）
 
-- **0.11.64**：修复 V2EX 帖子列表作者探针，补齐用户名、会员资料和浏览数传递；优化 4d4y 发帖数级别与论坛预览卡片布局
-- **0.11.63**：（見 CHANGELOG）
+- **0.11.65**：V2EX 悬浮卡片默认显示正文预览，并保留可见的预览按钮；预览按钮可固定卡片并查看热门回复
+- **0.11.64**：（見 CHANGELOG）
 
 
 完整列表：[網站更新列表](https://www.onetone.app/lookon-updates.html)  
