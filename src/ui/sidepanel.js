@@ -13252,6 +13252,7 @@ const forumVdirJumpTip = document.getElementById('forumVdirJumpTip');
 let forumVdirSnap = null;
 let forumVdirSelTid = '';
 const quoteReturnStack = [];
+const hipdaSubjectTopicsCache = new Map();
 /**
  * Pin before forum search so null teardown / search results don't lose the
  * prior thread|list URL — hero shows「返回帖子」until we land back.
@@ -15278,6 +15279,29 @@ function paintForumVdirPane(snap, opts = {}) {
       const link = document.createElement('a'); link.href = hipdaSubject.postsUrl; link.target = '_blank';
       link.textContent = '他的帖子'; link.className = 'v2ex-node-link';
       v2exNodeColumn.appendChild(link);
+      // Default-load his posts into the directory (GBK search page).
+      const cacheKey = hipdaSubject.uid || hipdaSubject.username;
+      if (!forumVdirSnap.threads.length && !hipdaSubjectTopicsCache.has(cacheKey)) {
+        const epoch = ForumContextManager.epoch; const source = forumVdirSnap.pageUrl;
+        fetch(hipdaSubject.postsUrl, { credentials: 'include' })
+          .then((r) => r.arrayBuffer())
+          .then((buf) => {
+            const html = new TextDecoder('gbk').decode(buf);
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const seen = new Set(); const rows = [];
+            for (const a of doc.querySelectorAll('a[href]')) {
+              const m = (a.getAttribute('href') || '').match(/(?:tid[=-]|thread-)(\d+)/);
+              const title = (a.textContent || '').trim();
+              if (!m || seen.has(m[1]) || title.length < 2) continue;
+              seen.add(m[1]);
+              rows.push({ kind: 'thread', tid: m[1], title, excerpt: title, author: hipdaSubject.username, authorName: hipdaSubject.username, url: new URL(a.getAttribute('href'), hipdaSubject.postsUrl).href, listPage: 1 });
+            }
+            hipdaSubjectTopicsCache.set(cacheKey, rows);
+            if (!rows.length || epoch !== ForumContextManager.epoch || forumVdirSnap.pageUrl !== source) return;
+            forumVdirSnap = { ...forumVdirSnap, threads: rows };
+            paintForumVdirPane(forumVdirSnap, { focus: true });
+          }).catch(() => {});
+      }
     }
   }
   if (isV2ex && v2exNodeColumn) {
