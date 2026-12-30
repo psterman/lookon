@@ -43,7 +43,7 @@
       const node = String(ctx.nodeName || '').trim();
       if (kind === 'node' && node) return `v2ex:node:${node}`;
       let tab = '';
-      try { tab = new URL(String(snap.pageUrl || '')).searchParams.get('tab') || ''; } catch { /* keep */ }
+      tab = String(snap.pageUrl || '').match(/[?&]tab=([^&#]+)/)?.[1] || '';
       if (tab) return `v2ex:tab:${tab}`;
       const stream = String(ctx.stream || '').trim();
       if (stream && stream !== 'node') return `v2ex:stream:${stream}`;

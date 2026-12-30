@@ -9,7 +9,7 @@ for (const name of ['--ink', '--muted', '--line', '--bg', '--surface', '--accent
   '--accent-hover', '--accent-soft', '--ring', '--focus', '--danger', '--warn']) {
   assert.equal(tokens.split(`${name}:`).length - 1, 2, `${name} needs light+dark`);
 }
-assert.match(tokens, /--accent: #16a34a/);
+assert.match(tokens, /--accent: #059669/);
 for (const name of ['--motion-fast', '--motion-base', '--motion-slow', '--ease-out',
   '--space-1', '--text-base', '--forum-heat']) {
   assert.ok(tokens.includes(`${name}:`), `missing ${name}`);
@@ -20,7 +20,7 @@ assert.match(tokens, /prefers-reduced-motion/);
 for (const rel of ['../sidepanel.html', '../popup.html']) {
   assert.match(read(rel), /design-tokens\.css/, `${rel} must link tokens`);
 }
-assert.doesNotMatch(read('../sidepanel.html'), /--accent: #16a34a/);
+assert.doesNotMatch(read('../sidepanel.html'), /--accent: #059669/);
 
 // Forum virtual directory: no off-theme purple/blue palettes, reduced motion on.
 for (const rel of ['../src/forum-vdir/forum-vdir-rail.js',

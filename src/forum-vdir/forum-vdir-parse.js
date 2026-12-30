@@ -354,15 +354,23 @@
   function parseV2exPosts(doc, pageUrl) {
     const tid = v2exTopicId(pageUrl); const posts = [];
     const title = textOf(doc?.querySelector?.('h1') || doc?.querySelector?.('.topic-title'));
-    const nodeLink = doc?.querySelector?.('a[href^="/go/"]');
+    const nodeLink = Array.from(doc?.querySelectorAll?.('a[href]') || []).find((a) => /\/go\//.test(a.getAttribute('href') || ''));
     const topicNode = nodeLink ? { name: String(nodeLink.pathname || '').split('/').filter(Boolean)[1] || '', title: textOf(nodeLink), url: absUrl(nodeLink.href, pageUrl) } : null;
     const nodes = [];
-    const topic = doc?.querySelector?.('.topic_content');
+    const topic = doc?.querySelector?.('.topic_content') || doc?.querySelector?.('#Main .topic .markdown_body, #Main .cell .markdown_body');
     if (topic) nodes.push({ node: topic, op: true, container: topic.closest('.cell') || topic.parentElement || topic });
-    for (const node of Array.from(doc?.querySelectorAll?.('.reply_content') || [])) nodes.push({ node, op: false, container: node.closest('.cell') || node.parentElement || node });
+    const replyNodes = Array.from(doc?.querySelectorAll?.('.reply_content') || []);
+    if (!replyNodes.length) {
+      // New skin: replies are .cell[id^=r_] with .markdown_body.
+      for (const cell of Array.from(doc?.querySelectorAll?.('#Main .cell[id^="r_"], .cell[id^="r_"]') || [])) {
+        const body = cell.querySelector('.markdown_body, .reply_content');
+        if (body && body !== topic) replyNodes.push(body);
+      }
+    }
+    for (const node of replyNodes) if (node !== topic) nodes.push({ node, op: false, container: node.closest('.cell') || node.parentElement || node });
     const hotComments = [];
     nodes.forEach(({ node, op, container }, i) => {
-      const author = container.querySelector?.('.dark, .username, a[href^="/member/"]');
+      const author = container.querySelector?.('.dark, .username') || Array.from(container.querySelectorAll?.('a[href]') || []).find((a) => /\/member\//.test(a.getAttribute('href') || ''));
       const avatar = container.querySelector?.('img.avatar, img[src*="avatar"]');
       const floor = i + 1; const pid = v2exPostId(container.id || container.querySelector?.('a[href*="#"]')?.href) || String(floor);
       const votes = Number((textOf(container).match(/(?:感谢|thanks|赞)\s*[:：]?\s*(\d+)/i) || [])[1] || 0);
