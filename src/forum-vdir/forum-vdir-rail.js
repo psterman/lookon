@@ -2646,7 +2646,7 @@
         } else {
           const r = cls.replies != null ? cls.replies : '–';
           const v = cls.views != null ? cls.views : '–';
-          stats.textContent = `💬 ${r}  ·  👁 ${v}`;
+          stats.textContent = t.likes ? `❤️ ${t.likes}` : `💬 ${r}  ·  👁 ${v}`;
         }
       }
       if (title) {

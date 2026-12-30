@@ -1552,7 +1552,7 @@
         const likeText = text(card.querySelector('.like-wrapper, .count'));
         threads.push({ kind: 'topic', tid: m[1], title, url: new URL(href, pageUrl).href,
           author: text(card.querySelector('.author .name, .name')), authorName: text(card.querySelector('.author .name, .name')),
-          likes: Number(String(likeText).replace(/[^0-9.]/g, '')) || 0,
+          likes: Number(String(likeText).replace(/[^0-9.]/g, '')) || 0, replies: Number(String(likeText).replace(/[^0-9.]/g, '')) || 0,
           coverUrl: card.querySelector('img')?.src || '' });
       });
       threads.sort((a, b) => (b.likes || 0) - (a.likes || 0));
