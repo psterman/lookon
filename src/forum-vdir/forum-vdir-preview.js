@@ -328,6 +328,18 @@
               hotComments: Array.isArray(cached.hotComments) ? cached.hotComments : [],
               rateSummary: cached.rateSummary || '',
               threadTitle: cached.threadTitle || '',
+              authorLevel: cached.authorLevel || '',
+              authorPoints: cached.authorPoints || '',
+              authorPosts: cached.authorPosts || '',
+              authorOnline: cached.authorOnline || '',
+              authorJoined: cached.authorJoined || '',
+              authorTodayActive: cached.authorTodayActive || '',
+              activityRank: cached.activityRank || '',
+              memberNumber: cached.memberNumber || '',
+              author: cached.author || '',
+              views: cached.views ?? null,
+              authorUrl: cached.authorUrl || '',
+              avatarUrl: cached.avatarUrl || '',
             },
           ]);
         }
@@ -377,6 +389,18 @@
           hotComments: Array.isArray(result?.hotComments) ? result.hotComments : [],
           rateSummary: String(result?.rateSummary || ''),
           threadTitle: String(result?.threadTitle || ''),
+          authorLevel: String(result?.authorLevel || ''),
+          authorPoints: String(result?.authorPoints || ''),
+          authorPosts: String(result?.authorPosts || ''),
+          authorOnline: String(result?.authorOnline || ''),
+          authorJoined: String(result?.authorJoined || ''),
+          authorTodayActive: String(result?.authorTodayActive || ''),
+          activityRank: String(result?.activityRank || ''),
+          memberNumber: String(result?.memberNumber || ''),
+          author: String(result?.author || ''),
+          views: result?.views ?? null,
+          authorUrl: String(result?.authorUrl || ''),
+          avatarUrl: String(result?.avatarUrl || ''),
           at: Date.now(),
         };
         cache.set(tid, pack);
@@ -391,6 +415,18 @@
             hotComments: pack.hotComments,
             rateSummary: pack.rateSummary,
             threadTitle: pack.threadTitle,
+            authorLevel: pack.authorLevel,
+            authorPoints: pack.authorPoints,
+            authorPosts: pack.authorPosts,
+            authorOnline: pack.authorOnline,
+            authorJoined: pack.authorJoined,
+            authorTodayActive: pack.authorTodayActive,
+            activityRank: pack.activityRank,
+            memberNumber: pack.memberNumber,
+            author: pack.author,
+            views: pack.views,
+            authorUrl: pack.authorUrl,
+            avatarUrl: pack.avatarUrl,
           },
         ]);
       } catch (err) {
@@ -477,6 +513,25 @@
       if (next.hotComments != null) out.hotComments = next.hotComments;
       if (next.rateSummary != null) out.rateSummary = next.rateSummary;
       if (next.threadTitle != null) out.threadTitle = next.threadTitle;
+      // Author metrics: never let an empty patch wipe richer enrich/DOM values.
+      const keep = (key) => {
+        const n = next[key];
+        if (n == null) return;
+        if (String(n).trim()) out[key] = n;
+        else if (prev[key] != null && String(prev[key]).trim()) out[key] = prev[key];
+      };
+      keep('authorLevel');
+      keep('authorPoints');
+      keep('authorPosts');
+      keep('authorOnline');
+      keep('authorJoined');
+      keep('authorTodayActive');
+      keep('activityRank');
+      keep('memberNumber');
+      if (!out.author) keep('author');
+      keep('views');
+      keep('authorUrl');
+      keep('avatarUrl');
     }
     return out;
   }

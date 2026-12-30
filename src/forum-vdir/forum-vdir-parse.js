@@ -144,22 +144,25 @@
     for (const link of links) {
       const tid = v2exTopicId(link.href); if (!tid || seen.has(tid) || link.closest?.('#TopicsHot')) continue;
       const title = textOf(link); if (!title) continue; seen.add(tid);
-      const row = link.closest('.cell, tr, .item, .topic') || link.parentElement;
+      const row = link.closest('.cell, .item, .topic') || link.closest('tr') || link.parentElement;
       const text = textOf(row || link);
-      const author = row?.querySelector?.('a[href^="/member/"]');
+      const author = row?.querySelector?.('.topic_info a[href*="/member/"]') || row?.querySelector?.('a[href*="/member/"]');
       const avatar = row?.querySelector?.('img.avatar, img[src*="avatar"]');
       const nodeLink = row?.querySelector?.('a[href^="/go/"]');
       const countEl = row?.querySelector?.('.count_livid, .count') || null;
       const count = text.match(/(?:回复|repl(?:y|ies))\s*[:：]?\s*(\d+)/i) || text.match(/\b(\d+)\s*$/);
       const nodeName = nodeLink?.pathname?.split('/').filter(Boolean)[1] || '';
       let page = 1; try { page = Number(new URL(pageUrl).searchParams.get('p') || 1) || 1; } catch {}
-      const authorName = textOf(author);
+      const authorHref = author?.getAttribute?.('href') || author?.href || '';
+      const authorName = textOf(author) || avatar?.getAttribute?.('alt') || authorHref.match(/\/member\/([\w-]+)/i)?.[1] || '';
       const avatarSrc = avatar?.getAttribute?.('src') || avatar?.src || avatar?.getAttribute?.('data-src') || '';
       threads.push({
         kind: 'thread', tid, pid: '', floor: null, url: new URL(`/t/${tid}`, pageUrl).href, title,
-        excerpt: text.slice(0, 240),
+        excerpt: '',
+        timeCreate: row?.querySelector?.('.topic_info span[title]')?.getAttribute('title') || '',
+        lastPostAuthor: textOf(Array.from(row?.querySelectorAll?.('.topic_info a[href*="/member/"]') || []).slice(1).pop()),
         node: nodeName ? { name: nodeName, title: textOf(nodeLink), url: absUrl(nodeLink.href, pageUrl) } : null,
-        author: authorName, authorName, authorUrl: author?.href ? absUrl(author.href, pageUrl) : '',
+        author: authorName, authorName, authorUrl: authorHref ? absUrl(authorHref, pageUrl) : '',
         avatarUrl: avatarSrc ? absUrl(avatarSrc, pageUrl) : '',
         replyCount: countEl ? Number.parseInt(textOf(countEl), 10) || 0 : (count ? Number(count[1]) : 0),
         replies: countEl ? Number.parseInt(textOf(countEl), 10) || 0 : (count ? Number(count[1]) : 0),
@@ -263,23 +266,86 @@
     }
     return [...entries.values()];
   }
+  function pickAuthorStat(text, pattern) {
+    return String(text || '').match(pattern)?.[1]?.replace(/\s+/g, ' ').trim() || '';
+  }
+
+  /**
+   * Author stats from a scoped text blob (space page body or post left column).
+   * Labels match the sidepanel / preview card contract.
+   */
+  function parseAuthorStatsFromText(raw) {
+    const text = String(raw || '').replace(/\u00a0/g, ' ');
+    return {
+      level: pickAuthorStat(text, /发帖数级别[:：]?\s*([^\n]+?)(?=\s*(?:阅读权限|积分|帖子|在线时间|注册时间|加入时间|今日活跃|$))/i),
+      points: pickAuthorStat(text, /(?:^|[\s\n])积分[:：]?\s*([\d,]+)/i),
+      posts: pickAuthorStat(text, /(?:^|[\s\n])帖子[:：]?\s*([\d,]+)/i),
+      online: pickAuthorStat(text, /在线时间[:：]?\s*((?:[\d,.]+\s*小时?)|隐身|隐士)/i),
+      onlineMonth: pickAuthorStat(text, /(?:本月在线|本月时长)[:：]?\s*((?:[\d,.]+\s*小时?)|隐身|隐士)/i),
+      joinedDate: pickAuthorStat(
+        text,
+        /(?:注册时间|注册日期|加入时间|加入于)[:：]?\s*(\d{4}[-\/年]\d{1,2}[-\/月]\d{1,2}日?(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?)/i,
+      ) || pickAuthorStat(text, /(?:注册|加入)[:：]?\s*(\d{4}[-\/]\d{1,2}[-\/]\d{1,2})/i),
+      todayActive: pickAuthorStat(text, /今日活跃(?:度)?[:：]?\s*([^\n]+)/i)
+        || pickAuthorStat(text, /平均每日发帖[:：]?\s*([\d,.]+)/i),
+    };
+  }
+
   function parseHipdaDataWall(doc) {
     const body = textOf(doc?.body || doc);
+    const stats = parseAuthorStatsFromText(body);
     const pick = (pattern) => body.match(pattern)?.[1] || '';
     return {
       userGroup: pick(/用户组[:：]?\s*([^\n]+)/i),
-      level: pick(/发帖数级别[:：]?\s*([^\n]+?)(?=\s*(?:阅读权限|积分|帖子|$))/i),
+      level: stats.level || pick(/发帖数级别[:：]?\s*([^\n]+?)(?=\s*(?:阅读权限|积分|帖子|$))/i),
       reads: pick(/阅读权限[:：]?\s*([\d,]+)/i),
-      posts: pick(/帖子[:：]?\s*([\d,]+)/i),
-      points: pick(/(?:^|\s)积分[:：]?\s*([\d,]+)/i),
+      posts: stats.posts || pick(/帖子[:：]?\s*([\d,]+)/i),
+      points: stats.points || pick(/(?:^|\s)积分[:：]?\s*([\d,]+)/i),
       lastVisit: pick(/(?:最后访问时间|最后访问|最后登录)[:：]?\s*(\d{4}[-\/]\d{1,2}[-\/]\d{1,2}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?)/i),
       averagePosts: pick(/平均每日发帖[:：]?\s*([\d,.]+)/i),
       digest: pick(/精华[:：]?\s*([\d,]+)/i),
       visits: pick(/页面访问量[:：]?\s*([\d,]+)/i),
-      online: pick(/在线时间[:：]?\s*((?:[\d,.]+\s*小时?)|隐身|隐士)/i),
+      online: stats.online || pick(/在线时间[:：]?\s*((?:[\d,.]+\s*小时?)|隐身|隐士)/i),
       onlineTotal: pick(/(?:总计在线|总在线时间)[:：]?\s*([\d,.]+\s*小时?)/i),
       // Stealth profiles often render 「隐身」; never invent a bare zero here.
-      onlineMonth: pick(/(?:本月在线|本月时长)[:：]?\s*((?:[\d,.]+\s*小时?)|隐身|隐士)/i),
+      onlineMonth: stats.onlineMonth || pick(/(?:本月在线|本月时长)[:：]?\s*((?:[\d,.]+\s*小时?)|隐身|隐士)/i),
+      joinedDate: stats.joinedDate,
+      todayActive: stats.todayActive,
+    };
+  }
+
+  /** Discuz post left column → author metrics for comment / preview cards. */
+  function parsePostAuthorStats(root) {
+    if (!root || !root.querySelector) return null;
+    const cell =
+      first(root, 'td.pls') ||
+      first(root, 'td.postauthor') ||
+      first(root, '.pls') ||
+      first(root, '.postauthor');
+    if (!cell) return null;
+    const clone = cell.cloneNode(true);
+    for (const junk of clone.querySelectorAll?.('script, style, .avatar, img, .pi, .authi') || []) {
+      junk.remove();
+    }
+    // Prefer labeled dl/ul pairs when present (Discuz skins vary).
+    const labeled = [];
+    for (const dt of clone.querySelectorAll?.('dt, th, em, .xg1, .xi2') || []) {
+      const lab = textOf(dt).replace(/[:：]\s*$/, '');
+      const dd = dt.nextElementSibling;
+      const val = textOf(dd);
+      if (lab && val) labeled.push(`${lab}:${val}`);
+    }
+    const stats = parseAuthorStatsFromText(`${labeled.join('\n')}\n${textOf(clone)}`);
+    if (!stats.level && !stats.points && !stats.online && !stats.onlineMonth && !stats.joinedDate && !stats.todayActive) {
+      return null;
+    }
+    return {
+      level: stats.level,
+      points: stats.points,
+      online: stats.onlineMonth || stats.online,
+      joinedDate: stats.joinedDate,
+      todayActive: stats.todayActive,
+      posts: stats.posts,
     };
   }
   function parseHipdaIdentity(doc, pageUrl) {
@@ -322,7 +388,9 @@
     const avatar = doc?.querySelector?.('#uhd .avt img, .avt img, img[src*="uc_server"]');
     return { uid, username, profileUrl: pageUrl,
       avatarUrl: avatar?.src ? absUrl(avatar.src, pageUrl) : (uid ? avatarFromUid(uid, resolveAvatarBase(null, pageUrl)) : ''),
-      level: wall.level, points: wall.points, topicCount: wall.posts, online: wall.onlineMonth || wall.online, postsUrl: absUrl(Array.from(doc?.querySelectorAll?.('a[href]')||[]).find(a=>/搜索帖子/.test(a.textContent||''))?.getAttribute('href')||'', pageUrl), subpage: /do=thread|view=me/i.test(u.search) ? 'topics' : 'profile' };
+      level: wall.level, points: wall.points, topicCount: wall.posts, online: wall.onlineMonth || wall.online,
+      joinedDate: wall.joinedDate, todayActive: wall.todayActive,
+      postsUrl: absUrl(Array.from(doc?.querySelectorAll?.('a[href]')||[]).find(a=>/搜索帖子/.test(a.textContent||''))?.getAttribute('href')||'', pageUrl), subpage: /do=thread|view=me/i.test(u.search) ? 'topics' : 'profile' };
   }
   function parseV2exNodes(doc, pageUrl) {
     const nodes = []; const seen = new Set();
@@ -365,6 +433,8 @@
       followUrl, blockUrl,
       bio: textOf(header?.querySelector('.tagline, .bio, .intro')),
       topicCount: countOf(/([\d,]+)\s*(?:个主题|主题|topics?)/i),
+      topicUrl: new URL(`/member/${encodeURIComponent(username)}/topics`, u).href,
+      onlineStatus: /(?:当前在线|在线中|online now)/i.test(headerText) ? '在线' : /(?:当前离线|离线中|offline)/i.test(headerText) ? '离线' : '',
       replyCount: countOf(/([\d,]+)\s*(?:条回复|回复|replies)/i),
       subpage: /\/replies\/?$/i.test(u.pathname) ? 'replies' : 'topics',
     };
@@ -390,6 +460,8 @@
   }
   function parseV2exPosts(doc, pageUrl) {
     const tid = v2exTopicId(pageUrl); const posts = [];
+    const header = doc?.querySelector?.('#Main .header, .header');
+    const views = parseIntLoose(textOf(header).match(/([\d,]+)\s*(?:views?\b|次点击|次浏览)/i)?.[1]?.replace(/,/g, ''));
     const title = textOf(doc?.querySelector?.('h1') || doc?.querySelector?.('.topic-title'));
     const nodeLink = Array.from(doc?.querySelectorAll?.('a[href]') || []).find((a) => /\/go\//.test(a.getAttribute('href') || ''));
     const topicNode = nodeLink ? { name: String(nodeLink.pathname || '').split('/').filter(Boolean)[1] || '', title: textOf(nodeLink), url: absUrl(nodeLink.href, pageUrl) } : null;
@@ -491,7 +563,7 @@
     const pager = parseV2exTopicPager(doc, pageUrl);
     for (const post of posts) post.listPage = pager.page;
     return {
-      threads: posts, posts, threadTitle: title, hotComments: hotComments.slice(0, 3),
+      threads: posts, posts, views, threadTitle: title, hotComments: hotComments.slice(0, 3),
       page: pager.page, lastPage: pager.lastPage, graveEnabled: false, pagerUrls: {},
     };
   }
@@ -528,6 +600,7 @@
       replies: comments,
       videoUrls: collectVideoUrls(null, `${rendered}\n${body}`),
       topicId: topic?.id != null ? String(topic.id) : '',
+      views: topic?.views != null && topic.views !== '' && Number.isFinite(Number(topic.views)) ? Number(topic.views) : null,
     };
   }
 
@@ -1242,6 +1315,8 @@
       try { const u = new URL(a.href, pageUrl); return u.hash.match(/pid(\d+)/i)?.[1] || u.searchParams.get('pid') || ''; } catch { return ''; }
     }).filter(Boolean) : [];
 
+    const authorStats = parsePostAuthorStats(root) || {};
+
     return {
       tid: String(pid),
       pid: String(pid),
@@ -1254,6 +1329,12 @@
       authorId,
       authorUrl,
       avatarUrl,
+      authorLevel: authorStats.level || '',
+      authorPoints: authorStats.points || '',
+      authorPosts: authorStats.posts || '',
+      authorOnline: authorStats.online || '',
+      authorJoined: authorStats.joinedDate || '',
+      authorTodayActive: authorStats.todayActive || '',
       timeCreate,
       timeUpdate: null,
       replies: null,
@@ -1636,7 +1717,7 @@
     applyQuoteCounts,
     buildHotComments,
     parsePage,
-    parseV2exList, parseV2exPosts, parseV2exNodes, parseV2exMember, parseV2exReference, parseV2exFavoriteNodes, parseHipdaDataWall, parseHipdaIdentity, parseHipdaSubject, isHipdaSpaceUrl,
+    parseV2exList, parseV2exPosts, parseV2exNodes, parseV2exMember, parseV2exReference, parseV2exFavoriteNodes, parseHipdaDataWall, parseHipdaIdentity, parseHipdaSubject, isHipdaSpaceUrl, parsePostAuthorStats, parseAuthorStatsFromText,
     V2EX_PROFILE, normalizeV2exPreview,
     buildForumPageUrl,
     buildThreadPageUrl,

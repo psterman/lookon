@@ -339,14 +339,16 @@
 }
 .preview .pv-expand {
   appearance: none;
-  border: 0;
+  border: 1px solid currentColor;
+  border-radius: 7px;
   background: transparent;
   color: var(--accent-dark);
   font: 650 11px system-ui, sans-serif;
   cursor: pointer;
-  padding: 2px 0;
-  margin-top: 4px;
+  padding: 4px 9px;
 }
+.preview .pv-actions { display: flex; gap: 6px; margin-top: 8px; }
+.preview.is-page-jump .pv-actions { display: none; }
 .preview .pv-expand[hidden] { display: none !important; }
 .preview.is-page-jump .pv-body,
 .preview.is-page-jump .pv-hots,
@@ -363,12 +365,24 @@
   margin-bottom: 4px;
 }
 .preview .meta:empty { display: none; }
+.preview .meta .pv-node {
+  display: inline-block;
+  margin-inline-end: 6px;
+  padding: 1px 7px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: inherit;
+  text-decoration: none;
+}
+.preview .meta .pv-node:hover,
+.preview .card-last a:hover { text-decoration: underline; }
+.preview .card-last a { color: inherit; }
 .preview .card-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-top: 8px;
+  margin-top: 10px;
   border-top: 0;
   font-size: 11px;
   color: #6b7280;
@@ -425,6 +439,41 @@
   text-decoration: underline;
 }
 .preview .card-time { color: #9ca3af; }
+.preview .card-user-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.preview .card-user-metrics[hidden] { display: none !important; }
+.preview .card-metric {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  text-decoration: none;
+  color: inherit;
+  cursor: default;
+}
+.preview a.card-metric { cursor: pointer; }
+.preview .card-metric small {
+  font-size: 10px;
+  font-weight: 500;
+  color: #64748b;
+  line-height: 1.2;
+}
+.preview .card-metric b {
+  font-size: 12px;
+  font-weight: 700;
+  color: #166534;
+  line-height: 1.25;
+  max-width: 7.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview a.card-metric:hover b { text-decoration: underline; }
 .preview .card-last {
   color: #9ca3af;
   max-width: 110px;
@@ -743,6 +792,8 @@
 :host(.is-dark) .preview .card-foot,
 :host(.is-dark) .preview .card-time,
 :host(.is-dark) .preview .card-last { color: #a1a1aa; }
+:host(.is-dark) .preview .card-metric small { color: #71717a; }
+:host(.is-dark) .preview .card-metric b { color: #6ee7b7; }
 :host(.is-dark) .preview .title { color: #f4f4f5; }
 :host(.is-dark) .preview .pv-body { color: #a1a1aa; }
 :host(.is-dark) .preview .pv-hots {
@@ -898,6 +949,8 @@
    *   onBackground: (thread: any) => void,
    *   onReply?: (thread: any) => void,
    *   onProfile?: (thread: any) => void,
+   *   onFollow?: (thread: any) => void,
+   *   onBlock?: (thread: any) => void,
    *   onLoadMore?: (opts?: { pages?: number, untilPage?: number, retryPage?: number }) => Promise<any> | void,
    *   onRetryPage?: (page: number) => Promise<any> | void,
    *   getPageMeta?: () => { page: number, lastPage: number, loadedThrough: number, pageStates?: Record<number|string, string> },
@@ -1052,7 +1105,10 @@
       </div>
       <div class="title" data-title></div>
       <div class="meta" data-meta></div>
-      <button type="button" class="pv-expand" data-expand hidden>展开正文与热评</button>
+      <div class="pv-actions">
+        <button type="button" class="pv-expand" data-expand hidden>预览</button>
+        <button type="button" class="pv-expand" data-ignore hidden>忽略</button>
+      </div>
       <div class="pv-body" data-body hidden></div>
       <div class="pv-rate" data-rate hidden></div>
       <div class="pv-hots" data-hots hidden>
@@ -1068,6 +1124,7 @@
         </div>
         <div class="card-last"><strong data-last></strong></div>
       </div>
+      <div class="card-user-metrics" data-user-metrics hidden></div>
       <div class="pv-nav" data-nav hidden>
         <button type="button" data-nav-prev>← 上一帖</button>
         <button type="button" data-nav-open>打开</button>
@@ -1113,10 +1170,12 @@
     const gestureSegs = preview.querySelectorAll('.gesture-segs button');
     const starButton = preview.querySelector('[data-star]');
     const expandBtn = preview.querySelector('[data-expand]');
+    const ignoreBtn = preview.querySelector('[data-ignore]');
     const bodyEl = preview.querySelector('[data-body]');
     const rateEl = preview.querySelector('[data-rate]');
     const hotsEl = preview.querySelector('[data-hots]');
     const hotListEl = preview.querySelector('[data-hot-list]');
+    const userMetricsEl = preview.querySelector('[data-user-metrics]');
     let pinTipShown = false;
     let pinTipTimer = 0;
     const navEl = preview.querySelector('[data-nav]');
@@ -1958,8 +2017,11 @@
       const av = preview.querySelector('[data-av]');
       const fb = preview.querySelector('[data-av-fallback]');
       const authorEl = preview.querySelector('[data-author]');
-      const can =
-        !!(thread && api.onProfile && (thread.authorUrl || thread.authorId));
+      const can = !!(
+        thread &&
+        api.onProfile &&
+        (thread.authorUrl || thread.authorId || thread.author || thread.authorName)
+      );
       [av, fb, authorEl].forEach((el) => {
         if (!el) return;
         el.classList.toggle('is-link', can);
@@ -1979,8 +2041,182 @@
       const list = threads();
       const t = list[focusIdx];
       if (!t || !api.onProfile) return;
-      if (!(t.authorUrl || t.authorId)) return;
+      if (!(t.authorUrl || t.authorId || t.author || t.authorName)) return;
       api.onProfile(t);
+    }
+
+    function joinYearOf(raw) {
+      return String(raw || '').match(/(\d{4})/)?.[1] || '';
+    }
+
+    function isV2exSite() {
+      return String(opts().siteId || '') === 'v2ex';
+    }
+
+    /** @type {Map<string, { at: number, activityRank?: string, joinedDate?: string, memberNumber?: string, authorUrl?: string }>} */
+    const v2exAuthorCache = new Map();
+    /** @type {Map<string, Promise<void>>} */
+    const v2exAuthorInflight = new Map();
+
+    function applyV2exAuthorCache(t) {
+      const name = String(t?.author || t?.authorName || '').trim();
+      if (!name) return false;
+      const hit = v2exAuthorCache.get(name);
+      if (!hit) return false;
+      let changed = false;
+      if (hit.activityRank && t.activityRank !== hit.activityRank) { t.activityRank = hit.activityRank; changed = true; }
+      if (hit.joinedDate && t.authorJoined !== hit.joinedDate) { t.authorJoined = hit.joinedDate; changed = true; }
+      if (hit.memberNumber && t.memberNumber !== hit.memberNumber) { t.memberNumber = hit.memberNumber; changed = true; }
+      for (const key of ['topicCount', 'topicUrl', 'onlineStatus']) {
+        if (hit[key] && t[key] !== hit[key]) { t[key] = hit[key]; changed = true; }
+      }
+      if (hit.authorUrl && !t.authorUrl) { t.authorUrl = hit.authorUrl; changed = true; }
+      return changed;
+    }
+
+    async function enrichV2exAuthor(t) {
+      const name = String(t?.author || t?.authorName || '').trim();
+      if (!name) return false;
+      applyV2exAuthorCache(t);
+      const hit = v2exAuthorCache.get(name);
+      const fresh = hit && Date.now() - Number(hit.at || 0) < 30 * 60 * 1000;
+      const complete = !!(hit && hit.activityRank && hit.joinedDate && hit.memberNumber);
+      if (fresh && complete) return applyV2exAuthorCache(t);
+
+      if (v2exAuthorInflight.has(name)) {
+        await v2exAuthorInflight.get(name);
+        return applyV2exAuthorCache(t);
+      }
+
+      const job = (async () => {
+        let activityRank = hit?.activityRank || '';
+        let joinedDate = hit?.joinedDate || '';
+        let memberNumber = hit?.memberNumber || '';
+        let authorUrl = hit?.authorUrl || '';
+        let topicCount = hit?.topicCount || '';
+        let topicUrl = hit?.topicUrl || '';
+        let onlineStatus = hit?.onlineStatus || '';
+        try {
+          const apiMember = await fetch(`/api/members/show.json?username=${encodeURIComponent(name)}`, {
+            credentials: 'omit',
+            headers: { Accept: 'application/json' },
+          }).then((r) => (r.ok ? r.json() : null));
+          if (apiMember?.id != null) memberNumber = String(apiMember.id);
+          const created = Number(apiMember?.created) || 0;
+          if (created > 0) {
+            const d = new Date(created * 1000);
+            joinedDate = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+          }
+          if (apiMember?.avatar_normal && !t.avatarUrl) t.avatarUrl = apiMember.avatar_normal;
+        } catch { /* ignore */ }
+        try {
+          const html = await fetch(`/member/${encodeURIComponent(name)}`, { credentials: 'include' }).then((r) => (r.ok ? r.text() : ''));
+          if (html) {
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const parsed = globalThis.LookonForumVdirParse?.parseV2exMember?.(doc, `${location.origin}/member/${encodeURIComponent(name)}`);
+            const member = parsed?.member;
+            topicCount = member?.topicCount || topicCount;
+            topicUrl = member?.topicUrl || topicUrl;
+            onlineStatus = member?.onlineStatus || onlineStatus;
+            const headerText = doc.querySelector?.('#Main h1')?.closest?.('.box')?.textContent || html;
+            activityRank = member?.activityRank
+              || (String(headerText).match(/(?:今日)?活跃度排名\s*([\d,]+)/i) || [])[1]?.replace(/,/g, '')
+              || activityRank;
+            joinedDate = member?.joinedDate
+              || (String(headerText).match(/(?:joined on|加入于)\s*(\d{4}-\d{2}-\d{2})/i) || [])[1]
+              || joinedDate;
+            memberNumber = member?.memberNumber
+              || (String(headerText).match(/(?:member\s*#\s*|第\s*)([\d,]+)/i) || [])[1]?.replace(/,/g, '')
+              || memberNumber;
+            if (member?.profileUrl) authorUrl = String(member.profileUrl);
+          }
+        } catch { /* ignore */ }
+        if (!authorUrl) authorUrl = `${location.origin}/member/${encodeURIComponent(name)}`;
+        v2exAuthorCache.set(name, {
+          at: Date.now(),
+          activityRank,
+          joinedDate,
+          memberNumber,
+          authorUrl,
+          topicCount, topicUrl, onlineStatus,
+        });
+      })();
+      v2exAuthorInflight.set(name, job);
+      try {
+        await job;
+      } finally {
+        v2exAuthorInflight.delete(name);
+      }
+      return applyV2exAuthorCache(t);
+    }
+
+    function fillPreviewUserMetrics(t, postMode) {
+      if (!userMetricsEl || !t) {
+        if (userMetricsEl) {
+          userMetricsEl.hidden = true;
+          userMetricsEl.replaceChildren();
+        }
+        return;
+      }
+      if (isV2exSite()) applyV2exAuthorCache(t);
+      const rows = [];
+      const push = (label, value, href) => {
+        const v = String(value || '').trim();
+        if (!v) return;
+        rows.push({ label, value: v, href: href || '' });
+      };
+      const wallHref = String(t.authorUrl || '').trim()
+        || (isV2exSite() && (t.author || t.authorName)
+          ? `${location.origin}/member/${encodeURIComponent(String(t.author || t.authorName).trim())}`
+          : '');
+      // 「数据墙」= this metrics strip. Never render a separate 数据墙/打开 cell.
+      if (isV2exSite()) {
+        push('会员编号', t.memberNumber, wallHref);
+        push('活跃排名', t.activityRank);
+        push('加入', joinYearOf(t.authorJoined || t.joinedDate));
+        push('主题数', t.topicCount, t.topicUrl);
+        push('在线状态', t.onlineStatus);
+      } else {
+        push('在线', t.authorOnline);
+        push('积分', t.authorPoints);
+        push('发帖数', t.authorPosts);
+        push('发帖数级别', t.authorLevel);
+        push('加入', joinYearOf(t.authorJoined) || t.authorJoined);
+        push('今日活跃', t.authorTodayActive);
+      }
+      userMetricsEl.replaceChildren();
+      if (!rows.length) {
+        userMetricsEl.hidden = true;
+        return;
+      }
+      userMetricsEl.hidden = false;
+      for (const m of rows) {
+        const el = document.createElement(m.href ? 'a' : 'span');
+        el.className = 'card-metric';
+        if (m.href) {
+          el.href = m.href;
+          el.target = '_blank';
+          el.rel = 'noopener noreferrer';
+          el.title = '打开资料';
+          el.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (api.onProfile) api.onProfile({ ...t, authorUrl: m.href });
+          });
+        }
+        el.innerHTML = '<small></small><b></b>';
+        el.querySelector('small').textContent = m.label;
+        el.querySelector('b').textContent = m.value;
+        userMetricsEl.appendChild(el);
+      }
+      // List hover already shows author in foot — drop duplicate username cell.
+      if (!postMode && isV2exSite()) {
+        const userCell = [...userMetricsEl.querySelectorAll('.card-metric')].find(
+          (el) => el.querySelector('small')?.textContent === '用户',
+        );
+        userCell?.remove();
+        if (!userMetricsEl.childElementCount) userMetricsEl.hidden = true;
+      }
     }
 
     function setGestureTip(html) {
@@ -2016,8 +2252,11 @@
       if (scrubbing) {
         if (isPostMode()) {
           if (activeTier === 0) setGestureTip('松手 → 跳转楼层');
-          else if (activeTier === 1) setGestureTip('松手 → 回复');
-          else setGestureTip('松手 → 查看资料');
+          else if (activeTier === 1) {
+            setGestureTip(isV2exSite() ? '松手 → 关注' : '松手 → 回复');
+          } else {
+            setGestureTip(isV2exSite() ? '松手 → Block' : '松手 → 查看资料');
+          }
         } else if (activeTier === 0) setGestureTip('松手 → 打开此帖');
         else if (activeTier === 1) setGestureTip('松手 → 后台打开');
         else setGestureTip('松手 → 取消');
@@ -2209,6 +2448,8 @@
     function fillHotList(t, postMode) {
       if (!hotListEl) return;
       hotListEl.replaceChildren();
+      const titleKey = String(t.title || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      const excerptKey = String(t.excerpt || '').replace(/\s+/g, ' ').trim().slice(0, 80);
       const real = Array.isArray(t.hotComments)
         ? t.hotComments
             .slice(0, 3)
@@ -2216,7 +2457,14 @@
               text: String(x.text || x || '').trim(),
               likes: Number(x.likes) || 0,
             }))
-            .filter((x) => x.text)
+            .filter((x) => {
+              if (!x.text) return false;
+              // Drop hot lines that just echo the topic title/OP body.
+              const key = x.text.replace(/\s+/g, ' ').trim().slice(0, 80);
+              if (titleKey && key === titleKey) return false;
+              if (excerptKey && key === excerptKey) return false;
+              return true;
+            })
         : [];
       /** @type {Array<{ text: string, likes: number }>} */
       let lines = real;
@@ -2238,7 +2486,9 @@
         ) {
           lines = [{ text: '摘要加载失败', likes: 0 }];
         } else {
-          lines = [{ text: '暂无热评摘要', likes: 0 }];
+          // No distinct hot replies — hide the block instead of filler copy.
+          if (hotsEl) hotsEl.hidden = true;
+          return;
         }
       }
       for (const row of lines) {
@@ -2416,13 +2666,45 @@
         if (state.ignored) bits.push('已忽略');
         if (o.repliedSet && o.repliedSet.has(t.tid)) bits.push('你回复过');
         metaEl.textContent = bits.join(' · ');
+        if (!postMode && isV2exSite() && /^[\w-]+$/.test(t.node?.name || '')) {
+          const node = document.createElement('a');
+          node.className = 'pv-node';
+          node.href = new URL(`/go/${t.node.name}`, location.origin).href;
+          node.target = '_blank';
+          node.rel = 'noopener';
+          node.textContent = t.node.title || t.node.name;
+          metaEl.prepend(node);
+        }
       }
       if (authorEl) authorEl.textContent = t.author || '';
-      if (timeEl) timeEl.textContent = formatShortTime(t.timeCreate || t.timeUpdate || '');
+      // 4d4y comment previews drop the post time; list cards keep last-update time.
+      if (timeEl) {
+        if (postMode && !isV2exSite()) timeEl.textContent = '';
+        else timeEl.textContent = formatShortTime(t.timeCreate || t.timeUpdate || '');
+      }
       if (lastEl) {
+        const lastAuthor = String(t.lastPostAuthor || '').trim();
+        const author = String(t.author || t.authorName || '').trim();
         lastEl.textContent = postMode
           ? `第 ${page} 页`
-          : t.lastPostAuthor || t.author || '';
+          : lastAuthor !== author ? lastAuthor : '';
+        lastEl.parentElement.hidden = !lastEl.textContent;
+        if (!postMode && isV2exSite() && lastEl.textContent && /^[\w-]+$/.test(lastAuthor)) {
+          const link = document.createElement('a');
+          link.href = new URL(`/member/${lastAuthor}`, location.origin).href;
+          link.target = '_blank';
+          link.rel = 'noopener';
+          link.textContent = lastAuthor;
+          lastEl.replaceChildren(link);
+        }
+      }
+      fillPreviewUserMetrics(t, postMode);
+      if (isV2exSite() && (t.author || t.authorName)) {
+        enrichV2exAuthor(t).then((changed) => {
+          if (!changed) return;
+          const still = threads()[focusIdx];
+          if (still && String(still.tid) === String(t.tid)) fillPreviewUserMetrics(still, postMode);
+        }).catch(() => {});
       }
 
       const showBody = wantLevel >= 2;
@@ -2433,8 +2715,7 @@
       }
       if (rateEl) {
         const rate = String(t.rateSummary || '').trim();
-        const compactOn = !!o.viewPrefs?.layers?.compact;
-        if (showBody && (rate || compactOn)) {
+        if (showBody && rate) {
           rateEl.hidden = false;
           rateEl.replaceChildren();
           if (rate) {
@@ -2442,29 +2723,47 @@
             main.textContent = `评分 · ${rate}`;
             rateEl.appendChild(main);
           }
-          if (compactOn) {
-            const hid = document.createElement('span');
-            hid.className = 'sig-hid';
-            hid.textContent = rate ? '签名已隐藏' : '签名与评分已隐藏';
-            rateEl.appendChild(hid);
-          }
         } else {
           rateEl.hidden = true;
           rateEl.replaceChildren();
         }
       }
       if (hotsEl) {
-        // List hover: only the first tick on this page (or a pinned card) shows
-        // hot comments — otherwise every skim steals attention from the OP body.
+        // List hover: only the first tick on this page shows hot comments.
+        // Pinned J/K skims and per-floor previews stay OP/floor-body first.
         const pageFirst = idxsForPage(viewPage)[0];
-        const showHots = showBody && (postMode || pinned || idx === pageFirst);
+        const showHots = showBody && !postMode && (showNav || idx === pageFirst);
         hotsEl.hidden = !showHots;
         if (showHots) fillHotList(t, postMode);
         else if (hotListEl) hotListEl.replaceChildren();
       }
       if (expandBtn) {
-        // Body shows at hover level 2 by default — expand is only a fallback.
-        expandBtn.hidden = true;
+        expandBtn.hidden = postMode;
+        expandBtn.textContent = showNav ? '收起预览' : '预览';
+        expandBtn.setAttribute('aria-expanded', String(showNav));
+        expandBtn.onclick = (event) => {
+          event.stopPropagation();
+          pinned = !showNav;
+          showPreview(idx, tier, leftPx, pinned ? 3 : 2);
+        };
+      }
+      if (ignoreBtn) {
+        const nativeIgnore = !postMode && api.getNativeIgnoreButton?.(t);
+        ignoreBtn.hidden = postMode || (!nativeIgnore && !api.onToggleIgnore);
+        ignoreBtn.textContent = nativeIgnore ? '隐藏帖子' : state.ignored ? '取消本地忽略' : '本地忽略';
+        ignoreBtn.onclick = (event) => {
+          event.stopPropagation();
+          if (nativeIgnore) {
+            const control = api.getNativeIgnoreButton?.(t);
+            if (control) {
+              control.click();
+              hidePreview(true);
+            }
+            return;
+          }
+          api.onToggleIgnore?.(t);
+          showPreview(idx, tier, leftPx, wantLevel);
+        };
       }
       if (navEl) {
         navEl.hidden = !showNav;
@@ -2496,11 +2795,20 @@
       const b2 = preview.querySelector('.gesture-segs button[data-tier="2"]');
       if (postMode) {
         if (b0) b0.textContent = '跳转';
-        if (b1) b1.textContent = '回复';
-        if (b2) {
-          b2.textContent = '资料';
-          b2.title = '查看资料';
-          b2.setAttribute('aria-label', '查看资料');
+        if (isV2exSite()) {
+          if (b1) b1.textContent = '关注';
+          if (b2) {
+            b2.textContent = 'Block';
+            b2.title = 'Block';
+            b2.setAttribute('aria-label', 'Block');
+          }
+        } else {
+          if (b1) b1.textContent = '回复';
+          if (b2) {
+            b2.textContent = '资料';
+            b2.title = '查看资料';
+            b2.setAttribute('aria-label', '查看资料');
+          }
         }
         if (!scrubbing) setGestureTip(idleGestureTip(pinned));
       } else {
@@ -2536,6 +2844,10 @@
       if (hotsEl) hotsEl.hidden = true;
       if (navEl) navEl.hidden = true;
       if (expandBtn) expandBtn.hidden = true;
+      if (userMetricsEl) {
+        userMetricsEl.hidden = true;
+        userMetricsEl.replaceChildren();
+      }
       const gestureBox = preview.querySelector('.gesture');
       if (gestureBox) gestureBox.hidden = false;
     }
@@ -2661,8 +2973,13 @@
       const postMode = isPostMode() || t.kind === 'post' || (opts().siteId !== 'v2ex' && t.floor != null);
       if (postMode) {
         if (tier === 0) api.onJump(t, focusIdx);
-        else if (tier === 1 && api.onReply) api.onReply(t);
-        else if (tier === 2 && api.onProfile) api.onProfile(t);
+        else if (tier === 1) {
+          if (isV2exSite() && api.onFollow) api.onFollow(t);
+          else if (api.onReply) api.onReply(t);
+        } else if (tier === 2) {
+          if (isV2exSite() && api.onBlock) api.onBlock(t);
+          else if (api.onProfile) api.onProfile(t);
+        }
       } else {
         if (tier === 0) api.onJump(t, focusIdx);
         else if (tier === 1) api.onBackground(t);
@@ -2933,8 +3250,13 @@
       const postMode = isPostMode() || t.kind === 'post' || t.floor != null;
       if (postMode) {
         if (tier === 0) api.onJump(t, idx);
-        else if (tier === 1 && api.onReply) api.onReply(t);
-        else if (tier === 2 && api.onProfile) api.onProfile(t);
+        else if (tier === 1) {
+          if (isV2exSite() && api.onFollow) api.onFollow(t);
+          else if (api.onReply) api.onReply(t);
+        } else if (tier === 2) {
+          if (isV2exSite() && api.onBlock) api.onBlock(t);
+          else if (api.onProfile) api.onProfile(t);
+        }
       } else {
         if (tier === 0) api.onJump(t, idx);
         else if (tier === 1) api.onBackground(t);

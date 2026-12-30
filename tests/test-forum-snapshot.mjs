@@ -148,7 +148,7 @@ assert.equal(vOther.subject.username, 'other');
 assert.equal(vOther.wall.mode, 'subject');
 assert.equal(vOther.wall.metrics.find((m) => m.label === '用户')?.value, 'other');
 assert.equal(vOther.wall.metrics.find((m) => m.label === '加入')?.value, '2020', 'join date shows year only');
-assert.equal(vOther.wall.metrics.find((m) => m.label === '尽量活跃')?.value, '7876');
+assert.equal(vOther.wall.metrics.find((m) => m.label === '活跃排名')?.value, '7876');
 assert.ok(!vOther.wall.metrics.some((m) => m.label === '节点'), 'other-member wall is not own account metrics');
 assert.ok(!vOther.cards.some((c) => c.slot === 'identity'), 'member identity card not duplicated under the wall');
 assert.equal(vOther.cards.find((c) => c.slot === 'stream')?.groups?.[0]?.label, '会员记录');

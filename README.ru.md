@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| Версия | `0.11.63` · [Releases](https://github.com/psterman/lookon/releases) |
+| Версия | `0.11.64` · [Releases](https://github.com/psterman/lookon/releases) |
 | Установка | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | Конфиденциальность | https://www.onetone.app/lookon-privacy.html |
 | Лицензия | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="Локальный импорт · 11 источников" width="880" />
 </p>
 
-### Недавние обновления (0.11.62 → 0.11.63)
+### Недавние обновления (0.11.63 → 0.11.64)
 
-- **0.11.63**: V2EX 节点和主题流接入侧边栏，支持收藏节点、热门节点、帖子摘要与回复浏览。；4d4y 与 V2EX 使用独立数据墙，切换页面时同步当前论坛，修复旧页面数据混入。
-- **0.11.62**: (см. CHANGELOG)
+- **0.11.64**: Fixed V2EX list author detection and carried username, member data, and view counts into cards; Improved 4d4y post-level parsing and forum preview card layout
+- **0.11.63**: (см. CHANGELOG)
 
 
 Список: [обновления](https://www.onetone.app/lookon-updates.html)  

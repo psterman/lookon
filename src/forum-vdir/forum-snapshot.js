@@ -186,8 +186,7 @@
         metric('用户', subject.username),
         metric('会员编号', subject.memberNumber),
         metric('加入', joinYear),
-        // V2EX ranks are approximate — label keeps「尽量」so the wall doesn't read as exact.
-        metric('尽量活跃', subject.activityRank),
+        metric('活跃排名', subject.activityRank),
         metric('主题', subject.topicCount || String((snap.threads || []).length || '')),
       ].filter(Boolean),
       // Own page: keep「我的主题」. Other member: follow/block (replies chip is unused on V2EX).

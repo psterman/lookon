@@ -8,6 +8,41 @@
   "sourceChangelog": "https://github.com/psterman/lookon/blob/main/CHANGELOG.md",
   "releases": [
     {
+      "version": "0.11.64",
+      "date": "2026-12-30",
+      "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.64",
+      "title": {
+        "zh": "修复 V2EX 帖子列表作者探针，补齐用户名、会员资料和浏览数传递；优化 4d4y 发帖数级别与",
+        "en": "Fixed V2EX list author detection and carried username, member data, and "
+      },
+      "summary": {
+        "zh": "修复 V2EX 帖子列表作者探针，补齐用户名、会员资料和浏览数传递；优化 4d4y 发帖数级别与论坛预览卡片布局。",
+        "en": "Fixed V2EX list author detection and carried username, member data, and view counts into cards; Improved 4d4y post-level parsing and forum preview card layout"
+      },
+      "specs": [
+        {
+          "id": "spec-1",
+          "zh": "修复 V2EX 帖子列表作者探针，补齐用户名、会员资料和浏览数传递",
+          "en": "Fixed V2EX list author detection and carried username, member data, and view counts into cards"
+        },
+        {
+          "id": "spec-2",
+          "zh": "优化 4d4y 发帖数级别与论坛预览卡片布局",
+          "en": "Improved 4d4y post-level parsing and forum preview card layout"
+        },
+        {
+          "id": "spec-3",
+          "zh": "预览卡片增加预览、忽略与原生 V2EX 隐藏按钮联动",
+          "en": "Added Preview, Ignore, and native V2EX hide action support in preview cards"
+        },
+        {
+          "id": "spec-4",
+          "zh": "论坛节点、最后回复者和会员资料支持链接化展示",
+          "en": "Linked forum nodes, last responders, and member details in cards"
+        }
+      ]
+    },
+    {
       "version": "0.11.63",
       "date": "2026-12-30",
       "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.63",

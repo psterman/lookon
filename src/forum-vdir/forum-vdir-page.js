@@ -319,6 +319,23 @@
     return new Set([...set].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length)));
   }
   function activeTid() { return Parse.tidFromUrl(location.href); }
+  function persistThreadStateSafe(state) {
+    try {
+      if (!chrome?.runtime?.id || !chrome?.storage?.local) return;
+      chrome.storage.local.set({ [Core.THREAD_STATE_KEY]: state }).catch(() => {
+        try {
+          if (!chrome?.runtime?.id) return;
+          threadState = Core.pruneThreadState(threadState, 1000);
+          chrome.storage.local.set({ [Core.THREAD_STATE_KEY]: threadState }).catch(() => {});
+        } catch {
+          /* extension reloaded — content script is stale */
+        }
+      });
+    } catch {
+      /* Extension context invalidated after reload/update */
+    }
+  }
+
   function updateThreadState(tid, patch, persist = false) {
     if (!tid) return;
     const key = stateKey(tid);
@@ -328,7 +345,7 @@
     clearTimeout(floorPersistTimer);
     floorPersistTimer = setTimeout(() => {
       threadState = Core.pruneThreadState(threadState, 5000);
-      chrome.storage.local.set({ [Core.THREAD_STATE_KEY]: threadState }).catch(() => { threadState = Core.pruneThreadState(threadState, 1000); chrome.storage.local.set({ [Core.THREAD_STATE_KEY]: threadState }).catch(() => {}); });
+      persistThreadStateSafe(threadState);
     }, 80);
   }
 
@@ -376,13 +393,14 @@
       at: Date.now(),
     };
     try {
+      if (!chrome?.runtime?.id || !chrome?.storage?.local) return;
       chrome.storage.local.set({
         [Core.THREAD_STATE_KEY]: threadState,
         [RESUME_KEY]: resumeRecord,
         [Core.READ_KEY]: [...readSet].slice(-2000),
-      });
+      }).catch(() => {});
     } catch {
-      /* ignore */
+      /* Extension context invalidated after reload/update */
     }
   }
 
@@ -1266,6 +1284,14 @@
           author: String(t.author || t.authorName || ''),
           authorId: String(t.authorId || ''),
           authorUrl: String(t.authorUrl || ''),
+          authorLevel: String(t.authorLevel || cached?.authorLevel || ''),
+          authorPoints: String(t.authorPoints || cached?.authorPoints || ''),
+          authorPosts: String(t.authorPosts || cached?.authorPosts || ''),
+          authorOnline: String(t.authorOnline || cached?.authorOnline || ''),
+          authorJoined: String(t.authorJoined || cached?.authorJoined || ''),
+          authorTodayActive: String(t.authorTodayActive || cached?.authorTodayActive || ''),
+          activityRank: String(t.activityRank || cached?.activityRank || ''),
+          memberNumber: String(t.memberNumber || cached?.memberNumber || ''),
           url: String(t.url || ''),
           node: t.node || null,
           avatarUrl: t.avatarUrl || '',
@@ -1323,6 +1349,18 @@
       if (Array.isArray(pack.videoUrls) && pack.videoUrls.length) {
         live.videoUrls = pack.videoUrls.slice(0, 4);
       }
+      if (pack.authorLevel) live.authorLevel = pack.authorLevel;
+      if (pack.authorPoints) live.authorPoints = pack.authorPoints;
+      if (pack.authorPosts) live.authorPosts = pack.authorPosts;
+      if (pack.authorOnline) live.authorOnline = pack.authorOnline;
+      if (pack.authorJoined) live.authorJoined = pack.authorJoined;
+      if (pack.authorTodayActive) live.authorTodayActive = pack.authorTodayActive;
+      if (pack.activityRank) live.activityRank = pack.activityRank;
+      if (pack.memberNumber) live.memberNumber = pack.memberNumber;
+      if (pack.author && !live.author) live.author = pack.author;
+      if (pack.views != null) live.views = pack.views;
+      if (pack.authorUrl && !live.authorUrl) live.authorUrl = pack.authorUrl;
+      if (pack.avatarUrl && !live.avatarUrl) live.avatarUrl = pack.avatarUrl;
       live.previewAt = Number(pack.at) || Date.now();
     } else if (st === 'idle') {
       live.previewAt = 0;
@@ -1397,6 +1435,18 @@
           rateSummary: String(op?.rateSummary || ''),
           threadTitle: String(parsed.threadTitle || op?.threadTitle || thread?.title || '').trim(),
           videoUrls: Array.isArray(op?.videoUrls) ? op.videoUrls.slice(0, 4) : [],
+          authorUrl: String(op?.authorUrl || ''),
+          avatarUrl: String(op?.avatarUrl || ''),
+          authorLevel: String(op?.authorLevel || ''),
+          authorPoints: String(op?.authorPoints || ''),
+          authorPosts: String(op?.authorPosts || ''),
+          authorOnline: String(op?.authorOnline || ''),
+          authorJoined: String(op?.authorJoined || ''),
+          authorTodayActive: String(op?.authorTodayActive || ''),
+          activityRank: String(op?.activityRank || ''),
+          memberNumber: String(op?.memberNumber || ''),
+          author: String(op?.author || ''),
+          views: parsed.views ?? null,
           parseMs: performance.now() - tParse0,
         };
       };
@@ -1429,13 +1479,34 @@
             replies = [];
           }
           const normalized = Parse.normalizeV2exPreview(topic, replies);
+          let views = normalized.views;
+          if (views == null) {
+            try {
+              views = (await fetchHtmlPreview()).views;
+            } catch (error) {
+              if (signal?.aborted) throw error;
+            }
+          }
           if (!normalized.excerpt && !normalized.threadTitle) throw new Error('api_empty');
+          const member = topic?.member || {};
+          const created = Number(member.created) || 0;
+          const apiJoined = created > 0
+            ? `${new Date(created * 1000).getUTCFullYear()}-${String(new Date(created * 1000).getUTCMonth() + 1).padStart(2, '0')}-${String(new Date(created * 1000).getUTCDate()).padStart(2, '0')}`
+            : '';
           return {
             excerpt: normalized.excerpt,
             hotComments: normalized.hotComments,
             rateSummary: '',
             threadTitle: normalized.threadTitle || String(thread?.title || '').trim(),
             videoUrls: Array.isArray(normalized.videoUrls) ? normalized.videoUrls.slice(0, 4) : [],
+            authorUrl: member.username
+              ? new URL(`/member/${encodeURIComponent(member.username)}`, location.origin).href
+              : '',
+            avatarUrl: String(member.avatar_normal || member.avatar_large || ''),
+            authorJoined: apiJoined,
+            memberNumber: member.id != null ? String(member.id) : '',
+            author: String(member.username || ''),
+            views,
             parseMs: performance.now() - tParse0,
           };
         } catch (apiErr) {
@@ -1882,10 +1953,16 @@
     // Prefer parsed author link; never resolve home.php under /forum/
     if (!url && uid) {
       try {
-        url = `${location.origin}/home.php?mod=space&uid=${encodeURIComponent(uid)}`;
+        url = siteId === 'v2ex'
+          ? ''
+          : `${location.origin}/home.php?mod=space&uid=${encodeURIComponent(uid)}`;
       } catch {
         return;
       }
+    }
+    if (!url && siteId === 'v2ex') {
+      const name = String(thread.author || thread.authorName || '').trim();
+      if (name) url = `${location.origin}/member/${encodeURIComponent(name)}`;
     }
     if (!url) return;
     try {
@@ -1898,6 +1975,24 @@
     } catch {
       /* keep */
     }
+    try {
+      chrome.runtime.sendMessage({ type: 'forum-vdir:open-tab', url });
+    } catch {
+      window.open(url, '_blank', 'noopener');
+    }
+  }
+
+  function openV2exSocial(thread, kind) {
+    if (!thread || siteId !== 'v2ex') return;
+    const id = String(thread.memberNumber || thread.authorId || '').replace(/\D/g, '');
+    const name = String(thread.author || thread.authorName || '').trim();
+    let url = '';
+    if (id) {
+      url = `${location.origin}/${kind === 'block' ? 'block' : 'follow'}/${encodeURIComponent(id)}`;
+    } else if (name) {
+      url = `${location.origin}/member/${encodeURIComponent(name)}`;
+    }
+    if (!url) return;
     try {
       chrome.runtime.sendMessage({ type: 'forum-vdir:open-tab', url });
     } catch {
@@ -2070,6 +2165,18 @@
 
     const fire = (fn, meta) => ({ ok: true, run: fn, ...meta });
 
+    // V2EX: native /search?q= (Discuz search.php does not exist here).
+    if (Parse.isV2exHost?.(location.hostname) || Sites?.siteForHost?.(location.hostname)?.id === 'v2ex') {
+      const q = srchtxt || srchuname;
+      return fire(() => {
+        try {
+          location.assign(new URL(`/search?q=${encodeURIComponent(q)}`, location.href).href);
+        } catch {
+          location.href = `/search?q=${encodeURIComponent(q)}`;
+        }
+      }, { via: 'v2ex-search' });
+    }
+
     // 1) Live header / page search form — inherits document GBK charset.
     const liveTxt = document.querySelector('#scbar_txt, input[name="srchtxt"]');
     const liveForm = liveTxt && liveTxt.form;
@@ -2192,8 +2299,27 @@
         onBackground: (t) => openBackground(t),
         onReply: (t) => replyToPost(t),
         onProfile: (t) => openProfile(t),
+        onFollow: (t) => openV2exSocial(t, 'follow'),
+        onBlock: (t) => openV2exSocial(t, 'block'),
         onToggleStar: toggleStar,
         onToggleIgnore: toggleIgnore,
+        getNativeIgnoreButton: (thread) => {
+          const tid = String(thread.tid || '');
+          if (!caps.apiPreview || !/^\d+$/.test(tid)) return null;
+          const topic = document.getElementById(`topic-link-${tid}`);
+          const row = topic?.closest('.cell, .item, .topic') || thread.element;
+          if (!row?.isConnected || row.ownerDocument !== document) return null;
+          // V2EX binds list actions through a delegated click on plain span.btn.
+          const controls = row.querySelectorAll('.topic_info span.btn, a, button, input[type="button"], [role="button"], [onclick]');
+          for (const control of controls) {
+            if (control.matches(':disabled, [aria-disabled="true"]')) continue;
+            const labels = [control.textContent, control.title, control.value, control.getAttribute('aria-label')];
+            if (labels.some((label) => /^(?:忽略(?:此|该)?(?:主题|帖子)?|隐藏(?:此|该)?(?:主题|帖子)?|(?:ignore|hide)(?: (?:this )?topic)?)$/i.test(String(label || '').trim()))) return control;
+            const action = `${control.getAttribute('onclick') || ''} ${control.getAttribute('href') || ''}`;
+            if (/\b(?:ignoreTopic|hideTopic)\s*\(|\/(?:ignore|hide)\/topic\//i.test(action)) return control;
+          }
+          return null;
+        },
         // Neighbor entry / scrub pending → prefetch; rail viewPage ≠ DOM listPage
         onLoadMore: (o) =>
           loadMoreThreads({
@@ -2466,10 +2592,8 @@
         }, false);
         touched += 1;
       }
-      try {
-        threadState = Core.pruneThreadState(threadState, 5000);
-        chrome.storage.local.set({ [Core.THREAD_STATE_KEY]: threadState }).catch(() => { threadState = Core.pruneThreadState(threadState, 1000); chrome.storage.local.set({ [Core.THREAD_STATE_KEY]: threadState }).catch(() => {}); });
-      } catch { /* ignore */ }
+      threadState = Core.pruneThreadState(threadState, 5000);
+      persistThreadStateSafe(threadState);
       publishSnapshot();
       rail?.paint();
       sendResponse({ ok: true, touched });
@@ -2487,7 +2611,7 @@
       if (!tid) { sendResponse({ ok: false, error: 'no_tid' }); return true; }
       const key = stateKey(tid);
       threadState[key] = Core.toggleLater(threadState[key]);
-      chrome.storage.local.set({ [Core.THREAD_STATE_KEY]: threadState }).catch(() => {});
+      persistThreadStateSafe(threadState);
       sendResponse({ ok: true, later: !!threadState[key].later });
       return true;
     }

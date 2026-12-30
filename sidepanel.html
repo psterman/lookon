@@ -793,18 +793,18 @@
       }
       .forum-vdir-pane-list {
         flex: 1; min-height: 0; overflow: auto;
-        padding: 12px 12px 56px;
-        /* Room for right-edge circular FABs. */
-        padding-right: 52px;
+        padding: 12px 12px 12px;
+        /* Room for left-edge circular FABs so row acts aren't covered (avoids hover flicker). */
+        padding-left: 52px;
         display: flex; flex-direction: column; gap: 12px;
         /* Theme-aware wash — never mix light #f8fafc into dark bg (gray band). */
         background: color-mix(in srgb, var(--bg) 88%, var(--surface-2));
       }
-      /* Frosted circular FABs — green only on hover (scheme). */
+      /* Frosted circular FABs on the left — clear of 资料/解读 row on the right. */
       .forum-vdir-fabs {
         position: absolute;
-        right: 14px;
-        bottom: 16px;
+        left: 8px;
+        bottom: 14px;
         z-index: 4;
         display: flex;
         flex-direction: column;
@@ -1212,6 +1212,22 @@
         display: inline-block; margin-right: 6px; padding: 0;
         background: transparent; color: #d97706; font-size: 11.5px; font-weight: 700;
       }
+      .forum-vdir-row .fv-user-metrics {
+        margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end;
+      }
+      .forum-vdir-row .fv-user-metrics[hidden] { display: none !important; }
+      .forum-vdir-row .fv-metric {
+        display: inline-flex; flex-direction: column; gap: 1px; min-width: 0;
+        text-decoration: none; color: inherit;
+      }
+      .forum-vdir-row .fv-metric small {
+        font-size: 10px; font-weight: 500; color: #94a3b8; line-height: 1.2;
+      }
+      .forum-vdir-row .fv-metric b {
+        font-size: 12px; font-weight: 700; color: #166534; line-height: 1.25;
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 7.5em;
+      }
+      .forum-vdir-row a.fv-metric:hover b { text-decoration: underline; }
       .forum-vdir-row .fv-sub {
         margin-top: 7px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
         font-size: 11px; color: var(--muted);
@@ -1227,58 +1243,39 @@
         padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 500;
       }
       .forum-vdir-row .fv-later-btn:hover { background: #e2e8f0; color: #0f172a; }
+      .forum-vdir-row .fv-acts button[data-act="later"].is-on {
+        background: #ecfdf5; border-color: #a7f3d0; color: #065f46;
+      }
+      .forum-vdir-row .fv-acts button[data-act="block"] {
+        border-color: #fecaca; color: #b91c1c;
+      }
+      .forum-vdir-row .fv-acts button[data-act="block"]:hover {
+        background: #fef2f2; border-color: #f87171;
+      }
       .forum-vdir-row .fv-tag.is-digest { background: #fef9c3; color: var(--forum-digest); }
       .forum-vdir-row .fv-tag.is-popular { background: #fee2e2; color: var(--forum-heat); }
       .forum-vdir-row .fv-tag.is-neu { background: #ecfdf5; color: var(--accent-hover); }
       .forum-vdir-row .fv-tag.is-grave { background: var(--surface-2); color: var(--muted); }
       .forum-vdir-row .fv-acts {
         margin-top: 8px; display: flex; flex-direction: row; flex-wrap: wrap;
-        gap: 6px; align-items: center; justify-content: flex-end; min-width: 0; width: 100%;
+        gap: 6px; align-items: center; min-width: 0; width: 100%;
       }
       .forum-vdir-row .fv-acts button {
-        appearance: none; border: 1px solid #e2e8f0;
-        background: #fff; color: #64748b;
-        border-radius: 8px; padding: 4px 10px;
-        font: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
+        appearance: none; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--soft-line));
+        background: #fff; color: var(--accent);
+        border-radius: 7px; padding: 4px 10px;
+        font: inherit; font-size: 11px; font-weight: 650; cursor: pointer;
         white-space: nowrap; flex: 0 0 auto;
-        transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
       }
-      .forum-vdir-row .fv-acts button.is-primary,
+      .forum-vdir-row .fv-acts button:hover {
+        background: color-mix(in srgb, var(--accent-soft) 55%, var(--soft-line));
+        border-color: var(--accent);
+      }
       .forum-vdir-row .fv-acts button[data-act="ask"] {
         background: #ecfdf5; border-color: #a7f3d0; color: #065f46;
       }
-      .forum-vdir-row .fv-acts button.is-primary:hover,
       .forum-vdir-row .fv-acts button[data-act="ask"]:hover {
         background: #d1fae5; border-color: #6ee7b7;
-      }
-      .forum-vdir-row .fv-acts button.is-ghost,
-      .forum-vdir-row .fv-acts button[data-act="bg"],
-      .forum-vdir-row .fv-acts button[data-act="more"] {
-        background: #fff; border-color: #e2e8f0; color: #64748b;
-      }
-      .forum-vdir-row .fv-acts button.is-ghost:hover,
-      .forum-vdir-row .fv-acts button[data-act="bg"]:hover,
-      .forum-vdir-row .fv-acts button[data-act="more"]:hover {
-        background: #f1f5f9; color: #0f172a; border-color: #cbd5e1;
-      }
-      .forum-vdir-row .fv-more {
-        position: relative; flex: 0 0 auto;
-      }
-      .forum-vdir-row .fv-more-menu {
-        position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 5;
-        min-width: 96px; padding: 4px;
-        border: 1px solid #e2e8f0; border-radius: 10px;
-        background: #fff; box-shadow: 0 8px 20px rgba(15, 23, 42, 0.1);
-        display: flex; flex-direction: column; gap: 2px;
-      }
-      .forum-vdir-row .fv-more-menu[hidden] { display: none !important; }
-      .forum-vdir-row .fv-more-menu button {
-        width: 100%; justify-content: flex-start; text-align: left;
-        border: 0; background: transparent; color: #334155;
-        border-radius: 7px; padding: 6px 8px; font-weight: 500;
-      }
-      .forum-vdir-row .fv-more-menu button:hover {
-        background: #f1f5f9; color: #0f172a; border-color: transparent;
       }
       .forum-vdir-pane-foot {
         flex: none; padding: 8px 12px 12px; text-align: center;
@@ -1457,33 +1454,16 @@
       html[data-theme="dark"] .forum-vdir-row .fv-tag.is-popular { background: rgba(248,113,113,.12); color: #f87171; }
       html[data-theme="dark"] .forum-vdir-row .fv-tag.is-neu { background: var(--accent-soft); color: var(--accent); }
       html[data-theme="dark"] .forum-vdir-row .fv-acts button {
-        background: var(--ghost-btn-bg); border-color: var(--ghost-btn-border); color: var(--ghost-btn-fg);
+        background: var(--ghost-btn-bg); border-color: var(--ghost-btn-border); color: var(--accent);
       }
-      html[data-theme="dark"] .forum-vdir-row .fv-acts button.is-primary,
+      html[data-theme="dark"] .forum-vdir-row .fv-acts button:hover {
+        background: var(--hover); color: var(--ink); border-color: #3f3f46;
+      }
       html[data-theme="dark"] .forum-vdir-row .fv-acts button[data-act="ask"] {
         background: var(--soft-btn-bg); border-color: var(--soft-btn-border); color: var(--soft-btn-fg);
       }
-      html[data-theme="dark"] .forum-vdir-row .fv-acts button.is-primary:hover,
       html[data-theme="dark"] .forum-vdir-row .fv-acts button[data-act="ask"]:hover {
         background: rgba(16,185,129,.22); border-color: rgba(52,211,153,.5);
-      }
-      html[data-theme="dark"] .forum-vdir-row .fv-acts button.is-ghost,
-      html[data-theme="dark"] .forum-vdir-row .fv-acts button[data-act="bg"],
-      html[data-theme="dark"] .forum-vdir-row .fv-acts button[data-act="more"] {
-        background: var(--ghost-btn-bg); border-color: var(--ghost-btn-border); color: var(--ghost-btn-fg);
-      }
-      html[data-theme="dark"] .forum-vdir-row .fv-acts button.is-ghost:hover,
-      html[data-theme="dark"] .forum-vdir-row .fv-acts button[data-act="bg"]:hover,
-      html[data-theme="dark"] .forum-vdir-row .fv-acts button[data-act="more"]:hover {
-        background: var(--hover); color: var(--ink); border-color: #3f3f46;
-      }
-      html[data-theme="dark"] .forum-vdir-row .fv-more-menu {
-        background: var(--card); border-color: var(--line);
-        box-shadow: var(--shadow);
-      }
-      html[data-theme="dark"] .forum-vdir-row .fv-more-menu button { color: var(--ink); }
-      html[data-theme="dark"] .forum-vdir-row .fv-more-menu button:hover {
-        background: var(--hover); color: var(--ink);
       }
       html[data-theme="dark"] .forum-hot-brief {
         background: var(--card); border-color: var(--line); border-left-color: #34d399;
