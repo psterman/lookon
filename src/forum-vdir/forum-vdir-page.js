@@ -2262,6 +2262,17 @@
 
   let xhsObserver = null;
   function mount() {
+    if (caps.cards && !window.__lookonXhsHover) {
+      window.__lookonXhsHover = true;
+      document.addEventListener('mouseover', (e) => {
+        const a = e.target.closest?.('a[href*="/explore/"], a[href*="/discovery/item/"]');
+        if (!a) return;
+        const m = (a.getAttribute('href') || '').match(/\/(?:explore|discovery\/item)\/([0-9a-f]+)/i);
+        if (!m) return;
+        const t = (threads || []).find((x) => x.tid === m[1]);
+        if (t) rail?.showThread?.(t);
+      }, true);
+    }
     if (caps.cards && !xhsObserver) {
       let timer = 0;
       xhsObserver = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(() => { parseNow(); rail?.refresh?.(); publishSnapshot(); }, 600); });

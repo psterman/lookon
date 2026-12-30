@@ -3381,6 +3381,11 @@
       resize,
       scheduleIdleDim,
       refreshFocusPreview,
+      showThread(t) {
+        const list = getThreads() || [];
+        const idx = list.findIndex((x) => x.tid === t.tid);
+        if (idx >= 0) { focusIdx = idx; showPreview(idx, 0, 0, 3); }
+      },
       goToPage,
       jumpToFloorNumber,
       setDimFilter(active) {
