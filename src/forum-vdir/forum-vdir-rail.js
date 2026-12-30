@@ -1112,11 +1112,9 @@
         <button type="button" class="pv-expand" data-ignore hidden>忽略</button>
       </div>
       <div class="pv-body" data-body hidden></div>
-      <div class="xhs-acts" data-xhs-acts hidden style="display:flex;gap:6px;margin-top:10px">
-        <button type="button" data-xhs-act="later" style="flex:1;border:1px solid #dcfce7;background:#f0fdf4;color:#166534;border-radius:999px;padding:8px 0;font-size:12px;font-weight:600;cursor:pointer">◷ 稍后</button>
-        <button type="button" data-xhs-act="tag" style="flex:1;border:1px solid #dcfce7;background:#f0fdf4;color:#166534;border-radius:999px;padding:8px 0;font-size:12px;font-weight:600;cursor:pointer">🏷 标签</button>
-        <button type="button" data-xhs-act="download" style="flex:1;border:1px solid #dcfce7;background:#f0fdf4;color:#166534;border-radius:999px;padding:8px 0;font-size:12px;font-weight:600;cursor:pointer">⬇ 下载</button>
-        <button type="button" data-xhs-act="ai" style="flex:1;border:1px solid #dcfce7;background:#f0fdf4;color:#166534;border-radius:999px;padding:8px 0;font-size:12px;font-weight:600;cursor:pointer">✦ AI解读</button>
+      <div class="xhs-acts" data-xhs-acts hidden style="display:flex;gap:8px;margin-top:12px">
+        <button type="button" data-xhs-act="collect" style="flex:1;border:none;background:#ff2442;color:#fff;border-radius:999px;padding:11px 0;font-size:13px;font-weight:700;cursor:pointer">一键脱水收藏</button>
+        <button type="button" data-xhs-act="download" style="flex:1;border:1px solid #dcfce7;background:#f0fdf4;color:#166534;border-radius:999px;padding:11px 0;font-size:13px;font-weight:700;cursor:pointer">无水印下载</button>
       </div>
       <div class="pv-rate" data-rate hidden></div>
       <div class="pv-hots" data-hots hidden>
