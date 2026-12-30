@@ -14490,7 +14490,7 @@ function snapCaps(snap) { return normSnap(snap)?.capabilities || {}; }
 // board->list->floors; node forums read stream->flat replies.
 function readingScheme(snap) {
   const caps = snapCaps(snap);
-  return caps.boards ? 'board' : caps.nodes ? 'node-stream' : '';
+  return caps.boards ? 'board' : caps.nodes ? 'node-stream' : caps.cards ? 'card-stream' : '';
 }
 
 const HOT_BRIEF_KEY = 'lookon_hot_brief_v1';
