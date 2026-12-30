@@ -15504,8 +15504,7 @@ function paintV2exNodeDirectory(snap) {
   }
   const panel = document.createElement('div');
   panel.className = 'forum-data-wall';
-  if (directory) panel.append(directory);
-  if (entries.length) panel.append(details);
+  // Guide-first: no node chip cards on top, infinite posts directly.
   // Real-time guide: hot+latest official API, heat-sorted, infinite append.
   const guide = document.createElement('div');
   guide.className = 'forum-wall-card';
@@ -15538,7 +15537,7 @@ function paintV2exNodeDirectory(snap) {
         .then((r) => r.json())
         .then((rows) => {
           const seen = new Set(pool.map((t) => t.id));
-          const fresh = (rows || []).filter((t) => t?.id && !seen.has(t.id))
+          const fresh = (rows || []).filter((t) => t?.id && Number(t.replies) >= 3 && !seen.has(t.id))
             .sort((a, b) => Number(b.replies) - Number(a.replies));
           pool.push(...fresh); refilling = false;
           if (fresh.length) append(); else sentinel.textContent = '到底了 · 刷新看新帖';
@@ -15552,9 +15551,11 @@ function paintV2exNodeDirectory(snap) {
   Promise.all([
     fetch(`${origin}/api/topics/hot.json`, { credentials: 'omit' }).then((r) => r.json()),
     fetch(`${origin}/api/topics/latest.json`, { credentials: 'omit' }).then((r) => r.json()),
-  ]).then(([hot, latest]) => {
+    ...['share', 'qna', 'programmer', 'life', 'create', 'jobs', 'apple', 'python', 'linux', 'android']
+      .map((n) => fetch(`${origin}/api/topics/show.json?node_name=${n}`, { credentials: 'omit' }).then((r) => r.json()).catch(() => [])),
+  ]).then(([hot, latest, ...nodeRows]) => { latest = [...latest, ...nodeRows.flat()];
     const seen = new Set();
-    pool = [...hot, ...latest].filter((t) => t?.id && !seen.has(t.id) && seen.add(t.id))
+    pool = [...hot, ...latest].filter((t) => t?.id && Number(t.replies) >= 3 && !seen.has(t.id) && seen.add(t.id))
       .sort((a, b) => Number(b.replies) - Number(a.replies));
     append();
     new IntersectionObserver((e) => { if (e[0].isIntersecting) append(); }).observe(sentinel);
