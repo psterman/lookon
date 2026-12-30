@@ -15506,7 +15506,42 @@ function paintV2exNodeDirectory(snap) {
   panel.className = 'forum-data-wall';
   if (directory) panel.append(directory);
   if (entries.length) panel.append(details);
+  // Real-time guide: hot+latest official API, heat-sorted, infinite append.
+  const guide = document.createElement('div');
+  guide.className = 'forum-wall-card';
+  guide.innerHTML = '<div class="v2ex-section-title">🔥 实时热点导览</div><div data-guide-list></div><div data-guide-sentinel style="text-align:center;color:#94a3b8;font-size:12px;padding:12px">加载中…</div>';
+  panel.append(guide);
   forumVdirList.replaceChildren(panel);
+  const origin = new URL(snap.pageUrl).origin;
+  const listEl = guide.querySelector('[data-guide-list]');
+  const sentinel = guide.querySelector('[data-guide-sentinel]');
+  let pool = [], page = 0;
+  const rowHtml = (t) => {
+    const a = document.createElement('a');
+    a.href = t.url; a.target = '_blank';
+    a.style.cssText = 'display:flex;gap:8px;align-items:baseline;padding:8px 0;border-bottom:1px solid #f8fafc;text-decoration:none;color:inherit';
+    const hot = Number(t.replies) >= 50;
+    a.innerHTML = `<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;${hot ? 'color:#dc2626;background:#fef2f2;border:1px solid #fecaca' : 'color:#166534;background:#f0fdf4;border:1px solid #dcfce7'}"></span><span style="font-size:13px;flex:1"></span><span style="font-size:11px;color:#94a3b8;white-space:nowrap">${Number(t.replies) || 0} 回复</span>`;
+    a.children[0].textContent = t.node?.title || '';
+    a.children[1].textContent = t.title || '';
+    return a;
+  };
+  const append = () => {
+    const slice = pool.slice(page * 15, page * 15 + 15);
+    if (!slice.length) { sentinel.textContent = '到底了 · 刷新看新帖'; return; }
+    slice.forEach((t) => listEl.append(rowHtml(t)));
+    page += 1;
+  };
+  Promise.all([
+    fetch(`${origin}/api/topics/hot.json`, { credentials: 'omit' }).then((r) => r.json()),
+    fetch(`${origin}/api/topics/latest.json`, { credentials: 'omit' }).then((r) => r.json()),
+  ]).then(([hot, latest]) => {
+    const seen = new Set();
+    pool = [...hot, ...latest].filter((t) => t?.id && !seen.has(t.id) && seen.add(t.id))
+      .sort((a, b) => Number(b.replies) - Number(a.replies));
+    append();
+    new IntersectionObserver((e) => { if (e[0].isIntersecting) append(); }).observe(sentinel);
+  }).catch(() => { sentinel.textContent = '热点拉取失败'; });
 }
 
 function paintForumVdirPane(snap, opts = {}) {
