@@ -15519,16 +15519,33 @@ function paintV2exNodeDirectory(snap) {
   const rowHtml = (t) => {
     const a = document.createElement('a');
     a.href = t.url; a.target = '_blank';
-    a.style.cssText = 'display:flex;gap:8px;align-items:baseline;padding:8px 0;border-bottom:1px solid #f8fafc;text-decoration:none;color:inherit';
+    a.style.cssText = 'display:grid;grid-template-columns:84px 1fr 54px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #f8fafc;text-decoration:none;color:inherit';
     const hot = Number(t.replies) >= 50;
-    a.innerHTML = `<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;${hot ? 'color:#dc2626;background:#fef2f2;border:1px solid #fecaca' : 'color:#166534;background:#f0fdf4;border:1px solid #dcfce7'}"></span><span style="font-size:13px;flex:1"></span><span style="font-size:11px;color:#94a3b8;white-space:nowrap">${Number(t.replies) || 0} 回复</span>`;
+    a.innerHTML = `<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;${hot ? 'color:#dc2626;background:#fef2f2;border:1px solid #fecaca' : 'color:#166534;background:#f0fdf4;border:1px solid #dcfce7'}"></span><span style="font-size:13px;flex:1"></span><span style="font-size:11px;color:#94a3b8;white-space:nowrap;text-align:right">${Number(t.replies) || 0} 回复</span>`;
     a.children[0].textContent = t.node?.title || '';
     a.children[1].textContent = t.title || '';
     return a;
   };
+  const nodeCycle = ['share', 'qna', 'programmer', 'life', 'create', 'jobs', 'apple', 'python', 'linux', 'android'];
+  let cycleIdx = 0, refilling = false;
   const append = () => {
     const slice = pool.slice(page * 15, page * 15 + 15);
-    if (!slice.length) { sentinel.textContent = '到底了 · 刷新看新帖'; return; }
+    if (!slice.length) {
+      if (refilling) return;
+      refilling = true; sentinel.textContent = '继续加载更多节点…';
+      const nodeName = nodeCycle[cycleIdx++ % nodeCycle.length];
+      fetch(`${origin}/api/topics/show.json?node_name=${nodeName}`, { credentials: 'omit' })
+        .then((r) => r.json())
+        .then((rows) => {
+          const seen = new Set(pool.map((t) => t.id));
+          const fresh = (rows || []).filter((t) => t?.id && !seen.has(t.id))
+            .sort((a, b) => Number(b.replies) - Number(a.replies));
+          pool.push(...fresh); refilling = false;
+          if (fresh.length) append(); else sentinel.textContent = '到底了 · 刷新看新帖';
+        })
+        .catch(() => { refilling = false; sentinel.textContent = '到底了 · 刷新看新帖'; });
+      return;
+    }
     slice.forEach((t) => listEl.append(rowHtml(t)));
     page += 1;
   };
