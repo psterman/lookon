@@ -15519,30 +15519,29 @@ function paintV2exNodeDirectory(snap) {
     const a = document.createElement('a');
     a.href = t.url; a.target = '_blank';
     a.style.cssText = 'display:grid;grid-template-columns:84px 1fr 54px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #f8fafc;text-decoration:none;color:inherit';
-    const hot = Number(t.replies) >= 50;
-    a.innerHTML = `<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;${hot ? 'color:#dc2626;background:#fef2f2;border:1px solid #fecaca' : 'color:#166534;background:#f0fdf4;border:1px solid #dcfce7'}"></span><span style="font-size:13px;flex:1"></span><span style="font-size:11px;color:#94a3b8;white-space:nowrap;text-align:right">${Number(t.replies) || 0} 回复</span>`;
+    const replies = Number(t.replies) || 0; const tier = replies >= 100 ? 'color:#dc2626;background:#fef2f2;border:1px solid #fecaca' : replies >= 30 ? 'color:#d97706;background:#fffbeb;border:1px solid #fde68a' : replies >= 10 ? 'color:#166534;background:#f0fdf4;border:1px solid #dcfce7' : 'color:#64748b;background:#f8fafc;border:1px solid #e2e8f0'; const hot = replies >= 50;
+    a.innerHTML = `<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;${tier}"></span><span style="font-size:13px;flex:1"></span><span style="font-size:11px;color:#94a3b8;white-space:nowrap;text-align:right">${Number(t.replies) || 0} 回复</span>`;
     a.children[0].textContent = t.node?.title || '';
     a.children[1].textContent = t.title || '';
     return a;
   };
-  const nodeCycle = ['share', 'qna', 'programmer', 'life', 'create', 'jobs', 'apple', 'python', 'linux', 'android'];
+  const nodeCycle = ['share','qna','programmer','life','create','jobs','apple','python','linux','android','macos','windows','iphone','career','openai','claude','google','rss','all4all','flamewar','secondhand','broadband','java','go','rust','javascript','frontend','backend','devops','cloud','ai'];
   let cycleIdx = 0, refilling = false;
   const append = () => {
     const slice = pool.slice(page * 15, page * 15 + 15);
     if (!slice.length) {
       if (refilling) return;
       refilling = true; sentinel.textContent = '继续加载更多节点…';
-      const nodeName = nodeCycle[cycleIdx++ % nodeCycle.length];
-      fetch(`${origin}/api/topics/show.json?node_name=${nodeName}`, { credentials: 'omit' })
-        .then((r) => r.json())
-        .then((rows) => {
+      const batch = Array.from({ length: 5 }, () => nodeCycle[cycleIdx++ % nodeCycle.length]);
+      Promise.all(batch.map((n) => fetch(`${origin}/api/topics/show.json?node_name=${n}`, { credentials: 'omit' }).then((r) => r.json()).catch(() => [])))
+        .then((all) => {
           const seen = new Set(pool.map((t) => t.id));
-          const fresh = (rows || []).filter((t) => t?.id && Number(t.replies) >= 3 && !seen.has(t.id))
+          const fresh = all.flat().filter((t) => t?.id && Number(t.replies) >= 3 && !seen.has(t.id))
             .sort((a, b) => Number(b.replies) - Number(a.replies));
           pool.push(...fresh); refilling = false;
-          if (fresh.length) append(); else sentinel.textContent = '到底了 · 刷新看新帖';
+          if (fresh.length) append(); else append();
         })
-        .catch(() => { refilling = false; sentinel.textContent = '到底了 · 刷新看新帖'; });
+        .catch(() => { refilling = false; });
       return;
     }
     slice.forEach((t) => listEl.append(rowHtml(t)));
