@@ -15483,9 +15483,12 @@ function paintForumCards(snap, showReference) {
 
 function paintV2exNodeDirectory(snap) {
   const directoryUrl = new URL('/?tab=nodes', snap.pageUrl).href;
+  const caps = { '当前页面': 8, '热门节点': 10, '最近新增': 8, '相关节点': 8 };
   const directory = createForumWallCard('nodes', '节点导航', [
-    ...(normSnap(snap)?.nav?.groups || []).map((g) => ({ label: g.label, rows: g.items, layout: 'tags' })),
-    { rows: [{ title: '打开 V2EX 完整节点目录', url: directoryUrl }] },
+    ...(normSnap(snap)?.nav?.groups || [])
+      .filter((g) => g.label !== '父节点')
+      .map((g) => ({ label: g.label, rows: (g.items || []).slice(0, caps[g.label] || 12), layout: 'tags' })),
+    { rows: [{ title: '打开 V2EX 完整节点目录 →', url: directoryUrl }] },
   ]);
   const details = document.createElement('details');
   details.className = 'forum-wall-card';
