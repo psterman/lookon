@@ -2689,7 +2689,21 @@
       }
       preview.classList.toggle('is-xhs', isXhsSite());
       const xhsActs = preview.querySelector('[data-xhs-acts]');
-      if (xhsActs) xhsActs.hidden = !isXhsSite();
+      if (xhsActs) {
+        xhsActs.hidden = !isXhsSite();
+        xhsActs.querySelectorAll('[data-xhs-act]').forEach((btn) => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            const act = btn.dataset.xhsAct;
+            if (act === 'download' && t.coverUrl) {
+              const a = document.createElement('a'); a.href = t.coverUrl; a.download = ''; a.target = '_blank'; a.click();
+            } else {
+              chrome.runtime.sendMessage({ type: 'forum-vdir:xhs-act', act, tid: t.tid, title: t.title, url: t.url }).catch(() => {});
+              btn.textContent = '✓ 已' + btn.textContent.slice(2);
+            }
+          };
+        });
+      }
       const coverEl = preview.querySelector('[data-cover]');
       if (coverEl) { coverEl.src = t.coverUrl || ''; coverEl.hidden = !t.coverUrl; }
       if (authorEl) authorEl.textContent = t.author || t.authorName || '';
