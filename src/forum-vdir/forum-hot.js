@@ -20,17 +20,9 @@
 
   /** Discuz / rewrite board id from list URL. */
   function boardFidFromUrl(pageUrl) {
-    try {
-      const u = new URL(String(pageUrl || ''));
-      const fid = u.searchParams.get('fid');
-      if (fid) return String(fid);
-      const m = String(u.pathname || '').match(/forum[-_](\d+)/i);
-      return m ? m[1] : '';
-    } catch {
-      return '';
-    }
+    const url = String(pageUrl || '');
+    return url.match(/[?&]fid=(\d+)/)?.[1] || url.match(/forum[-_](\d+)/i)?.[1] || '';
   }
-
   /**
    * Stable storage key for one board/node stream.
    * @param {{ siteId?: string, pageUrl?: string, context?: { kind?: string, nodeName?: string, stream?: string } }} snap
