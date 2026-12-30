@@ -255,7 +255,8 @@
   }
   function isHipdaSpaceUrl(url) {
     try { const u = new URL(String(url || ''));
-      return /(?:home\.php|space\.php)$/i.test(u.pathname) && /space/i.test(u.search)
+      return /space\.php$/i.test(u.pathname)
+        || (/home\.php$/i.test(u.pathname) && /mod=space/i.test(u.search))
         || /space-uid-\d+/i.test(u.pathname); } catch { return false; }
   }
   function parseHipdaSubject(doc, pageUrl) {
@@ -263,7 +264,7 @@
     const u = new URL(pageUrl);
     const uid = u.searchParams.get('uid') || u.pathname.match(/space-uid-(\d+)/i)?.[1] || '';
     const nameEl = doc?.querySelector?.('#uhd h2, .uhd h2, #ct h1, .mt');
-    const username = textOf(nameEl).split(/\s/)[0] || '';
+    const username = textOf(nameEl).split(/\s/)[0] || textOf(doc?.body).match(/([^\s»]+)的个人资料/)?.[1] || '';
     const wall = parseHipdaDataWall(doc);
     const avatar = doc?.querySelector?.('#uhd .avt img, .avt img, img[src*="uc_server"]');
     return { uid, username, profileUrl: pageUrl,

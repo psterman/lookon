@@ -14424,7 +14424,7 @@ async function paintHotBrief(isThreadMode, rows) {
   if (!el) return;
   const snap = normSnap(forumVdirSnap);
   const hotSource = snap?.capabilities?.hotSource;
-  if (isThreadMode || !hotSource || !rows?.length) { el.hidden = true; return; }
+  if (isThreadMode || !hotSource || !rows?.length || snap?.context?.kind === 'member') { el.hidden = true; return; }
   const siteId = snap.siteId || '';
   let stored = {};
   try { stored = (await chrome.storage.local.get(HOT_BRIEF_KEY))[HOT_BRIEF_KEY] || {}; } catch { /* ignore */ }
@@ -14518,7 +14518,10 @@ function paintForumVdirFilters(isThreadMode, rows) {
   const hotN = isThreadMode
     ? rows.filter((r) => Number(r.quoteCount) > 0).length
     : 0;
-  const items = !isThreadMode && isV2ex
+  const items = !isThreadMode && isV2ex && forumVdirSnap?.context?.kind === 'member'
+    ? [{ id: 'page', label: forumVdirSnap.context.subpage === 'replies' ? '他的回复' : '他的主题' },
+       { id: 'later', label: '稍后' }]
+    : !isThreadMode && isV2ex
     ? (() => {
         const favorites = navItems(forumVdirSnap, '我的收藏').slice(0, 4).map((node) => ({ id: `node:${node.title}`, label: node.title, nodeName: node.url?.split('/go/').pop() }));
         const hot = navItems(forumVdirSnap, '热门节点').filter((node) => !favorites.some((item) => item.label === node.title)).slice(0, 3).map((node) => ({ id: `node:${node.title}`, label: node.title, nodeName: node.url?.split('/go/').pop() }));
@@ -15276,7 +15279,7 @@ function paintForumVdirPane(snap, opts = {}) {
       profile.textContent = `用户 · ${subject.username}${isSelf ? '（本人）' : ''} · ${subject.subpage === 'replies' ? '他的回复' : '他的主题'}`;
       v2exNodeColumn.appendChild(profile);
       for (const [label, href] of [['他的主题', forumVdirSnap.member.profileUrl], ['他的回复', `${forumVdirSnap.member.profileUrl}/replies`], ['打开资料页', forumVdirSnap.member.profileUrl]]) {
-        const link = document.createElement('a'); link.href = href; link.target = '_blank'; link.textContent = label; link.className = 'v2ex-node-link';
+        const link = document.createElement('a'); link.href = href; link.target = '_blank'; link.textContent = label; link.className = 'v2ex-node-link'; link.style.marginRight = '12px';
         v2exNodeColumn.appendChild(link);
       }
       const meta = document.createElement('div'); meta.className = 'v2ex-section-title'; meta.textContent = '正在读取用户资料…'; v2exNodeColumn.appendChild(meta);
