@@ -77,7 +77,6 @@ const retired = normalize({ siteId: 'v2ex', pageUrl: 'https://www.v2ex.com/t/1',
   threads: [{ tid: '1', pid: '10', author: 'ale' }, { tid: '1', pid: '11', author: 'bob', quoteTargets: ['10'] }] });
 assert.equal(retired.v2exReference, undefined);
 assert.equal(retired.threads[1].quotesMe, true);
-console.log('test-forum-snapshot: ok');
 
 // Double normalize (page -> sidepanel) must preserve user data both sites.
 for (const legacy of [
@@ -89,3 +88,25 @@ for (const legacy of [
   assert.equal(twice.identity?.username, 'me', legacy.siteId + ' identity survives double normalize');
   assert.ok(twice.wall.metrics.length > 0, legacy.siteId + ' wall survives double normalize');
 }
+
+// Stronger hero checks: no thread-count fallback; V2EX metrics stay exact.
+const hipdaOnce = normalize({
+  siteId: 'hipda', threads: [{ replies: 9 }, { replies: 1 }],
+  hipdaIdentity: { uid: '1', username: 'ale', loggedIn: true },
+  hipdaDataWall: { level: 'VIP', points: '9' },
+});
+const hipdaTwice = normalize(hipdaOnce);
+assert.deepEqual(hipdaTwice.wall.metrics.map((m) => m.label), hipdaOnce.wall.metrics.map((m) => m.label));
+assert.ok(!hipdaTwice.wall.metrics.some((m) => m.label === '主题'), 'idempotent normalize must not fall back to thread counts');
+const vOnce = normalize({
+  siteId: 'v2ex', pageUrl: 'https://www.v2ex.com/',
+  v2exReference: {
+    username: 'ale', signOutUrl: '/signout?once=1', avatarUrl: 'https://x/a.png',
+    status: ['6 节点收藏', '3 主题收藏', '2 特别关注', '1 未读提醒'],
+    favoriteNodes: [{ title: '创造', url: 'https://www.v2ex.com/go/create' }],
+  },
+});
+const vTwice = normalize(vOnce);
+assert.deepEqual(vTwice.wall.metrics.map((m) => [m.label, m.value]), [['节点', '6'], ['主题', '3'], ['关注', '2'], ['未读', '1']]);
+assert.equal(vTwice.wall.action.label, '今日签到');
+console.log('test-forum-snapshot: ok');
