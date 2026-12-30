@@ -15481,7 +15481,11 @@ function paintForumCards(snap, showReference) {
   }
 }
 
-function paintV2exNodeDirectory(snap) {
+function paintV2exNodeDirectory(snap, opts = {}) {
+  // Snapshot repaints must not rebuild the guide while user is scrolling it.
+  if (!opts.force && forumVdirList.querySelector('[data-guide-list]')?.childElementCount > 0
+    && window.__lookonGuidePage === snap.pageUrl) return;
+  window.__lookonGuidePage = snap.pageUrl;
   const directoryUrl = new URL('/?tab=nodes', snap.pageUrl).href;
   const caps = { '当前页面': 8, '热门节点': 10, '最近新增': 8, '相关节点': 8 };
   const directory = createForumWallCard('nodes', '节点导航', [
@@ -15513,7 +15517,7 @@ function paintV2exNodeDirectory(snap) {
   const savedScroll = forumVdirList.scrollTop;
   forumVdirList.replaceChildren(panel);
   if (savedScroll > 0) forumVdirList.scrollTop = savedScroll;
-  guide.querySelector('[data-guide-refresh]')?.addEventListener('click', () => { window.__lookonGuideSeen = new Set([...(window.__lookonGuideSeen || []), ...listEl.querySelectorAll('a')].map((a) => a.href)); paintV2exNodeDirectory(snap); });
+  guide.querySelector('[data-guide-refresh]')?.addEventListener('click', () => { window.__lookonGuideSeen = new Set([...(window.__lookonGuideSeen || []), ...listEl.querySelectorAll('a')].map((a) => a.href)); paintV2exNodeDirectory(snap, { force: true }); });
   const origin = new URL(snap.pageUrl).origin;
   const listEl = guide.querySelector('[data-guide-list]');
   const sentinel = guide.querySelector('[data-guide-sentinel]');
