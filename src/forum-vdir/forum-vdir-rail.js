@@ -2693,8 +2693,8 @@
           btn.onclick = (e) => {
             e.stopPropagation();
             const act = btn.dataset.xhsAct;
-            if (act === 'download' && t.coverUrl) {
-              const a = document.createElement('a'); a.href = t.coverUrl; a.download = ''; a.target = '_blank'; a.click();
+            if (act === 'download' && (t.videoUrl || t.coverUrl)) {
+              const a = document.createElement('a'); a.href = t.videoUrl || t.coverUrl; a.download = ''; a.target = '_blank'; a.click();
             } else {
               chrome.runtime.sendMessage({ type: 'forum-vdir:xhs-act', act, tid: t.tid, title: t.title, url: t.url }).catch(() => {});
               btn.textContent = '✓ 已' + btn.textContent.slice(2);

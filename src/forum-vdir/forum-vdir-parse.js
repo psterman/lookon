@@ -1535,7 +1535,7 @@
       const title = text(doc.querySelector('#detail-title, .note-content .title, .title'));
       const body = text(doc.querySelector('#detail-desc, .note-content .desc, .desc'));
       const authorEl = doc.querySelector('.author-wrapper .name, .author .name, a[href*="/user/profile/"]');
-      threads.push({ kind: 'post', tid: '', floor: 1, title, excerpt: body.slice(0, 1200), author: text(authorEl), authorName: text(authorEl), isOp: true, url: pageUrl });
+      threads.push({ kind: 'post', tid: '', floor: 1, title, videoUrl: doc.querySelector('video')?.src || '', excerpt: body.slice(0, 1200), author: text(authorEl), authorName: text(authorEl), isOp: true, url: pageUrl });
       const comments = [];
       doc.querySelectorAll('.comment-item, .comments-el .comment, .comment').forEach((el) => {
         const name = text(el.querySelector('.name, .author'));
@@ -1558,7 +1558,7 @@
         threads.push({ kind: 'topic', tid: m[1], title, url: new URL(href, pageUrl).href,
           author: text(card.querySelector('.author .name, .name')), authorName: text(card.querySelector('.author .name, .name')),
           likes: Number(String(likeText).replace(/[^0-9.]/g, '')) || 0, replies: Number(String(likeText).replace(/[^0-9.]/g, '')) || 0,
-          coverUrl: card.querySelector('img')?.src || '', avatarUrl: card.querySelector('.author img, .avatar img, img.avatar')?.src || '' });
+          coverUrl: card.querySelector('img')?.src || '', videoUrl: card.querySelector('video')?.src || card.querySelector('video source')?.src || '', avatarUrl: card.querySelector('.author img, .avatar img, img.avatar')?.src || '' });
       });
       threads.sort((a, b) => (b.likes || 0) - (a.likes || 0));
     }
