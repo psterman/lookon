@@ -83,7 +83,7 @@ for (const a of [v2, hipda]) {
   }
 }
 assert.deepEqual(v2.context('https://www.v2ex.com/planes'), { kind: 'planes' });
-assert.deepEqual(v2.context('https://www.v2ex.com/member/ale'), { kind: 'member', username: 'ale' });
+assert.deepEqual(v2.context('https://www.v2ex.com/member/ale'), { kind: 'member', username: 'ale', subpage: 'topics' });
 assert.equal(v2.context('https://www.v2ex.com/go/tech', { nodeTitle: '技术' }).nodeTitle, '技术');
 assert.equal(v2.listUrl('https://www.v2ex.com/t/1', { nodeName: 'tech' }), 'https://www.v2ex.com/go/tech');
 assert.equal(hipda.context().kind, 'topic');

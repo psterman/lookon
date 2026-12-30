@@ -268,10 +268,16 @@
     const header = doc?.querySelector?.('#Main h1')?.closest('.box');
     const avatar = header?.querySelector('img.avatar, img[src*="avatar"]');
     const identity = textOf(header).match(/V2EX\s*(?:member\s*#\s*|第\s*)([\d,]+)(?:\s*号会员)?[,，\s]*(?:joined on|加入于)\s*(\d{4}-\d{2}-\d{2})/i);
+    const headerText = textOf(header);
+    const countOf = (re) => headerText.match(re)?.[1]?.replace(/,/g, '') || '';
     const profile = {
       username, profileUrl: new URL(`/member/${encodeURIComponent(username)}`, u).href,
       avatarUrl: avatar?.src ? absUrl(avatar.src, pageUrl) : '', siteId: 'v2ex',
       memberNumber: identity?.[1]?.replace(/,/g, '') || '', joinedDate: identity?.[2] || '',
+      bio: textOf(header?.querySelector('.tagline, .bio, .intro')),
+      topicCount: countOf(/([\d,]+)\s*(?:个主题|主题|topics?)/i),
+      replyCount: countOf(/([\d,]+)\s*(?:条回复|回复|replies)/i),
+      subpage: /\/replies\/?$/i.test(u.pathname) ? 'replies' : 'topics',
     };
     const topics = parseV2exList(doc, pageUrl).threads;
     return { threads: topics, member: profile, nodes: [], page: 1, lastPage: 1, graveEnabled: false, pagerUrls: {} };
@@ -1298,7 +1304,7 @@
         context: (pageUrl, reference) => { try { const u = new URL(pageUrl);
           if (/^\/planes\/?$/i.test(u.pathname)) return { kind: 'planes' };
           const member = u.pathname.match(/^\/member\/([^/]+)/i);
-          if (member) return { kind: 'member', username: decodeURIComponent(member[1]) };
+          if (member) return { kind: 'member', username: decodeURIComponent(member[1]), subpage: /\/replies\/?$/i.test(u.pathname) ? 'replies' : 'topics' };
           const m = u.pathname.match(/^\/go\/([^/]+)/i);
           return m ? { kind: 'node', nodeName: decodeURIComponent(m[1]), nodeTitle: reference?.nodeTitle || decodeURIComponent(m[1]) }
             : { kind: kind === 'v2ex-thread' ? 'topic' : 'stream' }; } catch { return { kind: 'stream' }; } },

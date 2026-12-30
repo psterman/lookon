@@ -15255,16 +15255,20 @@ function paintForumVdirPane(snap, opts = {}) {
     if (forumVdirSnap.context?.kind === 'member' && forumVdirSnap.member) {
       const profile = document.createElement('div');
       profile.className = 'v2ex-section-title';
-      profile.textContent = `用户 · ${forumVdirSnap.member.username}`;
+      const subject = normSnap(forumVdirSnap)?.subject || forumVdirSnap.member;
+      const isSelf = normSnap(forumVdirSnap)?.identity?.username === subject.username;
+      profile.textContent = `用户 · ${subject.username}${isSelf ? '（本人）' : ''} · ${subject.subpage === 'replies' ? '他的回复' : '他的主题'}`;
       v2exNodeColumn.appendChild(profile);
-      const link = document.createElement('a'); link.href = forumVdirSnap.member.profileUrl; link.target = '_blank'; link.textContent = '打开 V2EX 资料页'; link.className = 'v2ex-node-link';
-      v2exNodeColumn.appendChild(link);
+      for (const [label, href] of [['他的主题', forumVdirSnap.member.profileUrl], ['他的回复', `${forumVdirSnap.member.profileUrl}/replies`], ['打开资料页', forumVdirSnap.member.profileUrl]]) {
+        const link = document.createElement('a'); link.href = href; link.target = '_blank'; link.textContent = label; link.className = 'v2ex-node-link';
+        v2exNodeColumn.appendChild(link);
+      }
       const meta = document.createElement('div'); meta.className = 'v2ex-section-title'; meta.textContent = '正在读取用户资料…'; v2exNodeColumn.appendChild(meta);
       const epoch = ForumContextManager.epoch;
       const source = forumVdirSnap.pageUrl || 'https://www.v2ex.com/';
       const origin = (() => { try { return new URL(source).origin; } catch { return 'https://www.v2ex.com'; } })();
       const username = forumVdirSnap.member.username;
-      const cachedMember = v2exMemberCache.get(username);
+      const cachedEntry = v2exMemberCache.get(username); const cachedMember = cachedEntry && Date.now() - cachedEntry.at < 10 * 60 * 1000 ? cachedEntry.member : null;
       const pageMember = forumVdirSnap.member;
       const paintMember = (member) => {
         const created = Number(member?.created);
@@ -15272,11 +15276,11 @@ function paintForumVdirPane(snap, opts = {}) {
           memberNumber: pageMember.memberNumber || member?.id,
           joinedDate: pageMember.joinedDate || (created > 0 ? new Date(created * 1000).toLocaleDateString() : ''),
         });
-        meta.textContent = [...facts, member?.website].filter(Boolean).join(' · ') || 'V2EX 公开资料';
+        meta.textContent = [...facts, pageMember.bio, pageMember.topicCount && `主题 ${pageMember.topicCount}`, pageMember.replyCount && `回复 ${pageMember.replyCount}`, member?.website].filter(Boolean).join(' · ') || 'V2EX 公开资料';
       };
       paintMember(null);
       if (cachedMember) paintMember(cachedMember);
-      else fetch(`${origin}/api/members/show.json?username=${encodeURIComponent(username)}`, { credentials: 'omit', headers: { Accept: 'application/json' } }).then((r) => r.ok ? r.json() : null).then((member) => { if (member) { v2exMemberCache.set(username, member); paintMember(member); } else meta.textContent = 'V2EX 公开资料'; }).catch(() => { meta.textContent = 'V2EX 公开资料'; });
+      else fetch(`${origin}/api/members/show.json?username=${encodeURIComponent(username)}`, { credentials: 'omit', headers: { Accept: 'application/json' } }).then((r) => r.ok ? r.json() : null).then((member) => { if (member) { v2exMemberCache.set(username, { at: Date.now(), member }); paintMember(member); } else meta.textContent = 'V2EX 公开资料'; }).catch(() => { meta.textContent = 'V2EX 公开资料'; });
       const topicUrl = `${origin}/api/topics/show.json?username=${encodeURIComponent(username)}`;
       if (!forumVdirSnap.threads.length && !v2exMemberTopicsCache.has(username)) {
         fetch(topicUrl, { credentials: 'omit', headers: { Accept: 'application/json' } }).then((r) => r.ok ? r.json() : null).then((items) => {

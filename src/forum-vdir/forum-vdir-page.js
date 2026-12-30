@@ -985,7 +985,7 @@
         v2exNodes = [...(v2exNodes || []), ...navNodes.filter((n) => n?.name && !seenNodes.has(String(n.name)))];
       }
     }
-    if (parsed.member) v2exMember = parsed.member;
+    v2exMember = Parse.isV2exMemberUrl?.(location.href) ? (parsed.member || null) : null;
     graveEnabled = mode === 'list' ? parsed.graveEnabled !== false : false;
     listPage = parsed.page || 1;
     listLastPage = Math.max(parsed.lastPage || listPage, listLastPage || 1);

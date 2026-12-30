@@ -39,6 +39,7 @@
       metric('回复', threads.reduce((s, r) => s + Number(r.replies || r.replyCount || 0), 0) || ''),
     ];
     return {
+      subject: null,
       identity: id.username || id.uid ? { uid: str(id.uid), username: str(id.username), avatarUrl: str(id.avatarUrl), profileUrl: str(id.profileUrl), loggedIn: !!id.loggedIn || !!id.username, key: `hipda:${str(id.uid) || str(id.username)}` } : null,
       wall: {
         metrics: [
@@ -82,8 +83,13 @@
     const origin = (() => { try { return new URL(snap.pageUrl || '').origin; } catch { return 'https://www.v2ex.com'; } })();
     const fromStatus = (re) => (data.status || []).find((x) => re.test(x))?.match(/[\d,]+/)?.[0] || '0';
     return {
-      identity: member.username || data.username || data.avatarUrl
-        ? { uid: str(member.id || member.memberNumber), username: str(member.username || data.username), avatarUrl: str(data.avatarUrl || member.avatarUrl), profileUrl: str(member.profileUrl), loggedIn: !!(member.username || data.signOutUrl), key: `v2ex:${str(member.id || member.memberNumber) || str(member.username || data.username)}` }
+      // identity = logged-in user only; subject = profile being viewed.
+      // Mixing them made another member's page impersonate "me".
+      identity: data.username || data.avatarUrl || data.signOutUrl
+        ? { uid: '', username: str(data.username), avatarUrl: str(data.avatarUrl), profileUrl: data.username ? `${origin}/member/${encodeURIComponent(data.username)}` : '', loggedIn: !!data.signOutUrl, key: `v2ex:${str(data.username)}` }
+        : null,
+      subject: member.username
+        ? { username: str(member.username), avatarUrl: str(member.avatarUrl), profileUrl: str(member.profileUrl), memberNumber: str(member.memberNumber), joinedDate: str(member.joinedDate), bio: str(member.bio), topicCount: str(member.topicCount), replyCount: str(member.replyCount), subpage: str(member.subpage) }
         : null,
       wall: {
         metrics: [
@@ -138,11 +144,11 @@
     const alreadyContract = !snap.v2exReference && !snap.hipdaDataWall && !snap.hipdaIdentity
       && (snap.wall || snap.identity || snap.cards);
     const contract = alreadyContract
-      ? { identity: snap.identity || null, wall: snap.wall || { metrics: [], action: null },
+      ? { identity: snap.identity || null, subject: snap.subject || null, wall: snap.wall || { metrics: [], action: null },
           nav: snap.nav || { groups: [] }, cards: snap.cards || [] }
       : siteId === 'hipda' ? hipdaContract(snap)
       : siteId === 'v2ex' ? v2exContract(snap)
-      : { identity: null, wall: { metrics: [], action: null }, nav: { groups: [] }, cards: [] };
+      : { identity: null, subject: null, wall: { metrics: [], action: null }, nav: { groups: [] }, cards: [] };
     const me = str(contract.identity?.username).toLowerCase();
     const threads = Array.isArray(snap.threads) ? snap.threads : [];
     const myPids = new Set(threads.filter((t) => me && str(t.author || t.authorName).toLowerCase() === me).map((t) => String(t.pid)));

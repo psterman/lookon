@@ -31,7 +31,7 @@ const v2ex = normalize({
   siteId: 'v2ex', mode: 'list', pageUrl: 'https://www.v2ex.com/go/tech', threads: [],
   member: { username: 'ale', memberNumber: '7' },
   v2exReference: {
-    avatarUrl: 'https://x/v.png', signOutUrl: '/signout', signStatus: '已签到', signInUrl: 'https://www.v2ex.com/mission/daily',
+    username: 'ale', avatarUrl: 'https://x/v.png', signOutUrl: '/signout', signStatus: '已签到', signInUrl: 'https://www.v2ex.com/mission/daily',
     favoriteNodes: [{ title: '技术', url: 'https://www.v2ex.com/go/tech' }],
     hotNodes: [{ title: '问与答', url: 'https://www.v2ex.com/go/qna' }],
     status: ['3 主题收藏', '2 特别关注', '1 未读提醒'],
@@ -109,4 +109,10 @@ const vOnce = normalize({
 const vTwice = normalize(vOnce);
 assert.deepEqual(vTwice.wall.metrics.map((m) => [m.label, m.value]), [['节点', '6'], ['主题', '3'], ['关注', '2'], ['未读', '1']]);
 assert.equal(vTwice.wall.action.label, '今日签到');
+const subj = normalize({ siteId: 'v2ex', pageUrl: 'https://www.v2ex.com/member/other', threads: [],
+  member: { username: 'other', memberNumber: '42' },
+  v2exReference: { username: 'me', signOutUrl: '/signout?once=1', status: [], favoriteNodes: [] } });
+assert.equal(subj.identity.username, 'me', 'identity stays logged-in user on profile page');
+assert.equal(subj.subject.username, 'other');
+assert.equal(normalize(subj).subject.username, 'other', 'subject survives double normalize');
 console.log('test-forum-snapshot: ok');
