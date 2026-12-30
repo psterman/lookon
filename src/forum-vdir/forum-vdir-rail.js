@@ -474,15 +474,17 @@
   border-radius: 8px;
   border: 1px solid var(--line);
   padding: 0 10px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--ink);
-  background: #fff;
+  background: #f8fafc;
+  text-align: center;
   outline: none;
 }
 .jump-input-row input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.18);
+  border-color: #86efac;
+  background: #fff;
+  box-shadow: none;
 }
 .jump-input-row button[data-jump-go] {
   flex: 0 0 auto;
