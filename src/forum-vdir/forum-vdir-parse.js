@@ -162,14 +162,14 @@
     const account = doc.querySelector('#Rightbar a[href="/my/nodes"]')?.closest('.box');
     // New rightbar splits count and label across lines ("6\n节点收藏"), so
     // scan the whole account box text instead of matching single elements.
-    const accountText = textOf(account);
+    const accountText = textOf(account) || textOf(doc.querySelector('#Rightbar'));
     const status = [...accountText.matchAll(/([\d,]+)\s*(节点收藏|主题收藏|特别关注|未读提醒|Nodes|Topics|Following|Unread Notifications?)/gi)]
       .map((m) => `${m[1]} ${m[2]}`);
     if (/今日已(?:自动)?签到/.test(accountText)) status.push('今日已自动签到');
     const avatar = doc.querySelector('#Rightbar img.avatar, #Rightbar img[src*="avatar"]')
       || account?.querySelector('img');
     const memberLink = account?.querySelector('a[href^="/member/"]')
-      || doc.querySelector('#Top a[href^="/member/"], #Rightbar a[href^="/member/"]');
+      || doc.querySelector('#Top a[href^="/member/"]'); // never Rightbar: on profile pages that is the subject
     const username = memberLink ? decodeURIComponent(memberLink.getAttribute('href').split('/member/')[1]?.split(/[/?#]/)[0] || '') : '';
     // V2EX signout carries ?once=..., so prefix-match, never exact/suffix.
     const signIn = doc.querySelector('a[href^="/signin"]');
