@@ -42,7 +42,7 @@
       identity: id.username || id.uid ? { uid: str(id.uid), username: str(id.username), avatarUrl: str(id.avatarUrl), profileUrl: str(id.profileUrl), loggedIn: !!id.loggedIn || !!id.username, key: `hipda:${str(id.uid) || str(id.username)}` } : null,
       wall: {
         metrics: [
-          metric('用户', id.username || (id.loggedIn ? '已登录' : '')),
+          metric('用户', id.username || (id.loggedIn ? '身份未获取' : '')),
           metric('发帖数级别', data.level),
           metric('积分', data.points),
           metric('本月在线时长', data.onlineMonth),

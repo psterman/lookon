@@ -14429,14 +14429,16 @@ async function paintHotBrief(isThreadMode, rows) {
   try { stored = (await chrome.storage.local.get(HOT_BRIEF_KEY))[HOT_BRIEF_KEY] || {}; } catch { /* ignore */ }
   const prev = stored[siteId]?.baseline || null;
   const brief = globalThis.LookonForumHot.briefing(rows, { hotSource, prev, limit: 5 });
-  if (!brief.items.length) { el.hidden = true; return; }
   // Incremental baseline: local only, throttled; data comes solely from the
   // snapshot already visible to the user — never a background fetch.
+  // First run (no baseline) must write before the empty-items return, and
+  // bypass the throttle, or the brief would stay in first-run forever.
   const now = Date.now();
-  if (now - (hotBriefLastWrite[siteId] || 0) > 10 * 60 * 1000) {
+  if (brief.firstRun || now - (hotBriefLastWrite[siteId] || 0) > 10 * 60 * 1000) {
     hotBriefLastWrite[siteId] = now;
     try { await chrome.storage.local.set({ [HOT_BRIEF_KEY]: { ...stored, [siteId]: { at: now, baseline: brief.baseline } } }); } catch { /* ignore */ }
   }
+  if (!brief.items.length) { el.hidden = true; return; }
   el.hidden = false;
   el.replaceChildren();
   const head = document.createElement('div');

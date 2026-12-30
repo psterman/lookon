@@ -16,10 +16,11 @@
   }
   function briefing(rows, { hotSource = 'personal', prev = null, limit = 10 } = {}) {
     const shareable = hotSource === 'public-api';
-    const prevMap = prev && typeof prev === 'object' ? prev : {};
+    const hasBaseline = !!(prev && typeof prev === 'object' && Object.keys(prev).length);
+    const prevMap = hasBaseline ? prev : {};
     const seen = new Set();
     const items = (Array.isArray(rows) ? rows : [])
-      .filter((t) => t && t.tid != null && t.title && !seen.has(String(t.tid)) && seen.add(String(t.tid)))
+      .filter((t) => t && t.tid != null && t.title && !t.isGrave && !(t.tags || []).includes?.('grave') && !seen.has(String(t.tid)) && seen.add(String(t.tid)))
       .map((t) => {
         const replies = Number(t.replies ?? t.replyCount ?? 0);
         const before = prevMap[String(t.tid)];
@@ -30,16 +31,18 @@
           replyDelta: before == null ? 0 : Math.max(0, replies - Number(before || 0)),
         };
       })
-      .sort((a, b) => b.heat - a.heat)
+      .filter((i) => hasBaseline && i.replyDelta > 0)
+      .sort((a, b) => (b.replyDelta - a.replyDelta) || (b.heat - a.heat))
       .slice(0, limit);
     return {
       scope: shareable ? 'public' : 'personal',
       shareable,
       items,
+      firstRun: !hasBaseline,
       newCount: items.filter((i) => i.isNew).length,
       risingCount: items.filter((i) => i.replyDelta > 0).length,
       // Next incremental baseline: tid -> replies, stored locally only.
-      baseline: Object.fromEntries(items.map((i) => [i.tid, i.replies])),
+      baseline: Object.fromEntries((Array.isArray(rows) ? rows : []).filter((t) => t?.tid != null).map((t) => [String(t.tid), Number(t.replies ?? t.replyCount ?? 0)])),
     };
   }
   function shareText(brief, siteLabel = '') {

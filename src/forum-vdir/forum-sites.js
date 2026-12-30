@@ -44,7 +44,7 @@
       engine: 'v2ex',
       hostSuffixes: Object.freeze(['v2ex.com']),
       origins: Object.freeze([
-        'https://www.v2ex.com/*',
+        'https://*.v2ex.com/*',
         'https://v2ex.com/*',
       ]),
       capabilities: Object.freeze({

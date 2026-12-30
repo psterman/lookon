@@ -226,7 +226,13 @@
     const links = Array.from(doc?.querySelectorAll?.('a[href]') || []);
     const header = doc?.querySelector?.('#um, #userinfo, .userinfo, .logininfo, #header, #hd');
     const candidates = Array.from(header?.querySelectorAll?.('a[href]') || []);
-    const profileLink = candidates.find((link) => /(?:space\.php\?uid=\d+|home\.php\?mod=space|space-uid-\d+)/i.test(link.getAttribute('href') || ''));
+    let profileLink = candidates.find((link) => /(?:space\.php\?uid=\d+|home\.php\?mod=space|space-uid-\d+)/i.test(link.getAttribute('href') || ''));
+    if (!profileLink) {
+      // Discovery / portal pages: header ids differ. Search whole page for own
+      // space link, excluding thread-author containers.
+      profileLink = links.find((link) => /(?:space\.php\?uid=\d+|home\.php\?mod=space(?:&uid=\d+)?|space-uid-\d+)/i.test(link.getAttribute('href') || '')
+        && !link.closest?.('.tl, .threadlist, .postlist, .plhin, table, .bm_c'));
+    }
     const href = profileLink?.getAttribute('href') || '';
     const uid = href.match(/(?:uid[=/-])([\d]+)/i)?.[1] || '';
     const username = textOf(profileLink) || doc?.querySelector?.('.vwmy a, .userinfo a, .logininfo a, #ct h1, h1')?.textContent?.trim() || '';
