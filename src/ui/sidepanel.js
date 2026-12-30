@@ -15538,7 +15538,7 @@ function paintV2exNodeDirectory(snap, opts = {}) {
     return a;
   };
   const nodeCycle = ['share','qna','programmer','life','create','jobs','apple','python','linux','android','macos','windows','iphone','career','openai','claude','google','rss','all4all','flamewar','t','bb','java','go','rust','js','fe','be','devops','cloud','ml'];
-  let cycleIdx = 0, refilling = false;
+  let cycleIdx = 0, refilling = false, emptyBatches = 0;
   const append = () => {
     const slice = pool.slice(page * 15, page * 15 + 15);
     if (!slice.length) {
@@ -15548,10 +15548,15 @@ function paintV2exNodeDirectory(snap, opts = {}) {
       Promise.all(batch.map((n) => fetch(`${origin}/api/topics/show.json?node_name=${n}`, { credentials: 'omit' }).then((r) => r.json()).catch(() => [])))
         .then((all) => {
           const seen = new Set(pool.map((t) => t.id));
-          const fresh = all.flat().filter((t) => t?.id && Number(t.replies) >= 3 && !seen.has(t.id))
+          const fresh = all.flat().filter((t) => t?.id && Number(t.replies) >= 3 && !seen.has(t.id) && !(window.__lookonGuideSeen || new Set()).has(t.url))
             .sort((a, b) => Number(b.replies) - Number(a.replies));
           pool.push(...fresh); refilling = false;
-          if (fresh.length) append(); else append();
+          emptyBatches = fresh.length ? 0 : emptyBatches + 1;
+          if (emptyBatches >= Math.ceil(nodeCycle.length / 5)) {
+            sentinel.textContent = '这一批刷完了 · 点换一批看新的';
+            return;
+          }
+          append();
         })
         .catch(() => { refilling = false; });
       return;
