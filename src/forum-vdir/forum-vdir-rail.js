@@ -131,6 +131,7 @@
   z-index: 0;
   background: transparent;
 }
+.preview.is-xhs .pv-actions, .preview.is-xhs .gesture, .preview.is-xhs .jump-panel { display: none !important; }
 .preview {
   pointer-events: none;
   position: fixed;
@@ -1103,7 +1104,7 @@
         <span class="card-stats" data-stats></span>
         <button type="button" data-star aria-label="收藏帖子" title="收藏帖子" style="border:0;background:transparent;color:#cbd5e1;font:16px system-ui;cursor:pointer;padding:2px;border-radius:8px">☆</button>
       </div>
-      <img data-cover alt="" referrerpolicy="no-referrer" hidden style="width:100%;max-height:220px;object-fit:cover;border-radius:12px;margin:6px 0" />
+      <img data-cover alt="" referrerpolicy="no-referrer" hidden style="width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:14px;margin:6px 0" />
       <div class="title" data-title></div>
       <div class="meta" data-meta></div>
       <div class="pv-actions">
@@ -2053,6 +2054,9 @@
     function isV2exSite() {
       return String(opts().siteId || '') === 'v2ex';
     }
+    function isXhsSite() {
+      return String(opts().siteId || '') === 'xiaohongshu';
+    }
 
     /** @type {Map<string, { at: number, activityRank?: string, joinedDate?: string, memberNumber?: string, authorUrl?: string }>} */
     const v2exAuthorCache = new Map();
@@ -2677,6 +2681,7 @@
           metaEl.prepend(node);
         }
       }
+      preview.classList.toggle('is-xhs', isXhsSite());
       const coverEl = preview.querySelector('[data-cover]');
       if (coverEl) { coverEl.src = t.coverUrl || ''; coverEl.hidden = !t.coverUrl; }
       if (authorEl) authorEl.textContent = t.author || t.authorName || '';
