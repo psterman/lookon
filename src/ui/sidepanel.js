@@ -13251,6 +13251,7 @@ const forumVdirJumpGo = document.getElementById('forumVdirJumpGo');
 const forumVdirJumpTip = document.getElementById('forumVdirJumpTip');
 let forumVdirSnap = null;
 let forumVdirSelTid = '';
+const quoteReturnStack = [];
 /**
  * Pin before forum search so null teardown / search results don't lose the
  * prior thread|list URL — hero shows「返回帖子」until we land back.
@@ -14786,6 +14787,11 @@ function setForumVdirFootStatus(text) {
   }
   forumVdirFoot.hidden = false;
   forumVdirFoot.textContent = text;
+  // Failed load: click to retry; already-loaded rows stay untouched.
+  const failed = /加载失败/.test(text);
+  forumVdirFoot.style.cursor = failed ? 'pointer' : '';
+  forumVdirFoot.title = failed ? '点击重试加载' : '';
+  forumVdirFoot.onclick = failed ? () => tryForumVdirLoadMore() : null;
 }
 
 async function tryForumVdirLoadMore(pages = 3) {
@@ -14846,6 +14852,16 @@ function selectForumVdirRow(tid) {
   }
 }
 
+function paintQuoteReturn() {
+  document.getElementById('fvQuoteReturn')?.remove();
+  const back = quoteReturnStack[quoteReturnStack.length - 1];
+  if (!back || !forumVdirList) return;
+  const btn = document.createElement('button');
+  btn.id = 'fvQuoteReturn'; btn.type = 'button'; btn.className = 'fv-quote-preview';
+  btn.textContent = `↩ 返回 #${back.floor || '?'} 楼`;
+  btn.onclick = () => { quoteReturnStack.pop(); paintQuoteReturn(); jumpForumVdirFloor(back).catch(() => {}); };
+  forumVdirList.prepend(btn);
+}
 /** Jump to a floor in the forum tab; fall back to permalink if rail jump fails. */
 async function jumpForumVdirFloor(t) {
   const floor = Math.max(1, Number(t?.floor) || 0);
@@ -15696,7 +15712,7 @@ function paintForumVdirPane(snap, opts = {}) {
         q.className = 'fv-quote-preview';
         q.textContent = `↩ #${quoted.floor || '?'} ${quoted.author || ''}：${String(quoted.excerpt || '').slice(0, 60)}`;
         q.title = '跳到被引楼层';
-        q.onclick = (e) => { e.stopPropagation(); jumpForumVdirFloor(quoted).catch(() => {}); };
+        q.onclick = (e) => { e.stopPropagation(); quoteReturnStack.push(t); paintQuoteReturn(); jumpForumVdirFloor(quoted).catch(() => {}); };
         row.querySelector('.fv-body')?.before(q);
       }
     }
@@ -16298,6 +16314,22 @@ document.addEventListener('keydown', (e) => {
     if (idx < 0) return;
     e.preventDefault();
     selectForumVdirRowByIndex(idx, { open: true });
+    return;
+  }
+  if ((key === 's' || key === 'S') && forumVdirSelTid) {
+    e.preventDefault();
+    send('forum-vdir:toggle-later', { tid: forumVdirSelTid }).catch(() => {});
+    return;
+  }
+  if ((key === 'i' || key === 'I') && forumVdirSelTid) {
+    e.preventDefault();
+    send('forum-vdir:mark-read', { tid: forumVdirSelTid }).catch(() => {});
+    moveForumVdirSelection(1);
+    return;
+  }
+  if (key === 'Escape' && forumVdirSelTid) {
+    forumVdirSelTid = '';
+    forumVdirVisibleRows().forEach((el) => el.classList.remove('is-on'));
   }
 });
 
