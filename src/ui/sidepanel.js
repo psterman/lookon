@@ -15508,9 +15508,12 @@ function paintV2exNodeDirectory(snap) {
   // Real-time guide: hot+latest official API, heat-sorted, infinite append.
   const guide = document.createElement('div');
   guide.className = 'forum-wall-card';
-  guide.innerHTML = '<div class="v2ex-section-title">🔥 实时热点导览 <span data-guide-count style="color:#94a3b8;font-size:11px;font-weight:400"></span></div><div data-guide-list></div><div data-guide-sentinel style="text-align:center;color:#94a3b8;font-size:12px;padding:12px">加载中…</div>';
+  guide.innerHTML = '<div class="v2ex-section-title">🔥 实时热点导览 <span data-guide-count style="color:#94a3b8;font-size:11px;font-weight:400"></span> <button type="button" data-guide-refresh style="font-size:11px;color:#166534;background:#f0fdf4;border:1px solid #dcfce7;border-radius:999px;padding:2px 9px;cursor:pointer">换一批</button></div><div data-guide-list></div><div data-guide-sentinel style="text-align:center;color:#94a3b8;font-size:12px;padding:12px">加载中…</div>';
   panel.append(guide);
+  const savedScroll = forumVdirList.scrollTop;
   forumVdirList.replaceChildren(panel);
+  if (savedScroll > 0) forumVdirList.scrollTop = savedScroll;
+  guide.querySelector('[data-guide-refresh]')?.addEventListener('click', () => paintV2exNodeDirectory(snap));
   const origin = new URL(snap.pageUrl).origin;
   const listEl = guide.querySelector('[data-guide-list]');
   const sentinel = guide.querySelector('[data-guide-sentinel]');
@@ -15519,7 +15522,12 @@ function paintV2exNodeDirectory(snap) {
     const a = document.createElement('a');
     a.href = t.url; a.target = '_blank';
     a.style.cssText = 'display:grid;grid-template-columns:84px 1fr 54px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #f8fafc;text-decoration:none;color:inherit';
-    const replies = Number(t.replies) || 0; const tier = replies >= 100 ? 'color:#dc2626;background:#fef2f2;border:1px solid #fecaca' : replies >= 30 ? 'color:#d97706;background:#fffbeb;border:1px solid #fde68a' : replies >= 10 ? 'color:#166534;background:#f0fdf4;border:1px solid #dcfce7' : 'color:#64748b;background:#f8fafc;border:1px solid #e2e8f0'; const hot = replies >= 50;
+    const replies = Number(t.replies) || 0;
+    const palette = [['#166534','#f0fdf4','#dcfce7'],['#1d4ed8','#eff6ff','#dbeafe'],['#7c3aed','#f5f3ff','#ede9fe'],['#b45309','#fffbeb','#fde68a'],['#be185d','#fdf2f8','#fbcfe8'],['#0f766e','#f0fdfa','#ccfbf1']];
+    const nodeName = t.node?.title || '';
+    let hash = 0; for (const ch of nodeName) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+    const [fg, bg, bd] = palette[hash % palette.length];
+    const tier = `color:${fg};background:${bg};border:1px solid ${replies >= 100 ? '#fca5a5' : bd};font-weight:${replies >= 30 ? 800 : 700}`;
     a.innerHTML = `<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;${tier}"></span><span style="font-size:13px;flex:1"></span><span style="font-size:11px;color:#94a3b8;white-space:nowrap;text-align:right">${Number(t.replies) || 0} 回复</span>`;
     a.children[0].textContent = t.node?.title || '';
     a.children[1].textContent = t.title || '';
