@@ -91,7 +91,44 @@
     try { const u = new URL(String(url || '')); return isV2exHost(u.hostname) && /^\/member\/[^/]+/i.test(u.pathname); } catch { return false; }
   }
   function v2exTopicId(href) { const m = String(href || '').match(/\/t\/(\d+)/i); return m ? m[1] : ''; }
-  function v2exPostId(href) { const m = String(href || '').match(/#楼层(\d+)|#reply(\d+)|#r_(\d+)/i); return m ? (m[1] || m[2] || m[3]) : ''; }
+  /** Native reply id from `r_18439646`, `#r_18439646`, or `#replyN` href (replyN is floor, not id). */
+  function v2exPostId(raw) {
+    const s = String(raw || '');
+    const id = s.match(/(?:^|[#/?&])r_(\d+)\b/i) || s.match(/\br_(\d+)\b/i);
+    return id ? id[1] : '';
+  }
+  /** V2EX reply floor number (#replyN / .no), not the OP body. */
+  function v2exReplyFloorNo(container, fallback) {
+    const href = String(container?.querySelector?.('a[href*="#reply"]')?.getAttribute?.('href') || '');
+    const fromHref = href.match(/#reply(\d+)/i);
+    if (fromHref) return Math.max(1, Number(fromHref[1]) || 0) || fallback;
+    const noText = textOf(container?.querySelector?.('.no, a.no'));
+    const fromNo = noText.match(/^#?\s*(\d+)\s*$/);
+    if (fromNo) return Math.max(1, Number(fromNo[1]) || 0) || fallback;
+    return fallback;
+  }
+  function parseV2exTopicPager(doc, pageUrl) {
+    let page = 1;
+    try { page = Math.max(1, Number(new URL(pageUrl).searchParams.get('p') || 1) || 1); } catch { /* keep */ }
+    let lastPage = page;
+    const roots = [doc?.querySelector?.('.page_normal, .page_current')?.parentElement, doc?.querySelector?.('#Main'), doc].filter(Boolean);
+    for (const root of roots) {
+      for (const a of Array.from(root.querySelectorAll?.('a[href]') || [])) {
+        const href = String(a.getAttribute('href') || '');
+        if (!/\/t\/\d+/i.test(href) && !/[?&]p=\d+/i.test(href)) continue;
+        try {
+          const u = new URL(href, pageUrl);
+          if (v2exTopicId(u.href) && v2exTopicId(pageUrl) && v2exTopicId(u.href) !== v2exTopicId(pageUrl)) continue;
+          const p = Number(u.searchParams.get('p') || 0);
+          if (p > lastPage) lastPage = p;
+        } catch { /* ignore */ }
+      }
+      const cur = textOf(root.querySelector?.('.page_current'));
+      const n = Number((cur.match(/(\d+)/) || [])[1] || 0);
+      if (n > 0) page = n;
+    }
+    return { page, lastPage: Math.max(page, lastPage) };
+  }
   function parseV2exList(doc, pageUrl) {
     doc = doc?.querySelector?.('#TopicsNode, #Main') || doc;
     const threads = [];
@@ -356,14 +393,31 @@
     const title = textOf(doc?.querySelector?.('h1') || doc?.querySelector?.('.topic-title'));
     const nodeLink = Array.from(doc?.querySelectorAll?.('a[href]') || []).find((a) => /\/go\//.test(a.getAttribute('href') || ''));
     const topicNode = nodeLink ? { name: String(nodeLink.pathname || '').split('/').filter(Boolean)[1] || '', title: textOf(nodeLink), url: absUrl(nodeLink.href, pageUrl) } : null;
-    const nodes = [];
+    const topicUrl = new URL(`/t/${tid}`, pageUrl).href;
     const topic = doc?.querySelector?.('.topic_content') || doc?.querySelector?.('#Main .topic .markdown_body, #Main .cell .markdown_body');
-    if (topic) nodes.push({ node: topic, op: true, container: topic.closest('.cell') || topic.parentElement || topic });
+    const opContainer = topic ? (topic.closest('.cell') || topic.parentElement || topic) : null;
+    // OP is not a V2EX reply floor — keep floor 0 / isOp, then number replies from #1.
+    if (topic && opContainer) {
+      const author = opContainer.querySelector?.('.dark, .username') || Array.from(opContainer.querySelectorAll?.('a[href]') || []).find((a) => /\/member\//.test(a.getAttribute('href') || ''));
+      const avatar = opContainer.querySelector?.('img.avatar, img[src*="avatar"]');
+      const authorName = textOf(author);
+      const authorUrl = author?.href ? absUrl(author.href, pageUrl) : '';
+      const avatarUrl = avatar?.src ? absUrl(avatar.src, pageUrl) : '';
+      const fullText = textOf(topic);
+      posts.push({
+        kind: 'post', tid, pid: 'op', floor: 0, url: topicUrl,
+        excerpt: fullText.slice(0, 8000), author: authorName, authorName, authorUrl, avatarUrl,
+        node: topicNode, profile: { siteId: 'v2ex', username: authorName, profileUrl: authorUrl, avatarUrl },
+        isOp: true, likes: 0, thanks: 0, threadTitle: title, videoUrls: collectVideoUrls(topic, fullText),
+        mentions: [...new Set([...fullText.matchAll(/@([A-Za-z0-9_-]+)/g)].map((m) => m[1]))],
+        floorRefs: [], quoteTargets: [], depth: 0, element: opContainer, listPage: 1,
+      });
+    }
     const replyNodes = Array.from(doc?.querySelectorAll?.('.reply_content') || []);
     if (!replyNodes.length) {
       // New skin: prefer explicit reply cells; never scan Rightbar `.box .cell`
       // (account / hot boxes also contain /member/ links).
-      const opCell = topic?.closest('.cell');
+      const opCell = opContainer;
       let cells = Array.from(doc?.querySelectorAll?.('#Main .cell[id^="r_"]') || []);
       if (!cells.length) {
         cells = Array.from(doc?.querySelectorAll?.('#Main .cell') || []).filter((cell) => {
@@ -378,35 +432,49 @@
         if (body && body !== topic && textOf(body).length > 1) replyNodes.push(body);
       }
     }
-    for (const node of replyNodes) if (node !== topic) nodes.push({ node, op: false, container: node.closest('.cell') || node.parentElement || node });
     const hotComments = [];
-    nodes.forEach(({ node, op, container }, i) => {
+    let replySeq = 0;
+    for (const node of replyNodes) {
+      if (node === topic) continue;
+      const container = node.closest?.('.cell') || node.parentElement || node;
+      if (container === opContainer) continue;
+      replySeq += 1;
       const author = container.querySelector?.('.dark, .username') || Array.from(container.querySelectorAll?.('a[href]') || []).find((a) => /\/member\//.test(a.getAttribute('href') || ''));
       const avatar = container.querySelector?.('img.avatar, img[src*="avatar"]');
-      const floor = i + 1; const pid = v2exPostId(container.id || container.querySelector?.('a[href*="#"]')?.href) || String(floor);
-      const votes = Number((textOf(container).match(/(?:感谢|thanks|赞)\s*[:：]?\s*(\d+)/i) || [])[1] || 0);
+      const floor = v2exReplyFloorNo(container, replySeq);
+      const pid = v2exPostId(container.id || '') || v2exPostId(container.querySelector?.('a[href*="#r_"]')?.getAttribute?.('href') || '') || String(floor);
+      const votes = Number((textOf(container).match(/(?:感谢|thanks|赞|♥)\s*[:：]?\s*(\d+)/i) || [])[1] || 0);
       const authorName = textOf(author);
       const authorUrl = author?.href ? absUrl(author.href, pageUrl) : '';
       const avatarUrl = avatar?.src ? absUrl(avatar.src, pageUrl) : '';
-      const post = { kind: 'post', tid, pid, floor, url: `${new URL(`/t/${tid}`, pageUrl).href}#reply${pid}`, excerpt: textOf(node).slice(0, 1200), author: authorName, authorName, authorUrl, avatarUrl, node: topicNode, profile: { siteId: 'v2ex', username: authorName, profileUrl: authorUrl, avatarUrl }, isOp: !!op, likes: votes, threadTitle: title };
+      const fullText = textOf(node);
+      const post = {
+        kind: 'post', tid, pid, floor,
+        url: `${topicUrl}#reply${floor}`,
+        excerpt: fullText.slice(0, 8000), author: authorName, authorName, authorUrl, avatarUrl,
+        node: topicNode, profile: { siteId: 'v2ex', username: authorName, profileUrl: authorUrl, avatarUrl },
+        isOp: false, likes: votes, thanks: votes, threadTitle: title, videoUrls: collectVideoUrls(node, fullText),
+        element: container, listPage: 1,
+      };
       post.mentions = [...new Set([...post.excerpt.matchAll(/@([A-Za-z0-9_-]+)/g)].map((m) => m[1]))];
-      post.floorRefs = [...new Set([...post.excerpt.matchAll(/#(\d+)\b/g)].map((m) => Number(m[1])))];
-      posts.push(post); if (!op && post.excerpt) hotComments.push({ text: post.excerpt.slice(0, 160), likes: votes, floor, pid });
-    });
+      post.floorRefs = [...new Set([...post.excerpt.matchAll(/#(\d+)\b/g)].map((m) => Number(m[1])))].filter((n) => n > 0);
+      posts.push(post);
+      if (post.excerpt) hotComments.push({ text: post.excerpt.slice(0, 160), likes: votes, floor, pid });
+    }
     // JSON-LD is present on V2EX pages and supplies reliable body/comment text when DOM skins change.
     try {
       const raw = textOf(doc?.querySelector?.('script[type="application/ld+json"]'));
       const data = raw ? JSON.parse(raw) : null;
       if (data?.headline && !title) posts[0] && (posts[0].threadTitle = String(data.headline));
       for (const [i, c] of (data?.comment || []).entries()) {
-        if (!c?.text || posts.some((p) => p.excerpt === c.text)) continue;
-        hotComments.push({ text: String(c.text).slice(0, 160), likes: Number(c.interactionStatistic?.userInteractionCount || 0), floor: i + 2, pid: String(i + 2) });
+        if (!c?.text || posts.some((p) => p.excerpt === c.text || p.excerpt?.startsWith(String(c.text).slice(0, 80)))) continue;
+        hotComments.push({ text: String(c.text).slice(0, 160), likes: Number(c.interactionStatistic?.userInteractionCount || 0), floor: i + 1, pid: String(i + 1) });
       }
     } catch { /* malformed JSON-LD is non-fatal */ }
     // Multi-layer floors: V2EX replies are flat, but @user and #floor refs
     // form quote chains. Resolve to quoteTargets + depth so the sidebar can
     // indent layers like Discuz quote trees.
-    const byFloor = new Map(posts.map((p) => [p.floor, p]));
+    const byFloor = new Map(posts.filter((p) => !p.isOp).map((p) => [p.floor, p]));
     const lastByAuthor = new Map();
     for (const post of posts) {
       const targets = new Set();
@@ -420,7 +488,12 @@
     }
     for (const post of posts) post.quoteCount = posts.filter((p) => (p.quoteTargets || []).includes(String(post.pid))).length;
     hotComments.sort((a, b) => Number(b.likes) - Number(a.likes));
-    return { threads: posts, posts, threadTitle: title, hotComments: hotComments.slice(0, 3), page: 1, lastPage: 1, graveEnabled: false, pagerUrls: {} };
+    const pager = parseV2exTopicPager(doc, pageUrl);
+    for (const post of posts) post.listPage = pager.page;
+    return {
+      threads: posts, posts, threadTitle: title, hotComments: hotComments.slice(0, 3),
+      page: pager.page, lastPage: pager.lastPage, graveEnabled: false, pagerUrls: {},
+    };
   }
 
   // V2EX profile: topic-centric, API-backed and deliberately independent of
@@ -436,16 +509,26 @@
     return String(html || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
   }
   function normalizeV2exPreview(topic, replies = []) {
-    const body = v2exHtmlText(topic?.content_rendered || topic?.content || '');
+    const rendered = String(topic?.content_rendered || topic?.content || '');
+    const body = v2exHtmlText(rendered);
     const comments = (Array.isArray(replies) ? replies : []).map((r, i) => ({
       text: v2exHtmlText(r?.content_rendered || r?.content || '').slice(0, 180),
       likes: Number(r?.thanks || r?.likes || r?.member?.thanks || 0),
-      floor: Number(r?.once || r?.floor || i + 2),
-      pid: String(r?.id || i + 2),
+      // API replies exclude OP — floors start at 1. Never use `once` (CSRF token).
+      floor: Number(r?.floor || i + 1),
+      pid: String(r?.id || i + 1),
       author: String(r?.member?.username || r?.username || ''),
       authorUrl: r?.member?.username ? `/member/${encodeURIComponent(r.member.username)}` : '',
     })).filter((x) => x.text).sort((a, b) => b.likes - a.likes || a.floor - b.floor);
-    return { profile: V2EX_PROFILE, threadTitle: String(topic?.title || ''), excerpt: body.slice(0, 1200), hotComments: comments.slice(0, 3), replies: comments };
+    return {
+      profile: V2EX_PROFILE,
+      threadTitle: String(topic?.title || ''),
+      excerpt: body.slice(0, 8000),
+      hotComments: comments.slice(0, 3),
+      replies: comments,
+      videoUrls: collectVideoUrls(null, `${rendered}\n${body}`),
+      topicId: topic?.id != null ? String(topic.id) : '',
+    };
   }
 
   function queryParam(href, key) {
@@ -1128,7 +1211,8 @@
       }
       const full = textOf(clone).replace(/\s+/g, ' ').trim();
       textLen = full.length;
-      excerpt = textLen > 120 ? full.slice(0, 118) + '…' : full;
+      // Keep enough body for sidebar long-fold expand (was 120 → expand always empty).
+      excerpt = textLen > 8000 ? full.slice(0, 8000) : full;
       videoUrls = collectVideoUrls(msgEl, full);
     }
 

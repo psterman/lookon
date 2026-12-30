@@ -19,6 +19,11 @@
     '.t_msgfont',
     '.pcb',
     '.mainbox > div',
+    // V2EX topic / reply bodies
+    '.topic_content',
+    '.reply_content',
+    '.markdown_body',
+    '#Main .cell',
   ];
   const BLOCK_TAG_RE = /^(P|DIV|LI|ARTICLE|BLOCKQUOTE|SECTION|TD|DD|FIGURE)$/;
   const CELL_TAG_RE = /^(TD|TH)$/;
@@ -496,7 +501,7 @@
       // keep a single Douyin card per post container until ids resolve.
       if (platform === 'douyin' && !vid && shortDyParent) {
         const parent =
-          card.closest('[id^="postmessage_"], td.t_f, .t_f, .pcb, .pct') ||
+          card.closest('[id^="postmessage_"], td.t_f, .t_f, .pcb, .pct, .topic_content, .reply_content, .markdown_body, .cell') ||
           card.parentElement;
         if (parent) {
           if (shortDyParent.has(parent)) {
@@ -517,7 +522,7 @@
     if (share.platform === 'douyin' && !share.id) {
       const post =
         (node.parentElement &&
-          node.parentElement.closest('[id^="postmessage_"], td.t_f, .t_f, .pcb, .pct')) ||
+          node.parentElement.closest('[id^="postmessage_"], td.t_f, .t_f, .pcb, .pct, .topic_content, .reply_content, .markdown_body, .cell')) ||
         container;
       if (post && post.querySelector('.lookon-forum-video[data-platform="douyin"]')) return;
     }

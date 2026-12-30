@@ -299,9 +299,17 @@
     return Math.exp(-(d * d) / (2 * sigma * sigma));
   }
 
-  /** Heat score: thanks/likes dominate, replies break ties. */
+  /**
+   * Heat score: thanks/likes dominate; replies break list ties;
+   * quoteCount boosts floor heat (Discuz 引用 / V2EX @链).
+   * Discuz rateSummary ("+12") maps into the votes channel.
+   */
   function heatScore(t) {
-    return Number(t?.thanks || t?.likes || t?.votes || 0) * 10 + Number(t?.replies || t?.replyCount || 0);
+    const votes = Number(t?.thanks || t?.likes || t?.votes || 0);
+    const rate = Number(String(t?.rateSummary || '').replace(/[^\d+-]/g, '')) || 0;
+    const replies = Number(t?.replies ?? t?.replyCount ?? 0);
+    const quotes = Number(t?.quoteCount || 0);
+    return (votes + Math.max(0, rate)) * 10 + replies + quotes * 2;
   }
   /** Long replies fold in the sidebar preview. */
   function shouldFoldReply(text, limit = 600) {

@@ -645,6 +645,41 @@ export function bootForumVdirBackground() {
       })();
       return true;
     }
+    if (msg.type === 'forum-vdir:daily-checkin') {
+      (async () => {
+        try {
+          const prefs = await forumSitePrefs();
+          if (!Sites.isSiteEnabled(prefs, 'v2ex')) {
+            sendResponse({ ok: false, error: 'site_disabled', code: 'site_disabled' });
+            return;
+          }
+          const tab = await resolveForumSourceTab(payload?.sourceId ?? msg.sourceId);
+          if (!tab?.id) {
+            sendResponse({ ok: false, error: 'no_tab' });
+            return;
+          }
+          // Only forward to a V2EX tab — never fire mission on HiPDA.
+          let host = '';
+          try {
+            host = new URL(String(tab.url || '')).hostname;
+          } catch {
+            host = '';
+          }
+          if (Sites.siteForHost(host)?.id !== 'v2ex') {
+            sendResponse({ ok: false, error: 'not_v2ex', code: 'not_v2ex' });
+            return;
+          }
+          const r = await chrome.tabs.sendMessage(tab.id, {
+            type: 'forum-vdir:daily-checkin',
+            payload: {},
+          });
+          sendResponse(r || { ok: false });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+      })();
+      return true;
+    }
     if (msg.type === 'forum-vdir:prefetch-previews') {
       (async () => {
         try {

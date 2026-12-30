@@ -237,4 +237,14 @@ assert.ok(P, 'LookonForumVdirPreview');
   assert.ok(enqueues < 40, `re-enqueue storm expected to stop early, enqueues=${enqueues}`);
 }
 
+// Per-pack cooldownMs (429) must outlast default errorCooldown
+{
+  const cache = P.createPreviewCache({ max: 10, ttl: 60_000, errorCooldown: 100 });
+  const t0 = 2_000_000;
+  cache.set('rl', { status: 'error', errorAt: t0, cooldownMs: 5_000 });
+  assert.ok(cache.isErrorCooling('rl', t0 + 200), '429 cooldown still active after default errCooldown');
+  assert.equal(cache.get('rl', t0 + 200)?.status, 'error');
+  assert.equal(cache.get('rl', t0 + 5_100), null, 'cleared after cooldownMs');
+}
+
 console.log('test-forum-vdir-preview: ok');

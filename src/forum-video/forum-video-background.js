@@ -1,9 +1,11 @@
 /**
  * Forum video embed — resolve short links / bangumi / XHS notes; register content scripts.
  */
+import '../forum-vdir/forum-sites.js';
 import './forum-video-link.js';
 
 const Link = globalThis.LookonForumVideo;
+const Sites = globalThis.LookonForumSites;
 
 export const FORUM_VIDEO_SCRIPT_ID = 'lookon_forum_video';
 export const FORUM_VIDEO_ENABLED_KEY = Link?.ENABLED_KEY || 'lookon_forum_video_enabled';
@@ -15,6 +17,9 @@ export const FORUM_VIDEO_PAGE_ORIGINS = [
   'https://www.4d4y.com/*',
   'https://4d4y.com/*',
   'https://*.4d4y.com/*',
+  'https://www.v2ex.com/*',
+  'https://v2ex.com/*',
+  'https://*.v2ex.com/*',
 ];
 
 export const FORUM_VIDEO_RESOLVE_ORIGINS = [
@@ -130,17 +135,33 @@ export async function registerForumVideoContentScript() {
   if (!chrome.scripting?.registerContentScripts) return;
   const granted = await hasForumVideoPageAccess().catch(() => false);
   const enabled = await isForumVideoEnabled();
+  let prefs = {};
+  try {
+    prefs = await chrome.storage.local.get([
+      FORUM_VIDEO_ENABLED_KEY,
+      Sites?.ENABLED_KEY,
+      Sites?.SITE_ENABLED_KEY,
+    ]);
+  } catch {
+    prefs = {};
+  }
+  const enabledSites = (Sites?.SITES || []).filter((site) =>
+    Sites?.isSiteEnabled ? Sites.isSiteEnabled(prefs, site.id) : true,
+  );
+  const matches = enabledSites.length
+    ? enabledSites.flatMap((site) => [...(site.origins || [])])
+    : [];
   try {
     await chrome.scripting.unregisterContentScripts({ ids: [FORUM_VIDEO_SCRIPT_ID] }).catch(() => {});
   } catch {
     /* ignore */
   }
-  if (!granted || !enabled) return;
+  if (!granted || !enabled || !matches.length) return;
   try {
     await chrome.scripting.registerContentScripts([
       {
         id: FORUM_VIDEO_SCRIPT_ID,
-        matches: MATCHES,
+        matches,
         js: FILES,
         runAt: 'document_idle',
         persistAcrossSessions: true,
@@ -150,18 +171,12 @@ export async function registerForumVideoContentScript() {
     /* ignore */
   }
   try {
-    const tabs = await chrome.tabs.query({
-      url: [
-        '*://www.hipda.com/*',
-        '*://hipda.com/*',
-        '*://*.hipda.com/*',
-        '*://www.4d4y.com/*',
-        '*://4d4y.com/*',
-        '*://*.4d4y.com/*',
-      ],
-    });
+    const tabPatterns = matches.map((o) => String(o).replace(/^https:/, '*:')).filter(Boolean);
+    const tabs = await chrome.tabs.query({ url: tabPatterns.length ? tabPatterns : MATCHES.map((o) => o.replace(/^https:/, '*:')) });
     for (const tab of tabs) {
       if (tab.id == null) continue;
+      const site = Sites?.siteForUrl?.(tab.url || '');
+      if (site && Sites?.isSiteEnabled && !Sites.isSiteEnabled(prefs, site.id)) continue;
       try {
         // Skip pages that already booted the card script (avoids duplicate players).
         const probe = await chrome.scripting.executeScript({
@@ -805,7 +820,7 @@ async function ensureVideoRules() {
           },
           condition: {
             requestDomains: ['xhscdn.com'],
-            initiatorDomains: ['4d4y.com', 'hipda.com'],
+            initiatorDomains: ['4d4y.com', 'hipda.com', 'v2ex.com'],
             resourceTypes: ['image', 'media', 'xmlhttprequest', 'other'],
           },
         });
@@ -877,8 +892,8 @@ async function ensureVideoRules() {
               'amemv.com',
             ],
             resourceTypes: ['media', 'xmlhttprequest', 'image', 'other'],
-            // Sidepanel (extension) + forum post cards (hipda/4d4y).
-            initiatorDomains: [chrome.runtime.id, '4d4y.com', 'hipda.com'],
+            // Sidepanel (extension) + forum post cards (hipda/4d4y/v2ex).
+            initiatorDomains: [chrome.runtime.id, '4d4y.com', 'hipda.com', 'v2ex.com'],
           },
         },
       );
@@ -979,7 +994,11 @@ export function bootForumVideoBackground() {
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes[FORUM_VIDEO_ENABLED_KEY]) {
+    if (
+      changes[FORUM_VIDEO_ENABLED_KEY] ||
+      changes[Sites?.ENABLED_KEY] ||
+      changes[Sites?.SITE_ENABLED_KEY]
+    ) {
       registerForumVideoContentScript().catch(() => {});
     }
   });
@@ -989,7 +1008,7 @@ export function bootForumVideoBackground() {
       const origins = perm?.origins || [];
       if (
         origins.some((o) =>
-          /hipda\.com|4d4y\.com|douyin|bilibili|b23\.tv|xiaohongshu|xhslink|youtube|youtu\.be/i.test(
+          /hipda\.com|4d4y\.com|v2ex\.com|douyin|bilibili|b23\.tv|xiaohongshu|xhslink|youtube|youtu\.be/i.test(
             o,
           ),
         )
@@ -1002,7 +1021,7 @@ export function bootForumVideoBackground() {
   if (chrome.permissions?.onRemoved) {
     chrome.permissions.onRemoved.addListener((perm) => {
       const origins = perm?.origins || [];
-      if (origins.some((o) => /hipda\.com|4d4y\.com/i.test(o))) {
+      if (origins.some((o) => /hipda\.com|4d4y\.com|v2ex\.com/i.test(o))) {
         registerForumVideoContentScript().catch(() => {});
       }
     });
@@ -1105,7 +1124,14 @@ export function bootForumVideoBackground() {
       (async () => {
         try {
           const tabs = await chrome.tabs.query({
-            url: ['*://*.4d4y.com/*', '*://4d4y.com/*', '*://*.hipda.com/*', '*://hipda.com/*'],
+            url: [
+              '*://*.4d4y.com/*',
+              '*://4d4y.com/*',
+              '*://*.hipda.com/*',
+              '*://hipda.com/*',
+              '*://*.v2ex.com/*',
+              '*://v2ex.com/*',
+            ],
           });
           const active = tabs.find((t) => t.active) || tabs[0];
           if (!active?.id) {

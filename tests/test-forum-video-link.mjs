@@ -100,4 +100,28 @@ assert.ok(manifest.host_permissions.some((o) => /douyin/i.test(o)));
 assert.ok(manifest.host_permissions.some((o) => /youtube/i.test(o)));
 assert.ok(manifest.permissions.includes('declarativeNetRequestWithHostAccess'));
 
+const videoBg = readFileSync(join(root, 'src/forum-video/forum-video-background.js'), 'utf8');
+assert.match(videoBg, /v2ex\.com/, 'forum video page origins include V2EX');
+assert.match(videoBg, /isSiteEnabled/, 'video inject respects per-site enable');
+assert.match(videoBg, /\*:\/\/\*\.v2ex\.com\/\*/, 'floating/focus tab query includes V2EX');
+assert.match(videoBg, /initiatorDomains: \[[^\]]*v2ex\.com/, 'DNR initiatorDomains include v2ex');
+const videoCard = readFileSync(join(root, 'src/forum-video/forum-video-card.js'), 'utf8');
+assert.match(videoCard, /topic_content|reply_content/, 'video containers include V2EX bodies');
+assert.match(side, /forum-vdir:daily-checkin|daily-checkin/, 'sidepanel wires V2EX check-in');
+assert.match(side, /shouldFoldReply/, 'sidepanel folds long replies');
+assert.match(side, /heatScore|scoreHeat|fv-heat-pin/, 'sidepanel paints heat pin');
+assert.doesNotMatch(side, /slice\(0,\s*1600\)/, 'expand no longer hard-truncates at 1600');
+
+const page = readFileSync(join(root, 'src/forum-vdir/forum-vdir-page.js'), 'utf8');
+assert.match(page, /site_disabled/, 'check-in gated when site off');
+assert.match(page, /tid_mismatch|fetchHtmlPreview|cooldownMs/, 'V2EX preview has HTML fallback + 429');
+assert.match(page, /mode !== 'thread'/, 'V2EX thread mode can loadMore HTML pages');
+
+const vdirBg = readFileSync(join(root, 'src/forum-vdir/forum-vdir-background.js'), 'utf8');
+assert.match(vdirBg, /isSiteEnabled\(prefs,\s*'v2ex'\)/, 'SW check-in respects site enable');
+
+const i18n = readFileSync(join(root, 'src/i18n/i18n.js'), 'utf8');
+assert.match(i18n, /已接入 HiPDA \/ 4d4y 与 V2EX/, 'prefs intro mentions V2EX');
+assert.doesNotMatch(i18n, /当前仅 HiPDA \/ 4d4y 可用/, 'stale HiPDA-only intro removed');
+
 console.log('test-forum-video-link: ok');

@@ -91,7 +91,8 @@
       }
       if (hit.status === 'error') {
         const errAt = Number(hit.errorAt) || 0;
-        if (errAt && now - errAt < errCooldown) return hit;
+        const cool = Math.max(errCooldown, Number(hit.cooldownMs) || 0);
+        if (errAt && now - errAt < cool) return hit;
         map.delete(key);
         return null;
       }
@@ -122,7 +123,8 @@
       const hit = peek(tid);
       if (!hit || hit.status !== 'error') return false;
       const errAt = Number(hit.errorAt) || 0;
-      return !!(errAt && now - errAt < errCooldown);
+      const cool = Math.max(errCooldown, Number(hit.cooldownMs) || 0);
+      return !!(errAt && now - errAt < cool);
     }
 
     return {
@@ -413,7 +415,8 @@
             },
           ]);
         } else {
-          const pack = { status: 'error', errorAt: Date.now() };
+          const cooldownMs = Number(err?.cooldownMs) || (/^429\b/.test(String(err?.message || '')) ? 5 * 60 * 1000 : 0);
+          const pack = { status: 'error', errorAt: Date.now(), cooldownMs: cooldownMs || undefined };
           cache.set(tid, pack);
           applyPackToThread(tid, pack);
           emitPatch([

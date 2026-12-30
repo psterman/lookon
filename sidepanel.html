@@ -1108,7 +1108,35 @@
         overflow: hidden; white-space: pre-wrap; word-break: break-word;
         user-select: text; -webkit-user-select: text; cursor: text;
       }
-      .forum-vdir-row .fv-body:empty { display: none; }
+      .forum-vdir-row .fv-body.is-expanded {
+        display: block; -webkit-line-clamp: unset; max-height: none;
+      }
+      .forum-vdir-row .fv-body:empty,
+      .forum-vdir-row .fv-body[hidden] { display: none; }
+      .forum-vdir-row.has-heat {
+        box-shadow: inset 3px 0 0 color-mix(in srgb, var(--forum-heat) calc(var(--fv-heat-alpha, 0.12) * 100%), transparent);
+      }
+      .fv-heat-pin {
+        margin: 0 0 10px; padding: 10px 12px;
+        border-radius: 12px; border: 1px solid color-mix(in srgb, var(--forum-heat) 28%, var(--line));
+        background: color-mix(in srgb, var(--forum-heat) 6%, var(--surface));
+        display: flex; flex-direction: column; gap: 6px;
+      }
+      .fv-heat-pin-lab {
+        font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
+        color: var(--forum-heat);
+      }
+      .fv-heat-pin-item {
+        appearance: none; border: 0; background: transparent; text-align: left;
+        font: inherit; font-size: 12px; line-height: 1.45; color: var(--ink);
+        cursor: pointer; padding: 4px 0; border-radius: 6px;
+      }
+      .fv-heat-pin-item:hover { color: var(--forum-heat); }
+      .fv-heat-pin-item small {
+        display: block; margin-bottom: 2px; color: var(--forum-heat); font-weight: 700; font-size: 11px;
+      }
+      .v2ex-signin-link.is-checkin.is-busy { opacity: 0.55; pointer-events: none; }
+      .v2ex-signin-link.is-signed { opacity: 0.72; }
       .forum-vdir-row .fv-videos {
         margin-top: 8px; display: flex; flex-direction: column; gap: 8px;
       }
@@ -1399,6 +1427,12 @@
       }
       html[data-theme="dark"] .forum-vdir-row .fv-title { color: var(--ink); }
       html[data-theme="dark"] .forum-vdir-row .fv-body { color: var(--muted); }
+      html[data-theme="dark"] .fv-heat-pin {
+        background: color-mix(in srgb, var(--forum-heat) 10%, var(--surface));
+        border-color: color-mix(in srgb, var(--forum-heat) 35%, var(--line));
+      }
+      html[data-theme="dark"] .fv-heat-pin-item { color: var(--ink); }
+      html[data-theme="dark"] .fv-heat-pin-item:hover { color: #f87171; }
       html[data-theme="dark"] .forum-vdir-row .fv-user-acts .fv-user-act { color: var(--muted); }
       html[data-theme="dark"] .forum-vdir-row .fv-user-acts .fv-user-act:hover { color: var(--accent); }
       html[data-theme="dark"] .forum-vdir-row .fv-video { background: var(--surface-2); }

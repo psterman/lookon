@@ -360,7 +360,10 @@
       /* keep */
     }
     if (saved.lastPid) {
-      resumeUrl = `${String(resumeUrl).split('#')[0]}#pid${saved.lastPid}`;
+      const hash = caps.apiPreview
+        ? (Number(saved.lastFloor) > 0 ? `#reply${saved.lastFloor}` : `#r_${saved.lastPid}`)
+        : `#pid${saved.lastPid}`;
+      resumeUrl = `${String(resumeUrl).split('#')[0]}${hash}`;
     }
     resumeRecord = {
       siteId,
@@ -492,12 +495,33 @@
     recomputeLoadedPostDerived();
   }
 
+  function postDomId(pid) {
+    const id = String(pid || '');
+    if (!id || id === 'op') return '';
+    return caps.apiPreview ? `r_${id}` : `pid${id}`;
+  }
+
+  function findPostElement(pid, floor) {
+    const domId = postDomId(pid);
+    if (domId) {
+      const el = document.getElementById(domId);
+      if (el) return el;
+    }
+    if (caps.apiPreview && Number(floor) > 0) {
+      const a = document.querySelector(`a[href$="#reply${Number(floor)}"], a[href*="#reply${Number(floor)}"]`);
+      if (a?.closest?.('.cell')) return a.closest('.cell');
+    }
+    return threads.find((t) => t.kind === 'post' && String(t.pid) === String(pid))?.element || null;
+  }
+
   function detectAllowAutoResume(tid) {
     const state = threadState[stateKey(tid)] || {};
     const lastPid = String(state.lastPid || '');
     if (!lastPid) return false;
     const hash = String(location.hash || '');
+    const floor = Number(state.lastFloor) || 0;
     if (hash === `#pid${lastPid}` || hash === `#post_${lastPid}`) return true;
+    if (caps.apiPreview && (hash === `#r_${lastPid}` || (floor > 0 && hash === `#reply${floor}`))) return true;
     try {
       if (new URL(location.href).searchParams.get('lookon_resume') === '1') return true;
     } catch {
@@ -515,7 +539,7 @@
     if (!tid) return;
     const state = threadState[stateKey(tid)] || {};
     if (allowAutoResume && state.lastPid && restoredResumeTid !== tid) {
-      const el = document.getElementById(`pid${CSS.escape(String(state.lastPid))}`);
+      const el = findPostElement(state.lastPid, state.lastFloor);
       if (el) {
         el.scrollIntoView({ block: 'center' });
         restoredResumeTid = tid;
@@ -684,23 +708,28 @@
   function scrollToOpFloor() {
     const tid = activeTid();
     clearRefStackForTid(tid);
+    // Prefer isOp: V2EX OP is floor 0; Discuz OP is floor 1.
     const op =
-      threads.find((t) => t.kind === 'post' && Number(t.floor) === 1) ||
       threads.find((t) => t.kind === 'post' && t.isOp) ||
+      threads.find((t) => t.kind === 'post' && Number(t.floor) === 1) ||
       null;
-    if (op?.element) {
-      op.element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const el = op?.element || findPostElement(op?.pid, op?.floor);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       bindThreadHelpers(threads.filter((t) => t.kind === 'post'));
       return;
     }
-    if (typeof rail?.jumpToFloorNumber === 'function') {
+    if (!caps.apiPreview && typeof rail?.jumpToFloorNumber === 'function') {
       Promise.resolve(rail.jumpToFloorNumber(1)).catch(() => {
         const base = Parse.buildThreadPageUrl(location.href, 1, { pagerUrls });
         location.assign(String(base).split('#')[0]);
       });
       return;
     }
-    const base = Parse.buildThreadPageUrl(location.href, 1, { pagerUrls });
+    const adapter = Parse.getForumAdapter?.(location.href);
+    const base = adapter?.buildPageUrl
+      ? adapter.buildPageUrl(location.href, 1, { pagerUrls })
+      : Parse.buildThreadPageUrl(location.href, 1, { pagerUrls });
     location.assign(String(base).split('#')[0]);
   }
 
@@ -768,7 +797,7 @@
         }
         const goPid = String(entry.pid || '');
         if (goPid) {
-          const el = document.getElementById(`pid${CSS.escape(goPid)}`);
+          const el = findPostElement(goPid, entry.floor);
           if (el) {
             el.scrollIntoView({ behavior: 'smooth', block: 'center' });
             bindThreadHelpers(threads.filter((t) => t.kind === 'post'));
@@ -781,8 +810,15 @@
             return;
           }
           const page = Math.max(1, Number(entry.page) || 1);
-          const base = Parse.buildThreadPageUrl(location.href, page, { pagerUrls });
-          location.assign(`${String(base).split('#')[0]}#pid${goPid}`);
+          const adapter = Parse.getForumAdapter?.(location.href);
+          const base = adapter?.buildPageUrl
+            ? adapter.buildPageUrl(location.href, page, { pagerUrls })
+            : Parse.buildThreadPageUrl(location.href, page, { pagerUrls });
+          const floor = Number(entry.floor) || 0;
+          const hash = caps.apiPreview
+            ? (floor > 0 ? `#reply${floor}` : `#r_${goPid}`)
+            : `#pid${goPid}`;
+          location.assign(`${String(base).split('#')[0]}${hash}`);
           return;
         }
         window.scrollTo({ top: Number(entry.y) || 0, behavior: 'smooth' });
@@ -845,7 +881,7 @@
       const returnFloor = document.createElement('button'); returnFloor.type = 'button'; returnFloor.textContent = '回到图片楼层';
       const closeLightbox = document.createElement('button'); closeLightbox.type = 'button'; closeLightbox.textContent = '关闭';
       let activeImage = null;
-      returnFloor.onclick = () => { if (!activeImage) return; imageLightbox?.classList.remove('is-on'); galleryPanel?.classList.remove('is-on'); document.getElementById(`pid${CSS.escape(String(activeImage.pid))}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+      returnFloor.onclick = () => { if (!activeImage) return; imageLightbox?.classList.remove('is-on'); galleryPanel?.classList.remove('is-on'); findPostElement(activeImage.pid, activeImage.floor)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
       closeLightbox.onclick = () => imageLightbox?.classList.remove('is-on');
       lightboxBody.append(largeImg, document.createElement('br'), returnFloor, closeLightbox);
       imageLightbox.appendChild(lightboxBody);
@@ -884,7 +920,7 @@
     } catch { return; }
     if (!targetPid) return;
     const posts = threads.filter((t) => t.kind === 'post');
-    const onPageEl = document.getElementById(`pid${CSS.escape(String(targetPid))}`);
+    const onPageEl = findPostElement(targetPid);
     const viewportCenter = innerHeight / 2;
     const current = posts
       .map((t) => ({ t, d: Math.abs((t.element?.getBoundingClientRect().top || 0) - viewportCenter) }))
@@ -1035,12 +1071,11 @@
    * Normal opens (no hash / lookon_resume) skip this.
    */
   async function maybeResumeAcrossPages(tid) {
-    if (caps.apiPreview) return; // API-paginated forums resume via sidepanel
     if (!allowAutoResume || !tid || restoredResumeTid === tid) return;
     const state = threadState[stateKey(tid)] || {};
     const lastPid = String(state.lastPid || '');
     if (!lastPid) return;
-    const live = document.getElementById(`pid${CSS.escape(lastPid)}`);
+    const live = findPostElement(lastPid, state.lastFloor);
     if (live) {
       live.scrollIntoView({ block: 'center' });
       restoredResumeTid = tid;
@@ -1052,15 +1087,23 @@
       await loadMoreThreads({ pages: 3, untilPage: targetPage });
     }
     const loaded = threads.find((t) => t.kind === 'post' && String(t.pid) === lastPid);
-    if (loaded?.element) {
-      loaded.element.scrollIntoView({ block: 'center' });
+    const loadedEl = loaded?.element || findPostElement(lastPid, loaded?.floor || state.lastFloor);
+    if (loadedEl) {
+      loadedEl.scrollIntoView({ block: 'center' });
       restoredResumeTid = tid;
       allowAutoResume = false;
       return;
     }
     if (loaded?.url || targetPage >= 1) {
-      const base = Parse.buildThreadPageUrl(location.href, targetPage || listPage, { pagerUrls });
-      location.assign(`${base.split('#')[0]}#pid${lastPid}`);
+      const adapter = Parse.getForumAdapter?.(location.href);
+      const base = adapter?.buildPageUrl
+        ? adapter.buildPageUrl(location.href, targetPage || listPage, { pagerUrls })
+        : Parse.buildThreadPageUrl(location.href, targetPage || listPage, { pagerUrls });
+      const floor = Number(loaded?.floor || state.lastFloor) || 0;
+      const hash = caps.apiPreview
+        ? (floor > 0 ? `#reply${floor}` : `#r_${lastPid}`)
+        : `#pid${lastPid}`;
+      location.assign(`${String(base).split('#')[0]}${hash}`);
       // Navigation will remount; don't mark restored yet
       return;
     }
@@ -1328,52 +1371,80 @@
       const url = String(thread?.url || '').trim();
       if (!url) throw new Error('no_url');
       const tParse0 = performance.now();
+      const fetchHtmlPreview = async () => {
+        const res = await fetch(url, { credentials: 'include', signal });
+        if (!res.ok) throw new Error(String(res.status));
+        const html = await readFetchHtml(res);
+        if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+        // Yield so Chrome can paint / handle input before multi-MB GBK decode + DOMParser.
+        await new Promise((r) => setTimeout(r, 0));
+        if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        await new Promise((r) => setTimeout(r, 0));
+        if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+        const parsed = Parse.isV2exThreadUrl?.(url)
+          ? Parse.parseV2exPosts(doc, url)
+          : Parse.parsePostList(doc, { pageUrl: url });
+        const op =
+          parsed.posts?.find((p) => p.isOp) ||
+          parsed.posts?.find((p) => Number(p.floor) === 1) ||
+          parsed.posts?.[0];
+        return {
+          excerpt: String(op?.excerpt || '').trim(),
+          hotComments: Array.isArray(parsed.hotComments)
+            ? parsed.hotComments
+            : Parse.buildHotComments?.(parsed.posts || [], 3) || [],
+          rateSummary: String(op?.rateSummary || ''),
+          threadTitle: String(parsed.threadTitle || op?.threadTitle || thread?.title || '').trim(),
+          videoUrls: Array.isArray(op?.videoUrls) ? op.videoUrls.slice(0, 4) : [],
+          parseMs: performance.now() - tParse0,
+        };
+      };
       if (caps.apiPreview) {
         const apiFetch = async (path) => {
           const r = await fetch(path, { credentials: 'include', signal, headers: { Accept: 'application/json' } });
+          if (r.status === 429) {
+            const err = new Error('429');
+            err.cooldownMs = 5 * 60 * 1000;
+            throw err;
+          }
           if (!r.ok) throw new Error(String(r.status));
           const data = await r.json();
           if (!Array.isArray(data)) throw new Error('v2ex_api_shape');
           return data;
         };
-        const topicRows = await apiFetch(`/api/topics/show.json?id=${encodeURIComponent(tid)}`);
-        const topic = topicRows[0] || {};
-        const replies = await apiFetch(`/api/replies/show.json?topic_id=${encodeURIComponent(tid)}`);
-        const normalized = Parse.normalizeV2exPreview(topic, replies);
-        return {
-          excerpt: normalized.excerpt,
-          hotComments: normalized.hotComments,
-          rateSummary: '',
-          threadTitle: normalized.threadTitle || String(thread?.title || '').trim(),
-          videoUrls: [],
-          parseMs: performance.now() - tParse0,
-        };
+        try {
+          const topicRows = await apiFetch(`/api/topics/show.json?id=${encodeURIComponent(tid)}`);
+          const topic = topicRows[0] || {};
+          if (topic?.id != null && String(topic.id) !== String(tid)) {
+            throw new Error('tid_mismatch');
+          }
+          let replies = [];
+          try {
+            replies = await apiFetch(`/api/replies/show.json?topic_id=${encodeURIComponent(tid)}`);
+          } catch (replyErr) {
+            // 429 must not fall through — pause auto preview.
+            if (String(replyErr?.message) === '429' || replyErr?.cooldownMs) throw replyErr;
+            // Topic body alone is enough for hover preview.
+            replies = [];
+          }
+          const normalized = Parse.normalizeV2exPreview(topic, replies);
+          if (!normalized.excerpt && !normalized.threadTitle) throw new Error('api_empty');
+          return {
+            excerpt: normalized.excerpt,
+            hotComments: normalized.hotComments,
+            rateSummary: '',
+            threadTitle: normalized.threadTitle || String(thread?.title || '').trim(),
+            videoUrls: Array.isArray(normalized.videoUrls) ? normalized.videoUrls.slice(0, 4) : [],
+            parseMs: performance.now() - tParse0,
+          };
+        } catch (apiErr) {
+          if (String(apiErr?.message) === '429' || apiErr?.cooldownMs) throw apiErr;
+          // API failed → HTML parse fallback (same as Discuz path).
+          return fetchHtmlPreview();
+        }
       }
-      const res = await fetch(url, { credentials: 'include', signal });
-      if (!res.ok) throw new Error(String(res.status));
-      const html = await readFetchHtml(res);
-      if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
-      // Yield so Chrome can paint / handle input before multi-MB GBK decode + DOMParser.
-      await new Promise((r) => setTimeout(r, 0));
-      if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
-      const doc = new DOMParser().parseFromString(html, 'text/html');
-      await new Promise((r) => setTimeout(r, 0));
-      if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
-      const parsed = Parse.isV2exThreadUrl?.(url)
-        ? Parse.parseV2exPosts(doc, url)
-        : Parse.parsePostList(doc, { pageUrl: url });
-      const op = parsed.posts?.find((p) => Number(p.floor) === 1) || parsed.posts?.[0];
-      const excerpt = String(op?.excerpt || '').trim();
-      const hotComments = Array.isArray(parsed.hotComments)
-        ? parsed.hotComments
-        : Parse.buildHotComments?.(parsed.posts || [], 3) || [];
-      const rateSummary = String(op?.rateSummary || '');
-      const threadTitle = String(
-        parsed.threadTitle || op?.threadTitle || thread?.title || '',
-      ).trim();
-      const videoUrls = Array.isArray(op?.videoUrls) ? op.videoUrls.slice(0, 4) : [];
-      const parseMs = performance.now() - tParse0;
-      return { excerpt, hotComments, rateSummary, threadTitle, videoUrls, parseMs };
+      return fetchHtmlPreview();
     },
   });
 
@@ -1487,9 +1558,11 @@
    * @param {{ pages?: number, untilPage?: number }} [opts]
    */
   async function loadMoreThreads(opts = {}) {
-    // V2EX pagination is API-driven by the sidepanel; never run the Discuz
-    // DOM/page loader against a V2EX topic.
-    if (caps.apiPreview) return { ok: true, done: true, skipped: 'api-pagination' };
+    // V2EX list/node streams are API/sidepanel-driven. Topic pages still use
+    // HTML ?p=N pagination — allow thread-mode load-more for long posts.
+    if (caps.apiPreview && mode !== 'thread') {
+      return { ok: true, done: true, skipped: 'api-pagination' };
+    }
     if (loadingMore) return { ok: false, done: loadedThrough >= listLastPage };
     const batch = Math.max(1, Math.min(8, Number(opts.pages) || 1));
     const untilPage = Math.max(0, Number(opts.untilPage) || 0);
@@ -1567,16 +1640,18 @@
             const doc = new DOMParser().parseFromString(html, 'text/html');
             const parsed =
               mode === 'thread'
-                ? Parse.parsePostList(doc, {
-                    pageUrl: url,
-                    opAuthorId,
-                    onOpAuthor: (uid) => {
-                      const tid = activeTid();
-                      if (!tid || !uid) return;
-                      if (threadState[stateKey(tid)]?.opUid === uid) return;
-                      updateThreadState(tid, { opUid: String(uid) }, true);
-                    },
-                  })
+                ? (caps.apiPreview
+                    ? Parse.parseV2exPosts(doc, url)
+                    : Parse.parsePostList(doc, {
+                        pageUrl: url,
+                        opAuthorId,
+                        onOpAuthor: (uid) => {
+                          const tid = activeTid();
+                          if (!tid || !uid) return;
+                          if (threadState[stateKey(tid)]?.opUid === uid) return;
+                          updateThreadState(tid, { opUid: String(uid) }, true);
+                        },
+                      }))
                 : Parse.parseThreadList(doc, { pageUrl: url });
             return { page, ok: true, parsed, url };
           } catch (err) {
@@ -1590,7 +1665,11 @@
         }),
       );
       results.sort((a, b) => a.page - b.page);
-      const seen = new Set(threads.map((t) => String(t.tid)));
+      const rowKey = (t) =>
+        t?.kind === 'post' || t?.floor != null || t?.pid
+          ? `${t.tid}#${t.pid || t.floor || ''}`
+          : String(t?.tid || '');
+      const seen = new Set(threads.map((t) => rowKey(t)));
       let added = 0;
       let lastOk = loadedThrough;
       let firstError = '';
@@ -1610,8 +1689,10 @@
         }
         let pageAdded = 0;
         for (const t of parsed.threads || parsed.posts || []) {
-          const id = String(t.tid);
-          if (seen.has(id)) continue;
+          // Skip OP duplicates when merging later V2EX pages (OP only on p=1).
+          if (caps.apiPreview && mode === 'thread' && t?.isOp && r.page > 1) continue;
+          const id = rowKey(t);
+          if (!id || seen.has(id)) continue;
           seen.add(id);
           t.element = null;
           t.listPage = r.page;
@@ -1705,7 +1786,7 @@
     }
     // Thread view: scroll to floor; list view: open thread URL
     if (mode === 'thread' || thread.kind === 'post') {
-      const el = thread.element;
+      const el = thread.element || findPostElement(thread.pid, thread.floor);
       if (el && typeof el.scrollIntoView === 'function') {
         freezeList(false, null);
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1713,14 +1794,23 @@
         setTimeout(() => el.classList.remove(GHOST_CLASS), 1200);
         return;
       }
-      // Prefetched floor (no live DOM) → open that thread page + pid
+      // Prefetched floor (no live DOM) → open that thread page + hash
       if (thread.url) {
         location.assign(thread.url);
         return;
       }
       const p = Number(thread.listPage) || listPage;
-      const base = Parse.buildThreadPageUrl(location.href, p);
-      location.assign(thread.pid ? `${base.split('#')[0]}#pid${thread.pid}` : base);
+      const adapter = Parse.getForumAdapter?.(location.href);
+      const base = adapter?.buildPageUrl
+        ? adapter.buildPageUrl(location.href, p, { pagerUrls })
+        : Parse.buildThreadPageUrl(location.href, p, { pagerUrls });
+      const floor = Number(thread.floor) || 0;
+      const hash = !thread.pid || thread.pid === 'op'
+        ? ''
+        : caps.apiPreview
+          ? (floor > 0 ? `#reply${floor}` : `#r_${thread.pid}`)
+          : `#pid${thread.pid}`;
+      location.assign(`${String(base).split('#')[0]}${hash}`);
       return;
     }
     if (thread.url) {
@@ -1850,6 +1940,73 @@
       if (a && /search\.php/i.test(a)) return a;
     }
     return pick('search.php') || `${location.origin}/forum/search.php`;
+  }
+
+  /**
+   * V2EX daily mission redeem — same-origin fetch, user-gesture only (never auto).
+   * @returns {Promise<{ ok: boolean, already?: boolean, signStatus?: string, error?: string, code?: string }>}
+   */
+  async function runV2exDailyCheckin() {
+    if (!prefOn) return { ok: false, error: 'site_disabled', code: 'site_disabled' };
+    if (!Sites?.siteForHost?.(location.hostname) || Sites.siteForHost(location.hostname)?.id !== 'v2ex') {
+      return { ok: false, error: 'not_v2ex', code: 'not_v2ex' };
+    }
+    const missionUrl = new URL('/mission/daily', location.origin).href;
+    let html = '';
+    try {
+      const res = await fetch(missionUrl, {
+        credentials: 'include',
+        headers: { Accept: 'text/html', 'X-Requested-With': 'XMLHttpRequest' },
+      });
+      if (res.status === 401 || res.status === 403) {
+        return { ok: false, error: 'need_login', code: 'need_login' };
+      }
+      if (!res.ok) return { ok: false, error: `mission_${res.status}` };
+      html = await res.text();
+    } catch (err) {
+      return { ok: false, error: String(err?.message || err) };
+    }
+    const already = /已成功领取|每日登录奖励已领取|已经领取过|今日已签到|already\s+completed/i.test(html);
+    const redeem =
+      html.match(/\/mission\/daily\/redeem\?once=[A-Za-z0-9_-]+/i)?.[0]
+      || html.match(/location\.href\s*=\s*['"](\/mission\/daily\/redeem\?once=[^'"]+)['"]/i)?.[1]
+      || '';
+    if (already && !redeem) {
+      return { ok: true, already: true, signStatus: '今日已签到' };
+    }
+    if (!redeem) {
+      if (/登录|sign\s*in|signin|登入/i.test(html) && !/signout|登出/i.test(html)) {
+        return { ok: false, error: 'need_login', code: 'need_login' };
+      }
+      return { ok: false, error: 'no_redeem' };
+    }
+    try {
+      const redeemUrl = new URL(redeem, location.origin).href;
+      const done = await fetch(redeemUrl, {
+        credentials: 'include',
+        headers: { Accept: 'text/html', 'X-Requested-With': 'XMLHttpRequest' },
+        redirect: 'follow',
+      });
+      if (!done.ok && done.status !== 302) {
+        return { ok: false, error: `redeem_${done.status}` };
+      }
+      const body = await done.text().catch(() => '');
+      const signed = already
+        || /已成功领取|每日登录奖励已领取|已经领取过|今日已签到/i.test(body)
+        || done.ok;
+      if (!signed) return { ok: false, error: 'redeem_failed' };
+      // Refresh account wall fields for the next snapshot.
+      try {
+        await hydrateV2exFavoriteNodes();
+      } catch {
+        /* non-fatal */
+      }
+      if (v2exAccountRef) v2exAccountRef.signStatus = '今日已签到';
+      publishSnapshot();
+      return { ok: true, already: false, signStatus: '今日已签到' };
+    } catch (err) {
+      return { ok: false, error: String(err?.message || err) };
+    }
   }
 
   /**
@@ -2426,6 +2583,16 @@
       } catch (err) {
         sendResponse({ ok: false, error: String(err?.message || err) });
       }
+      return true;
+    }
+    if (msg.type === 'forum-vdir:daily-checkin') {
+      if (!prefOn) {
+        sendResponse({ ok: false, error: 'site_disabled', code: 'site_disabled' });
+        return true;
+      }
+      runV2exDailyCheckin()
+        .then((r) => sendResponse(r || { ok: false }))
+        .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
       return true;
     }
     if (msg.type === 'forum-vdir:prefetch-previews') {

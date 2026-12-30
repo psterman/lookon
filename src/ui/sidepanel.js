@@ -12596,6 +12596,9 @@ const FORUM_VIDEO_HOST_ORIGINS = [
   'https://www.hipda.com/*',
   'https://hipda.com/*',
   'https://*.hipda.com/*',
+  'https://www.v2ex.com/*',
+  'https://v2ex.com/*',
+  'https://*.v2ex.com/*',
   'https://v.douyin.com/*',
   'https://*.douyin.com/*',
   'https://www.iesdouyin.com/*',
@@ -12621,12 +12624,12 @@ async function forumVideoHostsGranted() {
   try {
     if (await chrome.permissions.contains({ origins: ['https://*/*'] })) return true;
     if (await chrome.permissions.contains({ origins: ['<all_urls>'] })) return true;
-    // Page + resolve hosts: require at least one HiPDA host and one resolve host.
+    // Page + resolve hosts: require at least one forum page host and one resolve host.
     let page = false;
     let resolve = false;
     for (const o of FORUM_VIDEO_HOST_ORIGINS) {
       if (!(await chrome.permissions.contains({ origins: [o] }))) continue;
-      if (/hipda\.com|4d4y\.com/i.test(o)) page = true;
+      if (/hipda\.com|4d4y\.com|v2ex\.com/i.test(o)) page = true;
       else resolve = true;
     }
     return page && resolve;
@@ -15558,7 +15561,10 @@ function paintV2exNodeDirectory(snap, opts = {}) {
           }
           append();
         })
-        .catch(() => { refilling = false; });
+        .catch(() => {
+          refilling = false;
+          sentinel.textContent = '加载失败 · 上拉重试';
+        });
       return;
     }
     slice.forEach((t) => listEl.append(rowHtml(t)));
@@ -15568,7 +15574,7 @@ function paintV2exNodeDirectory(snap, opts = {}) {
   Promise.all([
     fetch(`${origin}/api/topics/hot.json`, { credentials: 'omit' }).then((r) => r.json()),
     fetch(`${origin}/api/topics/latest.json`, { credentials: 'omit' }).then((r) => r.json()),
-    ...['share', 'qna', 'programmer', 'life', 'create', 'jobs', 'apple', 'python', 'linux', 'android']
+    ...seedNodes
       .map((n) => fetch(`${origin}/api/topics/show.json?node_name=${n}`, { credentials: 'omit' }).then((r) => r.json()).catch(() => [])),
   ]).then(([hot, latest, ...nodeRows]) => { latest = [...latest, ...nodeRows.flat()];
     const seen = new Set();
@@ -15790,11 +15796,13 @@ function paintForumVdirPane(snap, opts = {}) {
   // list below it so switching to 参考 adds context without replacing posts.
   const memberRecordPage = isV2ex && !isThreadMode && forumVdirSnap.context?.kind === 'member';
   let show = dedupeForumThreads(allRows).filter((row) => forumVdirRowMatchesFilter(row, forumVdirFilterId, isThreadMode));
+  const ForumVdirCore = globalThis.LookonForumVdirCore;
+  const scoreHeat = (row) => (ForumVdirCore?.heatScore ? ForumVdirCore.heatScore(row) : 0);
   if (isThreadMode && forumVdirFilterId === 'hot') {
-    show = show.slice().sort((a, b) => Number(b.quoteCount) - Number(a.quoteCount) || Number(a.floor) - Number(b.floor));
+    show = show.slice().sort((a, b) => scoreHeat(b) - scoreHeat(a) || Number(a.floor) - Number(b.floor));
   }
   if (isThreadMode && readingScheme(forumVdirSnap) === 'node-stream' && forumVdirFilterId === 'heat') {
-    show = show.slice().sort((a, b) => (Number(b.likes || b.thanks) + Number(b.quoteCount) * 2) - (Number(a.likes || a.thanks) + Number(a.quoteCount) * 2));
+    show = show.slice().sort((a, b) => scoreHeat(b) - scoreHeat(a) || Number(a.floor) - Number(b.floor));
   }
   if (isThreadMode && readingScheme(forumVdirSnap) === 'node-stream' && forumVdirFilterId === 'thanks') {
     show = show.slice().sort((a, b) => Number(b.likes || b.thanks) - Number(a.likes || a.thanks));
@@ -16087,6 +16095,46 @@ function paintForumVdirPane(snap, opts = {}) {
   forumVdirPaintedTids = [];
   forumVdirVisibleTids = new Set();
   ensureForumVdirRowIo();
+  // Thread mode: pin the hottest replies above the floor list (sidebar only).
+  if (isThreadMode) {
+    const hotPin = floorRows
+      .filter((row) => !row.isOp && scoreHeat(row) > 0)
+      .slice()
+      .sort((a, b) => scoreHeat(b) - scoreHeat(a) || Number(a.floor) - Number(b.floor))
+      .slice(0, 3);
+    if (hotPin.length) {
+      const pin = document.createElement('div');
+      pin.className = 'fv-heat-pin';
+      pin.setAttribute('role', 'group');
+      pin.setAttribute('aria-label', '热门回复');
+      const lab = document.createElement('div');
+      lab.className = 'fv-heat-pin-lab';
+      lab.textContent = '热门回复';
+      pin.appendChild(lab);
+      for (const hot of hotPin) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'fv-heat-pin-item';
+        const heat = scoreHeat(hot);
+        const thanks = Number(hot.likes || hot.thanks) || 0;
+        const quotes = Number(hot.quoteCount) || 0;
+        const badge = thanks > 0 ? `感谢 ${thanks}` : quotes > 0 ? `▲ ${quotes}` : `热 ${heat}`;
+        const preview = cleanForumVdirBody(hot.excerpt || hot.title || '').slice(0, 72);
+        btn.innerHTML = `<small>#${hot.floor || '?'} · ${badge}</small>`;
+        btn.appendChild(document.createTextNode(preview || (hot.author || '回复')));
+        btn.title = `跳到第 ${hot.floor || '?'} 楼`;
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          selectForumVdirRow(hot.tid);
+          jumpForumVdirFloor(hot).catch(() => {});
+          const target = forumVdirList?.querySelector(`.forum-vdir-row[data-tid="${CSS.escape(String(hot.tid))}"]`);
+          target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        };
+        pin.appendChild(btn);
+      }
+      forumVdirList.appendChild(pin);
+    }
+  }
   let lastListPage = null;
   let paintIndex = 0;
   for (const t of show) {
@@ -16197,16 +16245,37 @@ function paintForumVdirPane(snap, opts = {}) {
         row.querySelector('.fv-body')?.before(q);
       }
     }
-    if (isThreadMode && Number(t.depth) >= 3) {
+    if (isThreadMode) {
       const body = row.querySelector('.fv-body');
-      if (body) {
-        body.style.display = 'none';
+      const rawBody = String(t.excerpt || t.title || '');
+      const deepFold = Number(t.depth) >= 3;
+      const longFold = !!(ForumVdirCore?.shouldFoldReply?.(rawBody));
+      if (body && (deepFold || longFold)) {
+        body.classList.add('is-folded');
+        body.hidden = true;
         const fold = document.createElement('button');
-        fold.type = 'button'; fold.className = 'fv-quote-preview';
-        fold.textContent = `深层引用（第 ${t.depth} 层）· 展开`;
-        fold.onclick = (e) => { e.stopPropagation(); body.style.display = ''; fold.remove(); };
+        fold.type = 'button';
+        fold.className = 'fv-quote-preview fv-fold-toggle';
+        fold.textContent = deepFold
+          ? `深层引用（第 ${t.depth} 层）· 展开`
+          : `长回复 · 展开（${rawBody.length} 字）`;
+        fold.onclick = (e) => {
+          e.stopPropagation();
+          body.hidden = false;
+          body.classList.remove('is-folded');
+          body.classList.add('is-expanded');
+          // Show the full available body once the user asks to expand.
+          if (longFold) body.textContent = cleanForumVdirBody(rawBody);
+          fold.remove();
+        };
         body.before(fold);
       }
+    }
+    const rowHeat = scoreHeat(t);
+    if (rowHeat > 0) {
+      row.dataset.heat = String(rowHeat);
+      row.style.setProperty('--fv-heat-alpha', String(Math.min(0.35, 0.08 + rowHeat / 120)));
+      row.classList.add('has-heat');
     }
     const sub = row.querySelector('.fv-sub');
     // Per-thread user card chip: author floors in this thread + only-this-author.
@@ -16253,6 +16322,18 @@ function paintForumVdirPane(snap, opts = {}) {
       const tag = document.createElement('span');
       tag.className = 'fv-tag is-popular';
       tag.textContent = `▲ ${Number(t.quoteCount)}`;
+      sub.appendChild(tag);
+    } else if (isThreadMode && rowHeat > 0) {
+      const tag = document.createElement('span');
+      tag.className = 'fv-tag is-popular';
+      tag.textContent = `热 ${rowHeat}`;
+      sub.appendChild(tag);
+    }
+    if (!isThreadMode && t.kind !== 'post' && rowHeat >= 20) {
+      const tag = document.createElement('span');
+      tag.className = 'fv-tag is-popular';
+      tag.textContent = `热 ${rowHeat}`;
+      tag.title = '热度（感谢/回复）';
       sub.appendChild(tag);
     }
     if (layerOn('read') && (t.read === 'read' || t.read === 'partial' || t.read === true)) {
@@ -16527,9 +16608,15 @@ function paintWallMetrics(snap, variant) {
     sign.className = 'v2ex-signin-link';
     if (/block/i.test(act.label)) sign.classList.add('is-block');
     if (/特别关注|follow/i.test(act.label)) sign.classList.add('is-follow');
+    const isDailyMission = /\/mission\/daily/i.test(String(act.href || ''));
+    const alreadySigned = /已签到|已自动签到|已领取/i.test(String(act.label || ''));
+    if (isDailyMission) sign.classList.add('is-checkin');
+    if (alreadySigned) sign.classList.add('is-signed');
     sign.href = act.href;
     sign.textContent = act.label;
-    sign.title = act.label;
+    sign.title = isDailyMission && !alreadySigned
+      ? '点击领取今日登录奖励（不会自动签到）'
+      : act.label;
     sign.addEventListener('click', (event) => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
@@ -16537,6 +16624,33 @@ function paintWallMetrics(snap, variant) {
       // Discuz「他的帖子」→ in-tab author search so the sidepanel keeps following.
       if (!norm.capabilities?.nodes && subject?.username && /帖子|posts?/i.test(String(act.label || ''))) {
         navigateForumVdirSearch({ srchuname: subject.username }).catch(() => openForumVdirUserUrl(sign.href));
+        return;
+      }
+      // V2EX daily mission: user-gesture check-in via content script (never auto).
+      if (isDailyMission && !alreadySigned && /登录后签到/i.test(String(act.label || '')) === false) {
+        sign.classList.add('is-busy');
+        sign.setAttribute('aria-busy', 'true');
+        send('forum-vdir:daily-checkin', {})
+          .then((r) => {
+            if (r?.ok) {
+              toast(r.already ? (t('forumCheckinAlready') || '今日已签到') : (t('forumCheckinOk') || '签到成功'));
+              if (r.signStatus) sign.textContent = r.signStatus;
+              sign.classList.add('is-signed');
+              send('forum-vdir:pull-snapshot', {}).catch(() => {});
+              return;
+            }
+            if (r?.error === 'need_login' || r?.code === 'need_login') {
+              openForumVdirUserUrl(sign.href);
+              return;
+            }
+            toast(r?.error || t('forumCheckinFail') || '签到失败，已打开原站');
+            openForumVdirUserUrl(sign.href);
+          })
+          .catch(() => openForumVdirUserUrl(sign.href))
+          .finally(() => {
+            sign.classList.remove('is-busy');
+            sign.removeAttribute('aria-busy');
+          });
         return;
       }
       openForumVdirUserUrl(sign.href);

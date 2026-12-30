@@ -105,15 +105,25 @@ for (const identity of [
   assert.deepEqual(threads.map((t) => t.tid), ['101', '102'], 'member topics dedupe by tid');
 }
 const realistic = parseHTML(`<html><body><h1>示例主题</h1>
-  <div class="cell"><div class="topic_content">正文内容，包含真实主题正文。</div></div>
-  <div class="cell" id="r_9"><a class="dark" href="/member/alice">alice</a><div class="reply_content">普通回复</div></div>
+  <div class="cell"><div class="topic_content">正文内容，包含真实主题正文。https://www.bilibili.com/video/BV1xx411c7mD</div></div>
+  <div class="cell" id="r_18439646"><a class="dark" href="/member/alice">alice</a><a href="#reply1" class="no">1</a><div class="reply_content">普通回复</div></div>
   <script type="application/ld+json">{"headline":"示例主题","comment":[{"text":"热评内容","interactionStatistic":{"userInteractionCount":12}}]}</script>
   </body></html>`).document;
 const thread = P.parseV2exPosts(realistic, 'https://www.v2ex.com/t/123');
 assert.equal(thread.threadTitle, '示例主题');
 assert.match(thread.posts[0].excerpt, /正文内容/);
+assert.equal(thread.posts[0].isOp, true, 'OP marked isOp');
+assert.equal(thread.posts[0].floor, 0, 'OP is not reply floor 1');
+assert.equal(thread.posts[0].pid, 'op');
 assert.ok(thread.hotComments.some((x) => /热评内容/.test(x.text)));
 assert.equal(thread.posts[1]?.author || thread.posts[1]?.authorName, 'alice');
+assert.equal(thread.posts[1].floor, 1, 'first reply is floor 1');
+assert.equal(thread.posts[1].pid, '18439646', 'native reply id from r_*');
+assert.match(thread.posts[1].url, /#reply1$/);
+assert.ok(
+  (thread.posts[0].videoUrls || []).some((u) => /bilibili\.com\/video\/BV1xx411c7mD/i.test(u)),
+  'V2EX OP videoUrls from body text',
+);
 
 // New skin: .markdown_body + #r_ cells; Rightbar member boxes must not become replies.
 const newSkin = parseHTML(`<html><body>
@@ -122,23 +132,38 @@ const newSkin = parseHTML(`<html><body>
     <h1>新皮肤主题</h1>
     <a href="/go/python">Python</a>
     <div class="cell"><div class="markdown_body">楼主正文啊啊啊</div></div>
-    <div class="cell" id="r_1001"><a href="/member/bob">bob</a><div class="markdown_body">评论一内容</div></div>
-    <div class="cell" id="r_1002"><a href="/member/carol">carol</a><div class="markdown_body">评论二内容</div></div>
+    <div class="cell" id="r_1001"><a href="/member/bob">bob</a><a href="#reply1">1</a><div class="markdown_body">评论一内容</div></div>
+    <div class="cell" id="r_1002"><a href="/member/carol">carol</a><a href="#reply2">2</a><div class="markdown_body">评论二内容</div></div>
+    <div class="cell"><a href="/t/999?p=1">1</a><a href="/t/999?p=3">3</a><span class="page_current">2</span></div>
   </div>
 </body></html>`).document;
-const newSkinThread = P.parseV2exPosts(newSkin, 'https://www.v2ex.com/t/999');
+const newSkinThread = P.parseV2exPosts(newSkin, 'https://www.v2ex.com/t/999?p=2');
 assert.equal(newSkinThread.posts.length, 3, 'new-skin OP + 2 replies');
+assert.equal(newSkinThread.posts[0].floor, 0);
 assert.equal(newSkinThread.posts[1].author || newSkinThread.posts[1].authorName, 'bob');
+assert.equal(newSkinThread.posts[1].floor, 1);
+assert.equal(newSkinThread.posts[1].pid, '1001');
 assert.equal(newSkinThread.posts[2].author || newSkinThread.posts[2].authorName, 'carol');
+assert.equal(newSkinThread.posts[2].floor, 2);
+assert.equal(newSkinThread.posts[2].pid, '1002');
 assert.ok(!newSkinThread.posts.some((p) => /sidebar|噪声/.test(p.excerpt || '')), 'Rightbar cells excluded');
+assert.equal(newSkinThread.page, 2, 'topic pager page');
+assert.ok(newSkinThread.lastPage >= 3, 'topic pager lastPage from links');
 
 const normalized = P.normalizeV2exPreview(
-  { title: 'API 主题', content_rendered: '<p>主题正文<br>第二行</p>' },
+  { id: 55, title: 'API 主题', content_rendered: '<p>主题正文<br>第二行</p><p>https://youtu.be/dQw4w9WgXcQ</p>' },
   [{ id: 8, content_rendered: '<p>感谢回复</p>', thanks: 9, member: { username: 'alice' } }],
 );
 assert.equal(normalized.profile.contentModel, 'topic-replies');
 assert.match(normalized.excerpt, /主题正文/);
+assert.equal(normalized.topicId, '55');
 assert.equal(normalized.hotComments[0].author, 'alice');
+assert.equal(normalized.hotComments[0].floor, 1, 'API replies start at floor 1');
+assert.equal(normalized.hotComments[0].pid, '8');
+assert.ok(
+  (normalized.videoUrls || []).some((u) => /youtu\.be\/dQw4w9WgXcQ/i.test(u)),
+  'API preview extracts videoUrls',
+);
 
 const parseSrc = source;
 assert.ok(parseSrc.includes("pathOf(a) === '/signout'"), 'signout matched by pathname (absolute URLs)');

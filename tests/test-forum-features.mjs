@@ -5,6 +5,8 @@ const scope = {};
 vm.runInNewContext(readFileSync(new URL('../src/forum-vdir/forum-vdir-core.js', import.meta.url), 'utf8'), scope);
 const C = scope.LookonForumVdirCore;
 assert.equal(C.heatScore({ thanks: 3, replies: 5 }), 35);
+assert.equal(C.heatScore({ likes: 2, quoteCount: 4 }), 28);
+assert.equal(C.heatScore({ rateSummary: '+12', quoteCount: 1 }), 122);
 assert.equal(C.heatScore({}), 0);
 assert.equal(C.shouldFoldReply('x'.repeat(601)), true);
 assert.equal(C.shouldFoldReply('short'), false);
