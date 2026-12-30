@@ -1558,11 +1558,16 @@
         threads.push({ kind: 'topic', tid: m[1], title, url: new URL(href, pageUrl).href,
           author: text(card.querySelector('.author .name, .name')), authorName: text(card.querySelector('.author .name, .name')),
           likes: Number(String(likeText).replace(/[^0-9.]/g, '')) || 0, replies: Number(String(likeText).replace(/[^0-9.]/g, '')) || 0,
-          coverUrl: card.querySelector('img')?.src || '' });
+          coverUrl: card.querySelector('img')?.src || '', avatarUrl: card.querySelector('.author img, .avatar img, img.avatar')?.src || '' });
       });
       threads.sort((a, b) => (b.likes || 0) - (a.likes || 0));
     }
     return { kind, threads, hasThreadRows: threads.length > 0, page: 1, lastPage: 1, graveEnabled: false, pagerUrls: {} };
+  }
+  function parseXhsAuthor(doc) {
+    const text = (el) => (el?.textContent || '').replace(/\s+/g, ' ').trim();
+    const fansEl = [...doc.querySelectorAll('*')].find((el) => /粉丝/.test(text(el)) && text(el).length < 30);
+    return { name: text(doc.querySelector('.user-name, .name')), avatarUrl: doc.querySelector('.avatar img, img.avatar')?.src || '', fans: text(fansEl) };
   }
   function isXhsUrl(url) { try { return /(^|\.)xiaohongshu\.com$/i.test(new URL(String(url||'')).hostname); } catch { return false; } }
   function detectAdapter(url) {
