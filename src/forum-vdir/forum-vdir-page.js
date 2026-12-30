@@ -1019,7 +1019,7 @@
         ? Parse.parseV2exNodes(document, location.href)
         : Parse.isV2exMemberUrl?.(location.href)
         ? Parse.parseV2exMember(document, location.href)
-        : Parse.isV2exListUrl?.(location.href) || Parse.isV2exThreadUrl?.(location.href)
+        : Parse.isV2exListUrl?.(location.href) || Parse.isV2exThreadUrl?.(location.href) || caps.cards
         ? Parse.parsePage(document, location.href)
         : mode === 'thread'
         ? Parse.parsePostList(document, { pageUrl: location.href, opAuthorId: cachedOpUid, onOpAuthor: (uid) => {

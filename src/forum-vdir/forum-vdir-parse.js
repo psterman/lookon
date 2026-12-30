@@ -1651,6 +1651,7 @@
 
   function parsePage(doc, url, opts = {}) {
     const kind = detectAdapter(url);
+    if (String(kind || '').startsWith('xhs-')) return parseXhsPage(doc, url, kind);
     // Space profile overview has many unrelated tbody[id] blocks; parsing them
     // invents a fake thread list and blocks the sidepanel post hydrate.
     // Only the explicit topics tab has a real thread table.
