@@ -16,4 +16,8 @@ assert.equal(calls.length, 0);
 assert.equal((await V.reportError({ version: '0.11.63', type: 'TypeError', siteId: 'v2ex' }, true, fakeFetch)).sent, true);
 assert.equal(calls.length, 1);
 assert.deepEqual(JSON.parse(calls[0][1].body), { version: '0.11.63', type: 'TypeError', siteId: 'v2ex' });
+assert.equal(typeof V.mountUpdateBar, 'function');
+const html = readFileSync(new URL('../sidepanel.html', import.meta.url), 'utf8');
+assert.ok(html.includes('src/sync/version-check.js'), 'sidepanel loads version-check.js');
+assert.equal((html.match(/<script(?![^>]*\bsrc=)[^>]*>/gi) || []).length, 0, 'sidepanel must not use inline scripts (CSP)');
 console.log('test-version-check: ok');

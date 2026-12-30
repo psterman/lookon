@@ -7918,34 +7918,5 @@
       <button id="lookonFeedbackBtn" type="button">反馈</button>
     </div>
     <script src="src/sync/version-check.js"></script>
-    <script>
-      (async () => {
-        const cur = chrome.runtime.getManifest().version;
-        const r = await LookonVersionCheck.checkUpdate(cur);
-        if (r.hasUpdate) {
-          document.getElementById('lookonUpdateText').textContent = '过目有新版本 ' + r.latest + '（当前 ' + cur + '）';
-          document.getElementById('lookonUpdateBar').hidden = false;
-        }
-        document.getElementById('lookonFeedbackBtn')?.addEventListener('click', () => {
-          window.open(LookonVersionCheck.feedbackUrl({ version: cur }), '_blank');
-        });
-        document.getElementById('btnFeedbackAlways')?.addEventListener('click', () => {
-          window.open(LookonVersionCheck.feedbackUrl({ version: cur }), '_blank');
-        });
-        const reportBox = document.getElementById('chkErrorReport');
-        const stored = await chrome.storage.local.get(LookonVersionCheck.REPORT_ENABLED_KEY).catch(() => ({}));
-        let reportOn = !!stored[LookonVersionCheck.REPORT_ENABLED_KEY];
-        if (reportBox) {
-          reportBox.checked = reportOn;
-          reportBox.addEventListener('change', () => {
-            reportOn = !!reportBox.checked;
-            chrome.storage.local.set({ [LookonVersionCheck.REPORT_ENABLED_KEY]: reportOn }).catch(() => {});
-          });
-        }
-        window.addEventListener('error', (e) => {
-          LookonVersionCheck.reportError({ version: cur, type: e?.error?.name || 'error' }, reportOn);
-        });
-      })();
-    </script>
   </body>
 </html>

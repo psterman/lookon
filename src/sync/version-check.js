@@ -30,5 +30,50 @@
       return { sent: true };
     } catch { return { sent: false }; }
   }
-  root.LookonVersionCheck = { VERSION_URL, REPORT_URL, REPORT_ENABLED_KEY, cmpVersion, checkUpdate, feedbackUrl, reportError };
+  async function mountUpdateBar() {
+    if (typeof document === 'undefined' || typeof chrome === 'undefined' || !chrome?.runtime?.getManifest) return;
+    const bar = document.getElementById('lookonUpdateBar');
+    if (!bar) return;
+    const cur = chrome.runtime.getManifest().version;
+    const r = await checkUpdate(cur);
+    if (r.hasUpdate) {
+      const text = document.getElementById('lookonUpdateText');
+      if (text) text.textContent = '过目有新版本 ' + r.latest + '（当前 ' + cur + '）';
+      bar.hidden = false;
+    }
+    const openFeedback = () => {
+      window.open(feedbackUrl({ version: cur }), '_blank');
+    };
+    document.getElementById('lookonFeedbackBtn')?.addEventListener('click', openFeedback);
+    document.getElementById('btnFeedbackAlways')?.addEventListener('click', openFeedback);
+    const reportBox = document.getElementById('chkErrorReport');
+    const stored = await chrome.storage.local.get(REPORT_ENABLED_KEY).catch(() => ({}));
+    let reportOn = !!stored[REPORT_ENABLED_KEY];
+    if (reportBox) {
+      reportBox.checked = reportOn;
+      reportBox.addEventListener('change', () => {
+        reportOn = !!reportBox.checked;
+        chrome.storage.local.set({ [REPORT_ENABLED_KEY]: reportOn }).catch(() => {});
+      });
+    }
+    window.addEventListener('error', (e) => {
+      reportError({ version: cur, type: e?.error?.name || 'error' }, reportOn);
+    });
+  }
+
+  root.LookonVersionCheck = {
+    VERSION_URL,
+    REPORT_URL,
+    REPORT_ENABLED_KEY,
+    cmpVersion,
+    checkUpdate,
+    feedbackUrl,
+    reportError,
+    mountUpdateBar,
+  };
+
+  // Auto-boot when loaded as a classic script in sidepanel.html (no inline JS — CSP).
+  if (typeof document !== 'undefined' && document.getElementById('lookonUpdateBar')) {
+    mountUpdateBar().catch(() => {});
+  }
 })(typeof globalThis !== 'undefined' ? globalThis : this);
