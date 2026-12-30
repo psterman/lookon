@@ -15508,7 +15508,7 @@ function paintV2exNodeDirectory(snap) {
   // Real-time guide: hot+latest official API, heat-sorted, infinite append.
   const guide = document.createElement('div');
   guide.className = 'forum-wall-card';
-  guide.innerHTML = '<div class="v2ex-section-title">🔥 实时热点导览</div><div data-guide-list></div><div data-guide-sentinel style="text-align:center;color:#94a3b8;font-size:12px;padding:12px">加载中…</div>';
+  guide.innerHTML = '<div class="v2ex-section-title">🔥 实时热点导览 <span data-guide-count style="color:#94a3b8;font-size:11px;font-weight:400"></span></div><div data-guide-list></div><div data-guide-sentinel style="text-align:center;color:#94a3b8;font-size:12px;padding:12px">加载中…</div>';
   panel.append(guide);
   forumVdirList.replaceChildren(panel);
   const origin = new URL(snap.pageUrl).origin;
@@ -15546,6 +15546,7 @@ function paintV2exNodeDirectory(snap) {
       return;
     }
     slice.forEach((t) => listEl.append(rowHtml(t)));
+    const countEl = guide.querySelector('[data-guide-count]'); if (countEl) countEl.textContent = `已加载 ${listEl.childElementCount} 条 · 下拉继续`;
     page += 1;
   };
   Promise.all([
@@ -15558,7 +15559,7 @@ function paintV2exNodeDirectory(snap) {
     pool = [...hot, ...latest].filter((t) => t?.id && Number(t.replies) >= 3 && !seen.has(t.id) && seen.add(t.id))
       .sort((a, b) => Number(b.replies) - Number(a.replies));
     append();
-    new IntersectionObserver((e) => { if (e[0].isIntersecting) append(); }).observe(sentinel);
+    new IntersectionObserver((e) => { if (e[0].isIntersecting) append(); }, { root: forumVdirList, rootMargin: '400px' }).observe(sentinel);
   }).catch(() => { sentinel.textContent = '热点拉取失败'; });
 }
 
