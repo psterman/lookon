@@ -14431,10 +14431,13 @@ async function paintHotBrief(isThreadMode, rows) {
   const brief = globalThis.LookonForumHot.briefing(rows, { hotSource, prev, limit: 5 });
   // Incremental baseline: local only, throttled; data comes solely from the
   // snapshot already visible to the user — never a background fetch.
-  // First run (no baseline) must write before the empty-items return, and
-  // bypass the throttle, or the brief would stay in first-run forever.
+  // Baseline is the day's starting snapshot: rotating it every few minutes
+  // zeroes the delta on the next repaint and the card flashes then vanishes.
+  // Write on first run and on day change only; delta accumulates all day.
   const now = Date.now();
-  if (brief.firstRun || now - (hotBriefLastWrite[siteId] || 0) > 10 * 60 * 1000) {
+  const baseAt = stored[siteId]?.at || 0;
+  const dayChanged = baseAt && new Date(baseAt).toDateString() !== new Date(now).toDateString();
+  if (brief.firstRun || dayChanged) {
     hotBriefLastWrite[siteId] = now;
     try { await chrome.storage.local.set({ [HOT_BRIEF_KEY]: { ...stored, [siteId]: { at: now, baseline: brief.baseline } } }); } catch { /* ignore */ }
   }

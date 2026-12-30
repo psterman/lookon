@@ -27,10 +27,15 @@ const personal = H.briefing(rows, { hotSource: 'personal', prev: null });
 assert.equal(personal.scope, 'personal');
 assert.equal(personal.shareable, false);
 assert.equal(H.shareText(personal, '4D4Y'), '', 'personal briefing must never be shareable');
+const withNew = H.briefing([...rows, { tid: '3', title: 'C', replies: 7 }], { hotSource: 'public-api', prev: { 1: 50, 2: 10 } });
+assert.equal(withNew.items.length, 1, 'new post intraday shows via its replies');
+assert.equal(withNew.items[0].tid, '3');
+assert.equal(withNew.newCount, 1);
 console.log('test-forum-hot: ok');
 
 import fs from 'node:fs';
 const sp = fs.readFileSync(new URL('../src/ui/sidepanel.js', import.meta.url), 'utf8');
 const paint = sp.slice(sp.indexOf('async function paintHotBrief'), sp.indexOf('paintHotBrief(isThreadMode, rows).catch'));
-assert.ok(paint.indexOf('brief.firstRun') > -1, 'first run bypasses throttle');
+assert.ok(paint.includes('dayChanged'), 'baseline rotates daily, not per repaint');
+assert.ok(!paint.includes('hotBriefLastWrite[siteId] || 0) >'), 'no 10-min baseline rotation zeroing delta');
 assert.ok(paint.indexOf('HOT_BRIEF_KEY') < paint.indexOf('if (!brief.items.length)'), 'baseline write precedes empty return');

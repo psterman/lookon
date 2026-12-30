@@ -87,7 +87,7 @@
         : null,
       wall: {
         metrics: [
-          metric('节点', (data.favoriteNodes || []).length, `${origin}/my/nodes`),
+          metric('节点', fromStatus(/节点收藏|Nodes/i) !== '0' ? fromStatus(/节点收藏|Nodes/i) : (data.favoriteNodes || []).length, `${origin}/my/nodes`),
           metric('主题', fromStatus(/主题收藏|Topics/i), `${origin}/my/topics`),
           metric('关注', fromStatus(/特别关注|Following/i), `${origin}/my/following`),
           metric('未读', fromStatus(/未读|Unread/i), `${origin}/notifications`),

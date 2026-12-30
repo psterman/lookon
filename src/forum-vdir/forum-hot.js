@@ -28,7 +28,7 @@
           tid: String(t.tid), title: String(t.title), url: String(t.url || ''),
           replies, heat: heat(t),
           isNew: before == null,
-          replyDelta: before == null ? 0 : Math.max(0, replies - Number(before || 0)),
+          replyDelta: before == null ? replies : Math.max(0, replies - Number(before || 0)),
         };
       })
       .filter((i) => hasBaseline && i.replyDelta > 0)
