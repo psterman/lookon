@@ -1528,7 +1528,46 @@
   /**
    * Generic adapter registry — HiPDA first; more Discuz skins later.
    */
+  function parseXhsPage(doc, pageUrl, kind) {
+    const text = (el) => (el?.textContent || '').replace(/\s+/g, ' ').trim();
+    const threads = [];
+    if (kind === 'xhs-note') {
+      const title = text(doc.querySelector('#detail-title, .note-content .title, .title'));
+      const body = text(doc.querySelector('#detail-desc, .note-content .desc, .desc'));
+      const authorEl = doc.querySelector('.author-wrapper .name, .author .name, a[href*="/user/profile/"]');
+      threads.push({ kind: 'post', tid: '', floor: 1, title, excerpt: body.slice(0, 1200), authorName: text(authorEl), isOp: true, url: pageUrl });
+      doc.querySelectorAll('.comment-item, .comments-el .comment').forEach((el, i) => {
+        const name = text(el.querySelector('.name, .author'));
+        const content = text(el.querySelector('.content, .note-text'));
+        if (content) threads.push({ kind: 'post', tid: '', floor: i + 2, excerpt: content.slice(0, 1200), authorName: name, url: pageUrl });
+      });
+    } else {
+      doc.querySelectorAll('a[href*="/explore/"]').forEach((a) => {
+        const href = a.getAttribute('href') || '';
+        const m = href.match(/\/explore\/([0-9a-f]+)/i);
+        if (!m) return;
+        const card = a.closest('section, .note-item, div') || a;
+        const title = text(card.querySelector('.title, .footer .title')) || text(a);
+        if (!title || threads.some((t) => t.tid === m[1])) return;
+        const likeText = text(card.querySelector('.like-wrapper, .count'));
+        threads.push({ kind: 'topic', tid: m[1], title, url: new URL(href, pageUrl).href,
+          authorName: text(card.querySelector('.author .name, .name')),
+          likes: Number(String(likeText).replace(/[^0-9.]/g, '')) || 0,
+          coverUrl: card.querySelector('img')?.src || '' });
+      });
+      threads.sort((a, b) => (b.likes || 0) - (a.likes || 0));
+    }
+    return { kind, threads, hasThreadRows: threads.length > 0, page: 1, lastPage: 1, graveEnabled: false, pagerUrls: {} };
+  }
+  function isXhsUrl(url) { try { return /(^|\.)xiaohongshu\.com$/i.test(new URL(String(url||'')).hostname); } catch { return false; } }
   function detectAdapter(url) {
+    if (isXhsUrl(url)) {
+      try { const u = new URL(String(url||''));
+        if (/^\/explore\/[0-9a-f]+/i.test(u.pathname)) return 'xhs-note';
+        if (/^\/user\/profile\//i.test(u.pathname)) return 'xhs-member';
+        return 'xhs-list';
+      } catch { return 'xhs-list'; }
+    }
     if (isV2exThreadUrl(url)) return 'v2ex-thread';
     if (isV2exPlanesUrl(url)) return 'v2ex-planes';
     if (isV2exMemberUrl(url)) return 'v2ex-member';
@@ -1570,6 +1609,19 @@
         },
         listUrl: (pageUrl, context) => { try { const u = new URL(pageUrl); return context?.nodeName ? `${u.origin}/go/${encodeURIComponent(context.nodeName)}` : `${u.origin}/`; } catch { return ''; } }
       });
+    }
+    if (String(kind || '').startsWith('xhs-')) {
+      return Object.freeze({ siteId: 'xiaohongshu', engine: 'xiaohongshu', kind, profile: null,
+        capabilities: Sites?.siteById('xiaohongshu')?.capabilities || null,
+        topicIdFromUrl: (u) => { try { return new URL(String(u||'')).pathname.match(/^\/explore\/([0-9a-f]+)/i)?.[1] || ''; } catch { return ''; } },
+        isThread: kind === 'xhs-note', isList: kind === 'xhs-list', isMember: kind === 'xhs-member',
+        filters: ['all', 'hot', 'latest', 'saved'],
+        parse: (doc, pageUrl) => parseXhsPage(doc, pageUrl, kind),
+        buildPageUrl: (pageUrl) => pageUrl,
+        context: () => ({ kind: kind === 'xhs-note' ? 'topic' : kind === 'xhs-member' ? 'member' : 'stream' }),
+        threadTitle: (doc) => doc.querySelector('#detail-title, .title')?.textContent?.trim() || '',
+        siteExtras: () => ({ forumProfile: null, v2exReference: null, hipdaDataWall: null, hipdaIdentity: null }),
+        listUrl: (pageUrl) => { try { return new URL(pageUrl).origin + '/explore'; } catch { return ''; } } });
     }
     if (kind) return Object.freeze({ siteId: 'hipda', engine: 'discuz', kind, profile: null,
       capabilities: Sites?.siteById('hipda')?.capabilities || null,

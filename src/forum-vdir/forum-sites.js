@@ -52,6 +52,20 @@
         nodes: true, memberPages: true, apiPreview: true, hotSource: 'public-api',
       }),
     }),
+    Object.freeze({
+      id: 'xiaohongshu',
+      label: '小红书',
+      engine: 'xiaohongshu',
+      hostSuffixes: Object.freeze(['xiaohongshu.com']),
+      origins: Object.freeze([
+        'https://*.xiaohongshu.com/*',
+        'https://xiaohongshu.com/*',
+      ]),
+      capabilities: Object.freeze({
+        boards: false, search: true, socialActions: false, ratings: false,
+        nodes: false, memberPages: true, apiPreview: false, hotSource: 'personal',
+      }),
+    }),
   ]);
 
   const BY_ID = Object.freeze(Object.fromEntries(SITES.map((s) => [s.id, s])));
