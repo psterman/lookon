@@ -111,5 +111,5 @@ assert.match(normalized.excerpt, /主题正文/);
 assert.equal(normalized.hotComments[0].author, 'alice');
 
 const parseSrc = source;
-assert.ok(parseSrc.includes('a[href*="/signout"]'), 'signout prefix match for ?once=');
+assert.ok(parseSrc.includes("pathOf(a) === '/signout'"), 'signout matched by pathname (absolute URLs)');
 assert.ok(parseSrc.includes('accountText'), 'status scanned from whole account box');

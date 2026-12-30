@@ -159,21 +159,22 @@
     const peak = footer.match(/(?:Highest|最高记录)\s*([\d,]+)/i)?.[1];
     if (online) stats.push(['在线人数', online]);
     if (peak) stats.push(['最高记录', peak]);
-    const account = doc.querySelector('#Rightbar a[href="/my/nodes"]')?.closest('.box');
-    // New rightbar splits count and label across lines ("6\n节点收藏"), so
-    // scan the whole account box text instead of matching single elements.
-    const accountText = textOf(account) || textOf(doc.querySelector('#Rightbar'));
+    // Top-bar links are often absolute URLs; match by pathname, never href prefix.
+    const pathOf = (a) => { try { return new URL(a.getAttribute('href') || '', pageUrl).pathname; } catch { return ''; } };
+    const allLinks = Array.from(doc.querySelectorAll('a[href]'));
+    const account = allLinks.find((a) => pathOf(a) === '/my/nodes')?.closest('.box');
+    const accountText = textOf(account);
     const status = [...accountText.matchAll(/([\d,]+)\s*(节点收藏|主题收藏|特别关注|未读提醒|Nodes|Topics|Following|Unread Notifications?)/gi)]
       .map((m) => `${m[1]} ${m[2]}`);
     if (/今日已(?:自动)?签到/.test(accountText)) status.push('今日已自动签到');
-    const avatar = doc.querySelector('#Rightbar img.avatar, #Rightbar img[src*="avatar"]')
-      || account?.querySelector('img');
-    const memberLink = account?.querySelector('a[href^="/member/"]')
-      || doc.querySelector('#Top a[href^="/member/"]'); // never Rightbar: on profile pages that is the subject
-    const username = memberLink ? decodeURIComponent(memberLink.getAttribute('href').split('/member/')[1]?.split(/[/?#]/)[0] || '') : (doc.querySelector('#Top img.avatar')?.alt || '').trim();
-    // V2EX signout carries ?once=..., so prefix-match, never exact/suffix.
-    const signIn = doc.querySelector('a[href^="/signin"]');
-    const signOut = doc.querySelector('a[href*="/signout"]') || Array.from(doc.querySelectorAll('a')).find(a=>/^(登出|退出|Sign Out)$/.test((a.textContent||'').trim()));
+    // Identity only from account box or #Top; Rightbar avatar on a profile
+    // page belongs to the subject.
+    const avatar = account?.querySelector('img') || doc.querySelector('#Top img.avatar');
+    const memberLink = Array.from(account?.querySelectorAll('a[href]') || []).find((a) => /^\/member\//.test(pathOf(a)))
+      || Array.from(doc.querySelectorAll('#Top a[href]')).find((a) => /^\/member\//.test(pathOf(a)));
+    const username = memberLink ? decodeURIComponent(pathOf(memberLink).split('/member/')[1]?.split('/')[0] || '') : (doc.querySelector('#Top img.avatar')?.alt || '').trim();
+    const signIn = allLinks.find((a) => pathOf(a) === '/signin');
+    const signOut = allLinks.find((a) => pathOf(a) === '/signout');
     const signStatus = [...status].find((value) => /签到|check.?in/i.test(value)) || '';
     const header = doc.querySelector('#Main .page-content-header');
     const breadcrumb = header?.querySelector('.node-breadcrumb');
