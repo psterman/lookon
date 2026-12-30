@@ -156,12 +156,12 @@ export async function registerForumVideoContentScript() {
   } catch {
     /* ignore */
   }
-  if (!granted || !enabled || !matches.length) return;
+  if (!granted || !enabled) return;
   try {
     await chrome.scripting.registerContentScripts([
       {
         id: FORUM_VIDEO_SCRIPT_ID,
-        matches,
+        matches: MATCHES,
         js: FILES,
         runAt: 'document_idle',
         persistAcrossSessions: true,
