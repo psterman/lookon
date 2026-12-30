@@ -14754,8 +14754,15 @@ function dedupeForumThreads(rows) {
   const out = [];
   for (const row of rows || []) {
     const tid = String(row?.tid || '');
-    if (!tid || seen.has(tid)) continue;
-    seen.add(tid);
+    if (!tid) continue;
+    // Thread floors share one tid — key posts by tid+pid/floor or the whole
+    // reply list collapses to the OP after Soft Green member-topic dedupe.
+    const isPost = row?.kind === 'post' || row?.floor != null || row?.pid;
+    const key = isPost
+      ? `${tid}#${String(row.pid || row.floor || '')}`
+      : tid;
+    if (seen.has(key)) continue;
+    seen.add(key);
     out.push(row);
   }
   return out;

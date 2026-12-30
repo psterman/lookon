@@ -361,14 +361,21 @@
     if (topic) nodes.push({ node: topic, op: true, container: topic.closest('.cell') || topic.parentElement || topic });
     const replyNodes = Array.from(doc?.querySelectorAll?.('.reply_content') || []);
     if (!replyNodes.length) {
-      // New skin: reply cells carry member link + body; class names vary.
+      // New skin: prefer explicit reply cells; never scan Rightbar `.box .cell`
+      // (account / hot boxes also contain /member/ links).
       const opCell = topic?.closest('.cell');
-      for (const cell of Array.from(doc?.querySelectorAll?.('#Main .cell, .box .cell') || [])) {
+      let cells = Array.from(doc?.querySelectorAll?.('#Main .cell[id^="r_"]') || []);
+      if (!cells.length) {
+        cells = Array.from(doc?.querySelectorAll?.('#Main .cell') || []).filter((cell) => {
+          if (cell === opCell) return false;
+          if (cell.closest?.('#Rightbar, #Tabs, #SecondaryTabs, #Top, #Bottom')) return false;
+          return Array.from(cell.querySelectorAll('a[href]')).some((a) => /\/member\//.test(a.getAttribute('href') || ''));
+        });
+      }
+      for (const cell of cells) {
         if (cell === opCell) continue;
-        const hasMember = Array.from(cell.querySelectorAll('a[href]')).some((a) => /\/member\//.test(a.getAttribute('href') || ''));
-        if (!hasMember) continue;
-        const body = cell.querySelector('.markdown_body, .reply_content') || cell;
-        if (body !== topic && textOf(body).length > 1) replyNodes.push(body);
+        const body = cell.querySelector('.markdown_body, .reply_content');
+        if (body && body !== topic && textOf(body).length > 1) replyNodes.push(body);
       }
     }
     for (const node of replyNodes) if (node !== topic) nodes.push({ node, op: false, container: node.closest('.cell') || node.parentElement || node });
@@ -381,7 +388,7 @@
       const authorName = textOf(author);
       const authorUrl = author?.href ? absUrl(author.href, pageUrl) : '';
       const avatarUrl = avatar?.src ? absUrl(avatar.src, pageUrl) : '';
-      const post = { kind: 'post', tid, pid, floor, url: `${new URL(`/t/${tid}`, pageUrl).href}#reply${pid}`, excerpt: textOf(node).slice(0, 1200), authorName, authorUrl, avatarUrl, node: topicNode, profile: { siteId: 'v2ex', username: authorName, profileUrl: authorUrl, avatarUrl }, isOp: !!op, likes: votes, threadTitle: title };
+      const post = { kind: 'post', tid, pid, floor, url: `${new URL(`/t/${tid}`, pageUrl).href}#reply${pid}`, excerpt: textOf(node).slice(0, 1200), author: authorName, authorName, authorUrl, avatarUrl, node: topicNode, profile: { siteId: 'v2ex', username: authorName, profileUrl: authorUrl, avatarUrl }, isOp: !!op, likes: votes, threadTitle: title };
       post.mentions = [...new Set([...post.excerpt.matchAll(/@([A-Za-z0-9_-]+)/g)].map((m) => m[1]))];
       post.floorRefs = [...new Set([...post.excerpt.matchAll(/#(\d+)\b/g)].map((m) => Number(m[1])))];
       posts.push(post); if (!op && post.excerpt) hotComments.push({ text: post.excerpt.slice(0, 160), likes: votes, floor, pid });

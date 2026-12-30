@@ -113,6 +113,25 @@ const thread = P.parseV2exPosts(realistic, 'https://www.v2ex.com/t/123');
 assert.equal(thread.threadTitle, '示例主题');
 assert.match(thread.posts[0].excerpt, /正文内容/);
 assert.ok(thread.hotComments.some((x) => /热评内容/.test(x.text)));
+assert.equal(thread.posts[1]?.author || thread.posts[1]?.authorName, 'alice');
+
+// New skin: .markdown_body + #r_ cells; Rightbar member boxes must not become replies.
+const newSkin = parseHTML(`<html><body>
+  <div id="Rightbar"><div class="box"><div class="cell"><a href="/member/sidebar">sidebar</a>噪声</div></div></div>
+  <div id="Main">
+    <h1>新皮肤主题</h1>
+    <a href="/go/python">Python</a>
+    <div class="cell"><div class="markdown_body">楼主正文啊啊啊</div></div>
+    <div class="cell" id="r_1001"><a href="/member/bob">bob</a><div class="markdown_body">评论一内容</div></div>
+    <div class="cell" id="r_1002"><a href="/member/carol">carol</a><div class="markdown_body">评论二内容</div></div>
+  </div>
+</body></html>`).document;
+const newSkinThread = P.parseV2exPosts(newSkin, 'https://www.v2ex.com/t/999');
+assert.equal(newSkinThread.posts.length, 3, 'new-skin OP + 2 replies');
+assert.equal(newSkinThread.posts[1].author || newSkinThread.posts[1].authorName, 'bob');
+assert.equal(newSkinThread.posts[2].author || newSkinThread.posts[2].authorName, 'carol');
+assert.ok(!newSkinThread.posts.some((p) => /sidebar|噪声/.test(p.excerpt || '')), 'Rightbar cells excluded');
+
 const normalized = P.normalizeV2exPreview(
   { title: 'API 主题', content_rendered: '<p>主题正文<br>第二行</p>' },
   [{ id: 8, content_rendered: '<p>感谢回复</p>', thanks: 9, member: { username: 'alice' } }],
