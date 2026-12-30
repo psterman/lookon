@@ -39,3 +39,11 @@ const paint = sp.slice(sp.indexOf('async function paintHotBrief'), sp.indexOf('p
 assert.ok(paint.includes('dayChanged'), 'baseline rotates daily, not per repaint');
 assert.ok(!paint.includes('hotBriefLastWrite[siteId] || 0) >'), 'no 10-min baseline rotation zeroing delta');
 assert.ok(paint.indexOf('HOT_BRIEF_KEY') < paint.indexOf('if (!brief.items.length)'), 'baseline write precedes empty return');
+assert.ok(paint.includes("pageKind === 'search'"), 'search results hide board hot brief');
+assert.match(sp, /此处没有阅读记录/, 'empty read copy uses 此处');
+assert.match(sp, /ensureForumVdirReadOverlay/, 'member/search lists overlay local read state');
+const digitOnly = H.briefing(
+  [{ tid: '9', title: '1', replies: 99 }, { tid: '8', title: '正常标题', replies: 3 }],
+  { hotSource: 'personal', prev: {} },
+);
+assert.ok(!digitOnly.items.some((i) => i.title === '1'), 'digit-only titles excluded from briefing');

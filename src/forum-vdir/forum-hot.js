@@ -20,7 +20,16 @@
     const prevMap = hasBaseline ? prev : {};
     const seen = new Set();
     const items = (Array.isArray(rows) ? rows : [])
-      .filter((t) => t && t.tid != null && t.title && !t.isGrave && !(t.tags || []).includes?.('grave') && !seen.has(String(t.tid)) && seen.add(String(t.tid)))
+      .filter((t) => {
+        if (!t || t.tid == null || !t.title || t.isGrave || (t.tags || []).includes?.('grave')) return false;
+        const title = String(t.title).trim();
+        // Skip pager / rank crumbs that leak in as titles (e.g. search「新 1」).
+        if (!title || /^\d{1,3}$/.test(title)) return false;
+        const id = String(t.tid);
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      })
       .map((t) => {
         const replies = Number(t.replies ?? t.replyCount ?? 0);
         const before = prevMap[String(t.tid)];

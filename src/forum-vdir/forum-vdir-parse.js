@@ -228,9 +228,10 @@
       averagePosts: pick(/平均每日发帖[:：]?\s*([\d,.]+)/i),
       digest: pick(/精华[:：]?\s*([\d,]+)/i),
       visits: pick(/页面访问量[:：]?\s*([\d,]+)/i),
-      online: pick(/在线时间[:：]?\s*([\d,.]+\s*小时)/i),
+      online: pick(/在线时间[:：]?\s*((?:[\d,.]+\s*小时?)|隐身|隐士)/i),
       onlineTotal: pick(/(?:总计在线|总在线时间)[:：]?\s*([\d,.]+\s*小时?)/i),
-      onlineMonth: pick(/(?:本月在线|本月时长)[:：]?\s*([\d,.]+\s*小时?)/i),
+      // Stealth profiles often render 「隐身」; never invent a bare zero here.
+      onlineMonth: pick(/(?:本月在线|本月时长)[:：]?\s*((?:[\d,.]+\s*小时?)|隐身|隐士)/i),
     };
   }
   function parseHipdaIdentity(doc, pageUrl) {
@@ -240,13 +241,16 @@
     let profileLink = candidates.find((link) => /(?:space\.php\?uid=\d+|home\.php\?mod=space|space-uid-\d+)/i.test(link.getAttribute('href') || ''));
     if (!profileLink) {
       // Discovery / portal pages: header ids differ. Search whole page for own
-      // space link, excluding thread-author containers.
+      // space link, excluding thread-author containers and space subject (#uhd).
       profileLink = links.find((link) => /(?:space\.php\?uid=\d+|home\.php\?mod=space(?:&uid=\d+)?|space-uid-\d+)/i.test(link.getAttribute('href') || '')
-        && !link.closest?.('.tl, .threadlist, .postlist, .plhin, table, .bm_c'));
+        && !link.closest?.('.tl, .threadlist, .postlist, .plhin, table, .bm_c, #uhd, .uhd'));
     }
     const href = profileLink?.getAttribute('href') || '';
     const uid = href.match(/(?:uid[=/-])([\d]+)/i)?.[1] || '';
-    const username = textOf(profileLink) || doc?.querySelector?.('.vwmy a, .userinfo a, .logininfo a, #ct h1, h1')?.textContent?.trim() || '';
+    // Never fall back to #ct h1 / page h1 — on space pages that is the subject.
+    const username = textOf(profileLink)
+      || textOf(header?.querySelector?.('.vwmy a, .userinfo a, .logininfo a'))
+      || '';
     const body = textOf(doc?.body || doc);
     const loggedIn = !!links.find((link) => /(?:logout|\u9000\u51fa|space\.php\?do=home)/i.test(link.getAttribute('href') || link.textContent || '')) || /\u9000\u51fa/.test(body);
     const avatar = header?.querySelector?.('.avatar img, .avt img, img[src*="avatar"], img[src*="uc_server"]');
@@ -1347,9 +1351,15 @@
       context: (pageUrl) => kind === 'hipda-space' ? { kind: 'member', uid: new URL(pageUrl).searchParams.get('uid') || '', subpage: 'topics' } : ({ kind: kind === 'hipda-thread' ? 'topic' : kind === 'hipda-search' ? 'search' : 'board' }),
       siteExtras: (doc, pageUrl, opts = {}) => {
         const hipdaIdentity = parseHipdaIdentity(doc, pageUrl);
-        const cached = opts.cachedWall && opts.cachedUid && hipdaIdentity?.uid && opts.cachedUid === hipdaIdentity.uid;
+        // Cache key must accept username: many header links omit uid in the href.
+        const idKey = String(hipdaIdentity?.uid || hipdaIdentity?.username || '');
+        const cacheKey = String(opts.cachedKey || opts.cachedUid || '');
+        const cached = !!(opts.cachedWall && idKey && cacheKey && cacheKey === idKey);
         return { forumProfile: null, v2exReference: null, hipdaIdentity,
-          hipdaDataWall: isHipdaSpaceUrl(pageUrl) ? (cached ? opts.cachedWall : {}) : parseHipdaDataWall(doc), hipdaSubject: parseHipdaSubject(doc, pageUrl) };
+          hipdaDataWall: isHipdaSpaceUrl(pageUrl)
+            ? (cached ? opts.cachedWall : {})
+            : (cached ? opts.cachedWall : parseHipdaDataWall(doc)),
+          hipdaSubject: parseHipdaSubject(doc, pageUrl) };
       },
       threadTitle: (doc) => discuzThreadTitle(doc),
       listUrl: (pageUrl, context, opts = {}) => (opts.mode === 'thread' ? (opts.domListUrl || '') : ''),
@@ -1359,7 +1369,28 @@
 
   function parsePage(doc, url, opts = {}) {
     const kind = detectAdapter(url);
-    if (kind === 'hipda-list' || kind === 'hipda-search' || kind === 'hipda-space') {
+    // Space profile overview has many unrelated tbody[id] blocks; parsing them
+    // invents a fake thread list and blocks the sidepanel post hydrate.
+    // Only the explicit topics tab has a real thread table.
+    if (kind === 'hipda-space') {
+      try {
+        const u = new URL(String(url || ''));
+        const topicsTab = /do=thread|view=me|type=thread/i.test(u.search);
+        if (!topicsTab) {
+          return {
+            kind,
+            threads: [],
+            hasThreadRows: false,
+            page: 1,
+            lastPage: 1,
+            graveEnabled: false,
+            pagerUrls: {},
+          };
+        }
+      } catch { /* fall through to list parse */ }
+      return { kind, ...parseThreadList(doc, { ...opts, pageUrl: url }) };
+    }
+    if (kind === 'hipda-list' || kind === 'hipda-search') {
       return { kind, ...parseThreadList(doc, { ...opts, pageUrl: url }) };
     }
     if (kind === 'hipda-thread') {

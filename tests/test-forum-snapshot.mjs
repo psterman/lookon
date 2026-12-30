@@ -116,9 +116,43 @@ assert.equal(subj.identity.username, 'me', 'identity stays logged-in user on pro
 assert.equal(subj.subject.username, 'other');
 assert.equal(normalize(subj).subject.username, 'other', 'subject survives double normalize');
 const hsubj = normalize({ siteId: 'hipda', pageUrl: 'https://www.4d4y.com/home.php?mod=space&uid=42', threads: [],
-  hipdaIdentity: { uid: '9', username: 'me' }, hipdaDataWall: {},
-  hipdaSubject: { uid: '42', username: 'other', topicCount: '12' } });
-assert.equal(hsubj.identity.username, 'me');
+  hipdaIdentity: { uid: '9', username: 'me' }, hipdaDataWall: { level: 'VIP', points: '8' },
+  hipdaSubject: { uid: '42', username: 'other', topicCount: '12', level: '中级会员', points: '22', online: '1h' } });
+assert.equal(hsubj.identity.username, 'me', 'identity stays logged-in user');
 assert.equal(hsubj.subject.username, 'other');
-assert.equal(normalize(hsubj).subject.uid, '42');
+assert.equal(hsubj.wall.mode, 'subject', 'viewing another user uses subject wall');
+assert.deepEqual(hsubj.wall.metrics.map((m) => [m.label, m.value]), [
+  ['用户', 'other'], ['发帖数级别', '中级会员'], ['帖子', '12'], ['积分', '22'], ['本月在线', '1h'],
+], 'member/space wall shows the profile being viewed');
+assert.equal(normalize(hsubj).wall.mode, 'subject', 'subject wall survives double normalize');
+const hstealth = normalize({
+  siteId: 'hipda', pageUrl: 'https://www.4d4y.com/home.php?mod=space&uid=42', threads: [],
+  hipdaIdentity: { uid: '9', username: 'me' }, hipdaDataWall: {},
+  hipdaSubject: { uid: '42', username: 'ghost', topicCount: '3', level: '初级', points: '1', online: '0 小时' },
+});
+assert.equal(hstealth.wall.metrics.find((m) => m.label === '本月在线')?.value, '隐士');
+assert.equal(hstealth.wall.metrics.find((m) => m.label === '本月在线')?.stealth, true);
+
+const vOther = normalize({
+  siteId: 'v2ex', pageUrl: 'https://www.v2ex.com/member/other', threads: [{ title: 'T', url: '/t/1' }],
+  member: { username: 'other', memberNumber: '42', joinedDate: '2020-01-01', topicCount: '3', replyCount: '9' },
+  v2exReference: { username: 'me', signOutUrl: '/signout?once=1', status: ['6 节点收藏', '17 主题收藏'], favoriteNodes: [] },
+});
+assert.equal(vOther.identity.username, 'me');
+assert.equal(vOther.subject.username, 'other');
+assert.equal(vOther.wall.mode, 'subject');
+assert.equal(vOther.wall.metrics.find((m) => m.label === '用户')?.value, 'other');
+assert.ok(!vOther.wall.metrics.some((m) => m.label === '节点'), 'other-member wall is not own account metrics');
+
+// Own member page: still show profile metrics (not 节点/收藏), mode stays self.
+const vSelfMember = normalize({
+  siteId: 'v2ex', pageUrl: 'https://www.v2ex.com/member/ale', threads: [{ title: 'Mine', url: '/t/2' }],
+  member: { username: 'ale', memberNumber: '7', joinedDate: '2019-01-01', topicCount: '4', replyCount: '11' },
+  v2exReference: { username: 'ale', signOutUrl: '/signout?once=1', status: ['6 节点收藏', '17 主题收藏'], favoriteNodes: [] },
+});
+assert.equal(vSelfMember.wall.mode, 'self');
+assert.equal(vSelfMember.wall.metrics.find((m) => m.label === '用户')?.value, 'ale');
+assert.equal(vSelfMember.wall.metrics.find((m) => m.label === '会员编号')?.value, '7');
+assert.ok(!vSelfMember.wall.metrics.some((m) => m.label === '节点'), 'own member page wall is profile metrics');
+assert.equal(vSelfMember.wall.action?.label, '我的主题');
 console.log('test-forum-snapshot: ok');

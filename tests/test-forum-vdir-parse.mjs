@@ -244,4 +244,20 @@ assert.match(pageJs, /forum-vdir:mark-read/);
 assert.match(pageJs, /refreshThreadQuoteCounts/);
 assert.match(htmlPanel, /forumVdirMarkRead/);
 
+// Space profile overview must not invent threads from unrelated tbody blocks.
+const spaceHtml = `<html><body>
+  <div id="uhd"><h2>TomYao</h2><div class="avt"><img src="/a.jpg"></div></div>
+  <a href="/forum/search.php?srchuname=TomYao">搜索帖子</a>
+  <table><tbody id="normalthread_1"><tr><th><a href="thread-1-1-1.html">noise</a></th></tr></tbody></table>
+  <table><tbody id="normalthread_2"><tr><th><a href="thread-2-1-1.html">noise2</a></th></tr></tbody></table>
+</body></html>`;
+const { document: spaceDoc } = parseHTML(spaceHtml);
+const spaceUrl = 'https://www.4d4y.com/home.php?mod=space&uid=42';
+const spacePage = Parse.parsePage(spaceDoc, spaceUrl);
+assert.equal(spacePage.kind, 'hipda-space');
+assert.equal(spacePage.threads.length, 0, 'space profile overview has no thread list');
+const spaceSubject = Parse.parseHipdaSubject(spaceDoc, spaceUrl);
+assert.equal(spaceSubject.username, 'TomYao');
+assert.match(spaceSubject.postsUrl, /srchuname=TomYao|搜索/);
+
 console.log('test-forum-vdir-parse: ok');

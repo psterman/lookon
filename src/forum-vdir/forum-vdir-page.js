@@ -1148,9 +1148,22 @@
     // Adapter-sealed site extras: page code does not branch on site here.
     const adapter = Parse.getForumAdapter?.(location.href);
     const extras = adapter?.siteExtras?.(document, location.href, {
-      cachedWall: hipdaProfileCache?.wall, cachedUid: hipdaProfileCache?.uid,
+      cachedWall: hipdaProfileCache?.wall,
+      cachedUid: hipdaProfileCache?.uid,
+      cachedKey: hipdaProfileCache?.key || hipdaProfileCache?.uid || hipdaProfileCache?.username || '',
     }) || { forumProfile: null, v2exReference: null, hipdaDataWall: null, hipdaIdentity: null };
     if (extras.v2exReference && v2exFavoriteNodes) extras.v2exReference.favoriteNodes = v2exFavoriteNodes;
+    // Member/topic pages often omit the account box; fill identity/status from
+    // the last /my/nodes hydrate so the own wall stays complete.
+    if (extras.v2exReference && v2exAccountRef) {
+      const ref = extras.v2exReference;
+      if (!(ref.status || []).length && v2exAccountRef.status?.length) ref.status = v2exAccountRef.status;
+      if (!ref.username && v2exAccountRef.username) ref.username = v2exAccountRef.username;
+      if (!ref.avatarUrl && v2exAccountRef.avatarUrl) ref.avatarUrl = v2exAccountRef.avatarUrl;
+      if (!ref.signOutUrl && v2exAccountRef.signOutUrl) ref.signOutUrl = v2exAccountRef.signOutUrl;
+      if (!ref.signInUrl && v2exAccountRef.signInUrl) ref.signInUrl = v2exAccountRef.signInUrl;
+      if (!ref.signStatus && v2exAccountRef.signStatus) ref.signStatus = v2exAccountRef.signStatus;
+    }
     const context = adapter?.context?.(location.href, extras.v2exReference) || null;
     const snap = {
       sourceId,
@@ -2055,38 +2068,89 @@
   }
 
   let hipdaProfileTimer = null;
+  /** Status/identity scraped from /my/nodes when the current page has no account box. */
+  let v2exAccountRef = null;
   async function hydrateV2exFavoriteNodes() {
     const pageUrl = location.href;
     const response = await fetch(new URL('/my/nodes', pageUrl), { credentials: 'include' });
     if (!response.ok || response.url.includes('/signin')) return;
     const doc = new DOMParser().parseFromString(await readFetchHtml(response), 'text/html');
     const nodes = Parse.parseV2exFavoriteNodes(doc, response.url);
+    let accountRef = Parse.parseV2exReference?.(doc, response.url) || null;
+    // /my/nodes often has favorites but no status counts; homepage rightbar does.
+    if (!(accountRef?.status || []).length) {
+      try {
+        const home = await fetch(new URL('/', pageUrl), { credentials: 'include' });
+        if (home.ok && !String(home.url || '').includes('/signin')) {
+          const homeDoc = new DOMParser().parseFromString(await readFetchHtml(home), 'text/html');
+          const homeRef = Parse.parseV2exReference?.(homeDoc, home.url) || null;
+          if ((homeRef?.status || []).length || homeRef?.username || homeRef?.signOutUrl) {
+            accountRef = { ...accountRef, ...homeRef, favoriteNodes: accountRef?.favoriteNodes || homeRef?.favoriteNodes };
+          }
+        }
+      } catch { /* keep nodes-only */ }
+    }
     if (location.href !== pageUrl) return;
     v2exFavoriteNodes = nodes;
+    if (accountRef?.status?.length || accountRef?.username || accountRef?.signOutUrl) {
+      v2exAccountRef = {
+        status: accountRef.status || [],
+        username: accountRef.username || '',
+        avatarUrl: accountRef.avatarUrl || '',
+        signOutUrl: accountRef.signOutUrl || '',
+        signInUrl: accountRef.signInUrl || '',
+        signStatus: accountRef.signStatus || '',
+      };
+    }
     const snap = buildSnapshotPayload();
     publishSnapshot(snap);
   }
   async function hydrateHipdaProfile() {
     const snap = buildSnapshotPayload();
     const identity = snap.identity;
-    if (!identity || !identity.profileUrl) return;
-    if (identity.profileUrl === location.href) {
-      publishSnapshot({ ...snap, hipdaProfileLoaded: true });
+    if (!identity || !(identity.profileUrl || identity.username)) return;
+    const idKey = String(identity.uid || identity.username || '');
+    if (identity.profileUrl && identity.profileUrl.split('#')[0] === location.href.split('#')[0]) {
+      // Viewing own space: page body IS the wall.
+      const wall = Parse.parseHipdaDataWall?.(document) || {};
+      hipdaProfileCache = { uid: identity.uid, username: identity.username, key: idKey, wall };
+      publishSnapshot(globalThis.LookonForumSnapshot?.normalize({
+        ...snap, hipdaIdentity: identity, hipdaDataWall: wall, hipdaSubject: null, hipdaProfileLoaded: true,
+      }) || { ...snap, hipdaProfileLoaded: true });
       return;
     }
+    if (!identity.profileUrl) return;
     const response = await fetch(identity.profileUrl, { credentials: 'include' });
     if (!response.ok) return;
     const html = await readFetchHtml(response);
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const wall = Parse.parseHipdaDataWall?.(doc) || {};
     const current = buildSnapshotPayload();
-    if (current.identity?.uid !== identity.uid || location.href !== snap.pageUrl) return;
-    hipdaProfileCache = { uid: identity.uid, wall };
-    publishSnapshot(globalThis.LookonForumSnapshot?.normalize({ ...current, hipdaIdentity: identity, hipdaDataWall: wall, hipdaProfileLoaded: true }) || { ...current, hipdaIdentity: identity, hipdaDataWall: wall, hipdaProfileLoaded: true });
+    const curKey = String(current.identity?.uid || current.identity?.username || '');
+    if (!idKey || curKey !== idKey || location.href !== snap.pageUrl) return;
+    hipdaProfileCache = { uid: identity.uid, username: identity.username, key: idKey, wall };
+    // Keep subject from the live page extras; only fill own wall.
+    const liveSubject = current.subject || null;
+    publishSnapshot(globalThis.LookonForumSnapshot?.normalize({
+      ...current,
+      hipdaIdentity: {
+        uid: identity.uid, username: identity.username, avatarUrl: identity.avatarUrl,
+        profileUrl: identity.profileUrl, loggedIn: identity.loggedIn,
+      },
+      hipdaDataWall: wall,
+      hipdaSubject: liveSubject ? {
+        uid: liveSubject.uid, username: liveSubject.username, avatarUrl: liveSubject.avatarUrl,
+        profileUrl: liveSubject.profileUrl, level: liveSubject.level, points: liveSubject.points,
+        topicCount: liveSubject.topicCount, online: liveSubject.online, postsUrl: liveSubject.postsUrl,
+        subpage: liveSubject.subpage,
+      } : null,
+      hipdaProfileLoaded: true,
+    }) || { ...current, hipdaDataWall: wall, hipdaProfileLoaded: true });
   }
 
   function teardown() {
     if (v2exFavoriteTimer) { clearInterval(v2exFavoriteTimer); v2exFavoriteTimer = null; }
+    v2exAccountRef = null;
     if (hipdaProfileTimer) { clearInterval(hipdaProfileTimer); hipdaProfileTimer = null; }
     if (mode === 'thread') flushReadingProgress();
     clearFilterDimStyles();
