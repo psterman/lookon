@@ -39,7 +39,7 @@
       metric('回复', threads.reduce((s, r) => s + Number(r.replies || r.replyCount || 0), 0) || ''),
     ];
     return {
-      identity: id.username || id.uid ? { uid: str(id.uid), username: str(id.username), avatarUrl: str(id.avatarUrl), profileUrl: str(id.profileUrl), loggedIn: !!id.loggedIn || !!id.username } : null,
+      identity: id.username || id.uid ? { uid: str(id.uid), username: str(id.username), avatarUrl: str(id.avatarUrl), profileUrl: str(id.profileUrl), loggedIn: !!id.loggedIn || !!id.username, key: `hipda:${str(id.uid) || str(id.username)}` } : null,
       wall: {
         metrics: [
           metric('用户', id.username || (id.loggedIn ? '已登录' : '')),
@@ -83,7 +83,7 @@
     const fromStatus = (re) => (data.status || []).find((x) => re.test(x))?.match(/[\d,]+/)?.[0] || '0';
     return {
       identity: member.username || data.username || data.avatarUrl
-        ? { uid: str(member.id || member.memberNumber), username: str(member.username || data.username), avatarUrl: str(data.avatarUrl || member.avatarUrl), profileUrl: str(member.profileUrl), loggedIn: !!(member.username || data.signOutUrl) }
+        ? { uid: str(member.id || member.memberNumber), username: str(member.username || data.username), avatarUrl: str(data.avatarUrl || member.avatarUrl), profileUrl: str(member.profileUrl), loggedIn: !!(member.username || data.signOutUrl), key: `v2ex:${str(member.id || member.memberNumber) || str(member.username || data.username)}` }
         : null,
       wall: {
         metrics: [

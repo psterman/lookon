@@ -15714,7 +15714,21 @@ function paintForumVdirPane(snap, opts = {}) {
       chip.textContent = `${t.author} · 本帖 ${floors} 楼${badges ? ` · ${badges}` : ''}`;
       chip.title = '只看此人（再点作者名恢复全部需切筛选）';
       chip.onclick = (e) => { e.stopPropagation(); forumVdirFilterId = `author:${t.author}`; paintForumVdirPane(forumVdirSnap); };
+      if (t.avatarUrl) {
+        const img = document.createElement('img');
+        img.src = t.avatarUrl; img.alt = ''; img.className = 'fv-user-avatar';
+        img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
+        chip.prepend(img);
+      }
       sub.appendChild(chip);
+      const profile = t.authorUrl || t.profile?.profileUrl || '';
+      if (profile) {
+        const link = document.createElement('a');
+        link.href = profile; link.target = '_blank'; link.rel = 'noopener';
+        link.className = 'fv-tag fv-user-profile'; link.textContent = '资料';
+        link.onclick = (e) => e.stopPropagation();
+        sub.appendChild(link);
+      }
     }
     if (!isThreadMode) {
       if (readingScheme(forumVdirSnap) === 'node-stream' && t.node?.title) {

@@ -16,7 +16,7 @@ const hipda = normalize({
 });
 assert.equal(hipda.siteId, 'hipda');
 assert.equal(hipda.pageKind, 'list');
-assert.deepEqual({ ...hipda.identity }, { uid: '42', username: 'ale', avatarUrl: 'https://x/a.png', loggedIn: true, profileUrl: '' });
+assert.deepEqual({ ...hipda.identity }, { uid: '42', username: 'ale', avatarUrl: 'https://x/a.png', loggedIn: true, profileUrl: '', key: 'hipda:42' });
 assert.deepEqual(hipda.wall.metrics.map((m) => m.label), ['用户', '发帖数级别', '积分', '本月在线时长', '最后访问时间']);
 assert.equal(hipda.wall.action, null);
 assert.equal(hipda.capabilities.boards, true);
