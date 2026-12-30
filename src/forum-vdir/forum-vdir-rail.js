@@ -1112,6 +1112,12 @@
         <button type="button" class="pv-expand" data-ignore hidden>忽略</button>
       </div>
       <div class="pv-body" data-body hidden></div>
+      <div class="xhs-acts" data-xhs-acts hidden style="display:flex;gap:6px;margin-top:10px">
+        <button type="button" data-xhs-act="later" style="flex:1;border:1px solid #dcfce7;background:#f0fdf4;color:#166534;border-radius:999px;padding:8px 0;font-size:12px;font-weight:600;cursor:pointer">◷ 稍后</button>
+        <button type="button" data-xhs-act="tag" style="flex:1;border:1px solid #dcfce7;background:#f0fdf4;color:#166534;border-radius:999px;padding:8px 0;font-size:12px;font-weight:600;cursor:pointer">🏷 标签</button>
+        <button type="button" data-xhs-act="download" style="flex:1;border:1px solid #dcfce7;background:#f0fdf4;color:#166534;border-radius:999px;padding:8px 0;font-size:12px;font-weight:600;cursor:pointer">⬇ 下载</button>
+        <button type="button" data-xhs-act="ai" style="flex:1;border:1px solid #dcfce7;background:#f0fdf4;color:#166534;border-radius:999px;padding:8px 0;font-size:12px;font-weight:600;cursor:pointer">✦ AI解读</button>
+      </div>
       <div class="pv-rate" data-rate hidden></div>
       <div class="pv-hots" data-hots hidden>
         <div class="h">热门回复</div>
@@ -2682,6 +2688,8 @@
         }
       }
       preview.classList.toggle('is-xhs', isXhsSite());
+      const xhsActs = preview.querySelector('[data-xhs-acts]');
+      if (xhsActs) xhsActs.hidden = !isXhsSite();
       const coverEl = preview.querySelector('[data-cover]');
       if (coverEl) { coverEl.src = t.coverUrl || ''; coverEl.hidden = !t.coverUrl; }
       if (authorEl) authorEl.textContent = t.author || t.authorName || '';
