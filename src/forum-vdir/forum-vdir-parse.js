@@ -269,7 +269,7 @@
     const avatar = doc?.querySelector?.('#uhd .avt img, .avt img, img[src*="uc_server"]');
     return { uid, username, profileUrl: pageUrl,
       avatarUrl: avatar?.src ? absUrl(avatar.src, pageUrl) : (uid ? avatarFromUid(uid, resolveAvatarBase(null, pageUrl)) : ''),
-      level: wall.level, points: wall.points, topicCount: wall.posts, subpage: /do=thread|view=me/i.test(u.search) ? 'topics' : 'profile' };
+      level: wall.level, points: wall.points, topicCount: wall.posts, online: wall.onlineMonth || wall.online, postsUrl: absUrl(Array.from(doc?.querySelectorAll?.('a[href]')||[]).find(a=>/搜索帖子/.test(a.textContent||''))?.getAttribute('href')||'', pageUrl), subpage: /do=thread|view=me/i.test(u.search) ? 'topics' : 'profile' };
   }
   function parseV2exNodes(doc, pageUrl) {
     const nodes = []; const seen = new Set();
@@ -1348,7 +1348,7 @@
         const hipdaIdentity = parseHipdaIdentity(doc, pageUrl);
         const cached = opts.cachedWall && opts.cachedUid && hipdaIdentity?.uid && opts.cachedUid === hipdaIdentity.uid;
         return { forumProfile: null, v2exReference: null, hipdaIdentity,
-          hipdaDataWall: cached ? opts.cachedWall : parseHipdaDataWall(doc), hipdaSubject: parseHipdaSubject(doc, pageUrl) };
+          hipdaDataWall: isHipdaSpaceUrl(pageUrl) ? (cached ? opts.cachedWall : {}) : parseHipdaDataWall(doc), hipdaSubject: parseHipdaSubject(doc, pageUrl) };
       },
       threadTitle: (doc) => discuzThreadTitle(doc),
       listUrl: (pageUrl, context, opts = {}) => (opts.mode === 'thread' ? (opts.domListUrl || '') : ''),

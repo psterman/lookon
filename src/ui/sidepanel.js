@@ -15268,6 +15268,18 @@ function paintForumVdirPane(snap, opts = {}) {
     v2exWorkbench.dataset.v2ex = isV2ex ? '1' : '0';
     if (v2exNodeColumn) v2exNodeColumn.hidden = !isV2ex;
   }
+  const hipdaSubject = !isV2ex ? normSnap(forumVdirSnap)?.subject : null;
+  if (hipdaSubject && v2exNodeColumn) {
+    v2exNodeColumn.replaceChildren(); v2exNodeColumn.hidden = false;
+    const profile = document.createElement('div'); profile.className = 'v2ex-section-title';
+    profile.textContent = `用户 · ${hipdaSubject.username || hipdaSubject.uid} · ${[hipdaSubject.level, hipdaSubject.topicCount && `帖子 ${hipdaSubject.topicCount}`, hipdaSubject.points && `积分 ${hipdaSubject.points}`, hipdaSubject.online && `本月在线 ${hipdaSubject.online}`].filter(Boolean).join(' · ')}`;
+    v2exNodeColumn.appendChild(profile);
+    if (hipdaSubject.postsUrl) {
+      const link = document.createElement('a'); link.href = hipdaSubject.postsUrl; link.target = '_blank';
+      link.textContent = '他的帖子'; link.className = 'v2ex-node-link';
+      v2exNodeColumn.appendChild(link);
+    }
+  }
   if (isV2ex && v2exNodeColumn) {
     v2exNodeColumn.replaceChildren();
     v2exNodeColumn.hidden = false;

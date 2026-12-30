@@ -40,7 +40,7 @@
     ];
     return {
       subject: snap.hipdaSubject?.uid || snap.hipdaSubject?.username
-        ? { uid: str(snap.hipdaSubject.uid), username: str(snap.hipdaSubject.username), avatarUrl: str(snap.hipdaSubject.avatarUrl), profileUrl: str(snap.hipdaSubject.profileUrl), level: str(snap.hipdaSubject.level), points: str(snap.hipdaSubject.points), topicCount: str(snap.hipdaSubject.topicCount), subpage: str(snap.hipdaSubject.subpage) }
+        ? { uid: str(snap.hipdaSubject.uid), username: str(snap.hipdaSubject.username), avatarUrl: str(snap.hipdaSubject.avatarUrl), profileUrl: str(snap.hipdaSubject.profileUrl), level: str(snap.hipdaSubject.level), points: str(snap.hipdaSubject.points), topicCount: str(snap.hipdaSubject.topicCount), online: str(snap.hipdaSubject.online), postsUrl: str(snap.hipdaSubject.postsUrl), subpage: str(snap.hipdaSubject.subpage) }
         : null,
       identity: id.username || id.uid ? { uid: str(id.uid), username: str(id.username), avatarUrl: str(id.avatarUrl), profileUrl: str(id.profileUrl), loggedIn: !!id.loggedIn || !!id.username, key: `hipda:${str(id.uid) || str(id.username)}` } : null,
       wall: {
@@ -100,7 +100,7 @@
           metric('关注', fromStatus(/特别关注|Following/i), `${origin}/my/following`),
           metric('未读', fromStatus(/未读|Unread/i), `${origin}/notifications`),
         ].filter(Boolean),
-        action: { label: str(data.signStatus) || (data.signOutUrl ? '今日签到' : '登录后签到'), href: str(data.signInUrl) || `${origin}/signin` },
+        action: { label: str(data.signStatus) || (data.signOutUrl || data.username || status.length ? '今日签到' : '登录后签到'), href: `${origin}/mission/daily` },
       },
       nav: {
         groups: [
