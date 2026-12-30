@@ -361,10 +361,14 @@
     if (topic) nodes.push({ node: topic, op: true, container: topic.closest('.cell') || topic.parentElement || topic });
     const replyNodes = Array.from(doc?.querySelectorAll?.('.reply_content') || []);
     if (!replyNodes.length) {
-      // New skin: replies are .cell[id^=r_] with .markdown_body.
-      for (const cell of Array.from(doc?.querySelectorAll?.('#Main .cell[id^="r_"], .cell[id^="r_"]') || [])) {
-        const body = cell.querySelector('.markdown_body, .reply_content');
-        if (body && body !== topic) replyNodes.push(body);
+      // New skin: reply cells carry member link + body; class names vary.
+      const opCell = topic?.closest('.cell');
+      for (const cell of Array.from(doc?.querySelectorAll?.('#Main .cell, .box .cell') || [])) {
+        if (cell === opCell) continue;
+        const hasMember = Array.from(cell.querySelectorAll('a[href]')).some((a) => /\/member\//.test(a.getAttribute('href') || ''));
+        if (!hasMember) continue;
+        const body = cell.querySelector('.markdown_body, .reply_content') || cell;
+        if (body !== topic && textOf(body).length > 1) replyNodes.push(body);
       }
     }
     for (const node of replyNodes) if (node !== topic) nodes.push({ node, op: false, container: node.closest('.cell') || node.parentElement || node });
