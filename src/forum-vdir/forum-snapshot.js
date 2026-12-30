@@ -39,7 +39,9 @@
       metric('回复', threads.reduce((s, r) => s + Number(r.replies || r.replyCount || 0), 0) || ''),
     ];
     return {
-      subject: null,
+      subject: snap.hipdaSubject?.uid || snap.hipdaSubject?.username
+        ? { uid: str(snap.hipdaSubject.uid), username: str(snap.hipdaSubject.username), avatarUrl: str(snap.hipdaSubject.avatarUrl), profileUrl: str(snap.hipdaSubject.profileUrl), level: str(snap.hipdaSubject.level), points: str(snap.hipdaSubject.points), topicCount: str(snap.hipdaSubject.topicCount), subpage: str(snap.hipdaSubject.subpage) }
+        : null,
       identity: id.username || id.uid ? { uid: str(id.uid), username: str(id.username), avatarUrl: str(id.avatarUrl), profileUrl: str(id.profileUrl), loggedIn: !!id.loggedIn || !!id.username, key: `hipda:${str(id.uid) || str(id.username)}` } : null,
       wall: {
         metrics: [
@@ -141,7 +143,7 @@
     // Idempotent: page normalizes then strips legacy fields; sidepanel
     // normalizes again. Already-contract snapshots keep their fields,
     // otherwise the second pass derives an empty wall from missing legacy.
-    const alreadyContract = !snap.v2exReference && !snap.hipdaDataWall && !snap.hipdaIdentity
+    const alreadyContract = !snap.v2exReference && !snap.hipdaDataWall && !snap.hipdaIdentity && !snap.hipdaSubject
       && (snap.wall || snap.identity || snap.cards);
     const contract = alreadyContract
       ? { identity: snap.identity || null, subject: snap.subject || null, wall: snap.wall || { metrics: [], action: null },
@@ -163,7 +165,7 @@
     };
     // Legacy per-site fields retire here: contract fields above carry
     // everything consumers need. Old snapshots still upgrade via derive.
-    delete out.v2exReference; delete out.hipdaDataWall; delete out.hipdaIdentity;
+    delete out.v2exReference; delete out.hipdaDataWall; delete out.hipdaIdentity; delete out.hipdaSubject;
     return out;
   }
 

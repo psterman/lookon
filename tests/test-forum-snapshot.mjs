@@ -115,4 +115,10 @@ const subj = normalize({ siteId: 'v2ex', pageUrl: 'https://www.v2ex.com/member/o
 assert.equal(subj.identity.username, 'me', 'identity stays logged-in user on profile page');
 assert.equal(subj.subject.username, 'other');
 assert.equal(normalize(subj).subject.username, 'other', 'subject survives double normalize');
+const hsubj = normalize({ siteId: 'hipda', pageUrl: 'https://www.4d4y.com/home.php?mod=space&uid=42', threads: [],
+  hipdaIdentity: { uid: '9', username: 'me' }, hipdaDataWall: {},
+  hipdaSubject: { uid: '42', username: 'other', topicCount: '12' } });
+assert.equal(hsubj.identity.username, 'me');
+assert.equal(hsubj.subject.username, 'other');
+assert.equal(normalize(hsubj).subject.uid, '42');
 console.log('test-forum-snapshot: ok');

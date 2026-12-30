@@ -1161,6 +1161,7 @@
       v2exReference: extras.v2exReference,
       hipdaDataWall: extras.hipdaDataWall,
       hipdaIdentity: extras.hipdaIdentity,
+      hipdaSubject: extras.hipdaSubject || null,
       nodes: v2exNodes.slice(0, 300),
       member: v2exMember,
       rev: snapshotRev,

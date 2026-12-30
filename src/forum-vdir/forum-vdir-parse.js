@@ -249,9 +249,26 @@
     const body = textOf(doc?.body || doc);
     const loggedIn = !!links.find((link) => /(?:logout|\u9000\u51fa|space\.php\?do=home)/i.test(link.getAttribute('href') || link.textContent || '')) || /\u9000\u51fa/.test(body);
     const avatar = header?.querySelector?.('.avatar img, .avt img, img[src*="avatar"], img[src*="uc_server"]');
-    const currentUid = uid || new URL(pageUrl).searchParams.get('uid') || '';
+    const currentUid = uid; // never page uid: on a space page that is the subject, not me
     const avatarUrl = avatar?.src ? absUrl(avatar.src, pageUrl) : (currentUid ? avatarFromUid(currentUid, resolveAvatarBase(null, pageUrl)) : '');
     return { uid: currentUid, username, profileUrl: profileLink?.href ? absUrl(profileLink.href, pageUrl) : (currentUid ? new URL(`/forum/space.php?uid=${encodeURIComponent(currentUid)}`, pageUrl).href : ''), avatarUrl, loggedIn, siteId: 'discuz' };
+  }
+  function isHipdaSpaceUrl(url) {
+    try { const u = new URL(String(url || ''));
+      return /(?:home\.php|space\.php)$/i.test(u.pathname) && /space/i.test(u.search)
+        || /space-uid-\d+/i.test(u.pathname); } catch { return false; }
+  }
+  function parseHipdaSubject(doc, pageUrl) {
+    if (!isHipdaSpaceUrl(pageUrl)) return null;
+    const u = new URL(pageUrl);
+    const uid = u.searchParams.get('uid') || u.pathname.match(/space-uid-(\d+)/i)?.[1] || '';
+    const nameEl = doc?.querySelector?.('#uhd h2, .uhd h2, #ct h1, .mt');
+    const username = textOf(nameEl).split(/\s/)[0] || '';
+    const wall = parseHipdaDataWall(doc);
+    const avatar = doc?.querySelector?.('#uhd .avt img, .avt img, img[src*="uc_server"]');
+    return { uid, username, profileUrl: pageUrl,
+      avatarUrl: avatar?.src ? absUrl(avatar.src, pageUrl) : (uid ? avatarFromUid(uid, resolveAvatarBase(null, pageUrl)) : ''),
+      level: wall.level, points: wall.points, topicCount: wall.posts, subpage: /do=thread|view=me/i.test(u.search) ? 'topics' : 'profile' };
   }
   function parseV2exNodes(doc, pageUrl) {
     const nodes = []; const seen = new Set();
@@ -1280,6 +1297,7 @@
     if (isV2exPlanesUrl(url)) return 'v2ex-planes';
     if (isV2exMemberUrl(url)) return 'v2ex-member';
     if (isV2exListUrl(url)) return 'v2ex-list';
+    if (isHipdaSpaceUrl(url)) return 'hipda-space';
     if (isHipdaListUrl(url)) return 'hipda-list';
     if (isHipdaSearchUrl(url)) return 'hipda-search';
     if (isHipdaThreadUrl(url)) return 'hipda-thread';
@@ -1324,12 +1342,12 @@
       buildPageUrl: (pageUrl, page, opts) => (kind === 'hipda-thread'
         ? buildThreadPageUrl(pageUrl, page, opts)
         : buildForumPageUrl(pageUrl, page, opts)),
-      context: () => ({ kind: kind === 'hipda-thread' ? 'topic' : kind === 'hipda-search' ? 'search' : 'board' }),
+      context: (pageUrl) => kind === 'hipda-space' ? { kind: 'member', uid: new URL(pageUrl).searchParams.get('uid') || '', subpage: 'topics' } : ({ kind: kind === 'hipda-thread' ? 'topic' : kind === 'hipda-search' ? 'search' : 'board' }),
       siteExtras: (doc, pageUrl, opts = {}) => {
         const hipdaIdentity = parseHipdaIdentity(doc, pageUrl);
         const cached = opts.cachedWall && opts.cachedUid && hipdaIdentity?.uid && opts.cachedUid === hipdaIdentity.uid;
         return { forumProfile: null, v2exReference: null, hipdaIdentity,
-          hipdaDataWall: cached ? opts.cachedWall : parseHipdaDataWall(doc) };
+          hipdaDataWall: cached ? opts.cachedWall : parseHipdaDataWall(doc), hipdaSubject: parseHipdaSubject(doc, pageUrl) };
       },
       threadTitle: (doc) => discuzThreadTitle(doc),
       listUrl: (pageUrl, context, opts = {}) => (opts.mode === 'thread' ? (opts.domListUrl || '') : ''),
@@ -1339,7 +1357,7 @@
 
   function parsePage(doc, url, opts = {}) {
     const kind = detectAdapter(url);
-    if (kind === 'hipda-list' || kind === 'hipda-search') {
+    if (kind === 'hipda-list' || kind === 'hipda-search' || kind === 'hipda-space') {
       return { kind, ...parseThreadList(doc, { ...opts, pageUrl: url }) };
     }
     if (kind === 'hipda-thread') {
@@ -1436,7 +1454,7 @@
     applyQuoteCounts,
     buildHotComments,
     parsePage,
-    parseV2exList, parseV2exPosts, parseV2exNodes, parseV2exMember, parseV2exReference, parseV2exFavoriteNodes, parseHipdaDataWall, parseHipdaIdentity,
+    parseV2exList, parseV2exPosts, parseV2exNodes, parseV2exMember, parseV2exReference, parseV2exFavoriteNodes, parseHipdaDataWall, parseHipdaIdentity, parseHipdaSubject, isHipdaSpaceUrl,
     V2EX_PROFILE, normalizeV2exPreview,
     buildForumPageUrl,
     buildThreadPageUrl,
