@@ -1206,7 +1206,7 @@
           pid: String(t.pid || ''),
           title: String(t.title || ''),
           excerpt,
-          author: String(t.author || ''),
+          author: String(t.author || t.authorName || ''),
           authorId: String(t.authorId || ''),
           authorUrl: String(t.authorUrl || ''),
           url: String(t.url || ''),
@@ -1227,6 +1227,7 @@
           tags: Array.isArray(cls.tags) ? cls.tags.slice() : [],
           read: saved.read || (hasRead(t.kind === 'post' ? liveTid : t.tid) ? 'partial' : 'unread'),
           starred: !!saved.starred,
+          later: !!saved.later,
           ignored: !!saved.ignored,
           tracked: !!saved.tracked,
           newReplies: added,
@@ -1234,6 +1235,9 @@
           lastPid: String(saved.lastPid || ''),
           isOp: !!t.isOp,
           quoteCount: Number(t.quoteCount) || 0,
+          quoteTargets: Array.isArray(t.quoteTargets) ? t.quoteTargets.map(String) : [],
+          mentions: Array.isArray(t.mentions) ? t.mentions.map(String) : [],
+          depth: Number(t.depth) || 0,
           likes: Number(t.likes || t.thanks) || 0,
           rateSummary: String(t.rateSummary || cached?.rateSummary || ''),
           hotComments,
@@ -2063,7 +2067,7 @@
   }
   async function hydrateHipdaProfile() {
     const snap = buildSnapshotPayload();
-    const identity = snap.hipdaIdentity;
+    const identity = snap.identity;
     if (!identity || !identity.profileUrl) return;
     if (identity.profileUrl === location.href) {
       publishSnapshot({ ...snap, hipdaProfileLoaded: true });
@@ -2075,7 +2079,7 @@
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const wall = Parse.parseHipdaDataWall?.(doc) || {};
     const current = buildSnapshotPayload();
-    if (current.hipdaIdentity?.uid !== identity.uid || location.href !== snap.pageUrl) return;
+    if (current.identity?.uid !== identity.uid || location.href !== snap.pageUrl) return;
     hipdaProfileCache = { uid: identity.uid, wall };
     publishSnapshot(globalThis.LookonForumSnapshot?.normalize({ ...current, hipdaIdentity: identity, hipdaDataWall: wall, hipdaProfileLoaded: true }) || { ...current, hipdaIdentity: identity, hipdaDataWall: wall, hipdaProfileLoaded: true });
   }

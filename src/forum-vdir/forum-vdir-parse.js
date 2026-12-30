@@ -279,6 +279,8 @@
       const authorUrl = author?.href ? absUrl(author.href, pageUrl) : '';
       const avatarUrl = avatar?.src ? absUrl(avatar.src, pageUrl) : '';
       const post = { kind: 'post', tid, pid, floor, url: `${new URL(`/t/${tid}`, pageUrl).href}#reply${pid}`, excerpt: textOf(node).slice(0, 1200), authorName, authorUrl, avatarUrl, node: topicNode, profile: { siteId: 'v2ex', username: authorName, profileUrl: authorUrl, avatarUrl }, isOp: !!op, likes: votes, threadTitle: title };
+      post.mentions = [...new Set([...post.excerpt.matchAll(/@([A-Za-z0-9_-]+)/g)].map((m) => m[1]))];
+      post.floorRefs = [...new Set([...post.excerpt.matchAll(/#(\d+)\b/g)].map((m) => Number(m[1])))];
       posts.push(post); if (!op && post.excerpt) hotComments.push({ text: post.excerpt.slice(0, 160), likes: votes, floor, pid });
     });
     // JSON-LD is present on V2EX pages and supplies reliable body/comment text when DOM skins change.
@@ -291,6 +293,22 @@
         hotComments.push({ text: String(c.text).slice(0, 160), likes: Number(c.interactionStatistic?.userInteractionCount || 0), floor: i + 2, pid: String(i + 2) });
       }
     } catch { /* malformed JSON-LD is non-fatal */ }
+    // Multi-layer floors: V2EX replies are flat, but @user and #floor refs
+    // form quote chains. Resolve to quoteTargets + depth so the sidebar can
+    // indent layers like Discuz quote trees.
+    const byFloor = new Map(posts.map((p) => [p.floor, p]));
+    const lastByAuthor = new Map();
+    for (const post of posts) {
+      const targets = new Set();
+      for (const f of post.floorRefs || []) { const t = byFloor.get(f); if (t && t !== post) targets.add(String(t.pid)); }
+      for (const m of post.mentions || []) { const t = lastByAuthor.get(m.toLowerCase()); if (t && t !== post) targets.add(String(t.pid)); }
+      post.quoteTargets = [...targets];
+      post.depth = post.quoteTargets.length
+        ? Math.min(4, Math.max(...post.quoteTargets.map((pid) => (posts.find((p) => String(p.pid) === pid)?.depth || 0) + 1)))
+        : 0;
+      if (post.authorName) lastByAuthor.set(post.authorName.toLowerCase(), post);
+    }
+    for (const post of posts) post.quoteCount = posts.filter((p) => (p.quoteTargets || []).includes(String(post.pid))).length;
     hotComments.sort((a, b) => Number(b.likes) - Number(a.likes));
     return { threads: posts, posts, threadTitle: title, hotComments: hotComments.slice(0, 3), page: 1, lastPage: 1, graveEnabled: false, pagerUrls: {} };
   }

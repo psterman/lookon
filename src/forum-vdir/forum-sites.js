@@ -35,7 +35,7 @@
       ]),
       capabilities: Object.freeze({
         boards: true, search: true, socialActions: true, ratings: true,
-        nodes: false, memberPages: true, apiPreview: false,
+        nodes: false, memberPages: true, apiPreview: false, hotSource: 'personal',
       }),
     }),
     Object.freeze({
@@ -49,7 +49,7 @@
       ]),
       capabilities: Object.freeze({
         boards: false, search: false, socialActions: false, ratings: false,
-        nodes: true, memberPages: true, apiPreview: true,
+        nodes: true, memberPages: true, apiPreview: true, hotSource: 'public-api',
       }),
     }),
   ]);

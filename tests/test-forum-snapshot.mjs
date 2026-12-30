@@ -16,7 +16,7 @@ const hipda = normalize({
 });
 assert.equal(hipda.siteId, 'hipda');
 assert.equal(hipda.pageKind, 'list');
-assert.deepEqual({ ...hipda.identity }, { uid: '42', username: 'ale', avatarUrl: 'https://x/a.png', loggedIn: true });
+assert.deepEqual({ ...hipda.identity }, { uid: '42', username: 'ale', avatarUrl: 'https://x/a.png', loggedIn: true, profileUrl: '' });
 assert.deepEqual(hipda.wall.metrics.map((m) => m.label), ['用户', '发帖数级别', '积分', '本月在线时长', '最后访问时间']);
 assert.equal(hipda.wall.action, null);
 assert.equal(hipda.capabilities.boards, true);
@@ -54,10 +54,27 @@ assert.deepEqual(unknown.nav.groups, []);
 assert.equal(normalize(null), null);
 assert.equal(normalize('x'), 'x');
 
+// Data cards: aligned slots, site-specific content, never copied across.
+const hipdaCards = normalize({ siteId: 'hipda', pageUrl: 'https://www.4d4y.com/', threads: [{ tid: '1', title: 'T', url: 'https://www.4d4y.com/t1', later: true }],
+  hipdaIdentity: { uid: '9', username: 'ale', profileUrl: '' }, hipdaDataWall: { points: '100' }, forumTitle: 'HiPDA', forumListUrl: 'https://www.4d4y.com/forum/' }).cards;
+assert.deepEqual(hipdaCards.map((c) => c.slot), ['identity', 'nav', 'community', 'stream']);
+assert.equal(hipdaCards[0].groups[0].rows.find((r) => r[0] === '积分')[1], '100');
+assert.equal(hipdaCards[2].title, '阅读状态');
+const v2exCards = normalize({ siteId: 'v2ex', pageUrl: 'https://www.v2ex.com/', threads: [],
+  v2exReference: { status: ['3 主题收藏'], favoriteNodes: [{ title: '问与答', url: 'https://www.v2ex.com/go/qna' }], hotTopics: [] } }).cards;
+assert.deepEqual(v2exCards.map((c) => c.slot), ['nav', 'identity', 'community', 'stream']);
+assert.equal(v2exCards[0].title, '节点');
+
 // Paint layer reads the contract; only the V2EX reference view may still
 // touch v2exReference site-specific fields (stats/rss/hotTopics/...).
 const sidepanel = fs.readFileSync('src/ui/sidepanel.js', 'utf8');
 assert.ok(!/hipdaDataWall|hipdaIdentity/.test(sidepanel), 'sidepanel still reads hipda legacy fields');
-assert.equal((sidepanel.match(/v2exReference/g) || []).length, 1, 'v2exReference leaked outside reference view');
+assert.equal((sidepanel.match(/v2exReference/g) || []).length, 0, 'v2exReference leaked into sidepanel');
 
+// Legacy fields retire after normalize; quotesMe derives from identity.
+const retired = normalize({ siteId: 'v2ex', pageUrl: 'https://www.v2ex.com/t/1',
+  v2exReference: { username: 'ale', status: [] },
+  threads: [{ tid: '1', pid: '10', author: 'ale' }, { tid: '1', pid: '11', author: 'bob', quoteTargets: ['10'] }] });
+assert.equal(retired.v2exReference, undefined);
+assert.equal(retired.threads[1].quotesMe, true);
 console.log('test-forum-snapshot: ok');

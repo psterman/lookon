@@ -2,6 +2,8 @@
 // Feedback loop: build a prefilled GitHub issue URL (no content, no account).
 (function (root) {
   const VERSION_URL = 'https://lookon-site.psterman.workers.dev/version.json';
+  const REPORT_URL = 'https://lookon-site.psterman.workers.dev/report';
+  const REPORT_ENABLED_KEY = 'lookon_error_report_enabled';
   function cmpVersion(a, b) {
     const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
     for (let i = 0; i < 3; i++) { if ((pa[i]||0) !== (pb[i]||0)) return (pa[i]||0) > (pb[i]||0) ? 1 : -1; }
@@ -18,5 +20,15 @@
     const body = encodeURIComponent(`版本: ${version}\n站点: ${siteId}\n页面: ${pageKind}\n\n问题描述:\n`);
     return `https://github.com/psterman/lookon/issues/new?title=${encodeURIComponent('[反馈] ')}&body=${body}`;
   }
-  root.LookonVersionCheck = { VERSION_URL, cmpVersion, checkUpdate, feedbackUrl };
+  // Anonymous error report: opt-in only, sends version/type/siteId and
+  // nothing else (no content, no account, no URL, no stack).
+  async function reportError({ version = '', type = 'error', siteId = '' } = {}, enabled = false, fetchFn = fetch) {
+    if (!enabled) return { sent: false };
+    try {
+      await fetchFn(REPORT_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: String(version), type: String(type).slice(0, 40), siteId: String(siteId) }) });
+      return { sent: true };
+    } catch { return { sent: false }; }
+  }
+  root.LookonVersionCheck = { VERSION_URL, REPORT_URL, REPORT_ENABLED_KEY, cmpVersion, checkUpdate, feedbackUrl, reportError };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

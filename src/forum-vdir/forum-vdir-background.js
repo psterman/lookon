@@ -513,7 +513,7 @@ export function bootForumVdirBackground() {
       })();
       return true;
     }
-    if (msg.type === 'forum-vdir:mark-read') {
+    if (msg.type === 'forum-vdir:mark-read' || msg.type === 'forum-vdir:toggle-later') {
       (async () => {
         try {
           const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
@@ -523,7 +523,7 @@ export function bootForumVdirBackground() {
           }
           const tid = String(payload?.tid ?? msg.tid ?? '').trim();
           const r = await chrome.tabs.sendMessage(tab.id, {
-            type: 'forum-vdir:mark-read',
+            type: msg.type,
             tid,
             payload: { tid },
           });

@@ -1232,6 +1232,9 @@
       body.is-forum-vdir-list #forumVdirJump { display: none; }
       .v2ex-workbench[data-v2ex="1"]:has(.v2ex-node-column[hidden]) { grid-template-columns: minmax(0, 1fr); }
       #forumVdirList { overscroll-behavior-y:contain; }
+      .forum-hot-brief { margin:6px 10px; padding:8px 10px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--surface); font-size:12px; line-height:1.6; }
+      .forum-hot-brief > div:first-child { font-weight:700; color:var(--accent); }
+      .fv-quote-preview { display:block; width:100%; text-align:left; margin:4px 0; padding:4px 8px; border-left:3px solid var(--accent); background:var(--surface); color:var(--muted); font-size:12px; cursor:pointer; }
       #forumVdirList > * { flex-shrink:0; }
       /* Directory open: fill the whole chat column; composer stays below log-shell. */
       .log-shell.has-forum-vdir:not(.is-forum-vdir-docked) #log,
@@ -5991,6 +5994,8 @@
             <div class="fv-jump-tip" id="forumVdirJumpTip">输入页码后回车</div>
           </div>
         </div>
+        <div id="forumReminders" class="forum-hot-brief" hidden></div>
+        <div id="forumHotBrief" class="forum-hot-brief" hidden></div>
         <div id="v2exWorkbench" class="v2ex-workbench">
           <nav id="v2exNodeColumn" class="v2ex-node-column" aria-label="V2EX 节点"></nav>
           <main class="v2ex-topic-column"><div id="forumVdirList" class="forum-vdir-pane-list scroll-auto" role="list"></div></main>
@@ -6870,6 +6875,14 @@
                 <button type="button" class="ghost" id="btnForumVideoAuth" hidden style="margin:4px 0 10px;font-size:12px" data-i18n="forumVideoAuthBtn">
                   授权论坛与视频域名
                 </button>
+                <label class="pref-toggle">
+                  <input type="checkbox" id="chkErrorReport" />
+                  <span class="pref-toggle-body">
+                    <span class="pref-toggle-title">匿名错误上报（默认关）</span>
+                    <span class="pref-hint">开启后仅上报版本号、错误类型与站点标识，不含帖子内容、账号与链接。</span>
+                  </span>
+                </label>
+                <button type="button" class="ghost" id="btnFeedbackAlways" style="margin:4px 0 10px;font-size:12px">反馈问题</button>
               </div>
               <div class="forum-pref-panel" data-forum-panel="v2ex" hidden>
                 <div class="pref-hint" style="margin:14px 0 6px;font-weight:700">V2EX 节点阅读配置</div>
@@ -7912,6 +7925,22 @@
         }
         document.getElementById('lookonFeedbackBtn')?.addEventListener('click', () => {
           window.open(LookonVersionCheck.feedbackUrl({ version: cur }), '_blank');
+        });
+        document.getElementById('btnFeedbackAlways')?.addEventListener('click', () => {
+          window.open(LookonVersionCheck.feedbackUrl({ version: cur }), '_blank');
+        });
+        const reportBox = document.getElementById('chkErrorReport');
+        const stored = await chrome.storage.local.get(LookonVersionCheck.REPORT_ENABLED_KEY).catch(() => ({}));
+        let reportOn = !!stored[LookonVersionCheck.REPORT_ENABLED_KEY];
+        if (reportBox) {
+          reportBox.checked = reportOn;
+          reportBox.addEventListener('change', () => {
+            reportOn = !!reportBox.checked;
+            chrome.storage.local.set({ [LookonVersionCheck.REPORT_ENABLED_KEY]: reportOn }).catch(() => {});
+          });
+        }
+        window.addEventListener('error', (e) => {
+          LookonVersionCheck.reportError({ version: cur, type: e?.error?.name || 'error' }, reportOn);
         });
       })();
     </script>

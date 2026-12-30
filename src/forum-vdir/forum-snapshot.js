@@ -10,6 +10,10 @@
  *   identity: { uid, username, avatarUrl, loggedIn } | null
  *   wall:     { metrics: [{ label, value, href? }], action: { label, href } | null }
  *   nav:      { groups: [{ label, items: [{ title, url }] }] }
+ *   cards:    [{ slot, title, groups: [{ label, layout, rows }] }] — aligned
+ *             slots (nav/identity/community/stream), site-specific content.
+ *             Data cards are NOT copied between sites: 4D4Y identity/board/
+ *             reading vs V2EX node/user/community/stream.
  *   capabilities: from the site registry ({} for unknown sites)
  *
  * Unknown siteId => empty wall/nav, null identity. Never guess a forum.
@@ -35,7 +39,7 @@
       metric('回复', threads.reduce((s, r) => s + Number(r.replies || r.replyCount || 0), 0) || ''),
     ];
     return {
-      identity: id.username || id.uid ? { uid: str(id.uid), username: str(id.username), avatarUrl: str(id.avatarUrl), loggedIn: !!id.loggedIn || !!id.username } : null,
+      identity: id.username || id.uid ? { uid: str(id.uid), username: str(id.username), avatarUrl: str(id.avatarUrl), profileUrl: str(id.profileUrl), loggedIn: !!id.loggedIn || !!id.username } : null,
       wall: {
         metrics: [
           metric('用户', id.username || (id.loggedIn ? '已登录' : '')),
@@ -48,6 +52,27 @@
         action: null,
       },
       nav: { groups: [] },
+      cards: [
+        { slot: 'identity', title: '用户数据', groups: [
+          { label: '我的 4D4Y', layout: 'metrics', rows: [
+            ['用户', id.username], ['发帖数级别', data.level], ['积分', data.points],
+            ['本月在线时长', data.onlineMonth], ['最后访问时间', data.lastVisit],
+          ].filter((r) => str(r[1])) },
+        ] },
+        { slot: 'nav', title: '版块', groups: [
+          { label: '当前版块', layout: 'tags', rows: snap.forumListUrl ? [{ title: str(snap.forumTitle) || '版块列表', url: str(snap.forumListUrl) }] : [] },
+        ] },
+        { slot: 'community', title: '阅读状态', groups: [
+          { layout: 'metrics', rows: [
+            ['稍后阅读', String(threads.filter((t) => t.later).length)],
+            ['已读完', String(threads.filter((t) => t.read === 'read').length)],
+            ['有新回复', String(threads.filter((t) => Number(t.newReplies) > 0).length)],
+          ] },
+        ] },
+        { slot: 'stream', title: '主题流', groups: [
+          { label: '当前页面', layout: 'topics', rows: threads.slice(0, 8).map((t) => ({ title: str(t.title), url: str(t.url) })).filter((r) => r.title) },
+        ] },
+      ],
     };
   }
 
@@ -58,7 +83,7 @@
     const fromStatus = (re) => (data.status || []).find((x) => re.test(x))?.match(/[\d,]+/)?.[0] || '0';
     return {
       identity: member.username || data.username || data.avatarUrl
-        ? { uid: str(member.id || member.memberNumber), username: str(member.username || data.username), avatarUrl: str(data.avatarUrl || member.avatarUrl), loggedIn: !!(member.username || data.signOutUrl) }
+        ? { uid: str(member.id || member.memberNumber), username: str(member.username || data.username), avatarUrl: str(data.avatarUrl || member.avatarUrl), profileUrl: str(member.profileUrl), loggedIn: !!(member.username || data.signOutUrl) }
         : null,
       wall: {
         metrics: [
@@ -75,6 +100,31 @@
           ['相关节点', data.relatedNodes], ['热门节点', data.hotNodes], ['最近新增', data.recentNodes],
         ].map(([label, rows]) => ({ label, items: items(rows) })).filter((g) => g.items.length),
       },
+      cards: [
+        { slot: 'nav', title: '节点', groups: [
+          { rows: [snap.context?.nodeTitle && `当前浏览 · ${snap.context.nodeTitle}${snap.page > 1 ? ` · 第 ${snap.page} 页` : ''}`, data.nodeIntro].filter(Boolean) },
+          { layout: 'metrics', rows: data.nodeTopics ? [['节点主题总数', data.nodeTopics]] : [] },
+          ...[['页面导航', data.navigation], ['父节点', data.parentNodes], ['相关节点', data.relatedNodes],
+              ['热门节点', data.hotNodes], ['最近新增', data.recentNodes]]
+            .map(([label, rows]) => ({ label, layout: 'tags', rows: items(rows) })),
+        ] },
+        { slot: 'identity', title: '用户数据', groups: [
+          { label: '我的 V2EX', layout: 'metrics', rows: (data.status || []).map((line) => {
+            const m = String(line).match(/^([\d,]+)\s*(.+)$/); return m ? [m[2], m[1]] : line; }) },
+          { label: '收藏节点', layout: 'tags', rows: items(data.favoriteNodes) },
+          { label: str(member.username), layout: 'metrics', rows: [
+            ['会员编号', member.memberNumber], ['加入日期', member.joinedDate],
+          ].filter((r) => str(r[1])) },
+        ] },
+        { slot: 'community', title: '社区数据', groups: [
+          { layout: 'metrics', rows: Array.isArray(data.stats) ? data.stats : [] },
+          { label: '订阅', layout: 'tags', rows: items(data.rss) },
+        ] },
+        { slot: 'stream', title: '主题流', groups: [
+          { label: '当前页面', layout: 'topics', rows: (snap.threads || []).slice(0, 8).map((t) => ({ title: str(t.title), url: str(t.url) })).filter((r) => r.title) },
+          { label: data.hotPeriod || '站内热议', layout: 'topics', rows: items(data.hotTopics) },
+        ] },
+      ],
     };
   }
 
@@ -84,14 +134,23 @@
     const siteId = Sites?.normalizeSiteId ? Sites.normalizeSiteId(snap.siteId) : str(snap.siteId);
     const contract = siteId === 'hipda' ? hipdaContract(snap)
       : siteId === 'v2ex' ? v2exContract(snap)
-      : { identity: null, wall: { metrics: [], action: null }, nav: { groups: [] } };
-    return {
+      : { identity: null, wall: { metrics: [], action: null }, nav: { groups: [] }, cards: [] };
+    const me = str(contract.identity?.username).toLowerCase();
+    const threads = Array.isArray(snap.threads) ? snap.threads : [];
+    const myPids = new Set(threads.filter((t) => me && str(t.author || t.authorName).toLowerCase() === me).map((t) => String(t.pid)));
+    const out = {
       ...snap,
       siteId: siteId || snap.siteId,
       pageKind: snap.pageKind || snap.mode || 'list',
       ...contract,
+      threads: threads.map((t) => (myPids.size && (t.quoteTargets || []).some((pid) => myPids.has(String(pid)))
+        ? { ...t, quotesMe: true } : t)),
       capabilities: Sites?.siteById?.(siteId)?.capabilities || {},
     };
+    // Legacy per-site fields retire here: contract fields above carry
+    // everything consumers need. Old snapshots still upgrade via derive.
+    delete out.v2exReference; delete out.hipdaDataWall; delete out.hipdaIdentity;
+    return out;
   }
 
   root.LookonForumSnapshot = Object.freeze({ normalize });
