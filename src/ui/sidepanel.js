@@ -15537,7 +15537,7 @@ function paintV2exNodeDirectory(snap, opts = {}) {
     a.children[1].textContent = t.title || '';
     return a;
   };
-  const nodeCycle = ['share','qna','programmer','life','create','jobs','apple','python','linux','android','macos','windows','iphone','career','openai','claude','google','rss','all4all','flamewar','secondhand','broadband','java','go','rust','javascript','frontend','backend','devops','cloud','ai'];
+  const nodeCycle = ['share','qna','programmer','life','create','jobs','apple','python','linux','android','macos','windows','iphone','career','openai','claude','google','rss','all4all','flamewar','t','bb','java','go','rust','js','fe','be','devops','cloud','ml'];
   let cycleIdx = 0, refilling = false;
   const append = () => {
     const slice = pool.slice(page * 15, page * 15 + 15);
@@ -15551,7 +15551,7 @@ function paintV2exNodeDirectory(snap, opts = {}) {
           const fresh = all.flat().filter((t) => t?.id && Number(t.replies) >= 3 && !seen.has(t.id))
             .sort((a, b) => Number(b.replies) - Number(a.replies));
           pool.push(...fresh); refilling = false;
-          append(); if (forumVdirList.scrollTop + forumVdirList.clientHeight >= forumVdirList.scrollHeight - 400) append();
+          if (fresh.length) append(); else append();
         })
         .catch(() => { refilling = false; });
       return;
