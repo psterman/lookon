@@ -100,7 +100,7 @@
           metric('关注', fromStatus(/特别关注|Following/i), `${origin}/my/following`),
           metric('未读', fromStatus(/未读|Unread/i), `${origin}/notifications`),
         ].filter(Boolean),
-        action: { label: str(data.signStatus) || (data.signOutUrl || data.username || status.length ? '今日签到' : '登录后签到'), href: `${origin}/mission/daily` },
+        action: { label: str(data.signStatus) || (data.signOutUrl || data.username || (data.status||[]).length ? '今日签到' : '登录后签到'), href: `${origin}/mission/daily` },
       },
       nav: {
         groups: [
