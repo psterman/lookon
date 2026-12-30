@@ -1884,6 +1884,10 @@
       location.assign(`${String(base).split('#')[0]}${hash}`);
       return;
     }
+    if (caps.cards && thread.tid) {
+      const link = document.querySelector(`a[href*="${thread.tid}"]`);
+      if (link) { link.click(); return; }
+    }
     if (thread.url) {
       location.assign(thread.url);
       return;
@@ -2256,7 +2260,13 @@
     }, { via: 'synthetic-form', action, charset });
   }
 
+  let xhsObserver = null;
   function mount() {
+    if (caps.cards && !xhsObserver) {
+      let timer = 0;
+      xhsObserver = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(() => { parseNow(); rail?.refresh?.(); publishSnapshot(); }, 600); });
+      xhsObserver.observe(document.body, { childList: true, subtree: true });
+    }
     if (!prefOn) {
       teardown();
       return;
