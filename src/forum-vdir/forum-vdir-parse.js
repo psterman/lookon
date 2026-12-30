@@ -1535,7 +1535,7 @@
       const title = text(doc.querySelector('#detail-title, .note-content .title, .title'));
       const body = text(doc.querySelector('#detail-desc, .note-content .desc, .desc'));
       const authorEl = doc.querySelector('.author-wrapper .name, .author .name, a[href*="/user/profile/"]');
-      threads.push({ kind: 'post', tid: '', floor: 1, title, excerpt: body.slice(0, 1200), authorName: text(authorEl), isOp: true, url: pageUrl });
+      threads.push({ kind: 'post', tid: '', floor: 1, title, excerpt: body.slice(0, 1200), author: text(authorEl), authorName: text(authorEl), isOp: true, url: pageUrl });
       doc.querySelectorAll('.comment-item, .comments-el .comment').forEach((el, i) => {
         const name = text(el.querySelector('.name, .author'));
         const content = text(el.querySelector('.content, .note-text'));
@@ -1551,7 +1551,7 @@
         if (!title || threads.some((t) => t.tid === m[1])) return;
         const likeText = text(card.querySelector('.like-wrapper, .count'));
         threads.push({ kind: 'topic', tid: m[1], title, url: new URL(href, pageUrl).href,
-          authorName: text(card.querySelector('.author .name, .name')),
+          author: text(card.querySelector('.author .name, .name')), authorName: text(card.querySelector('.author .name, .name')),
           likes: Number(String(likeText).replace(/[^0-9.]/g, '')) || 0,
           coverUrl: card.querySelector('img')?.src || '' });
       });
