@@ -1535,7 +1535,7 @@
       const title = text(doc.querySelector('#detail-title, .note-content .title, .title'));
       const body = text(doc.querySelector('#detail-desc, .note-content .desc, .desc'));
       const authorEl = doc.querySelector('.author-wrapper .name, .author .name, a[href*="/user/profile/"]');
-      threads.push({ kind: 'post', tid: '', floor: 1, title, videoUrl: doc.querySelector('video')?.src || '', excerpt: body.slice(0, 1200), author: text(authorEl), authorName: text(authorEl), isOp: true, url: pageUrl });
+      threads.push({ kind: 'post', tid: '', floor: 1, title, videoUrl: doc.querySelector('video')?.src || (doc.documentElement.innerHTML.match(/masterUrl["']?\s*[:=]\s*["'](https?:[^"']+\.mp4[^"']*)/)?.[1] || '').replace(/\\u002F/g,'/'), excerpt: body.slice(0, 1200), author: text(authorEl), authorName: text(authorEl), isOp: true, url: pageUrl });
       const comments = [];
       doc.querySelectorAll('.comment-item, .comments-el .comment, .comment').forEach((el) => {
         const name = text(el.querySelector('.name, .author'));
