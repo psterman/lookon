@@ -2729,10 +2729,9 @@
         }
       }
       if (hotsEl) {
-        // List hover: only the first tick on this page shows hot comments.
-        // Pinned J/K skims and per-floor previews stay OP/floor-body first.
-        const pageFirst = idxsForPage(viewPage)[0];
-        const showHots = showBody && !postMode && (showNav || idx === pageFirst);
+        // List cards show fetched hot comments by default. Pinning still
+        // expands the navigation controls without changing this baseline.
+        const showHots = showBody && !postMode;
         hotsEl.hidden = !showHots;
         if (showHots) fillHotList(t, postMode);
         else if (hotListEl) hotListEl.replaceChildren();

@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 버전 | `0.11.65` · [Releases](https://github.com/psterman/lookon/releases) |
+| 버전 | `0.11.66` · [Releases](https://github.com/psterman/lookon/releases) |
 | 설치 | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 개인정보 | https://www.onetone.app/lookon-privacy.html |
 | 라이선스 | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="로컬 클라이언트 가져오기 · 11개 소스" width="880" />
 </p>
 
-### 최근 업데이트（0.11.64 → 0.11.65）
+### 최근 업데이트（0.11.65 → 0.11.66）
 
-- **0.11.65**: V2EX hover cards now show the body preview by default and keep the Preview button visible; The Preview button pins the card and opens hot replies
-- **0.11.64**: (CHANGELOG 참고)
+- **0.11.66**: V2EX list cards now show the body and fetched hot replies by default; Hot replies are visible from the hover directory without an extra Preview click
+- **0.11.65**: (CHANGELOG 참고)
 
 
 목록: [업데이트 리스트](https://www.onetone.app/lookon-updates.html)  

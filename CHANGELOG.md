@@ -2,6 +2,17 @@
 
 格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本号与 `manifest.json` 对齐。
 
+## [0.11.66] — 2026-12-30
+
+### 修复 / 增强
+
+- V2EX 帖子列表卡片默认展开正文与已抓取的热门回复
+- 悬浮目录无需先点击预览即可查看热门回复
+
+### 维护
+
+- 版本 `0.11.66`（Chrome / Edge 商店包）
+- 发布脚本：`node scripts/release.mjs`
 ## [0.11.65] — 2026-12-30
 
 ### 修复 / 增强

@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| バージョン | `0.11.65` · [Releases](https://github.com/psterman/lookon/releases) |
+| バージョン | `0.11.66` · [Releases](https://github.com/psterman/lookon/releases) |
 | インストール | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | プライバシー | https://www.onetone.app/lookon-privacy.html |
 | ライセンス | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="ローカル取り込み · 11 ソース" width="880" />
 </p>
 
-### 最近の更新（0.11.64 → 0.11.65）
+### 最近の更新（0.11.65 → 0.11.66）
 
-- **0.11.65**：V2EX hover cards now show the body preview by default and keep the Preview button visible; The Preview button pins the card and opens hot replies
-- **0.11.64**：（CHANGELOG を参照）
+- **0.11.66**：V2EX list cards now show the body and fetched hot replies by default; Hot replies are visible from the hover directory without an extra Preview click
+- **0.11.65**：（CHANGELOG を参照）
 
 
 一覧：[更新リスト](https://www.onetone.app/lookon-updates.html)  

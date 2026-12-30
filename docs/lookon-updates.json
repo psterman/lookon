@@ -8,6 +8,31 @@
   "sourceChangelog": "https://github.com/psterman/lookon/blob/main/CHANGELOG.md",
   "releases": [
     {
+      "version": "0.11.66",
+      "date": "2026-12-30",
+      "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.66",
+      "title": {
+        "zh": "V2EX 帖子列表卡片默认展开正文与已抓取的热门回复；悬浮目录无需先点击预览即可查看热门回复",
+        "en": "V2EX list cards now show the body and fetched hot replies by default"
+      },
+      "summary": {
+        "zh": "V2EX 帖子列表卡片默认展开正文与已抓取的热门回复；悬浮目录无需先点击预览即可查看热门回复。",
+        "en": "V2EX list cards now show the body and fetched hot replies by default; Hot replies are visible from the hover directory without an extra Preview click"
+      },
+      "specs": [
+        {
+          "id": "spec-1",
+          "zh": "V2EX 帖子列表卡片默认展开正文与已抓取的热门回复",
+          "en": "V2EX list cards now show the body and fetched hot replies by default"
+        },
+        {
+          "id": "spec-2",
+          "zh": "悬浮目录无需先点击预览即可查看热门回复",
+          "en": "Hot replies are visible from the hover directory without an extra Preview click"
+        }
+      ]
+    },
+    {
       "version": "0.11.65",
       "date": "2026-12-30",
       "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.65",
