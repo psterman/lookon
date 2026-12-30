@@ -170,10 +170,10 @@
       || account?.querySelector('img');
     const memberLink = account?.querySelector('a[href^="/member/"]')
       || doc.querySelector('#Top a[href^="/member/"]'); // never Rightbar: on profile pages that is the subject
-    const username = memberLink ? decodeURIComponent(memberLink.getAttribute('href').split('/member/')[1]?.split(/[/?#]/)[0] || '') : '';
+    const username = memberLink ? decodeURIComponent(memberLink.getAttribute('href').split('/member/')[1]?.split(/[/?#]/)[0] || '') : (doc.querySelector('#Top img.avatar')?.alt || '').trim();
     // V2EX signout carries ?once=..., so prefix-match, never exact/suffix.
     const signIn = doc.querySelector('a[href^="/signin"]');
-    const signOut = doc.querySelector('a[href^="/signout"]');
+    const signOut = doc.querySelector('a[href*="/signout"]') || Array.from(doc.querySelectorAll('a')).find(a=>/^(登出|退出|Sign Out)$/.test((a.textContent||'').trim()));
     const signStatus = [...status].find((value) => /签到|check.?in/i.test(value)) || '';
     const header = doc.querySelector('#Main .page-content-header');
     const breadcrumb = header?.querySelector('.node-breadcrumb');

@@ -44,14 +44,20 @@
         : null,
       identity: id.username || id.uid ? { uid: str(id.uid), username: str(id.username), avatarUrl: str(id.avatarUrl), profileUrl: str(id.profileUrl), loggedIn: !!id.loggedIn || !!id.username, key: `hipda:${str(id.uid) || str(id.username)}` } : null,
       wall: {
-        metrics: [
+        metrics: (snap.hipdaSubject?.username ? [
+          metric('查询用户', snap.hipdaSubject.username),
+          metric('发帖数级别', snap.hipdaSubject.level),
+          metric('帖子', snap.hipdaSubject.topicCount),
+          metric('积分', snap.hipdaSubject.points),
+          metric('本月在线', snap.hipdaSubject.online),
+        ] : [
           metric('用户', id.username || (id.loggedIn ? '身份未获取' : '')),
           metric('发帖数级别', data.level),
           metric('积分', data.points),
           metric('本月在线时长', data.onlineMonth),
           metric('最后访问时间', data.lastVisit),
           ...fallback,
-        ].filter(Boolean),
+        ]).filter(Boolean),
         action: null,
       },
       nav: { groups: [] },
