@@ -1542,9 +1542,9 @@
         if (content) threads.push({ kind: 'post', tid: '', floor: i + 2, excerpt: content.slice(0, 1200), authorName: name, url: pageUrl });
       });
     } else {
-      doc.querySelectorAll('a[href*="/explore/"]').forEach((a) => {
+      doc.querySelectorAll('a[href*="/explore/"], a[href*="/discovery/item/"]').forEach((a) => {
         const href = a.getAttribute('href') || '';
-        const m = href.match(/\/explore\/([0-9a-f]+)/i);
+        const m = href.match(/\/(?:explore|discovery\/item)\/([0-9a-f]+)/i);
         if (!m) return;
         const card = a.closest('section, .note-item, div') || a;
         const title = text(card.querySelector('.title, .footer .title')) || text(a);
