@@ -1058,6 +1058,7 @@
    *   onBackground: (thread: any) => void,
    *   onReply?: (thread: any) => void,
    *   onProfile?: (thread: any) => void,
+   *   onAuthorSearch?: (thread: any) => void,
    *   onFollow?: (thread: any) => void,
    *   onBlock?: (thread: any) => void,
    *   onLoadMore?: (opts?: { pages?: number, untilPage?: number, retryPage?: number }) => Promise<any> | void,
@@ -2998,7 +2999,7 @@
           else if (activeTier === 1) {
             setGestureTip(isV2exSite() ? '松手 → 关注' : '松手 → 回复');
           } else {
-            setGestureTip(isV2exSite() ? '松手 → Block' : '松手 → 查看资料');
+            setGestureTip(isV2exSite() ? '松手 → Block' : '松手 → 搜索帖子');
           }
         } else if (activeTier === 0) setGestureTip('松手 → 打开此帖');
         else if (activeTier === 1) setGestureTip('松手 → 后台打开');
@@ -3179,6 +3180,18 @@
       hidePreview(true);
       paint();
       scheduleIdleDim();
+    }
+
+    /**
+     * True only for the OP's opening floor (第一楼). Later floors posted by the
+     * same author ("楼主补充") are not 第一楼 and must not repeat 热门回复.
+     * V2EX numbers its OP as floor 0 and replies from 1.
+     */
+    function isFirstFloorPost(t) {
+      if (!t) return false;
+      const fl = Number(t.floor);
+      if (isV2exSite()) return fl === 0 && (!!t.isOp || String(t.pid || '') === 'op');
+      return fl === 1;
     }
 
     function previewBodyText(t, postMode, level) {
@@ -3734,14 +3747,18 @@
         }
       }
       if (hotsEl) {
-        // XHS: comments only after the note page is open. Other sites: list hots as before.
+        // XHS: comments only after the note page is open. Other sites: list hots as before,
+        // but on floor cards only 第一楼 keeps 热门回复 — later floors show just the reply.
         const showHots = isXhsSite()
           ? noteOpen &&
             showBody &&
             Array.isArray(t.hotComments) &&
             t.hotComments.length
           : showBody &&
-            (!postMode || (Array.isArray(t.hotComments) && t.hotComments.length));
+            (!postMode ||
+              (isFirstFloorPost(t) &&
+                Array.isArray(t.hotComments) &&
+                t.hotComments.length));
         hotsEl.hidden = !showHots;
         if (showHots) {
           const hLabel = hotsEl.querySelector('.h');
@@ -3824,9 +3841,9 @@
         } else {
           if (b1) b1.textContent = '回复';
           if (b2) {
-            b2.textContent = '资料';
-            b2.title = '查看资料';
-            b2.setAttribute('aria-label', '查看资料');
+            b2.textContent = '搜索帖子';
+            b2.title = '搜索该用户发过的帖';
+            b2.setAttribute('aria-label', '搜索帖子');
           }
         }
         if (!scrubbing) setGestureTip(idleGestureTip(pinned));
@@ -3997,6 +4014,7 @@
           else if (api.onReply) api.onReply(t);
         } else if (tier === 2) {
           if (isV2exSite() && api.onBlock) api.onBlock(t);
+          else if (api.onAuthorSearch) api.onAuthorSearch(t);
           else if (api.onProfile) api.onProfile(t);
         }
       } else {
@@ -4017,7 +4035,7 @@
         e.preventDefault();
         e.stopPropagation();
         const tier = Number(btn.getAttribute('data-tier'));
-        // List mode: tier 2 = cancel. Thread mode: tier 2 = 查看资料
+        // List mode: tier 2 = cancel. Thread mode: tier 2 = 搜索帖子 (Discuz) / Block (V2EX)
         if (tier === 2 && !isPostMode()) {
           overPreview = false;
           focusIdx = -1;
@@ -4274,6 +4292,7 @@
           else if (api.onReply) api.onReply(t);
         } else if (tier === 2) {
           if (isV2exSite() && api.onBlock) api.onBlock(t);
+          else if (api.onAuthorSearch) api.onAuthorSearch(t);
           else if (api.onProfile) api.onProfile(t);
         }
       } else {

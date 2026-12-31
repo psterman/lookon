@@ -13355,6 +13355,8 @@ let forumVdirXhsAutoPlayNoteId = '';
 
 /** @type {Map<string, Element>} tid → preserved .fv-videos node across paints */
 let forumVdirPreservedVideos = new Map();
+/** @type {{ tid: string, key: string, box: Element } | null} live player kept across snapshot repaints */
+let forumVdirActiveVideo = null;
 let forumVdirScrolling = false;
 let forumVdirScrollStopTimer = 0;
 let forumVdirViewportRequestId = '';
@@ -13689,7 +13691,10 @@ function lookonYtMiddleUrl(videoId, autoplay = true) {
 /** Avoid framing www.onetone.app homepage (SPA/404) which shows OneTone ads. */
 async function probeLookonYtMiddle() {
   const now = Date.now();
-  if (lookonYtMiddleReady != null && now - lookonYtMiddleProbeAt < 5 * 60 * 1000) {
+  // Positive result cached 5 min; a failed probe retries quickly (transient
+  // offline / cold start must not pin the sidepanel to the fallback for 5 min).
+  const ttl = lookonYtMiddleReady === true ? 5 * 60 * 1000 : 20 * 1000;
+  if (lookonYtMiddleReady != null && now - lookonYtMiddleProbeAt < ttl) {
     return lookonYtMiddleReady;
   }
   lookonYtMiddleProbeAt = now;
@@ -13796,95 +13801,161 @@ function clearForumVdirVideoStage(box, vid, alt) {
   }
 }
 
-/** Sidepanel → HTTPS middle page → YouTube. Falls back to floating / popup on error. */
-async function mountForumVdirYoutubeMiddle(box, share, info) {
-  const stage = box.querySelector('.fv-video-stage');
-  const idle = box.querySelector('.fv-video-idle');
-  if (!stage) return;
-  if (idle) idle.hidden = true;
-  stage.hidden = false;
+	/**
+	 * Early sidepanel scheme: iframe youtube.com/embed directly.
+	 * DNR (YT_EMBED_REFERER_RULE) rewrites chrome-extension:// Referer → onetone.app
+	 * so YouTube does not Error 150/153.
+	 */
+	async function mountForumVdirYoutubeEmbed(box, share, info) {
+	  const api = globalThis.LookonForumVideo;
+	  const stage = box?.querySelector('.fv-video-stage');
+	  const idle = box?.querySelector('.fv-video-idle');
+	  if (!stage) return false;
+	  const vid = info?.videoId || share?.videoId;
+	  const entry = {
+	    platform: 'youtube',
+	    videoId: vid,
+	    url: info?.url || share?.url || '',
+	  };
+  const src = api?.playerUrl?.(entry);
+  if (!src) return false;
+  // Re-clicking 播放 must always be able to rebuild a failed embed.
   stage.replaceChildren();
 
-  const vid = info?.videoId || share.videoId;
-  if (!vid) {
-    setForumVdirVideoStatus(box, '无效的 YouTube 链接', true);
-    return;
-  }
+  // Ensure DNR Referer rules are installed before the embed request.
+	  try {
+	    const url =
+	      entry.url || (vid ? `https://www.youtube.com/watch?v=${encodeURIComponent(vid)}` : '');
+	    if (url) await send('forum-video:resolve', { url });
+	  } catch {
+	    /* ignore — boot also installs rules */
+	  }
 
-  setForumVdirVideoStatus(box, '检查 Lookon 播放页…');
-  const available = await probeLookonYtMiddle();
-  if (!available) {
-    // Player HTML not deployed yet (404 → homepage ads). Skip iframe entirely.
-    setForumVdirVideoStatus(box, '播放页未部署，改用论坛贴边播放…');
-    await fallbackForumVdirYoutube(box, share, info, 'middle_missing');
-    return;
-  }
+	  if (idle) idle.hidden = true;
+	  stage.hidden = false;
+	  stage.replaceChildren();
+	  stage.classList.remove('is-cover-preview', 'is-portrait');
+	  stage.onclick = null;
 
-  const middle = lookonYtMiddleUrl(vid, true);
-  const frame = document.createElement('iframe');
-  frame.src = middle;
-  frame.title = 'YouTube 视频';
-  frame.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
-  frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-  stage.appendChild(frame);
-  setForumVdirVideoStatus(box, '正在通过 Lookon 播放页加载…');
+	  const frame = document.createElement('iframe');
+	  frame.src = src;
+	  frame.title = 'YouTube 视频';
+	  frame.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
+	  frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+	  frame.setAttribute('frameborder', '0');
+	  stage.appendChild(frame);
+	  setForumVdirVideoStatus(box, '点击视频中的播放键播放（侧栏内嵌）');
+	  return true;
+	}
 
-  let settled = false;
+	/**
+	 * Sidepanel YouTube playback: deployed middle page first (works in extension
+	 * sidepanel), direct embed only as fallback. Middle page no longer has a
+	 * ready-timeout teardown, so slow loads never kill a working player.
+	 */
+	async function playForumVdirYoutube(box, share, info) {
+	  const vid = info?.videoId || share?.videoId;
+	  if (!vid) {
+	    setForumVdirVideoStatus(box, '无效的 YouTube 链接', true);
+	    return false;
+	  }
+	  await mountForumVdirYoutubeMiddle(box, share, info);
+	  return true;
+	}
+
+	/** Sidepanel → HTTPS middle page → YouTube, on explicit page error only. */
+	async function mountForumVdirYoutubeMiddle(box, share, info) {
+	  const stage = box.querySelector('.fv-video-stage');
+	  const idle = box.querySelector('.fv-video-idle');
+	  if (!stage) return;
+	  const vid = info?.videoId || share.videoId;
+	  if (!vid) {
+	    setForumVdirVideoStatus(box, '无效的 YouTube 链接', true);
+	    return;
+	  }
+	  if (idle) idle.hidden = true;
+	  stage.hidden = false;
+
+	  setForumVdirVideoStatus(box, '检查 Lookon 播放页…');
+	  const available = await probeLookonYtMiddle();
+	  if (!available) {
+	    // Player HTML not deployed yet (404 → homepage ads). Use sidepanel embed.
+	    setForumVdirVideoStatus(box, '播放页未部署，改用侧栏内嵌…');
+	    await fallbackForumVdirYoutube(box, share, info, 'middle_missing');
+	    return;
+	  }
+
+	  stage.replaceChildren();
+	  const middle = lookonYtMiddleUrl(vid, true);
+	  const frame = document.createElement('iframe');
+	  frame.src = middle;
+	  frame.title = 'YouTube 视频';
+	  frame.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
+	  frame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+	  stage.appendChild(frame);
+	  setForumVdirVideoStatus(box, '正在通过 Lookon 播放页加载…');
+
+	  let settled = false;
   const finishErr = (code) => {
     if (settled) return;
     settled = true;
     window.removeEventListener('message', onMsg);
     clearForumVdirVideoStage(box, vid, 'YouTube');
-    setForumVdirVideoStatus(box, `中间页播放失败（${code ?? '?'}），尝试论坛贴边…`, true);
+    setForumVdirVideoStatus(box, `中间页播放失败（${code ?? '?'}），改用侧栏内嵌…`, true);
     fallbackForumVdirYoutube(box, share, info, code).catch(() => {});
   };
-  const onMsg = (ev) => {
-    if (settled) return;
-    if (ev.origin !== LOOKON_YT_PLAYER_ORIGIN) return;
-    const data = ev.data;
-    if (!data || data.source !== 'lookon-yt-player') return;
-    if (data.videoId && vid && data.videoId !== vid) return;
-    if (data.type === 'ready') {
-      settled = true;
-      window.removeEventListener('message', onMsg);
-      setForumVdirVideoStatus(box, '播放中（Lookon 中间页）');
-      return;
-    }
-    if (data.type === 'error') finishErr(data.code);
-  };
+	  const onMsg = (ev) => {
+	    if (settled) return;
+	    if (ev.origin !== LOOKON_YT_PLAYER_ORIGIN) return;
+	    const data = ev.data;
+	    if (!data || data.source !== 'lookon-yt-player') return;
+	    if (data.videoId && vid && data.videoId !== vid) return;
+	    if (data.type === 'ready') {
+	      settled = true;
+	      window.removeEventListener('message', onMsg);
+	      setForumVdirVideoStatus(box, '播放中（Lookon 中间页）');
+	      return;
+	    }
+	    if (data.type === 'error') finishErr(data.code);
+	  };
   window.addEventListener('message', onMsg);
+  // No timeout teardown: a slow middle page must not kill a playing iframe.
   setTimeout(() => {
-    if (!settled) setForumVdirVideoStatus(box, '等待播放页响应…');
+    if (!settled) setForumVdirVideoStatus(box, '等待播放页响应…（加载慢可稍候，不会自动中断）');
   }, 2500);
-  setTimeout(() => finishErr('timeout'), 6000);
 }
 
-async function fallbackForumVdirYoutube(box, share, info, reason) {
-  const vid = info?.videoId || share.videoId;
-  // Always tear down middle iframe (may be OneTone homepage 404).
-  clearForumVdirVideoStage(box, vid, 'YouTube');
+	async function fallbackForumVdirYoutube(box, share, info, reason) {
+	  const vid = info?.videoId || share.videoId;
+	  // A live iframe from a successful mount must survive a late mount error.
+	  if (reason === 'mount_err' && forumVdirVideoIsPlaying(box?.querySelector('.fv-video-stage'))) return;
+	  // Always tear down middle iframe (may be OneTone homepage 404).
+	  clearForumVdirVideoStage(box, vid, 'YouTube');
 
-  try {
-    const floated = await send('forum-video:play-floating', {
-      videoId: vid || '',
-      url: share.url,
-      reason: String(reason || ''),
-    });
-    // Treat missing ok as success if no explicit error — page may have mounted already.
-    if (floated && floated.ok !== false && !floated.error) {
-      setForumVdirVideoStatus(box, '已在左侧论坛页贴边播放');
-      return;
-    }
-  } catch {
-    /* next */
-  }
-  const opened = await openForumVdirPlayerWindow(share, info);
-  if (opened?.ok) {
-    setForumVdirVideoStatus(box, '已弹出播放窗口');
-    return;
-  }
-  setForumVdirVideoStatus(box, '无法播放，请点「在 YouTube 打开」', true);
-}
+	  // Prefer early sidepanel embed (DNR Referer) over forcing the forum floating player.
+	  if (await mountForumVdirYoutubeEmbed(box, share, info)) return;
+
+	  try {
+	    const floated = await send('forum-video:play-floating', {
+	      videoId: vid || '',
+	      url: share.url,
+	      reason: String(reason || ''),
+	    });
+	    // Treat missing ok as success if no explicit error — page may have mounted already.
+	    if (floated && floated.ok !== false && !floated.error) {
+	      setForumVdirVideoStatus(box, '已在左侧论坛页贴边播放');
+	      return;
+	    }
+	  } catch {
+	    /* next */
+	  }
+	  const opened = await openForumVdirPlayerWindow(share, info);
+	  if (opened?.ok) {
+	    setForumVdirVideoStatus(box, '已弹出播放窗口');
+	    return;
+	  }
+	  setForumVdirVideoStatus(box, '无法播放，请点「在 YouTube 打开」', true);
+	}
 
 /** Build a top-level player URL (popup/tab). Extension iframes fail for YT/Douyin. */
 function forumVdirPlayerWindowUrl(share, info) {
@@ -14248,13 +14319,14 @@ function mountForumVdirVideoPlayer(box, share, info) {
     return;
   }
 
-  // YouTube: HTTPS middle page on www.onetone.app (Cloudflare) → official embed.
-  if (share.platform === 'youtube') {
-    mountForumVdirYoutubeMiddle(box, share, info).catch(() => {
-      fallbackForumVdirYoutube(box, share, info, 'mount_err').catch(() => {});
-    });
-    return;
-  }
+	  // YouTube: Lookon middle page first (works in the extension sidepanel with no
+	  // timeout teardown); direct embed (DNR Referer) is the fallback.
+	  if (share.platform === 'youtube') {
+	    playForumVdirYoutube(box, share, info).catch(() => {
+	      fallbackForumVdirYoutube(box, share, info, 'mount_err').catch(() => {});
+	    });
+	    return;
+	  }
 
   if (share.platform === 'douyin') {
     mountForumVdirDouyin(box, share, info).catch(() => {
@@ -15411,6 +15483,30 @@ function buildForumVdirVideoBox(share) {
   return box;
 }
 
+function forumVdirVideoIsPlaying(root) {
+  return !!root?.querySelector?.(
+    '.fv-video-stage:not([hidden]) video[src], .fv-video-stage:not([hidden]) iframe[src]',
+  );
+}
+
+function forumVdirRememberActiveVideo(wrap, tid) {
+  const box = wrap?.querySelector?.('.fv-video');
+  if (!box || !forumVdirVideoIsPlaying(box)) return;
+  forumVdirActiveVideo = {
+    tid: String(tid || ''),
+    key: String(box.dataset.dedupeKey || box.dataset.videoUrl || ''),
+    box,
+  };
+}
+
+function forumVdirRestoreActiveVideo(wrap, tid) {
+  const active = forumVdirActiveVideo;
+  if (!active || active.box.isConnected || !forumVdirVideoIsPlaying(active.box)) return;
+  if (active.tid && String(tid || '') !== active.tid && wrap.querySelector('.fv-video')) return;
+  wrap.appendChild(active.box);
+  forumVdirRememberActiveVideo(wrap, tid);
+}
+
 function fillForumVdirRowVideo(row, t, isThreadMode) {
   let wrap = row?.querySelector('.fv-videos');
   if (!wrap) return;
@@ -15422,8 +15518,15 @@ function fillForumVdirRowVideo(row, t, isThreadMode) {
     wrap = preserved;
     forumVdirPreservedVideos.delete(tid);
   }
+  forumVdirRestoreActiveVideo(wrap, tid);
   const shares = forumVdirFindVideoShares(t, isThreadMode);
   if (!shares.length) {
+    // Snapshot republish can drop videoUrls / scrub excerpt mid-play — never
+    // tear down an active YouTube/Bilibili iframe or <video> because of that.
+    if (forumVdirVideoIsPlaying(wrap)) {
+      forumVdirRememberActiveVideo(wrap, tid);
+      return;
+    }
     wrap.replaceChildren();
     return;
   }
@@ -15449,8 +15552,15 @@ function fillForumVdirRowVideo(row, t, isThreadMode) {
     if (player.parentNode !== wrap) wrap.appendChild(player);
   }
   for (const player of existing.values()) {
-    if (!keep.has(player)) player.remove();
+    if (keep.has(player)) continue;
+    // Link set changed (parse flake) but this box is mid-play — keep it.
+    if (forumVdirVideoIsPlaying(player)) {
+      forumVdirRememberActiveVideo(wrap, tid);
+      continue;
+    }
+    player.remove();
   }
+  forumVdirRememberActiveVideo(wrap, tid);
 }
 
 /** HiPDA / 4d4y origin for Discuz social + search URLs. */
@@ -18010,6 +18120,7 @@ function paintForumVdirPane(snap, opts = {}) {
     // Preserve cover and resolving states too: snapshots can arrive while
     // permission checks / URL resolution are pending, before <video> exists.
     if (playing || wrap.querySelector('.fv-video')) preservedVideos.set(tid, wrap);
+    if (playing) forumVdirRememberActiveVideo(wrap, tid);
   });
   teardownForumVdirRowIo();
   forumVdirList.replaceChildren();
@@ -18553,7 +18664,19 @@ function paintForumVdirPane(snap, opts = {}) {
       forumVdirRowIo.observe(row);
     }
   }
-  forumVdirPreservedVideos = new Map();
+  // Last-resort recovery: if a mid-play iframe's row vanished from this
+  // snapshot, reattach it to its original row (or first row of the same key)
+  // instead of letting replaceChildren() silently stop playback.
+  const active = forumVdirActiveVideo;
+  if (active && !active.box.isConnected && forumVdirVideoIsPlaying(active.box)) {
+    const target = (active.tid && forumVdirRowByTid.get(active.tid)) ||
+      (active.key && [...forumVdirRowByTid.values()].find((r) =>
+        r.querySelector(`.fv-video[data-dedupe-key="${CSS.escape(active.key)}"]`))) ||
+      [...forumVdirRowByTid.values()].find((r) => !r.querySelector('.fv-video'));
+    const targetWrap = target?.querySelector('.fv-videos');
+    if (targetWrap) targetWrap.appendChild(active.box);
+  }
+  if (!active || active.box.isConnected) forumVdirPreservedVideos = new Map();
   forumVdirList.scrollTop = scrollTop;
   forumVdirPerf.fullPaint += 1;
   forumVdirPerf.fullPaintMs += Math.max(0, performance.now() - tPaint0);
@@ -18967,6 +19090,20 @@ function paintForumVdirXhsMeta(row, t, opts = {}) {
   }
 }
 
+/**
+ * True only for the OP's opening post (第一楼). Later "楼主补充" floors share
+ * `isOp` (same author) but are NOT floor 1 and must not repeat hot comments.
+ * V2EX numbers the OP as floor 0 and replies from 1 — a #1 reply is not OP.
+ */
+function forumVdirIsFirstFloorPost(t) {
+  if (!t) return false;
+  const fl = Number(t.floor);
+  if (forumVdirSnap?.siteId === 'v2ex') {
+    return fl === 0 && (!!t.isOp || String(t.pid || '') === 'op');
+  }
+  return fl === 1;
+}
+
 function fillForumVdirRowPreview(row, t, isThreadMode) {
   if (!row || !t) return;
   const bodyEl = row.querySelector('.fv-body');
@@ -18984,7 +19121,7 @@ function fillForumVdirRowPreview(row, t, isThreadMode) {
       row.classList.add('has-xhs-player');
     } else {
       const wrap = row.querySelector('.fv-videos');
-      if (wrap && !wrap.querySelector('.fv-video-stage:not([hidden]) video[src]')) {
+      if (wrap && !forumVdirVideoIsPlaying(wrap)) {
         wrap.replaceChildren();
       }
       row.classList.remove('has-xhs-player');
@@ -19053,7 +19190,9 @@ function fillForumVdirRowPreview(row, t, isThreadMode) {
       line.appendChild(document.createTextNode(text.slice(0, 140)));
       hotsEl.appendChild(line);
     }
-  } else if (isThreadMode && t.isOp && Array.isArray(forumVdirSnap?.hotComments)) {
+  } else if (isThreadMode && forumVdirIsFirstFloorPost(t) && Array.isArray(forumVdirSnap?.hotComments)) {
+    // Only 第一楼 carries the hot-comment block; every later floor (including
+    // OP's own follow-up floors) shows just that user's reply.
     for (const hot of forumVdirSnap.hotComments.slice(0, 2)) {
       const text = cleanForumVdirBody(hot.text || '');
       if (!text) continue;

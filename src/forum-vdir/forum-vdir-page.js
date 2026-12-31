@@ -2652,6 +2652,15 @@
         onBackground: (t) => openBackground(t),
         onReply: (t) => replyToPost(t),
         onProfile: (t) => openProfile(t),
+        onAuthorSearch: (t) => {
+          const name = String(t?.author || t?.authorName || '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 40);
+          if (!name) return;
+          const r = submitForumSearch({ srchuname: name });
+          if (r?.ok && typeof r.run === 'function') r.run();
+        },
         onFollow: (t) => openV2exSocial(t, 'follow'),
         onBlock: (t) => openV2exSocial(t, 'block'),
         onToggleStar: toggleStar,
