@@ -1,0 +1,26 @@
+diff --git a/src/forum-vdir/forum-vdir-rail.js b/src/forum-vdir/forum-vdir-rail.js
+index d32be3a..c165982 100644
+--- a/src/forum-vdir/forum-vdir-rail.js
++++ b/src/forum-vdir/forum-vdir-rail.js
+@@ -2711,6 +2711,21 @@
+               btn.textContent = '下载中…';
+               try {
+                 let candidates = [...new Set([t.videoUrl, ...(t.videoUrls || [])].filter((u) => /^https:\/\//i.test(u || '')))];
++                if (!candidates.length && t.url) {
++                  // List-page preview: the card has no stream data. Fetch the
++                  // note page in page context (login + xsec_token in t.url)
++                  // and parse EF streams from its __INITIAL_STATE__ — the
++                  // user does not need to open or play the note first.
++                  btn.textContent = '正在解析视频…';
++                  try {
++                    const pageRes = await fetch(t.url, { credentials: 'include' });
++                    if (pageRes.ok) {
++                      const media = globalThis.LookonForumVdirParse?.extractXhsMedia?.(await pageRes.text(), t.url);
++                      candidates = [...new Set([media?.videoUrl, ...(media?.videoUrls || [])].filter(Boolean))];
++                    }
++                  } catch { /* fall through to background resolve */ }
++                  btn.textContent = '下载中…';
++                }
+                 if (!candidates.length) {
+                   const info = await chrome.runtime.sendMessage({ type: 'forum-video:resolve', url: t.url }).catch(() => null);
+                   if (info?.videoUrl) candidates = [info.videoUrl];

@@ -1,0 +1,70 @@
+diff --git a/src/forum-vdir/forum-vdir-rail.js b/src/forum-vdir/forum-vdir-rail.js
+index 555c02f..a7607cd 100644
+--- a/src/forum-vdir/forum-vdir-rail.js
++++ b/src/forum-vdir/forum-vdir-rail.js
+@@ -1116,6 +1116,9 @@
+         <button type="button" data-xhs-act="collect" style="flex:1;border:none;background:#ff2442;color:#fff;border-radius:999px;padding:11px 0;font-size:13px;font-weight:700;cursor:pointer">一键脱水收藏</button>
+         <button type="button" data-xhs-act="download" style="flex:1;border:1px solid #dcfce7;background:#f0fdf4;color:#166534;border-radius:999px;padding:11px 0;font-size:13px;font-weight:700;cursor:pointer">无水印下载</button>
+       </div>
++      <label data-xhs-autoplay-wrap hidden style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;cursor:pointer">
++        <input type="checkbox" data-xhs-autoplay> 自动播放时下载
++      </label>
+       <div class="pv-rate" data-rate hidden></div>
+       <div class="pv-hots" data-hots hidden>
+         <div class="h">热门回复</div>
+@@ -2687,6 +2690,55 @@
+       }
+       preview.classList.toggle('is-xhs', isXhsSite());
+       if (isXhsSite()) chrome.runtime.sendMessage({ type: 'forum-vdir:xhs-hook' }).catch(() => {});
++      const autoplayWrap = preview.querySelector('[data-xhs-autoplay-wrap]');
++      const autoplayBox = preview.querySelector('[data-xhs-autoplay]');
++      if (autoplayWrap) autoplayWrap.hidden = !isXhsSite();
++      if (autoplayBox && isXhsSite()) {
++        chrome.storage.local.get('lookonXhsAutoDownloadOnPlay', (d) => {
++          autoplayBox.checked = !!d?.lookonXhsAutoDownloadOnPlay;
++        });
++        autoplayBox.onchange = () => {
++          chrome.storage.local.set({ lookonXhsAutoDownloadOnPlay: autoplayBox.checked });
++        };
++        if (!globalThis.__lookonXhsAutoplayBound) {
++          globalThis.__lookonXhsAutoplayBound = true;
++          const done = new Set();
++          document.addEventListener('play', async (ev) => {
++            const video = ev.target;
++            if (!video || video.tagName !== 'VIDEO') return;
++            const enabled = await new Promise((r) =>
++              chrome.storage.local.get('lookonXhsAutoDownloadOnPlay', (d) => r(!!d?.lookonXhsAutoDownloadOnPlay)));
++            if (!enabled) return;
++            const card = video.closest('section, .note-item, div');
++            const link = card?.querySelector('a[href*="/explore/"], a[href*="/discovery/item/"]')
++              || document.querySelector('a[href*="/explore/"]');
++            const tid = link?.href.match(/\/(?:explore|discovery\/item)\/([0-9a-f]{24})/i)?.[1] || '';
++            if (!tid || done.has(tid)) return;
++            done.add(tid);
++            try {
++              const Parse = globalThis.LookonForumVdirParse;
++              const stateScript = [...document.scripts].find((sc) =>
++                (sc.textContent || '').includes('__INITIAL_STATE__'));
++              const token = Parse?.extractXhsToken?.(
++                stateScript?.textContent || document.documentElement?.innerHTML || '', tid) || '';
++              const feed = await chrome.runtime.sendMessage({ type: 'forum-vdir:xhs-feed', tid, token });
++              if (!feed?.ok || !feed.note) return;
++              const media = Parse?.extractXhsMediaFromNote?.(feed.note);
++              const url = media?.videoUrl;
++              if (!url) return;
++              const blob = await (await fetch(url, { credentials: 'omit' })).blob();
++              if (!blob.size) return;
++              const name = String(media.title || 'xiaohongshu').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) + '-' + tid + '.mp4';
++              const objectUrl = URL.createObjectURL(blob);
++              const a = document.createElement('a');
++              a.href = objectUrl;
++              a.download = name;
++              a.click();
++              setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
++            } catch { /* autoplay download is best-effort, stay silent */ }
++          }, true);
++        }
++      }
+       const xhsActs = preview.querySelector('[data-xhs-acts]');
+       if (xhsActs) {
+         xhsActs.hidden = !isXhsSite();

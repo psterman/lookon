@@ -1,0 +1,245 @@
+diff --git a/src/forum-vdir/forum-vdir-background.js b/src/forum-vdir/forum-vdir-background.js
+index 39a91af..c825ff6 100644
+--- a/src/forum-vdir/forum-vdir-background.js
++++ b/src/forum-vdir/forum-vdir-background.js
+@@ -288,47 +288,68 @@ export function bootForumVdirBackground() {
+       })();
+       return true;
+     }
+-    if (msg.type === 'forum-vdir:xhs-resolve-tab') {
+-      // List-page XHS download: note data is not in the fetched HTML shell,
+-      // the site JS loads it via API. Open the note in an inactive tab,
+-      // wait for the content script to parse EF streams, return candidates
+-      // and close the tab. The user stays on the list page.
+-      const url = String(payload.url || msg.url || '');
+-      if (!/^https:\/\/(www\.)?xiaohongshu\.com\//i.test(url)) {
+-        sendResponse({ ok: false, error: 'bad_url' });
++    if (msg.type === 'forum-vdir:xhs-feed') {
++      // List-page XHS download: card has no stream data and fetched note
++      // HTML is an empty shell. Borrow the page's own signing function in
++      // the MAIN world and call the note feed API the site itself uses.
++      const tid = String(payload.tid || msg.tid || '');
++      const token = String(payload.token || msg.token || '');
++      const tabId = _sender?.tab?.id;
++      if (!/^[0-9a-f]{24}$/i.test(tid) || tabId == null) {
++        sendResponse({ ok: false, error: 'bad_request' });
+         return true;
+       }
+       (async () => {
+-        let tabId = null;
+         try {
+-          const tab = await chrome.tabs.create({ url, active: false });
+-          tabId = tab?.id ?? null;
+-          if (tabId == null) throw new Error('no_tab');
+-          const deadline = Date.now() + 25000;
+-          while (Date.now() < deadline) {
+-            await new Promise((r) => setTimeout(r, 800));
+-            try {
+-              const r = await chrome.tabs.sendMessage(tabId, {
+-                type: 'forum-vdir:xhs-media',
+-              });
+-              if (r?.videoUrl || (r?.videoUrls || []).length) {
+-                sendResponse({
+-                  ok: true,
+-                  videoUrl: r.videoUrl || '',
+-                  videoUrls: r.videoUrls || [],
+-                  title: r.title || '',
++          const [injected] = await chrome.scripting.executeScript({
++            target: { tabId },
++            world: 'MAIN',
++            args: [tid, token],
++            func: async (noteId, xsecToken) => {
++              const sign = window._webmsxyw;
++              if (typeof sign !== 'function') return { ok: false, error: 'sign_fn_missing' };
++              const uri = '/api/sns/web/v1/feed';
++              const payload = {
++                source_note_id: noteId,
++                image_formats: ['jpg', 'webp', 'avif'],
++                extra: { need_body_topic: '1' },
++                xsec_source: 'pc_feed',
++                xsec_token: xsecToken,
++              };
++              let signed;
++              try { signed = sign(uri, payload); } catch (e) {
++                return { ok: false, error: 'sign_failed:' + String(e && e.message || e) };
++              }
++              const headers = { 'content-type': 'application/json;charset=UTF-8' };
++              if (signed && signed['X-s']) headers['x-s'] = signed['X-s'];
++              if (signed && signed['X-t']) headers['x-t'] = String(signed['X-t']);
++              let res;
++              try {
++                res = await fetch('https://edith.xiaohongshu.com' + uri, {
++                  method: 'POST',
++                  credentials: 'include',
++                  headers,
++                  body: JSON.stringify(payload),
+                 });
+-                return;
++              } catch (e) {
++                return { ok: false, error: 'fetch_failed:' + String(e && e.message || e) };
+               }
+-            } catch {
+-              /* content script not ready yet */
+-            }
+-          }
+-          sendResponse({ ok: false, error: 'timeout' });
++              let data = null;
++              try { data = await res.json(); } catch { /* non-JSON */ }
++              const item = data && data.data && Array.isArray(data.data.items) ? data.data.items[0] : null;
++              const note = item && (item.note_card || item.noteCard);
++              if (!res.ok || !note) {
++                return {
++                  ok: false,
++                  error: 'api_' + res.status + ':' + String((data && (data.code || data.msg)) || 'no_note'),
++                };
++              }
++              return { ok: true, note };
++            },
++          });
++          sendResponse(injected?.result || { ok: false, error: 'no_result' });
+         } catch (err) {
+           sendResponse({ ok: false, error: String(err?.message || err) });
+-        } finally {
+-          if (tabId != null) chrome.tabs.remove(tabId).catch(() => {});
+         }
+       })();
+       return true;
+diff --git a/src/forum-vdir/forum-vdir-parse.js b/src/forum-vdir/forum-vdir-parse.js
+index e043af9..f982728 100644
+--- a/src/forum-vdir/forum-vdir-parse.js
++++ b/src/forum-vdir/forum-vdir-parse.js
+@@ -1688,6 +1688,50 @@
+     return { noteId, title, coverUrl, videoUrl: videoUrls[0] || '', videoUrls };
+   }
+ 
++  function xhsParseState(source) {
++    const stateAt = String(source || '').indexOf('__INITIAL_STATE__');
++    if (stateAt < 0) return null;
++    const raw = xhsSliceObject(String(source), stateAt);
++    try { return raw ? JSON.parse(raw.replace(/:\s*undefined(?=[,}\]])/g, ':null')) : null; }
++    catch { return null; }
++  }
++
++  // Feed items carry the note xsecToken at item level ({id, noteCard,
++  // xsecToken}); card hrefs do not. The user object inside noteCard has its
++  // own xsecToken, so match the item shape, not any token near the id.
++  function extractXhsToken(html, tid) {
++    const state = xhsParseState(html);
++    let found = '';
++    const walk = (node, depth) => {
++      if (found || !node || typeof node !== 'object' || depth > 12) return;
++      if (node.id === tid && node.noteCard && typeof node.xsecToken === 'string') {
++        found = node.xsecToken;
++        return;
++      }
++      for (const v of Object.values(node)) walk(v, depth + 1);
++    };
++    walk(state, 0);
++    return found;
++  }
++
++  function extractXhsMediaFromNote(note) {
++    const urls = [];
++    const video = note?.video || {};
++    const originKey = String(video.consumer?.originVideoKey || video.consumer?.origin_video_key || '').replace(/^\/+/, '');
++    if (originKey && !/^https?:/i.test(originKey)) {
++      for (const cdn of XHS_VIDEO_CDNS) urls.push(`${cdn}/${originKey}`);
++    }
++    xhsStreamUrls(video.media?.stream, urls);
++    let mediaV2 = video.mediaV2;
++    if (typeof mediaV2 === 'string') { try { mediaV2 = JSON.parse(mediaV2); } catch { mediaV2 = null; } }
++    const v2Stream = mediaV2?.video?.media?.stream || mediaV2?.media?.stream || mediaV2?.stream;
++    if (v2Stream) xhsStreamUrls(v2Stream, urls);
++    const direct = xhsHttpsUrl(video.url);
++    if (direct) urls.push(direct);
++    const videoUrls = [...new Set(urls)];
++    return { title: String(note?.title || ''), videoUrl: videoUrls[0] || '', videoUrls };
++  }
++
+   /**
+    * Generic adapter registry — HiPDA first; more Discuz skins later.
+    */
+@@ -1969,7 +2013,7 @@
+     applyQuoteCounts,
+     buildHotComments,
+     parsePage,
+-    extractXhsMedia,
++    extractXhsMedia, extractXhsToken, extractXhsMediaFromNote,
+     parseV2exList, parseV2exPosts, parseV2exNodes, parseV2exMember, parseV2exReference, parseV2exFavoriteNodes, parseHipdaDataWall, parseHipdaIdentity, parseHipdaSubject, isHipdaSpaceUrl, parsePostAuthorStats, parseAuthorStatsFromText,
+     V2EX_PROFILE, normalizeV2exPreview,
+     buildForumPageUrl,
+diff --git a/src/forum-vdir/forum-vdir-rail.js b/src/forum-vdir/forum-vdir-rail.js
+index 128e0b8..106d848 100644
+--- a/src/forum-vdir/forum-vdir-rail.js
++++ b/src/forum-vdir/forum-vdir-rail.js
+@@ -2713,29 +2713,29 @@
+                 let candidates = [...new Set([t.videoUrl, ...(t.videoUrls || [])].filter((u) => /^https:\/\//i.test(u || '')))];
+                 if (!candidates.length && t.tid) {
+                   // List-page preview: card has no stream data, fetched HTML
+-                  // is an empty shell, and a background tab hits XHS security
+-                  // 404. Open the note modal in place instead — site JS loads
+-                  // the note, we extract EF streams, then close the modal.
++                  // is an empty shell, background tabs and synthetic clicks
++                  // hit XHS security checks. Take the note token from the
++                  // feed data already in the page and let the background
++                  // borrow the page signing function to call the feed API.
+                   btn.textContent = '正在解析视频…';
+-                  const anchor = document.querySelector(
+-                    `a[href*="/explore/${t.tid}"], a[href*="/discovery/item/${t.tid}"]`,
++                  const Parse = globalThis.LookonForumVdirParse;
++                  const stateScript = [...document.scripts].find((sc) =>
++                    (sc.textContent || '').includes('__INITIAL_STATE__'),
+                   );
+-                  if (anchor) {
+-                    const beforeUrl = location.href;
+-                    anchor.click();
+-                    const deadline = Date.now() + 15000;
+-                    while (Date.now() < deadline && !candidates.length) {
+-                      await new Promise((r) => setTimeout(r, 600));
+-                      const media = globalThis.LookonForumVdirParse?.extractXhsMedia?.(
+-                        document.documentElement?.innerHTML || '',
+-                        location.href,
+-                        document.querySelector('video')?.src || '',
+-                      );
+-                      if (media && (!media.noteId || media.noteId === t.tid)) {
+-                        candidates = [...new Set([media.videoUrl, ...(media.videoUrls || [])].filter(Boolean))];
+-                      }
+-                    }
+-                    if (location.href !== beforeUrl) history.back();
++                  const token = Parse?.extractXhsToken?.(
++                    stateScript?.textContent || document.documentElement?.innerHTML || '',
++                    t.tid,
++                  ) || '';
++                  const feed = await chrome.runtime.sendMessage({
++                    type: 'forum-vdir:xhs-feed',
++                    tid: t.tid,
++                    token,
++                  }).catch((e) => ({ ok: false, error: String(e?.message || e) }));
++                  if (feed?.ok && feed.note) {
++                    const media = Parse?.extractXhsMediaFromNote?.(feed.note);
++                    candidates = [...new Set([media?.videoUrl, ...(media?.videoUrls || [])].filter(Boolean))];
++                  } else if (feed?.error) {
++                    errorEl.textContent = '接口解析失败（' + feed.error + '），可打开笔记后重试';
+                   }
+                   btn.textContent = '下载中…';
+                 }
+diff --git a/tests/test-xhs-video-download.mjs b/tests/test-xhs-video-download.mjs
+index 872100e..374c23a 100644
+--- a/tests/test-xhs-video-download.mjs
++++ b/tests/test-xhs-video-download.mjs
+@@ -138,3 +138,15 @@ assert.ok(ef.videoUrls.includes('https://sns-bak-v6.xhscdn.com/a_538.mp4'));
+ assert.ok(ef.videoUrls.includes('https://sns-video-v4.xhscdn.com/a_259.mp4?sign=x'));
+ 
+ console.log('test-xhs-video-download: ok');
++
++// Feed token: item-level xsecToken, not the user token inside noteCard.
++{
++  const tid = '6b236cae000000000401d539';
++  const state = { feed: { feeds: [{ id: tid, modelType: 'note', noteCard: { type: 'video', user: { xsecToken: 'USER_TOKEN' } }, xsecToken: 'NOTE_TOKEN' }] } };
++  const html = '<script>window.__INITIAL_STATE__=' + JSON.stringify(state) + '</script>';
++  assert.equal(Parse.extractXhsToken(html, tid), 'NOTE_TOKEN');
++  assert.equal(Parse.extractXhsToken(html, '000000000000000000000000'), '');
++  const media = Parse.extractXhsMediaFromNote({ title: 'x', video: { media: { stream: { EF5: [{ masterUrl: 'http://sns-video-v4.xhscdn.com/hevc.mp4' }], EF4: [{ masterUrl: 'http://sns-video-v4.xhscdn.com/h264.mp4', backupUrls: ['http://sns-bak-v1.xhscdn.com/h264.mp4'] }] } } } });
++  assert.match(media.videoUrl, /h264\.mp4$/);
++  assert.equal(media.videoUrls.length, 3);
++}

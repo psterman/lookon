@@ -1112,10 +1112,14 @@
         <button type="button" class="pv-expand" data-ignore hidden>忽略</button>
       </div>
       <div class="pv-body" data-body hidden></div>
-      <div class="xhs-acts" data-xhs-acts hidden style="display:flex;gap:8px;margin-top:12px">
-        <button type="button" data-xhs-act="collect" style="flex:1;border:none;background:#ff2442;color:#fff;border-radius:999px;padding:11px 0;font-size:13px;font-weight:700;cursor:pointer">一键脱水收藏</button>
-        <button type="button" data-xhs-act="download" style="flex:1;border:1px solid #dcfce7;background:#f0fdf4;color:#166534;border-radius:999px;padding:11px 0;font-size:13px;font-weight:700;cursor:pointer">无水印下载</button>
+      <div class="xhs-acts" data-xhs-acts hidden style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+        <button type="button" data-xhs-act="collect" style="flex:1;min-width:120px;border:none;background:#ff2442;color:#fff;border-radius:999px;padding:11px 0;font-size:13px;font-weight:700;cursor:pointer">一键脱水收藏</button>
+        <button type="button" data-xhs-act="download" style="flex:1;min-width:120px;border:1px solid #dcfce7;background:#f0fdf4;color:#166534;border-radius:999px;padding:11px 0;font-size:13px;font-weight:700;cursor:pointer">无水印下载</button>
+        <button type="button" data-xhs-close style="flex:0 0 auto;border:1px solid #e2e8f0;background:#fff;color:#64748b;border-radius:999px;padding:11px 14px;font-size:13px;font-weight:600;cursor:pointer">关闭</button>
       </div>
+      <label data-xhs-autoplay-wrap hidden style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;cursor:pointer">
+        <input type="checkbox" data-xhs-autoplay> 自动播放时下载
+      </label>
       <div class="pv-rate" data-rate hidden></div>
       <div class="pv-hots" data-hots hidden>
         <div class="h">热门回复</div>
@@ -2062,6 +2066,455 @@
       return String(opts().siteId || '') === 'xiaohongshu';
     }
 
+    async function lookonXhsDownloadMedia(candidates, filename) {
+      const urls = [...new Set((candidates || []).filter((u) => /^https:\/\//i.test(u || '')))];
+      if (!urls.length) throw new Error('no_candidates');
+      let res = null;
+      try {
+        res = await chrome.runtime.sendMessage({
+          type: 'forum-vdir:xhs-download',
+          urls,
+          filename,
+        });
+      } catch (e) {
+        res = { ok: false, error: String(e?.message || e) };
+      }
+      if (res?.ok) return res;
+      if (res?.error !== 'offscreen_unavailable') {
+        throw new Error('下载失败（' + (res?.error || 'unknown') + '）');
+      }
+      // Fallback for browsers without offscreen: page-context blob loop.
+      let last = new Error('下载失败');
+      for (const url of urls) {
+        try {
+          const r = await fetch(url, { credentials: 'omit' });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          const blob = await r.blob();
+          if (!blob.size) throw new Error('empty');
+          const objectUrl = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = objectUrl;
+          a.download = filename;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+          return { ok: true, size: blob.size };
+        } catch (e) { last = e; }
+      }
+      throw last;
+    }
+
+    /** Resolve note-scoped xsec_token / xsec_source for feed API (list cards). */
+    function lookonXhsNoteAuth(t) {
+      const Parse = globalThis.LookonForumVdirParse;
+      const fromUrl = (raw) => Parse?.xhsAuthFromUrl?.(raw, location.href) || { token: '', source: '' };
+      const card = fromUrl(t?.url);
+      const page = fromUrl(location.href);
+      // Live DOM hrefs stay fresher than snapshot URLs (SPA rewrites query tokens).
+      // Prefer a.cover — that is the activate target users used to click manually.
+      let live = { token: '', source: '' };
+      const tid = String(t?.tid || '');
+      if (/^[0-9a-f]{24}$/i.test(tid)) {
+        const anchors = [
+          ...document.querySelectorAll(
+            `a.cover[href*="/explore/${tid}"], a.cover[href*="/discovery/item/${tid}"],` +
+              `a[href*="/explore/${tid}"], a[href*="/discovery/item/${tid}"]`,
+          ),
+        ];
+        const a = anchors.find((el) => el.classList.contains('cover')) || anchors[0];
+        if (a?.href) live = fromUrl(a.href);
+      }
+      // Prefer live MAIN state (SPA-updated); frozen script tags lag after in-place opens.
+      let fromState = '';
+      try {
+        if (window.__INITIAL_STATE__ && tid) {
+          const walk = (node, depth, seen) => {
+            if (fromState || !node || typeof node !== 'object' || depth > 10) return;
+            if (seen.has(node)) return;
+            seen.add(node);
+            const id = node.id || node.noteId || node.note_id;
+            const token = node.xsecToken || node.xsec_token;
+            if (
+              id === tid &&
+              typeof token === 'string' &&
+              token &&
+              (node.noteCard || node.note_card || node.modelType === 'note')
+            ) {
+              fromState = token;
+              return;
+            }
+            for (const v of Object.values(node)) walk(v, depth + 1, seen);
+          };
+          walk(window.__INITIAL_STATE__, 0, new Set());
+        }
+      } catch {
+        /* ignore */
+      }
+      if (!fromState) {
+        const stateScript = [...document.scripts].find((sc) =>
+          (sc.textContent || '').includes('__INITIAL_STATE__'));
+        fromState = stateScript
+          ? (Parse?.extractXhsToken?.(stateScript.textContent || '', tid) || '')
+          : '';
+      }
+      const source =
+        live.source || card.source || String(t?.xsecSource || '') || page.source || '';
+      return {
+        token: live.token || card.token || String(t?.xsecToken || '') || fromState || page.token || '',
+        // Cover hrefs often ship empty xsec_source= — default like the explore feed.
+        source: source || 'pc_feed',
+      };
+    }
+
+    function lookonXhsFeedWithTimeout(msg, ms = 20000) {
+      return Promise.race([
+        chrome.runtime.sendMessage(msg).catch((e) => ({ ok: false, error: String(e?.message || e) })),
+        new Promise((resolve) => setTimeout(() => resolve({ ok: false, error: 'feed_timeout' }), ms)),
+      ]);
+    }
+
+    /**
+     * Preview metrics: LOCAL ONLY (script state + engage-bar DOM).
+     * Never call signed /feed here — sidepanel owns the one careful feed.
+     * When local hydrate fills 评/藏, notify page so sidepanel snapshot matches.
+     */
+    function enrichXhsPreviewMetrics(t, postMode) {
+      if (!isXhsSite() || !t) return;
+      const tid = String(t.tid || '');
+      if (!/^[0-9a-f]{24}$/i.test(tid)) return;
+      const before = `${t.commentsLabel || ''}|${t.collectsLabel || ''}|${t.xhsMetricsHydrated ? 1 : 0}`;
+      try {
+        globalThis.LookonForumVdirParse?.xhsApplyLiveMetrics?.(t, document, tid);
+      } catch {
+        /* ignore */
+      }
+      fillPreviewUserMetrics(t, postMode);
+      const after = `${t.commentsLabel || ''}|${t.collectsLabel || ''}|${t.xhsMetricsHydrated ? 1 : 0}`;
+      if (after !== before && (t.xhsMetricsHydrated || t.commentsLabel !== '' || t.collectsLabel !== '')) {
+        try {
+          api.onXhsMetricsLocal?.(t);
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+
+    const XHS_COLLECT_LABEL = '一键脱水收藏';
+    const XHS_DOWNLOAD_LABEL = '无水印下载';
+    /** @type {Set<string>} */
+    const xhsDownloadedTids = new Set();
+    /** After risk_461, skip background resolve for a short cool-down. */
+    let xhsRiskUntil = 0;
+
+    function lookonXhsFeedFailMessage(err) {
+      const e = String(err || '');
+      if (/page_blocked_404/i.test(e)) {
+        return '小红书页已跳到风控 404，请先回到推荐流再下载';
+      }
+      if (/risk_461|api_461|\b461\b/i.test(e)) {
+        return '小红书风控（461）：请刷新推荐流，手动点开该笔记预览后再下；勿连续重试';
+      }
+      if (/headers_not_captured|missing_b1|sign_fn_missing|signer_missing|api_406|feed_timeout/i.test(e)) {
+        return '接口解析失败（' + e + '），请刷新小红书页面后再试';
+      }
+      if (/missing_xsec_token/i.test(e)) {
+        return '缺少分享令牌，请先在推荐流点开预览一次，或刷新页面';
+      }
+      if (/feed_no_stream/i.test(e)) {
+        return '未解析到视频流，可能是图文，或请先点开预览后再下载';
+      }
+      return e ? '接口解析失败（' + e + '）' : '接口解析失败';
+    }
+
+    /** Resolve + download one note (rail button and cover hotspot share this). */
+    async function lookonXhsDownloadNote(t) {
+      const tid = String(t?.tid || '');
+      const Parse = globalThis.LookonForumVdirParse;
+      let media = {
+        videoUrl: t?.videoUrl,
+        videoUrls: t?.videoUrls,
+        videoKeys: t?.videoKeys,
+        title: t?.title,
+      };
+      let candidates = Parse?.xhsCdnCandidates?.(media) || [];
+      let feedError = '';
+      if (!candidates.length && tid) {
+        const auth = lookonXhsNoteAuth(t);
+        const feed = await lookonXhsFeedWithTimeout({
+          type: 'forum-vdir:xhs-feed',
+          tid,
+          token: auth.token,
+          xsecSource: auth.source,
+        });
+        if (feed?.ok && feed.note) {
+          media = Parse?.extractXhsMediaFromNote?.(feed.note) || media;
+          candidates = Parse?.xhsCdnCandidates?.(media) || [];
+          if (!candidates.length && media?.videoUrl) candidates = [media.videoUrl];
+          if (!candidates.length && feed.hasStream === false) feedError = 'feed_no_stream';
+        } else if (feed?.error) {
+          feedError = String(feed.error);
+          if (/risk_461|api_461|\b461\b|page_blocked_404/i.test(feedError)) {
+            xhsRiskUntil = Date.now() + 60_000;
+          }
+          throw new Error(lookonXhsFeedFailMessage(feedError));
+        }
+      }
+      if (!candidates.length && t?.url && Date.now() >= xhsRiskUntil) {
+        const info = await chrome.runtime
+          .sendMessage({ type: 'forum-video:resolve', url: t.url })
+          .catch(() => null);
+        if (info?.videoUrl) {
+          candidates = Parse?.xhsCdnCandidates?.({ videoUrl: info.videoUrl }) || [info.videoUrl];
+        }
+      }
+      if (!candidates.length) {
+        throw new Error(
+          feedError
+            ? lookonXhsFeedFailMessage(feedError)
+            : '未解析到视频直链，请先点开预览或刷新页面后再试',
+        );
+      }
+      const name =
+        String(t?.title || media.title || 'xiaohongshu')
+          .replace(/[\\/:*?"<>|]+/g, ' ')
+          .trim()
+          .slice(0, 60) +
+        (tid ? '-' + tid : '') +
+        '.mp4';
+      await lookonXhsDownloadMedia(candidates, name);
+      if (tid) {
+        xhsDownloadedTids.add(tid);
+        document.querySelectorAll(`.lookon-xhs-cover-dl[data-tid="${CSS.escape(tid)}"]`).forEach((el) => {
+          el.classList.add('is-done');
+          el.classList.remove('is-busy', 'is-err');
+          el.title = '已下载';
+          // Done mark is momentary — keep the cover free for preview again.
+          setTimeout(() => el.classList.remove('is-done'), 2200);
+        });
+      }
+      lookonXhsToast('下载完成');
+      return { ok: true, tid };
+    }
+
+    function lookonXhsToast(text, opts = {}) {
+      const msg = String(text || '').trim();
+      if (!msg || !document.body) return;
+      let host = document.getElementById('lookon-xhs-toast-host');
+      if (!host) {
+        host = document.createElement('div');
+        host.id = 'lookon-xhs-toast-host';
+        host.setAttribute('aria-live', 'polite');
+        host.style.cssText =
+          'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:2147483646;' +
+          'display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;';
+        document.body.appendChild(host);
+      }
+      host.querySelectorAll('.lookon-xhs-toast').forEach((n) => n.remove());
+      const note = document.createElement('div');
+      note.className = 'lookon-xhs-toast' + (opts.err ? ' is-err' : '');
+      note.setAttribute('role', 'status');
+      note.textContent = msg;
+      note.style.cssText =
+        'pointer-events:none;max-width:min(86vw,360px);padding:10px 16px;border-radius:999px;' +
+        'font:600 13px/1.4 system-ui,sans-serif;color:#fff;text-align:center;' +
+        'background:' + (opts.err ? 'rgba(153,27,27,0.92)' : 'rgba(22,101,52,0.94)') + ';' +
+        'box-shadow:0 8px 24px rgba(0,0,0,0.28);opacity:0;transform:translateY(8px);' +
+        'transition:opacity .18s ease,transform .18s ease;';
+      host.appendChild(note);
+      requestAnimationFrame(() => {
+        note.style.opacity = '1';
+        note.style.transform = 'translateY(0)';
+      });
+      setTimeout(() => {
+        note.style.opacity = '0';
+        note.style.transform = 'translateY(6px)';
+        setTimeout(() => note.remove(), 220);
+      }, opts.err ? 3200 : 2400);
+    }
+
+    function resetXhsPreviewActions(t) {
+      const xhsActs = preview.querySelector('[data-xhs-acts]');
+      if (!xhsActs) return;
+      const collect = xhsActs.querySelector('[data-xhs-act="collect"]');
+      const download = xhsActs.querySelector('[data-xhs-act="download"]');
+      if (collect) {
+        collect.disabled = false;
+        collect.textContent = XHS_COLLECT_LABEL;
+      }
+      if (download) {
+        download.disabled = false;
+        const tid = String(t?.tid || '');
+        download.textContent = tid && xhsDownloadedTids.has(tid) ? '✓ 已下载' : XHS_DOWNLOAD_LABEL;
+      }
+      const errorEl = preview.querySelector('[data-xhs-download-error]');
+      if (errorEl) errorEl.textContent = '';
+    }
+
+    /**
+     * Corner download chip on explore covers.
+     * Must NOT touch section.note-item position — XHS waterfall uses absolute cards;
+     * forcing relative on the card collapses the feed into black empty space.
+     * Chip stays off the cover center so click-to-preview / play keeps working.
+     */
+    function installXhsCoverDownloadHotspots() {
+      // Bump when hotspot CSS/DOM contract changes so old page sessions rebind.
+      const HOTSPOT_REV = 2;
+      if (globalThis.__lookonXhsCoverHotspots === HOTSPOT_REV) return;
+      globalThis.__lookonXhsCoverHotspots = HOTSPOT_REV;
+      let style = document.getElementById('lookon-xhs-cover-hotspot-style');
+      if (!style) {
+        style = document.createElement('style');
+        style.id = 'lookon-xhs-cover-hotspot-style';
+        (document.head || document.documentElement).appendChild(style);
+      }
+      style.textContent = `
+          /* Only the cover link — never the waterfall card host. */
+          a.cover.lookon-xhs-cover-host,
+          a.mask.lookon-xhs-cover-host {
+            position: relative;
+          }
+          .lookon-xhs-cover-dl {
+            appearance: none; border: 0; padding: 0; margin: 0;
+            position: absolute; right: 8px; bottom: 8px; left: auto; top: auto;
+            width: 32px; height: 32px; border-radius: 999px;
+            background: rgba(0,0,0,0.55);
+            box-shadow: 0 1px 4px rgba(0,0,0,0.35);
+            cursor: pointer; z-index: 5;
+            opacity: 0; pointer-events: none;
+            transition: opacity .15s ease, background .15s ease, transform .15s ease;
+            transform: scale(0.94);
+          }
+          .lookon-xhs-cover-dl::before {
+            content: '↓';
+            position: absolute; inset: 0;
+            display: flex; align-items: center; justify-content: center;
+            color: #fff; font: 700 15px/1 system-ui,sans-serif;
+          }
+          .lookon-xhs-cover-host:hover > .lookon-xhs-cover-dl,
+          .lookon-xhs-cover-dl.is-busy,
+          .lookon-xhs-cover-dl.is-done,
+          .lookon-xhs-cover-dl.is-err,
+          .lookon-xhs-cover-dl:focus-visible {
+            opacity: 1; pointer-events: auto;
+            transform: scale(1);
+          }
+          .lookon-xhs-cover-dl:hover { background: rgba(0,0,0,0.72); }
+          .lookon-xhs-cover-dl.is-busy { opacity: 0.9; cursor: wait; }
+          .lookon-xhs-cover-dl.is-done { background: #166534; }
+          .lookon-xhs-cover-dl.is-done::before { content: '✓'; }
+          .lookon-xhs-cover-dl.is-err { background: #991b1b; }
+          .lookon-xhs-cover-dl.is-err::before { content: '!'; }
+        `;
+
+      // Undo older builds that forced position:relative on waterfall cards.
+      const scrubLegacyHosts = () => {
+        document.querySelectorAll('.lookon-xhs-cover-host').forEach((el) => {
+          if (el.matches?.('a.cover, a.mask')) return;
+          el.classList.remove('lookon-xhs-cover-host');
+          el.querySelectorAll(':scope > .lookon-xhs-cover-dl').forEach((b) => b.remove());
+        });
+      };
+
+      const ensureBtn = (cover) => {
+        if (!(cover instanceof Element)) return null;
+        if (!/xiaohongshu\.com/i.test(location.hostname)) return null;
+        if (!cover.matches?.('a.cover, a.mask')) return null;
+        const href = cover.getAttribute('href') || cover.href || '';
+        const tid = (href.match(/\/(?:explore|discovery\/item)\/([0-9a-f]{24})/i) || [])[1];
+        if (!tid) return null;
+        // Bind to the cover link only — keeps note-item absolute layout intact.
+        const host = cover;
+        host.classList.add('lookon-xhs-cover-host');
+        let btn = host.querySelector(':scope > .lookon-xhs-cover-dl');
+        if (btn) {
+          btn.dataset.tid = tid;
+          btn.dataset.href = href;
+          return btn;
+        }
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'lookon-xhs-cover-dl';
+        btn.dataset.tid = tid;
+        btn.dataset.href = href;
+        btn.title = '无水印下载';
+        btn.setAttribute('aria-label', '下载视频');
+        btn.addEventListener(
+          'click',
+          async (e) => {
+            // Only the chip intercepts — rest of cover still opens preview.
+            e.preventDefault();
+            e.stopPropagation();
+            if (btn.classList.contains('is-busy')) return;
+            const noteTid = btn.dataset.tid || tid;
+            const noteHref = btn.dataset.href || href;
+            const card =
+              host.closest('section.note-item, .note-item, [data-index]') || host.parentElement;
+            btn.classList.remove('is-err', 'is-done');
+            btn.classList.add('is-busy');
+            btn.title = '下载中…';
+            lookonXhsToast('正在下载…');
+            try {
+              await lookonXhsDownloadNote({
+                tid: noteTid,
+                url: noteHref.startsWith('http')
+                  ? noteHref
+                  : new URL(noteHref, location.origin).href,
+                title: card?.querySelector?.('.title, .footer .title')?.textContent || '',
+              });
+              btn.classList.remove('is-busy');
+              btn.classList.add('is-done');
+              btn.title = '已下载';
+              setTimeout(() => btn.classList.remove('is-done'), 2200);
+            } catch (err) {
+              btn.classList.remove('is-busy');
+              btn.classList.add('is-err');
+              const reason = String(err?.message || err || '下载失败');
+              btn.title = reason;
+              lookonXhsToast(reason, { err: true });
+              setTimeout(() => btn.classList.remove('is-err'), 2500);
+            }
+          },
+          true,
+        );
+        host.appendChild(btn);
+        return btn;
+      };
+
+      const scan = () => {
+        if (!/xiaohongshu\.com/i.test(location.hostname)) return;
+        scrubLegacyHosts();
+        document
+          .querySelectorAll(
+            'a.cover[href*="/explore/"], a.cover[href*="/discovery/item/"], a.mask[href*="/explore/"]',
+          )
+          .forEach((a) => ensureBtn(a));
+      };
+
+      document.addEventListener(
+        'pointerover',
+        (e) => {
+          const cover = e.target?.closest?.(
+            'a.cover[href*="/explore/"], a.cover[href*="/discovery/item/"], a.mask[href*="/explore/"]',
+          );
+          if (cover) ensureBtn(cover);
+        },
+        true,
+      );
+
+      scrubLegacyHosts();
+      scan();
+      const mo = new MutationObserver(() => {
+        if (mo._lookonSched) return;
+        mo._lookonSched = true;
+        requestAnimationFrame(() => {
+          mo._lookonSched = false;
+          scan();
+        });
+      });
+      mo.observe(document.documentElement, { childList: true, subtree: true });
+    }
+
+    installXhsCoverDownloadHotspots();
+
     /** @type {Map<string, { at: number, activityRank?: string, joinedDate?: string, memberNumber?: string, authorUrl?: string }>} */
     const v2exAuthorCache = new Map();
     /** @type {Map<string, Promise<void>>} */
@@ -2179,7 +2632,46 @@
           ? `${location.origin}/member/${encodeURIComponent(String(t.author || t.authorName).trim())}`
           : '');
       // 「数据墙」= this metrics strip. Never render a separate 数据墙/打开 cell.
-      if (isV2exSite()) {
+      if (isXhsSite()) {
+        const countText = (keys, fallbackNum) => {
+          for (const key of keys) {
+            const raw = t?.[key];
+            if (raw == null) continue;
+            const s = String(raw).replace(/\s+/g, '').trim();
+            // Keep explicit 0 from live/DOM/feed — "—" only when still unknown.
+            if (s === '0' || s === '0.0') return '0';
+            if (s && /[\d]/.test(s)) return s;
+          }
+          const n = Number(fallbackNum);
+          if (!Number.isFinite(n) || n < 0) return '';
+          if (n === 0 && t?.xhsMetricsHydrated) return '0';
+          return n > 0 ? String(n) : '';
+        };
+        const likes = countText(['likesLabel', 'likes'], t.likes);
+        const comments = countText(
+          ['commentsLabel', 'commentCount', 'replies'],
+          Number(t.replies) ||
+            (Array.isArray(t.hotComments) ? t.hotComments.length : 0) ||
+            (Array.isArray(t.comments) ? t.comments.length : 0) ||
+            0,
+        );
+        const collects = countText(
+          ['collectsLabel', 'collectedCount', 'collectCount', 'collects'],
+          t.collects,
+        );
+        let fans = countText(['fansLabel', 'fans', 'followerCount', 'fansCount'], 0);
+        fans = fans
+          .replace(/^粉丝[:：]?/, '')
+          .replace(/粉丝$/, '')
+          .replace(/^粉[:：]?/, '')
+          .trim();
+        // Hydrated 0 must show "0", not "—" (— means still unknown / needs probe).
+        const hydrated = !!t.xhsMetricsHydrated;
+        push('赞', likes || '0');
+        push('评', comments || (hydrated ? '0' : '—'));
+        push('藏', collects || (hydrated ? '0' : '—'));
+        if (fans) push('粉', fans);
+      } else if (isV2exSite()) {
         push('会员编号', t.memberNumber, wallHref);
         push('活跃排名', t.activityRank);
         push('加入', joinYearOf(t.authorJoined || t.joinedDate));
@@ -2459,12 +2951,14 @@
       hotListEl.replaceChildren();
       const titleKey = String(t.title || '').replace(/\s+/g, ' ').trim().slice(0, 80);
       const excerptKey = String(t.excerpt || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      const hotLimit = isXhsSite() ? 8 : 3;
       const real = Array.isArray(t.hotComments)
         ? t.hotComments
-            .slice(0, 3)
+            .slice(0, hotLimit)
             .map((x) => ({
               text: String(x.text || x || '').trim(),
               likes: Number(x.likes) || 0,
+              author: String(x.author || x.authorName || '').trim(),
             }))
             .filter((x) => {
               if (!x.text) return false;
@@ -2504,7 +2998,7 @@
         if (!row.text) continue;
         const li = document.createElement('li');
         const span = document.createElement('span');
-        span.textContent = row.text;
+        span.textContent = row.author ? `${row.author}：${row.text}` : row.text;
         const likes = document.createElement('span');
         likes.className = 'likes';
         likes.textContent = row.likes ? `▲ ${row.likes}` : '';
@@ -2517,7 +3011,9 @@
       if (pinTipShown) return;
       pinTipShown = true;
       const tip = document.createElement('div');
-      tip.textContent = '已固定 · J/K 连续扫帖';
+      tip.textContent = isXhsSite()
+        ? '卡片已固定 · 可查看资料/下载，点「关闭」或 Esc 收起'
+        : '已固定 · J/K 连续扫帖';
       tip.style.cssText =
         'position:fixed;right:70px;bottom:28px;z-index:2147483003;padding:8px 12px;border-radius:10px;background:#245842;color:#fff;font:600 12px/1.4 system-ui,sans-serif;box-shadow:0 6px 20px #0003;pointer-events:none';
       api.shadow.appendChild(tip);
@@ -2686,21 +3182,132 @@
         }
       }
       preview.classList.toggle('is-xhs', isXhsSite());
+      const autoplayWrap = preview.querySelector('[data-xhs-autoplay-wrap]');
+      const autoplayBox = preview.querySelector('[data-xhs-autoplay]');
+      if (autoplayWrap) autoplayWrap.style.display = isXhsSite() ? 'flex' : 'none';
+      if (autoplayBox && isXhsSite()) {
+        chrome.storage.local.get('lookonXhsAutoDownloadOnPlay', (d) => {
+          autoplayBox.checked = !!d?.lookonXhsAutoDownloadOnPlay;
+        });
+        autoplayBox.onchange = () => {
+          chrome.storage.local.set({ lookonXhsAutoDownloadOnPlay: autoplayBox.checked });
+        };
+        if (!globalThis.__lookonXhsAutoplayBound) {
+          globalThis.__lookonXhsAutoplayBound = true;
+          const done = new Set();
+          const failedAt = new Map();
+          document.addEventListener('play', async (ev) => {
+            const video = ev.target;
+            if (!video || video.tagName !== 'VIDEO') return;
+            const enabled = await new Promise((r) =>
+              chrome.storage.local.get('lookonXhsAutoDownloadOnPlay', (d) => r(!!d?.lookonXhsAutoDownloadOnPlay)));
+            if (!enabled) return;
+            // Match the note link of the playing card, never the first link on the page.
+            const noteHref =
+              (/\/explore\/[0-9a-f]{24}/i.test(location.pathname) && location.href) ||
+              video.closest('a[href*="/explore/"], a[href*="/discovery/item/"]')?.href ||
+              video.closest('section, article, .note-item, .note-card, [data-note-id]')
+                ?.querySelector('a[href*="/explore/"], a[href*="/discovery/item/"]')?.href ||
+              video.parentElement?.parentElement
+                ?.querySelector('a[href*="/explore/"], a[href*="/discovery/item/"]')?.href || '';
+            const tid = noteHref.match(/\/(?:explore|discovery\/item)\/([0-9a-f]{24})/i)?.[1] || '';
+            if (!tid || done.has(tid) || Date.now() - (failedAt.get(tid) || 0) < 30000) return;
+            try {
+              const Parse = globalThis.LookonForumVdirParse;
+              const auth = lookonXhsNoteAuth({ tid, url: noteHref || location.href });
+              const feed = await lookonXhsFeedWithTimeout({
+                type: 'forum-vdir:xhs-feed',
+                tid,
+                token: auth.token,
+                xsecSource: auth.source,
+              });
+              if (!feed?.ok || !feed.note) throw new Error(feed?.error || 'feed_failed');
+              const media = Parse?.extractXhsMediaFromNote?.(feed.note);
+              const candidates = Parse?.xhsCdnCandidates?.(media) || [];
+              if (!candidates.length) throw new Error('no_candidates');
+              const name = String(media.title || 'xiaohongshu').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) + '-' + tid + '.mp4';
+              await lookonXhsDownloadMedia(candidates, name);
+              done.add(tid);
+              xhsDownloadedTids.add(tid);
+              failedAt.delete(tid);
+              lookonXhsToast('下载完成');
+            } catch { failedAt.set(tid, Date.now()); }
+          }, true);
+        }
+      }
       const xhsActs = preview.querySelector('[data-xhs-acts]');
       if (xhsActs) {
-        xhsActs.hidden = !isXhsSite();
+        xhsActs.style.display = isXhsSite() ? 'flex' : 'none';
+        // Shared preview DOM — always reset labels for THIS note so "✓ 已下载"
+        // from another card does not stick on every float window.
+        resetXhsPreviewActions(t);
         xhsActs.querySelectorAll('[data-xhs-act]').forEach((btn) => {
-          btn.onclick = (e) => {
+          btn.onclick = async (e) => {
             e.stopPropagation();
             const act = btn.dataset.xhsAct;
-            if (act === 'download' && (t.videoUrl || t.coverUrl)) {
-              const a = document.createElement('a'); a.href = t.videoUrl || t.coverUrl; a.download = ''; a.target = '_blank'; a.click();
+            const boundTid = String(t.tid || '');
+            if (act === 'download') {
+              let errorEl = preview.querySelector('[data-xhs-download-error]');
+              if (!errorEl) {
+                errorEl = document.createElement('div');
+                errorEl.dataset.xhsDownloadError = '';
+                errorEl.setAttribute('role', 'status');
+                errorEl.style.cssText = 'font-size:12px;line-height:1.5;margin-top:8px;overflow-wrap:anywhere';
+                xhsActs.after(errorEl);
+              }
+              errorEl.textContent = '';
+              btn.disabled = true;
+              btn.textContent = '下载中…';
+              try {
+                await lookonXhsDownloadNote(t);
+                // Only paint success if preview still shows the same note.
+                if (String(threads()[focusIdx]?.tid || '') === boundTid) {
+                  btn.textContent = '✓ 已下载';
+                }
+              } catch (error) {
+                if (String(threads()[focusIdx]?.tid || '') === boundTid) {
+                  btn.textContent = '下载失败，点击重试';
+                  errorEl.textContent = String(error?.message || error);
+                }
+              } finally {
+                btn.disabled = false;
+                setTimeout(() => {
+                  if (String(threads()[focusIdx]?.tid || '') !== boundTid) return;
+                  btn.textContent = xhsDownloadedTids.has(boundTid)
+                    ? '✓ 已下载'
+                    : XHS_DOWNLOAD_LABEL;
+                }, 4000);
+              }
             } else {
-              chrome.runtime.sendMessage({ type: 'forum-vdir:xhs-act', act, tid: t.tid, title: t.title, url: t.url }).catch(() => {});
-              btn.textContent = '✓ 已' + btn.textContent.slice(2);
+              chrome.runtime
+                .sendMessage({ type: 'forum-vdir:xhs-act', act, tid: t.tid, title: t.title, url: t.url })
+                .catch(() => {});
+              if (String(threads()[focusIdx]?.tid || '') === boundTid) {
+                btn.textContent = '✓ 已收藏';
+                setTimeout(() => {
+                  if (String(threads()[focusIdx]?.tid || '') === boundTid) {
+                    btn.textContent = XHS_COLLECT_LABEL;
+                  }
+                }, 4000);
+              }
             }
           };
         });
+        const closeBtn = preview.querySelector('[data-xhs-close]');
+        if (closeBtn) {
+          closeBtn.onclick = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            hidePreview(true);
+            try {
+              window.__lookonXhsPinnedTid = '';
+            } catch {
+              /* ignore */
+            }
+            paint();
+            scheduleIdleDim();
+          };
+        }
       }
       const coverEl = preview.querySelector('[data-cover]');
       if (coverEl) { coverEl.src = t.coverUrl || ''; coverEl.hidden = !t.coverUrl; }
@@ -2726,7 +3333,19 @@
           lastEl.replaceChildren(link);
         }
       }
+      // XHS: merge live state + engage-bar into this thread before painting 赞/评/藏.
+      // Sidepanel may already have numbers while the pinned rail card is still stale.
+      if (isXhsSite()) {
+        try {
+          globalThis.LookonForumVdirParse?.xhsApplyLiveMetrics?.(t, document, t.tid);
+        } catch {
+          /* ignore */
+        }
+      }
       fillPreviewUserMetrics(t, postMode);
+      if (isXhsSite()) {
+        enrichXhsPreviewMetrics(t, postMode);
+      }
       if (isV2exSite() && (t.author || t.authorName)) {
         enrichV2exAuthor(t).then((changed) => {
           if (!changed) return;
@@ -2757,12 +3376,17 @@
         }
       }
       if (hotsEl) {
-        // List cards show fetched hot comments by default. Pinning still
-        // expands the navigation controls without changing this baseline.
-        const showHots = showBody && !postMode;
+        // List cards show fetched hot comments by default. XHS note cards also
+        // surface comments inside the floating cover card (not as floor rows).
+        const showHots =
+          showBody &&
+          (!postMode || (isXhsSite() && Array.isArray(t.hotComments) && t.hotComments.length));
         hotsEl.hidden = !showHots;
-        if (showHots) fillHotList(t, postMode);
-        else if (hotListEl) hotListEl.replaceChildren();
+        if (showHots) {
+          const hLabel = hotsEl.querySelector('.h');
+          if (hLabel) hLabel.textContent = isXhsSite() ? '评论 / 热评' : '热门回复';
+          fillHotList(t, postMode);
+        } else if (hotListEl) hotListEl.replaceChildren();
       }
       if (expandBtn) {
         // V2EX keeps the body preview visible by default. The button remains
@@ -3401,10 +4025,33 @@
       resize,
       scheduleIdleDim,
       refreshFocusPreview,
-      showThread(t) {
-        const list = getThreads() || [];
-        const idx = list.findIndex((x) => x.tid === t.tid);
-        if (idx >= 0) { focusIdx = idx; showPreview(idx, 0, 0, 3); }
+      showThread(t, opts = {}) {
+        const list = threads() || [];
+        let idx = list.findIndex((x) => String(x?.tid) === String(t?.tid));
+        // Note just opened: list may still be feed rows — prefer OP / matching URL.
+        if (idx < 0 && t?.tid) {
+          idx = list.findIndex(
+            (x) =>
+              String(x?.tid) === String(t.tid) ||
+              (x?.url && t.url && String(x.url).includes(String(t.tid))),
+          );
+        }
+        if (idx < 0 && isXhsSite() && (isPostMode() || opts.pin)) {
+          idx = list.findIndex((x) => x.isOp || x.floor === 1);
+          if (idx < 0) idx = 0;
+        }
+        if (idx < 0 || !list[idx]) return;
+        focusIdx = idx;
+        const doPin = opts.pin !== false;
+        if (doPin) {
+          pinned = true;
+          previewLevel = 3;
+          cancelHidePreview();
+          showRail();
+          flashPinTip();
+        }
+        showPreview(idx, 0, 0, doPin ? 3 : Math.max(2, previewLevel || 2));
+        paint();
       },
       goToPage,
       jumpToFloorNumber,

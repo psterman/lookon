@@ -1,0 +1,13 @@
+diff --git a/src/forum-vdir/forum-vdir-rail.js b/src/forum-vdir/forum-vdir-rail.js
+index 106d848..6c0a3e5 100644
+--- a/src/forum-vdir/forum-vdir-rail.js
++++ b/src/forum-vdir/forum-vdir-rail.js
+@@ -2735,7 +2735,7 @@
+                     const media = Parse?.extractXhsMediaFromNote?.(feed.note);
+                     candidates = [...new Set([media?.videoUrl, ...(media?.videoUrls || [])].filter(Boolean))];
+                   } else if (feed?.error) {
+-                    errorEl.textContent = '接口解析失败（' + feed.error + '），可打开笔记后重试';
++                    throw new Error('接口解析失败（' + feed.error + '），可打开笔记后重试');
+                   }
+                   btn.textContent = '下载中…';
+                 }

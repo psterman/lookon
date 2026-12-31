@@ -1,0 +1,46 @@
+diff --git a/src/forum-vdir/forum-vdir-rail.js b/src/forum-vdir/forum-vdir-rail.js
+index 44b9bf4..128e0b8 100644
+--- a/src/forum-vdir/forum-vdir-rail.js
++++ b/src/forum-vdir/forum-vdir-rail.js
+@@ -2711,16 +2711,32 @@
+               btn.textContent = '下载中…';
+               try {
+                 let candidates = [...new Set([t.videoUrl, ...(t.videoUrls || [])].filter((u) => /^https:\/\//i.test(u || '')))];
+-                if (!candidates.length && t.url) {
+-                  // List-page preview: the card has no stream data and the
+-                  // fetched note HTML is an empty shell (site JS loads data
+-                  // via API). Background opens the note in an inactive tab,
+-                  // parses EF streams there and closes it — user stays put.
++                if (!candidates.length && t.tid) {
++                  // List-page preview: card has no stream data, fetched HTML
++                  // is an empty shell, and a background tab hits XHS security
++                  // 404. Open the note modal in place instead — site JS loads
++                  // the note, we extract EF streams, then close the modal.
+                   btn.textContent = '正在解析视频…';
+-                  const info = await chrome.runtime
+-                    .sendMessage({ type: 'forum-vdir:xhs-resolve-tab', url: t.url })
+-                    .catch(() => null);
+-                  candidates = [...new Set([info?.videoUrl, ...(info?.videoUrls || [])].filter(Boolean))];
++                  const anchor = document.querySelector(
++                    `a[href*="/explore/${t.tid}"], a[href*="/discovery/item/${t.tid}"]`,
++                  );
++                  if (anchor) {
++                    const beforeUrl = location.href;
++                    anchor.click();
++                    const deadline = Date.now() + 15000;
++                    while (Date.now() < deadline && !candidates.length) {
++                      await new Promise((r) => setTimeout(r, 600));
++                      const media = globalThis.LookonForumVdirParse?.extractXhsMedia?.(
++                        document.documentElement?.innerHTML || '',
++                        location.href,
++                        document.querySelector('video')?.src || '',
++                      );
++                      if (media && (!media.noteId || media.noteId === t.tid)) {
++                        candidates = [...new Set([media.videoUrl, ...(media.videoUrls || [])].filter(Boolean))];
++                      }
++                    }
++                    if (location.href !== beforeUrl) history.back();
++                  }
+                   btn.textContent = '下载中…';
+                 }
+                 if (!candidates.length) {

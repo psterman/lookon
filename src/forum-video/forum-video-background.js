@@ -760,21 +760,29 @@ function pickXhsImage(noteData) {
   return '';
 }
 
-function parseXhsNote(html) {
+function parseXhsNote(html, expectedId = '') {
   const start = html.indexOf('__INITIAL_STATE__');
   if (start < 0) return null;
   const end = html.indexOf('</script>', start);
   const chunk = html.slice(start, end < 0 ? undefined : end);
-  const noteIndex = chunk.indexOf('"noteData"');
-  if (noteIndex < 0) return null;
-  const noteData = sliceStateObject(chunk, noteIndex);
+  let scope = chunk;
+  if (/^[0-9a-f]{24}$/i.test(expectedId)) {
+    const entryIndex = chunk.search(new RegExp('"' + expectedId + '"\\s*:\\s*\\{', 'i'));
+    if (entryIndex >= 0) scope = sliceStateObject(chunk, entryIndex) || chunk;
+  }
+  const fields = [...scope.matchAll(/"(?:noteData|note)"\s*:\s*\{/g)];
+  const candidates = fields.map((match) => sliceStateObject(scope, match.index)).filter(Boolean);
+  const noteData = candidates.find((item) => {
+    const id = /"noteId"\s*:\s*"([0-9a-f]{24})"/i.exec(item)?.[1];
+    return id && (!expectedId || id.toLowerCase() === expectedId.toLowerCase());
+  }) || (!expectedId ? candidates[0] : null);
   if (!noteData) return null;
 
   const type = (/"type":"(video|normal)"/.exec(noteData) || [])[1] || 'normal';
   const title = decodeJsonString((/"title":"((?:\\.|[^"\\])*)"/.exec(noteData) || [])[1] || '');
   const desc = decodeJsonString((/"desc":"((?:\\.|[^"\\])*)"/.exec(noteData) || [])[1] || '');
   const noteId = (/"noteId":"([0-9a-f]{24})"/.exec(noteData) || [])[1] || '';
-  const videoUrl = decodeJsonString((/"masterUrl":"((?:\\.|[^"\\])*)"/.exec(noteData) || [])[1] || '');
+  const videoUrl = decodeJsonString((/"masterUrl"\s*:\s*"((?:\\.|[^"\\])*)"/.exec(noteData) || [])[1] || '');
   const cover = pickXhsImage(noteData);
 
   return {
@@ -913,10 +921,42 @@ async function ensureVideoRules() {
   }
 }
 
+async function readOpenXhsNote(share) {
+  if (!/^[0-9a-f]{24}$/i.test(share.noteId || '')) return null;
+  const tabs = await chrome.tabs.query({ url: ['https://*.xiaohongshu.com/*'] });
+  for (const tab of tabs) {
+    let tabNote;
+    try { tabNote = Link.extract(tab.url || ''); } catch { continue; }
+    if (tabNote?.noteId !== share.noteId || tab.id == null) continue;
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      args: [share.noteId],
+      func: (expectedId) => {
+        if (!location.pathname.includes('/' + expectedId)) return null;
+        const video = document.querySelector('.note-detail-mask video, #noteContainer video, video');
+        const videoUrl = [video?.currentSrc, video?.src, video?.querySelector('source')?.src]
+          .find((url) => /^https?:\/\//i.test(url || '')) || '';
+        const state = [...document.scripts].filter((s) => s.textContent.includes('__INITIAL_STATE__'))
+          .map((s) => '<script>' + s.textContent + '</script>').join('');
+        return { videoUrl, state, title: document.querySelector('#detail-title')?.textContent || '' };
+      },
+    });
+    const page = results?.[0]?.result;
+    if (!page) continue;
+    const note = parseXhsNote(page.state || '', share.noteId);
+    const videoUrl = page.videoUrl || note?.videoUrl;
+    if (videoUrl) return { platform: 'xhs', kind: 'video', url: share.url,
+      noteId: share.noteId, title: page.title || note?.title || '', cover: note?.cover || '', videoUrl };
+  }
+  return null;
+}
+
 async function resolveXhsShare(share) {
   const originalUrl = share.url;
   let entry = share;
   try {
+    const openNote = await readOpenXhsNote(share).catch(() => null);
+    if (openNote) return openNote;
     await ensureVideoRules();
     const response = await fetch(entry.url, {
       redirect: 'follow',
@@ -926,6 +966,7 @@ async function resolveXhsShare(share) {
       signal: abortAfter(15000),
     });
     const finalUrl = response.url || '';
+    if (!response.ok) return { error: '小红书页面请求失败：HTTP ' + response.status };
     if (entry.kind === 'short') {
       const target = Link.extract(finalUrl);
       if (!target || target.platform !== 'xhs' || target.kind !== 'note') {
@@ -933,10 +974,10 @@ async function resolveXhsShare(share) {
       }
       entry = target;
     }
-    if (/\/login/i.test(finalUrl)) return { error: '小红书需要登录才能查看该笔记' };
+    if (/\/login/i.test(finalUrl)) return { error: '小红书返回登录页：请在已登录的小红书标签页打开这篇笔记，等待视频加载后重试' };
 
-    const note = parseXhsNote(await response.text());
-    if (!note) return { error: '没能读取小红书笔记内容' };
+    const note = parseXhsNote(await response.text(), entry.noteId);
+    if (!note) return { error: '分享页未返回该笔记内容，请在小红书打开笔记后重试，并保留完整分享链接' };
     return {
       platform: 'xhs',
       kind: note.kind,
@@ -970,7 +1011,7 @@ export async function resolveForumVideoShare(rawUrl) {
   if (!share) return { error: '不是有效的抖音/B站/小红书/YouTube 链接' };
 
   const cached = await readVideoCache(share.url);
-  if (cached) return cached;
+  if (cached && share.platform !== 'xhs') return cached;
 
   let result;
   if (share.platform === 'douyin') result = await resolveDouyinShare(share);
@@ -983,6 +1024,7 @@ export async function resolveForumVideoShare(rawUrl) {
   const cacheable =
     result &&
     !result.error &&
+    share.platform !== 'xhs' &&
     (share.platform !== 'douyin' || !!result.videoUrl);
   if (cacheable) await writeVideoCache(share.url, result);
   return result;
@@ -1046,7 +1088,55 @@ export function bootForumVideoBackground() {
         sendResponse({ ok: false, error: 'bad_url' });
         return true;
       }
+      const isXhs = /xhscdn\.com|xiaohongshu\.com|xhslink\./i.test(url);
+      const referer = String(
+        payload.referer ||
+          msg.referer ||
+          (isXhs ? 'https://www.xiaohongshu.com/' : 'https://www.iesdouyin.com/'),
+      );
+      const timeoutMs = Math.max(5000, Math.min(90000, Number(payload.timeout || msg.timeout) || 90000));
       (async () => {
+        // Offscreen document fetches and returns an extension-origin blob URL,
+        // avoiding Chrome runtime message size limits on large videos.
+        try {
+          if (chrome.offscreen?.createDocument && chrome.runtime?.getContexts) {
+            const docUrl = chrome.runtime.getURL('offscreen.html');
+            const ctxs = await chrome.runtime.getContexts({
+              contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+              documentUrls: [docUrl],
+            });
+            if (!ctxs.length) {
+              try {
+                await chrome.offscreen.createDocument({
+                  url: docUrl,
+                  reasons: [chrome.offscreen.Reason.BLOBS],
+                  justification: 'Fetch inline video and create an object URL',
+                });
+              } catch (e) {
+                const after = await chrome.runtime.getContexts({
+                  contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+                  documentUrls: [docUrl],
+                });
+                if (!after.length) throw e;
+              }
+              // Give the offscreen listener a tick to attach before messaging.
+              await new Promise((r) => setTimeout(r, 50));
+            }
+            const r = await chrome.runtime.sendMessage({
+              channel: 'lookon-xhs-offscreen',
+              action: 'fetch-media',
+              urls: [url],
+              rounds: 1,
+              timeout: timeoutMs,
+              referer,
+              allowHttp: true,
+            });
+            if (r?.ok && r.objectUrl) {
+              sendResponse({ ok: true, objectUrl: r.objectUrl, type: r.type || 'video/mp4', size: r.size });
+              return;
+            }
+          }
+        } catch { /* fall through to direct SW fetch */ }
         await ensureVideoRules();
         const res = await fetch(url, {
           redirect: 'follow',
@@ -1054,9 +1144,9 @@ export function bootForumVideoBackground() {
           credentials: 'omit',
           headers: {
             accept: '*/*',
-            referer: 'https://www.iesdouyin.com/',
+            referer,
           },
-          signal: abortAfter(90000),
+          signal: abortAfter(timeoutMs),
         });
         if (!(res.ok || res.status === 206)) {
           sendResponse({ ok: false, error: 'http_' + res.status });
@@ -1070,7 +1160,15 @@ export function bootForumVideoBackground() {
         sendResponse({
           ok: true,
           type: res.headers.get('content-type') || 'video/mp4',
-          buffer: buf,
+          // Chrome runtime messaging uses JSON serialization, not structured clone.
+          base64: (() => {
+            const bytes = new Uint8Array(buf);
+            let binary = '';
+            for (let i = 0; i < bytes.length; i += 32768) {
+              binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
+            }
+            return btoa(binary);
+          })(),
         });
       })().catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
       return true;

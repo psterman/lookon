@@ -1,0 +1,447 @@
+diff --git a/src/forum-vdir/forum-vdir-page.js b/src/forum-vdir/forum-vdir-page.js
+index 1738a6f..ad175c5 100644
+--- a/src/forum-vdir/forum-vdir-page.js
++++ b/src/forum-vdir/forum-vdir-page.js
+@@ -1327,7 +1327,11 @@
+           previewStatus,
+           previewAt,
+           imageMap: Array.isArray(t.imageMap) ? t.imageMap.slice(0, 40) : [],
+-          videoUrls: Array.isArray(t.videoUrls) ? t.videoUrls.slice(0, 4) : [],
++          // XHS download candidates; without these the rail button saw
++          // t.videoUrl === undefined and silently did nothing.
++          videoUrl: String(t.videoUrl || ''),
++          coverUrl: String(t.coverUrl || ''),
++          videoUrls: Array.isArray(t.videoUrls) ? t.videoUrls.slice(0, 12) : [],
+         };
+       }),
+     };
+diff --git a/src/forum-vdir/forum-vdir-parse.js b/src/forum-vdir/forum-vdir-parse.js
+index e38a48c..e043af9 100644
+--- a/src/forum-vdir/forum-vdir-parse.js
++++ b/src/forum-vdir/forum-vdir-parse.js
+@@ -1525,6 +1525,169 @@
+     };
+   }
+ 
++  /**
++   * Xiaohongshu media extraction. The note page's <video src> is usually a
++   * blob: MSE URL (truthy, but not downloadable), and __INITIAL_STATE__
++   * escapes slashes as \u002F, so a plain masterUrl regex never matches.
++   * Parse the state properly and collect every candidate, best first:
++   * originVideoKey CDN pool -> h264 master/backup -> h265/av1 -> mediaV2.
++   */
++  const XHS_VIDEO_CDNS = [
++    'https://sns-video-bd.xhscdn.com',
++    'https://sns-video-qc.xhscdn.com',
++    'https://sns-video-hw.xhscdn.com',
++    'https://sns-video-qn.xhscdn.com',
++  ];
++
++  function xhsHttpsUrl(raw) {
++    const value = String(raw || '').trim().replace(/^http:/i, 'https:');
++    return /^https:\/\//i.test(value) ? value : '';
++  }
++
++  function xhsSliceObject(text, fromIndex) {
++    const brace = text.indexOf('{', fromIndex);
++    if (brace < 0) return null;
++    let depth = 0;
++    let inString = false;
++    let escaped = false;
++    for (let i = brace; i < text.length; i++) {
++      const ch = text[i];
++      if (inString) {
++        if (escaped) escaped = false;
++        else if (ch === '\\') escaped = true;
++        else if (ch === '"') inString = false;
++        continue;
++      }
++      if (ch === '"') inString = true;
++      else if (ch === '{') depth++;
++      else if (ch === '}' && --depth === 0) return text.slice(brace, i + 1);
++    }
++    return null;
++  }
++
++  function xhsFindNote(state, noteId) {
++    if (!state || typeof state !== 'object') return null;
++    const direct = [
++      noteId && state.note?.noteDetailMap?.[noteId]?.note,
++      state.noteData?.data?.noteData,
++      state.noteData?.noteData,
++      ...Object.values(state.note?.noteDetailMap || {}).map((v) => v?.note),
++    ];
++    const isNote = (n) =>
++      n && typeof n === 'object' && !Array.isArray(n) &&
++      (!noteId || !n.noteId || n.noteId === noteId) &&
++      Boolean(n.video || n.imageList) && Boolean(n.noteId || n.type);
++    for (const node of direct) if (isNote(node)) return node;
++    let fallback = null;
++    const stack = [state];
++    const seen = new Set();
++    while (stack.length) {
++      const cur = stack.pop();
++      if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
++      seen.add(cur);
++      if (isNote(cur)) {
++        if (!noteId || cur.noteId === noteId) return cur;
++        fallback = fallback || cur;
++      }
++      stack.push(...(Array.isArray(cur) ? cur : Object.values(cur)));
++    }
++    return fallback;
++  }
++
++  function xhsStreamUrls(stream, out) {
++    // Stream keys are not just h264/h265: current PC pages use EF4 (h264),
++    // EF5 (hevc), EF6/EF7 (often empty), and there is no consumer/
++    // originVideoKey at all. Walk every key. Default download is the free,
++    // compatible path: EF4/h264 MP4 straight from the CDN, no server and
++    // no transcoding. Higher HEVC renditions stay as later candidates.
++    if (!stream || typeof stream !== 'object') return;
++    const rows = [];
++    for (const [codec, list] of Object.entries(stream)) {
++      if (Array.isArray(list)) {
++        for (const row of list) rows.push({ ...row, _codec: row?.videoCodec || codec });
++      }
++    }
++    const rank = (row) => (/^(EF4|h264|avc)$/i.test(row?._codec || '') ? 0 : 1);
++    rows.sort(
++      (a, b) =>
++        rank(a) - rank(b) ||
++        Number(b?.height || 0) - Number(a?.height || 0) ||
++        Number(b?.videoBitrate || 0) - Number(a?.videoBitrate || 0),
++    );
++    for (const row of rows) {
++      const master = xhsHttpsUrl(row?.masterUrl || row?.mediaUrl);
++      if (master) out.push(master);
++      for (const backup of row?.backupUrls || []) {
++        const url = xhsHttpsUrl(backup);
++        if (url) out.push(url);
++      }
++    }
++  }
++
++  function extractXhsMedia(html, pageUrl, domVideoSrc = '') {
++    const noteId =
++      String(pageUrl || '').match(/\/(?:explore|discovery\/item)\/([0-9a-f]{24})/i)?.[1] || '';
++    const source = String(html || '');
++    const urls = [];
++    let coverUrl = '';
++    let title = '';
++
++    const stateAt = source.indexOf('__INITIAL_STATE__');
++    if (stateAt >= 0) {
++      const raw = xhsSliceObject(source, stateAt);
++      let state = null;
++      try {
++        // State is JS, not strict JSON: bare `undefined` appears.
++        state = raw ? JSON.parse(raw.replace(/:\s*undefined(?=[,}\]])/g, ':null')) : null;
++      } catch {
++        state = null;
++      }
++      const note = xhsFindNote(state, noteId);
++      if (note) {
++        title = String(note.title || '');
++        coverUrl =
++          xhsHttpsUrl(note.imageList?.[0]?.urlDefault || note.imageList?.[0]?.url) ||
++          xhsHttpsUrl(note.video?.image?.urlDefault || note.video?.image?.url);
++        const video = note.video || {};
++        const originKey = String(
++          video.consumer?.originVideoKey || video.consumer?.origin_video_key || '',
++        ).replace(/^\/+/, '');
++        if (originKey && !/^https?:/i.test(originKey)) {
++          for (const cdn of XHS_VIDEO_CDNS) urls.push(`${cdn}/${originKey}`);
++        }
++        xhsStreamUrls(video.media?.stream, urls);
++        // mediaV2 is a JSON string on newer pages; streams hide inside it.
++        let mediaV2 = video.mediaV2;
++        if (typeof mediaV2 === 'string') {
++          try { mediaV2 = JSON.parse(mediaV2); } catch { mediaV2 = null; }
++        }
++        const v2Stream = mediaV2?.video?.media?.stream || mediaV2?.media?.stream || mediaV2?.stream;
++        if (v2Stream) xhsStreamUrls(v2Stream, urls);
++        const direct = xhsHttpsUrl(video.url);
++        if (direct) urls.push(direct);
++      }
++    }
++
++    if (!urls.length) {
++      // Fallback for state shapes JSON.parse still rejects: unescape first,
++      // the old regex required https:// right after the quote and never hit.
++      const flat = source.replace(/\\u002F/gi, '/').replace(/\\\//g, '/');
++      const originKey = flat.match(/"originVideoKey"\s*:\s*"([^"]+)"/)?.[1];
++      if (originKey) for (const cdn of XHS_VIDEO_CDNS) urls.push(`${cdn}/${originKey.replace(/^\/+/, '')}`);
++      for (const m of flat.matchAll(/"masterUrl"\s*:\s*"(https?:[^"]+)"/g)) {
++        const url = xhsHttpsUrl(m[1]);
++        if (url) urls.push(url);
++      }
++    }
++
++    // DOM <video> only as a last resort, and never blob:/data: (MSE player).
++    const domUrl = xhsHttpsUrl(domVideoSrc);
++    if (domUrl) urls.push(domUrl);
++
++    const videoUrls = [...new Set(urls)];
++    return { noteId, title, coverUrl, videoUrl: videoUrls[0] || '', videoUrls };
++  }
++
+   /**
+    * Generic adapter registry — HiPDA first; more Discuz skins later.
+    */
+@@ -1552,7 +1715,15 @@
+       const title = text(doc.querySelector('#detail-title, .note-content .title, .title'));
+       const body = text(doc.querySelector('#detail-desc, .note-content .desc, .desc'));
+       const authorEl = doc.querySelector('.author-wrapper .name, .author .name, a[href*="/user/profile/"]');
+-      threads.push({ kind: 'post', tid: '', floor: 1, title, videoUrl: xhsVideoUrl(doc), excerpt: body.slice(0, 1200), author: text(authorEl), authorName: text(authorEl), isOp: true, url: pageUrl });
++      const stateScript = [...doc.querySelectorAll('script')].find((s) =>
++        (s.textContent || '').includes('__INITIAL_STATE__'),
++      );
++      const media = extractXhsMedia(
++        stateScript?.textContent || doc.documentElement?.innerHTML || '',
++        pageUrl,
++        doc.querySelector('video')?.src || '',
++      );
++      threads.push({ kind: 'post', tid: media.noteId, floor: 1, title: title || media.title, videoUrl: media.videoUrl || xhsVideoUrl(doc), videoUrls: media.videoUrls, coverUrl: media.coverUrl, excerpt: body.slice(0, 1200), author: text(authorEl), authorName: text(authorEl), isOp: true, url: pageUrl });
+       const comments = [];
+       doc.querySelectorAll('.comment-item, .comments-el .comment, .comment').forEach((el) => {
+         const name = text(el.querySelector('.name, .author'));
+@@ -1575,7 +1746,7 @@
+         threads.push({ kind: 'topic', tid: m[1], title, url: new URL(href, pageUrl).href,
+           author: text(card.querySelector('.author .name, .name')), authorName: text(card.querySelector('.author .name, .name')),
+           likes: Number(String(likeText).replace(/[^0-9.]/g, '')) || 0, replies: Number(String(likeText).replace(/[^0-9.]/g, '')) || 0,
+-          coverUrl: card.querySelector('img')?.src || '', videoUrl: xhsVideoUrl(card), avatarUrl: card.querySelector('.author img, .avatar img, img.avatar')?.src || '' });
++          coverUrl: card.querySelector('img')?.src || '', videoUrl: xhsHttpsUrl(xhsVideoUrl(card)), avatarUrl: card.querySelector('.author img, .avatar img, img.avatar')?.src || '' });
+       });
+       threads.sort((a, b) => (b.likes || 0) - (a.likes || 0));
+     }
+@@ -1798,6 +1969,7 @@
+     applyQuoteCounts,
+     buildHotComments,
+     parsePage,
++    extractXhsMedia,
+     parseV2exList, parseV2exPosts, parseV2exNodes, parseV2exMember, parseV2exReference, parseV2exFavoriteNodes, parseHipdaDataWall, parseHipdaIdentity, parseHipdaSubject, isHipdaSpaceUrl, parsePostAuthorStats, parseAuthorStatsFromText,
+     V2EX_PROFILE, normalizeV2exPreview,
+     buildForumPageUrl,
+diff --git a/src/forum-vdir/forum-vdir-rail.js b/src/forum-vdir/forum-vdir-rail.js
+index 67e88ba..d32be3a 100644
+--- a/src/forum-vdir/forum-vdir-rail.js
++++ b/src/forum-vdir/forum-vdir-rail.js
+@@ -2694,6 +2694,9 @@
+             e.stopPropagation();
+             const act = btn.dataset.xhsAct;
+             if (act === 'download') {
++              // One-click MP4: candidates are EF4/h264 first (free, compatible),
++              // then HEVC/backup nodes. Cross-origin <a download> is ignored by
++              // Chrome, so fetch in page context and save the blob.
+               let errorEl = preview.querySelector('[data-xhs-download-error]');
+               if (!errorEl) {
+                 errorEl = document.createElement('div');
+@@ -2703,27 +2706,44 @@
+                 xhsActs.after(errorEl);
+               }
+               errorEl.textContent = '';
++              const label = btn.textContent;
+               btn.disabled = true;
+-              btn.textContent = '正在解析视频…';
++              btn.textContent = '下载中…';
+               try {
+-                let url = /^https?:\/\//i.test(t.videoUrl || '') ? t.videoUrl : '';
+-                if (!url) {
+-                  const info = await chrome.runtime.sendMessage({ type: 'forum-video:resolve', url: t.url });
+-                  if (!info) throw new Error('扩展后台未响应，请重新加载扩展并刷新页面');
+-                  if (info?.error) throw new Error(info.error);
+-                  url = info?.videoUrl || '';
++                let candidates = [...new Set([t.videoUrl, ...(t.videoUrls || [])].filter((u) => /^https:\/\//i.test(u || '')))];
++                if (!candidates.length) {
++                  const info = await chrome.runtime.sendMessage({ type: 'forum-video:resolve', url: t.url }).catch(() => null);
++                  if (info?.videoUrl) candidates = [info.videoUrl];
+                 }
+-                if (!/^https?:\/\//i.test(url)) throw new Error('未找到视频，请打开笔记后重试');
+-                const a = document.createElement('a');
+-                a.href = url; a.download = ''; a.target = '_blank'; a.rel = 'noopener';
+-                a.click();
+-                btn.textContent = '已打开视频链接';
+-                btn.title = '浏览器可能打开视频页面，请使用播放器保存功能';
++                if (!candidates.length) throw new Error('未解析到视频直链，请打开笔记后重试');
++                let lastError = null;
++                for (const url of candidates) {
++                  try {
++                    const res = await fetch(url, { credentials: 'omit' });
++                    if (!res.ok) throw new Error('HTTP ' + res.status);
++                    const blob = await res.blob();
++                    if (!blob.size) throw new Error('empty');
++                    const name =
++                      String(t.title || 'xiaohongshu').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) +
++                      (t.tid ? '-' + t.tid : '') + '.mp4';
++                    const objectUrl = URL.createObjectURL(blob);
++                    const a = document.createElement('a');
++                    a.href = objectUrl;
++                    a.download = name;
++                    a.click();
++                    setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
++                    btn.textContent = '✓ 已下载';
++                    return;
++                  } catch (error) { lastError = error; }
++                }
++                throw lastError || new Error('下载失败');
+               } catch (error) {
+-                btn.textContent = '解析失败，点击重试';
+-                btn.title = String(error?.message || error);
+-                errorEl.textContent = btn.title;
+-              } finally { btn.disabled = false; }
++                btn.textContent = '下载失败，点击重试';
++                errorEl.textContent = String(error?.message || error);
++              } finally {
++                btn.disabled = false;
++                setTimeout(() => { btn.textContent = label; }, 4000);
++              }
+             } else {
+               chrome.runtime.sendMessage({ type: 'forum-vdir:xhs-act', act, tid: t.tid, title: t.title, url: t.url }).catch(() => {});
+               btn.textContent = '✓ 已' + btn.textContent.slice(2);
+diff --git a/tests/test-xhs-video-download.mjs b/tests/test-xhs-video-download.mjs
+new file mode 100644
+index 0000000..872100e
+--- /dev/null
++++ b/tests/test-xhs-video-download.mjs
+@@ -0,0 +1,140 @@
++/** Xiaohongshu note media extraction — regression for 144ffa9 download failure. */
++import assert from 'node:assert/strict';
++import '../src/forum-vdir/forum-sites.js';
++import '../src/forum-vdir/forum-vdir-parse.js';
++
++const Parse = globalThis.LookonForumVdirParse;
++assert.ok(Parse?.extractXhsMedia);
++
++const noteId = '6b30b835000000002a006eb4';
++const pageUrl = `https://www.xiaohongshu.com/explore/${noteId}?xsec_token=KEEP&xsec_source=pc_feed`;
++const wrap = (state) =>
++  `<script>window.__INITIAL_STATE__=${JSON.stringify(state)};</script>`;
++
++// Current PC shape: note.noteDetailMap[id].note, origin + h264 master/backup.
++// DOM video is a blob: MSE URL and must not win over real candidates.
++const current = wrap({
++  note: {
++    noteDetailMap: {
++      [noteId]: {
++        note: {
++          noteId,
++          type: 'video',
++          title: 't',
++          imageList: [{ urlDefault: 'http://sns-webpic-qc.xhscdn.com/cover.jpg' }],
++          video: {
++            consumer: { originVideoKey: 'abc/def.mp4' },
++            media: {
++              stream: {
++                h264: [
++                  { masterUrl: 'https://sns-video-qc.xhscdn.com/low.mp4', videoBitrate: 500 },
++                  {
++                    masterUrl: 'https://sns-video-qc.xhscdn.com/high.mp4',
++                    backupUrls: ['https://sns-bak-v1.xhscdn.com/high.mp4'],
++                    videoBitrate: 2000,
++                  },
++                ],
++              },
++            },
++          },
++        },
++      },
++      // A recommended note must not be picked over the current one.
++      aaaaaaaaaaaaaaaaaaaaaaaa: {
++        note: { noteId: 'aaaaaaaaaaaaaaaaaaaaaaaa', type: 'video', video: { consumer: { originVideoKey: 'wrong.mp4' } } },
++      },
++    },
++  },
++});
++const media = Parse.extractXhsMedia(current, pageUrl, 'blob:https://www.xiaohongshu.com/xyz');
++assert.equal(media.noteId, noteId);
++assert.equal(media.videoUrl, 'https://sns-video-bd.xhscdn.com/abc/def.mp4');
++assert.ok(media.videoUrls.includes('https://sns-video-qc.xhscdn.com/high.mp4'));
++assert.ok(media.videoUrls.includes('https://sns-bak-v1.xhscdn.com/high.mp4'));
++assert.ok(!media.videoUrls.some((u) => u.startsWith('blob:') || u.includes('wrong')));
++assert.equal(media.coverUrl, 'https://sns-webpic-qc.xhscdn.com/cover.jpg');
++
++// Escaped state (what the page actually ships): \u002F everywhere, bare undefined.
++const escaped =
++  '<script>window.__INITIAL_STATE__={"noteData":{"data":{"noteData":{' +
++  `"noteId":"${noteId}","type":"video","title":"old","desc":undefined,` +
++  '"video":{"media":{"stream":{"h264":[{"masterUrl":"https:\\u002F\\u002Fsns-video-hw.xhscdn.com\\u002Fa.mp4"}]}}}}}}};</script>';
++const legacy = Parse.extractXhsMedia(escaped, pageUrl, '');
++assert.equal(legacy.videoUrl, 'https://sns-video-hw.xhscdn.com/a.mp4');
++
++// mediaV2 JSON string only.
++const v2 = Parse.extractXhsMedia(
++  wrap({
++    noteData: {
++      data: {
++        noteData: {
++          noteId,
++          type: 'video',
++          video: {
++            mediaV2: JSON.stringify({
++              video: { media: { stream: { h264: [{ masterUrl: 'https://sns-video-qn.xhscdn.com/v2.mp4' }] } } },
++            }),
++          },
++        },
++      },
++    },
++  }),
++  pageUrl,
++  '',
++);
++assert.equal(v2.videoUrl, 'https://sns-video-qn.xhscdn.com/v2.mp4');
++
++// Image note: no video candidates, cover still resolved.
++const img = Parse.extractXhsMedia(
++  wrap({
++    noteData: {
++      data: {
++        noteData: { noteId, type: 'normal', imageList: [{ url: 'https://sns-img-qc.xhscdn.com/x.jpg' }] },
++      },
++    },
++  }),
++  pageUrl,
++  'blob:https://www.xiaohongshu.com/xyz',
++);
++assert.equal(img.videoUrl, '');
++assert.equal(img.coverUrl, 'https://sns-img-qc.xhscdn.com/x.jpg');
++
++// Real PC shape (2026-12-31): no consumer/originVideoKey, stream keys are
++// EF4/EF5/EF6/EF7, masterUrl is http:// on sns-video-v4.
++const ef = Parse.extractXhsMedia(
++  wrap({
++    note: {
++      noteDetailMap: {
++        [noteId]: {
++          note: {
++            noteId,
++            type: 'video',
++            imageList: [{ urlDefault: 'http://sns-webpic-qc.xhscdn.com/c.jpg' }],
++            video: {
++              media: {
++                stream: {
++                  EF7: [],
++                  EF4: [{ masterUrl: 'http://sns-video-v4.xhscdn.com/a_259.mp4?sign=x', backupUrls: ['http://sns-bak-v1.xhscdn.com/a_259.mp4'], width: 720, height: 1280, videoBitrate: 1751231 }],
++                  EF6: [],
++                  EF5: [
++                    { masterUrl: 'http://sns-video-v4.xhscdn.com/a_537.mp4?sign=y', width: 720, height: 1280, videoBitrate: 982874 },
++                    { masterUrl: 'http://sns-video-v4.xhscdn.com/a_538.mp4?sign=z', backupUrls: ['http://sns-bak-v6.xhscdn.com/a_538.mp4'], width: 1080, height: 1920, videoBitrate: 1488371 },
++                  ],
++                },
++              },
++            },
++          },
++        },
++      },
++    },
++  }),
++  pageUrl,
++  'blob:https://www.xiaohongshu.com/xyz',
++);
++// Default is free + compatible: EF4/h264 first, HEVC 1080 stays a candidate.
++assert.equal(ef.videoUrl, 'https://sns-video-v4.xhscdn.com/a_259.mp4?sign=x');
++assert.ok(ef.videoUrls.includes('https://sns-video-v4.xhscdn.com/a_538.mp4?sign=z'));
++assert.ok(ef.videoUrls.includes('https://sns-bak-v6.xhscdn.com/a_538.mp4'));
++assert.ok(ef.videoUrls.includes('https://sns-video-v4.xhscdn.com/a_259.mp4?sign=x'));
++
++console.log('test-xhs-video-download: ok');

@@ -1,0 +1,62 @@
+diff --git a/src/forum-vdir/forum-vdir-background.js b/src/forum-vdir/forum-vdir-background.js
+index c825ff6..6d6a8af 100644
+--- a/src/forum-vdir/forum-vdir-background.js
++++ b/src/forum-vdir/forum-vdir-background.js
+@@ -288,6 +288,30 @@ export function bootForumVdirBackground() {
+       })();
+       return true;
+     }
++    if (msg.type === 'forum-vdir:xhs-hook') {
++      // Capture session headers (X-S-Common, xy-direction, x-rap-param)
++      // from the site's own XHRs; feed API rejects calls without them
++      // (300015). Values stay in the page, never leave the browser.
++      const tabId = _sender?.tab?.id;
++      if (tabId != null) {
++        chrome.scripting.executeScript({
++          target: { tabId },
++          world: 'MAIN',
++          func: () => {
++            if (window.__lookonXhsHook) return;
++            window.__lookonXhsHook = true;
++            window.__lookonXhsCap = window.__lookonXhsCap || {};
++            const orig = XMLHttpRequest.prototype.setRequestHeader;
++            XMLHttpRequest.prototype.setRequestHeader = function (k, v) {
++              try { window.__lookonXhsCap[String(k).toLowerCase()] = v; } catch { /* ignore */ }
++              return orig.apply(this, arguments);
++            };
++          },
++        }).catch(() => {});
++      }
++      sendResponse({ ok: true });
++      return true;
++    }
+     if (msg.type === 'forum-vdir:xhs-feed') {
+       // List-page XHS download: card has no stream data and fetched note
+       // HTML is an empty shell. Borrow the page's own signing function in
+@@ -320,9 +344,14 @@ export function bootForumVdirBackground() {
+               try { signed = sign(uri, payload); } catch (e) {
+                 return { ok: false, error: 'sign_failed:' + String(e && e.message || e) };
+               }
++              const cap = window.__lookonXhsCap || {};
++              if (!cap['x-s-common']) return { ok: false, error: 'headers_not_captured' };
+               const headers = { 'content-type': 'application/json;charset=UTF-8' };
+               if (signed && signed['X-s']) headers['x-s'] = signed['X-s'];
+               if (signed && signed['X-t']) headers['x-t'] = String(signed['X-t']);
++              headers['x-s-common'] = cap['x-s-common'];
++              if (cap['xy-direction']) headers['xy-direction'] = cap['xy-direction'];
++              if (cap['x-rap-param']) headers['x-rap-param'] = cap['x-rap-param'];
+               let res;
+               try {
+                 res = await fetch('https://edith.xiaohongshu.com' + uri, {
+diff --git a/src/forum-vdir/forum-vdir-rail.js b/src/forum-vdir/forum-vdir-rail.js
+index 6c0a3e5..555c02f 100644
+--- a/src/forum-vdir/forum-vdir-rail.js
++++ b/src/forum-vdir/forum-vdir-rail.js
+@@ -2686,6 +2686,7 @@
+         }
+       }
+       preview.classList.toggle('is-xhs', isXhsSite());
++      if (isXhsSite()) chrome.runtime.sendMessage({ type: 'forum-vdir:xhs-hook' }).catch(() => {});
+       const xhsActs = preview.querySelector('[data-xhs-acts]');
+       if (xhsActs) {
+         xhsActs.hidden = !isXhsSite();

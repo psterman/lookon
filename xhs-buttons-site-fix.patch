@@ -1,0 +1,22 @@
+diff --git a/src/forum-vdir/forum-vdir-rail.js b/src/forum-vdir/forum-vdir-rail.js
+index a7607cd..7e2c95b 100644
+--- a/src/forum-vdir/forum-vdir-rail.js
++++ b/src/forum-vdir/forum-vdir-rail.js
+@@ -2692,7 +2692,7 @@
+       if (isXhsSite()) chrome.runtime.sendMessage({ type: 'forum-vdir:xhs-hook' }).catch(() => {});
+       const autoplayWrap = preview.querySelector('[data-xhs-autoplay-wrap]');
+       const autoplayBox = preview.querySelector('[data-xhs-autoplay]');
+-      if (autoplayWrap) autoplayWrap.hidden = !isXhsSite();
++      if (autoplayWrap) autoplayWrap.style.display = isXhsSite() ? 'flex' : 'none';
+       if (autoplayBox && isXhsSite()) {
+         chrome.storage.local.get('lookonXhsAutoDownloadOnPlay', (d) => {
+           autoplayBox.checked = !!d?.lookonXhsAutoDownloadOnPlay;
+@@ -2741,7 +2741,7 @@
+       }
+       const xhsActs = preview.querySelector('[data-xhs-acts]');
+       if (xhsActs) {
+-        xhsActs.hidden = !isXhsSite();
++        xhsActs.style.display = isXhsSite() ? 'flex' : 'none';
+         xhsActs.querySelectorAll('[data-xhs-act]').forEach((btn) => {
+           btn.onclick = async (e) => {
+             e.stopPropagation();

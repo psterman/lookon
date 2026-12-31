@@ -1,0 +1,61 @@
+diff --git a/src/forum-vdir/forum-vdir-background.js b/src/forum-vdir/forum-vdir-background.js
+index 95341ec..39a91af 100644
+--- a/src/forum-vdir/forum-vdir-background.js
++++ b/src/forum-vdir/forum-vdir-background.js
+@@ -309,17 +309,14 @@ export function bootForumVdirBackground() {
+             await new Promise((r) => setTimeout(r, 800));
+             try {
+               const r = await chrome.tabs.sendMessage(tabId, {
+-                type: 'forum-vdir:get-snapshot',
+-                readOnly: true,
++                type: 'forum-vdir:xhs-media',
+               });
+-              const threads = r?.payload?.threads || [];
+-              const hit = threads.find((t) => t.videoUrl || (t.videoUrls || []).length);
+-              if (hit) {
++              if (r?.videoUrl || (r?.videoUrls || []).length) {
+                 sendResponse({
+                   ok: true,
+-                  videoUrl: hit.videoUrl || '',
+-                  videoUrls: hit.videoUrls || [],
+-                  title: hit.title || '',
++                  videoUrl: r.videoUrl || '',
++                  videoUrls: r.videoUrls || [],
++                  title: r.title || '',
+                 });
+                 return;
+               }
+diff --git a/src/forum-vdir/forum-vdir-page.js b/src/forum-vdir/forum-vdir-page.js
+index ad175c5..91b9c88 100644
+--- a/src/forum-vdir/forum-vdir-page.js
++++ b/src/forum-vdir/forum-vdir-page.js
+@@ -2598,6 +2598,29 @@
+         .catch((err) => sendResponse({ ok: false, error: String(err) }));
+       return true;
+     }
++    if (msg.type === 'forum-vdir:xhs-media') {
++      // Live-DOM extract for background-tab download resolve: hidden tabs
++      // throttle timers, so the MutationObserver reparse may never run;
++      // parse on demand instead of relying on snapshot threads.
++      try {
++        parseNow();
++      } catch {
++        /* fall through to direct extract */
++      }
++      const media = Parse.extractXhsMedia?.(
++        document.documentElement?.innerHTML || '',
++        location.href,
++        document.querySelector('video')?.src || '',
++      );
++      const fromThreads = (threads || []).find((t) => t.videoUrl || (t.videoUrls || []).length);
++      sendResponse({
++        ok: true,
++        videoUrl: media?.videoUrl || fromThreads?.videoUrl || '',
++        videoUrls: media?.videoUrls?.length ? media.videoUrls : fromThreads?.videoUrls || [],
++        title: media?.title || fromThreads?.title || '',
++      });
++      return true;
++    }
+     if (msg.type === 'forum-vdir:get-snapshot') {
+       const snap = msg.readOnly ? buildSnapshotPayload() : publishSnapshot();
+       sendResponse({

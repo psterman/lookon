@@ -1,0 +1,102 @@
+diff --git a/src/forum-vdir/forum-vdir-parse.js b/src/forum-vdir/forum-vdir-parse.js
+index 25215839..e38a48cd 100644
+--- a/src/forum-vdir/forum-vdir-parse.js
++++ b/src/forum-vdir/forum-vdir-parse.js
+@@ -1528,6 +1528,23 @@
+   /**
+    * Generic adapter registry — HiPDA first; more Discuz skins later.
+    */
++  function xhsVideoUrl(root) {
++    const video = root.querySelector('video');
++    for (const raw of [video?.currentSrc, video?.src, root.querySelector('video source')?.src]) {
++      if (/^https?:\/\//i.test(raw || '')) return raw;
++    }
++    // Inspect serialized page data, never execute page scripts. Blob URLs belong
++    // to the page player and cannot be used as downloadable media addresses.
++    const html = root.documentElement?.innerHTML || root.innerHTML || '';
++    for (const match of html.matchAll(/"masterUrl"\s*:\s*"((?:\\.|[^"\\])*)"/g)) {
++      try {
++        const url = JSON.parse('"' + match[1] + '"');
++        if (/^https?:\/\//i.test(url)) return url;
++      } catch { /* malformed state: keep looking */ }
++    }
++    return '';
++  }
++
+   function parseXhsPage(doc, pageUrl, kind) {
+     const text = (el) => (el?.textContent || '').replace(/\s+/g, ' ').trim();
+     const threads = [];
+@@ -1535,7 +1552,7 @@
+       const title = text(doc.querySelector('#detail-title, .note-content .title, .title'));
+       const body = text(doc.querySelector('#detail-desc, .note-content .desc, .desc'));
+       const authorEl = doc.querySelector('.author-wrapper .name, .author .name, a[href*="/user/profile/"]');
+-      threads.push({ kind: 'post', tid: '', floor: 1, title, videoUrl: doc.querySelector('video')?.src || (doc.documentElement.innerHTML.match(/masterUrl["']?\s*[:=]\s*["'](https?:[^"']+\.mp4[^"']*)/)?.[1] || '').replace(/\\u002F/g,'/'), excerpt: body.slice(0, 1200), author: text(authorEl), authorName: text(authorEl), isOp: true, url: pageUrl });
++      threads.push({ kind: 'post', tid: '', floor: 1, title, videoUrl: xhsVideoUrl(doc), excerpt: body.slice(0, 1200), author: text(authorEl), authorName: text(authorEl), isOp: true, url: pageUrl });
+       const comments = [];
+       doc.querySelectorAll('.comment-item, .comments-el .comment, .comment').forEach((el) => {
+         const name = text(el.querySelector('.name, .author'));
+@@ -1558,7 +1575,7 @@
+         threads.push({ kind: 'topic', tid: m[1], title, url: new URL(href, pageUrl).href,
+           author: text(card.querySelector('.author .name, .name')), authorName: text(card.querySelector('.author .name, .name')),
+           likes: Number(String(likeText).replace(/[^0-9.]/g, '')) || 0, replies: Number(String(likeText).replace(/[^0-9.]/g, '')) || 0,
+-          coverUrl: card.querySelector('img')?.src || '', videoUrl: card.querySelector('video')?.src || card.querySelector('video source')?.src || '', avatarUrl: card.querySelector('.author img, .avatar img, img.avatar')?.src || '' });
++          coverUrl: card.querySelector('img')?.src || '', videoUrl: xhsVideoUrl(card), avatarUrl: card.querySelector('.author img, .avatar img, img.avatar')?.src || '' });
+       });
+       threads.sort((a, b) => (b.likes || 0) - (a.likes || 0));
+     }
+@@ -1770,6 +1787,7 @@
+     isHipdaThreadUrl,
+     isV2exHost, isV2exListUrl, isV2exThreadUrl, isV2exPlanesUrl, isV2exMemberUrl,
+     detectAdapter,
++    xhsVideoUrl,
+     getForumAdapter,
+     parseThreadList,
+     parseThreadRow,
+diff --git a/src/forum-vdir/forum-vdir-rail.js b/src/forum-vdir/forum-vdir-rail.js
+index 0e90b6e8..67e88bac 100644
+--- a/src/forum-vdir/forum-vdir-rail.js
++++ b/src/forum-vdir/forum-vdir-rail.js
+@@ -2690,11 +2690,40 @@
+       if (xhsActs) {
+         xhsActs.hidden = !isXhsSite();
+         xhsActs.querySelectorAll('[data-xhs-act]').forEach((btn) => {
+-          btn.onclick = (e) => {
++          btn.onclick = async (e) => {
+             e.stopPropagation();
+             const act = btn.dataset.xhsAct;
+-            if (act === 'download' && (t.videoUrl || t.coverUrl)) {
+-              const a = document.createElement('a'); a.href = t.videoUrl || t.coverUrl; a.download = ''; a.target = '_blank'; a.click();
++            if (act === 'download') {
++              let errorEl = preview.querySelector('[data-xhs-download-error]');
++              if (!errorEl) {
++                errorEl = document.createElement('div');
++                errorEl.dataset.xhsDownloadError = '';
++                errorEl.setAttribute('role', 'status');
++                errorEl.style.cssText = 'font-size:12px;line-height:1.5;margin-top:8px;overflow-wrap:anywhere';
++                xhsActs.after(errorEl);
++              }
++              errorEl.textContent = '';
++              btn.disabled = true;
++              btn.textContent = '正在解析视频…';
++              try {
++                let url = /^https?:\/\//i.test(t.videoUrl || '') ? t.videoUrl : '';
++                if (!url) {
++                  const info = await chrome.runtime.sendMessage({ type: 'forum-video:resolve', url: t.url });
++                  if (!info) throw new Error('扩展后台未响应，请重新加载扩展并刷新页面');
++                  if (info?.error) throw new Error(info.error);
++                  url = info?.videoUrl || '';
++                }
++                if (!/^https?:\/\//i.test(url)) throw new Error('未找到视频，请打开笔记后重试');
++                const a = document.createElement('a');
++                a.href = url; a.download = ''; a.target = '_blank'; a.rel = 'noopener';
++                a.click();
++                btn.textContent = '已打开视频链接';
++                btn.title = '浏览器可能打开视频页面，请使用播放器保存功能';
++              } catch (error) {
++                btn.textContent = '解析失败，点击重试';
++                btn.title = String(error?.message || error);
++                errorEl.textContent = btn.title;
++              } finally { btn.disabled = false; }
+             } else {
+               chrome.runtime.sendMessage({ type: 'forum-vdir:xhs-act', act, tid: t.tid, title: t.title, url: t.url }).catch(() => {});
+               btn.textContent = '✓ 已' + btn.textContent.slice(2);

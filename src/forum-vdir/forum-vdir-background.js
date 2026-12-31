@@ -18,8 +18,12 @@ export const FORUM_VDIR_HOST_ORIGINS = Sites.allOrigins();
 
 const TAB_URL_PATTERNS = Sites.allTabUrlPatterns();
 
+const XHS_SIGNER_SCRIPT_ID = 'lookon-xhs-signer-v1';
+const XHS_SIGNER_ORIGINS = ['https://*.xiaohongshu.com/*', 'https://xiaohongshu.com/*'];
+
 const FILES = [
   'src/forum-vdir/forum-sites.js',
+  'src/forum-vdir/xhs-cdn.js',
   'src/forum-vdir/forum-snapshot.js',
   'src/forum-vdir/forum-vdir-core.js',
   'src/forum-vdir/forum-vdir-parse.js',
@@ -31,6 +35,13 @@ const FILES = [
 
 /** @type {{ tabId: number, sourceId: string } | null} */
 let activeForumSource = null;
+
+/** Cross-caller gate for signed XHS /feed — sidepanel + rail share this. */
+const XHS_FEED_MIN_GAP_MS = 2800;
+/** @type {Map<string, Promise<object>>} */
+const xhsFeedInflight = new Map();
+let xhsFeedLastAt = 0;
+let xhsFeedRiskUntil = 0;
 
 function rememberForumSource(tabId, sourceId) {
   const tid = Number(tabId);
@@ -136,16 +147,32 @@ export async function registerForumVdirContentScript() {
     /* ignore */
   }
   if (!granted || !enabledSites.length) return;
+  const scripts = [
+    {
+      id: FORUM_VDIR_SCRIPT_ID,
+      matches: enabledSites.flatMap((site) => [...site.origins]),
+      js: FILES,
+      runAt: 'document_idle',
+      persistAcrossSessions: true,
+    },
+  ];
   try {
-    await chrome.scripting.registerContentScripts([
-      {
-        id: FORUM_VDIR_SCRIPT_ID,
-        matches: enabledSites.flatMap((site) => [...site.origins]),
-        js: FILES,
-        runAt: 'document_idle',
-        persistAcrossSessions: true,
-      },
-    ]);
+    await chrome.scripting.registerContentScripts(scripts);
+  } catch {
+    /* ignore */
+  }
+  // MAIN-world document_start — sync before page JS (unlike <script src> inject,
+  // this bypasses page CSP and wins the race against the first edith XHR/fetch).
+  try {
+    await chrome.scripting.unregisterContentScripts({ ids: [XHS_SIGNER_SCRIPT_ID] }).catch(() => {});
+    await chrome.scripting.registerContentScripts([{
+      id: XHS_SIGNER_SCRIPT_ID,
+      matches: XHS_SIGNER_ORIGINS,
+      js: ['src/forum-vdir/xhs-signer.js'],
+      runAt: 'document_start',
+      world: 'MAIN',
+      persistAcrossSessions: true,
+    }]);
   } catch {
     /* ignore */
   }
@@ -157,6 +184,13 @@ export async function registerForumVdirContentScript() {
       const site = Sites.siteForUrl(tab.url || '');
       if (!site || !Sites.isSiteEnabled(prefs, site.id)) continue;
       try {
+        if (site.id === 'xiaohongshu') {
+          await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            world: 'MAIN',
+            files: ['src/forum-vdir/xhs-signer.js'],
+          });
+        }
         await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: FILES });
       } catch {
         /* ignore */
@@ -165,6 +199,50 @@ export async function registerForumVdirContentScript() {
   } catch {
     /* ignore */
   }
+}
+
+async function ensureXhsOffscreen() {
+  if (!chrome.offscreen?.createDocument || !chrome.runtime?.getContexts) return false;
+  const url = chrome.runtime.getURL('offscreen.html');
+  const contexts = await chrome.runtime.getContexts({
+    contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+    documentUrls: [url],
+  });
+  if (contexts.length) return true;
+  try {
+    await chrome.offscreen.createDocument({
+      url,
+      reasons: [chrome.offscreen.Reason.BLOBS],
+      justification: 'Fetch Xiaohongshu media and create object URLs for download',
+    });
+  } catch (e) {
+    const after = await chrome.runtime.getContexts({
+      contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+      documentUrls: [url],
+    });
+    if (!after.length) throw e;
+  }
+  return true;
+}
+
+function xhsXsecSourceFromUrl(url) {
+  try {
+    const u = new URL(String(url || ''));
+    const q = u.searchParams.get('xsec_source');
+    if (q) return q;
+    if (u.pathname.includes('/search')) return 'pc_search';
+    if (u.pathname.includes('/user/profile')) return 'pc_user';
+    if (u.pathname.includes('/explore/') || u.pathname.includes('/discovery/item/')) return 'pc_browse';
+  } catch { /* default below */ }
+  return 'pc_feed';
+}
+
+function xhsSafeFilename(name) {
+  return String(name || 'xiaohongshu')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80) || 'xiaohongshu';
 }
 
 export function bootForumVdirBackground() {
@@ -283,6 +361,561 @@ export function bootForumVdirBackground() {
           const tab = await chrome.tabs.create({ url, active });
           sendResponse({ ok: true, tabId: tab?.id });
         } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+      })();
+      return true;
+    }
+    if (msg.type === 'forum-vdir:xhs-feed') {
+      // List-page / sidepanel XHS download: use the document_start MAIN-world
+      // signer on the forum source tab (page content script or sidepanel via
+      // resolveForumSourceTab) to read live state or call the feed API.
+      const tid = String(payload.tid || msg.tid || '');
+      const token = String(payload.token || msg.token || '');
+      // Hot comments need a second signed call — NEVER auto-fetch on metrics enrich.
+      // Dual callers (rail + sidepanel) + comment/page was kicking web_session on click #2.
+      const wantComments = !!(payload.wantComments || msg.wantComments);
+      const allowNetwork = payload.allowNetwork !== false && msg.allowNetwork !== false;
+      (async () => {
+        try {
+          // Shared gate across sidepanel + rail so two UIs cannot burst /feed.
+          if (Date.now() < xhsFeedRiskUntil) {
+            sendResponse({ ok: false, error: 'risk_461' });
+            return;
+          }
+          if (/^[0-9a-f]{24}$/i.test(tid) && xhsFeedInflight.has(tid)) {
+            sendResponse(await xhsFeedInflight.get(tid));
+            return;
+          }
+          let tabId = _sender?.tab?.id;
+          let tabUrl = _sender?.tab?.url || '';
+          if (tabId == null) {
+            const sourceTab = await resolveForumSourceTab(payload?.sourceId ?? msg.sourceId);
+            tabId = sourceTab?.id;
+            tabUrl = sourceTab?.url || '';
+          }
+          if (!/^[0-9a-f]{24}$/i.test(tid) || tabId == null) {
+            sendResponse({ ok: false, error: 'bad_request' });
+            return;
+          }
+          // Extension reload / late tabs often miss document_start signer — inject now.
+          try {
+            await chrome.scripting.executeScript({
+              target: { tabId },
+              world: 'MAIN',
+              files: ['src/forum-vdir/xhs-signer.js'],
+            });
+          } catch {
+            /* page may already have it, or host not injectable */
+          }
+          const xsecSource = String(payload.xsecSource || '') || xhsXsecSourceFromUrl(tabUrl);
+          const runFeed = async () => {
+          // Space signed POSTs — second-click logout was from back-to-back /feed(+comment).
+          const since = Date.now() - xhsFeedLastAt;
+          if (allowNetwork && since > 0 && since < XHS_FEED_MIN_GAP_MS) {
+            await new Promise((r) => setTimeout(r, XHS_FEED_MIN_GAP_MS - since));
+          }
+          const [injected] = await chrome.scripting.executeScript({
+            target: { tabId },
+            world: 'MAIN',
+            args: [tid, token, xsecSource, wantComments, allowNetwork],
+            func: async (noteId, xsecToken, source, fetchComments, allowNet) => {
+              const api = window.__lookonXhsApi;
+              if (!api) return { ok: false, error: 'signer_missing' };
+              // Prior soft-open / wind-control often leaves the tab on /404 — feed cannot recover here.
+              if (
+                /\/404\b/i.test(location.pathname || '') ||
+                /error_code=300031/i.test(location.search || '')
+              ) {
+                return { ok: false, error: 'page_blocked_404' };
+              }
+              const noteHasStream = (note) => {
+                const video = note && note.video;
+                if (!video || typeof video !== 'object') return false;
+                if (video.consumer && (video.consumer.originVideoKey || video.consumer.origin_video_key)) {
+                  return true;
+                }
+                if (video.media && video.media.stream) return true;
+                if (video.mediaV2) return true;
+                if (typeof video.url === 'string' && /^https?:\/\//i.test(video.url)) return true;
+                const stream = video.media && video.media.stream;
+                if (stream && typeof stream === 'object') {
+                  for (const list of Object.values(stream)) {
+                    if (!Array.isArray(list)) continue;
+                    if (list.some((row) => row && (row.masterUrl || row.mediaUrl))) return true;
+                  }
+                }
+                return false;
+              };
+              const formatFeedFail = (res) => {
+                if (res?.error) return String(res.error);
+                const code = Number(res?.code);
+                const status = Number(res?.status);
+                if (code === 461 || status === 461) return 'risk_461';
+                if (Number.isFinite(code) && code !== 0 && code !== 200) return 'api_' + code;
+                if (Number.isFinite(status) && status) return 'api_' + status;
+                return 'feed_failed';
+              };
+              const readLive = (requireStream) => {
+                try {
+                  if (!api.findNote) return null;
+                  // Metrics need 图文 notes; download still prefers stream-bearing ones.
+                  const live = api.findNote(noteId, { requireStream: !!requireStream });
+                  if (!live) return null;
+                  if (requireStream && !noteHasStream(live)) return null;
+                  return live;
+                } catch { /* ignore */ }
+                return null;
+              };
+              /** Only when the user already opened this note — never synthesize a cover click. */
+              const noteAlreadyOpen = () =>
+                location.pathname.includes('/' + noteId) ||
+                !!document.querySelector(
+                  `.note-detail-mask, #noteContainer, .note-detail [id*="${noteId}"], .note-detail video`,
+                );
+              const readDomVideoNote = () => {
+                if (!noteAlreadyOpen()) return null;
+                const video = document.querySelector(
+                  '.note-detail-mask video, #noteContainer video, .note-detail video, video',
+                );
+                const src = [video?.currentSrc, video?.src, video?.querySelector?.('source')?.src]
+                  .find((u) => /^https?:\/\//i.test(u || '')) || '';
+                if (!src) return null;
+                return {
+                  noteId,
+                  title: document.querySelector('#detail-title, .note-content .title')?.textContent || '',
+                  video: { url: src, media: { stream: { h264: [{ masterUrl: src }] } } },
+                };
+              };
+              /** Prefer live cover ?xsec_token= — snapshot URLs go stale and cause feed/404. */
+              const tokenFromCover = () => {
+                const sel =
+                  `a.cover[href*="/explore/${noteId}"], a.cover[href*="/discovery/item/${noteId}"],` +
+                  `a[href*="/explore/${noteId}"], a[href*="/discovery/item/${noteId}"]`;
+                const anchors = [...document.querySelectorAll(sel)];
+                const ordered = [
+                  ...anchors.filter((el) => el.classList.contains('cover')),
+                  ...anchors,
+                ];
+                for (const a of ordered) {
+                  try {
+                    const u = new URL(a.href, location.origin);
+                    const t = u.searchParams.get('xsec_token') || '';
+                    if (t) {
+                      return {
+                        token: t,
+                        source: u.searchParams.get('xsec_source') || '',
+                      };
+                    }
+                  } catch { /* next */ }
+                }
+                return { token: '', source: '' };
+              };
+
+              /** Spider_XHS / MediaCrawler: hot comments live on comment/page, not /feed. */
+              const attachComments = async (note, token) => {
+                if (!note || !token || !api.call) return note;
+                try {
+                  const q = new URLSearchParams({
+                    note_id: noteId,
+                    cursor: '',
+                    top_comment_id: '',
+                    image_formats: 'jpg,webp,avif',
+                    xsec_token: token,
+                  });
+                  const cRes = await api.call(
+                    '/api/sns/web/v2/comment/page?' + q.toString(),
+                    'GET',
+                    null,
+                  );
+                  if (!cRes?.ok) return note;
+                  const comments = Array.isArray(cRes.data?.comments)
+                    ? cRes.data.comments
+                    : [];
+                  if (comments.length) note.comments = comments.slice(0, 8);
+                } catch { /* comments optional */ }
+                return note;
+              };
+
+              const pack = async (note, via, token, xsecSource) => {
+                const tok = String(token || '');
+                // Opt-in only — auto comment/page after every /feed was logging users out.
+                if (fetchComments && tok) await attachComments(note, tok);
+                // Cache full note so later probes / rail don't fall back to likes-only list cards.
+                try {
+                  if (note && api.stashNoteCard) api.stashNoteCard(noteId, note);
+                } catch {
+                  /* ignore */
+                }
+                // DOM event crosses MAIN → isolated content script (pass plain metrics only).
+                try {
+                  const interact = note?.interactInfo || note?.interact_info || {};
+                  const user = note?.user || note?.userInfo || {};
+                  document.documentElement.dispatchEvent(
+                    new CustomEvent('lookon-xhs-note-hydrated', {
+                      bubbles: true,
+                      detail: {
+                        noteId,
+                        via,
+                        token: tok,
+                        xsecSource: String(xsecSource || '') || 'pc_feed',
+                        title: String(note?.title || note?.displayTitle || ''),
+                        desc: String(note?.desc || note?.description || '').slice(0, 480),
+                        likedCount: interact.likedCount ?? interact.liked_count ?? '',
+                        commentCount: interact.commentCount ?? interact.comment_count ?? '',
+                        collectedCount:
+                          interact.collectedCount ??
+                          interact.collected_count ??
+                          interact.collectCount ??
+                          '',
+                        userId: user.userId || user.user_id || '',
+                        nickname: user.nickname || user.nickName || '',
+                        authorXsecToken: user.xsecToken || user.xsec_token || '',
+                        fans: user.fans || user.followerCount || '',
+                      },
+                    }),
+                  );
+                } catch {
+                  /* ignore */
+                }
+                return {
+                  ok: true,
+                  note,
+                  via,
+                  hasStream: noteHasStream(note),
+                  token: tok,
+                  xsecSource: String(xsecSource || '') || 'pc_feed',
+                };
+              };
+
+              // List noteCards usually only ship likedCount (+ maybe desc/stream).
+              // Only skip /feed when 评/藏 fields exist (including explicit "0").
+              const metricsReady = (n) => {
+                if (!n) return false;
+                const interact = n.interactInfo || n.interact_info || {};
+                const has = (v) => v != null && String(v).trim() !== '';
+                if (has(interact.commentCount) || has(interact.comment_count)) return true;
+                if (
+                  has(interact.collectedCount) ||
+                  has(interact.collected_count) ||
+                  has(interact.collectCount) ||
+                  has(interact.collect_count)
+                ) {
+                  return true;
+                }
+                return false;
+              };
+
+              // 1) Already hydrated (opened note / harvested XHR with full metrics).
+              {
+                const harvested =
+                  (api.getHarvestedNote && api.getHarvestedNote(noteId)) || null;
+                const live = readLive(false);
+                const candidate =
+                  (metricsReady(harvested) && harvested) ||
+                  (metricsReady(live) && live) ||
+                  null;
+                if (candidate) {
+                  const fromCover = tokenFromCover();
+                  const tok =
+                    (api.resolveToken &&
+                      api.resolveToken(noteId, fromCover.token || xsecToken || '')) ||
+                    fromCover.token ||
+                    xsecToken ||
+                    '';
+                  return await pack(
+                    candidate,
+                    harvested && candidate === harvested ? 'harvest' : 'live',
+                    tok,
+                    fromCover.source || source || api.guessXsecSource?.() || 'pc_feed',
+                  );
+                }
+                // Dom-only video shell has no interactInfo — still fall through to /feed.
+              }
+
+              // 2) Signed /feed — list page works when xsec_token + signer are ready.
+              // Do NOT soft-click covers: synthetic navigation hits XHS 300031 /404.
+              // 图文 notes have no video stream but still carry interactInfo — return them.
+              if (!allowNet) {
+                return { ok: false, error: 'local_only' };
+              }
+              let feedError = '';
+              try {
+                if (api.waitForX1) await api.waitForX1(4000);
+                const fromCover = tokenFromCover();
+                const token =
+                  (api.resolveToken &&
+                    api.resolveToken(noteId, fromCover.token || xsecToken || '')) ||
+                  fromCover.token ||
+                  xsecToken ||
+                  '';
+                if (token) {
+                  const uri = '/api/sns/web/v1/feed';
+                  const body = {
+                    source_note_id: noteId,
+                    image_formats: ['jpg', 'webp', 'avif'],
+                    extra: { need_body_topic: '1' },
+                    xsec_source:
+                      fromCover.source || source || api.guessXsecSource() || 'pc_feed',
+                    xsec_token: token,
+                  };
+                  const res = await api.call(uri, 'POST', body, body.xsec_source);
+                  if (res?.ok) {
+                    const items = Array.isArray(res.data?.items) ? res.data.items : [];
+                    const item = items[0];
+                    const note = item && (item.note_card || item.noteCard);
+                    // Align with Spider_XHS get_note_info: any note_card is success.
+                    if (note) return await pack(note, 'feed', token, body.xsec_source);
+                    feedError = formatFeedFail(res);
+                  } else {
+                    feedError = formatFeedFail(res);
+                  }
+                } else {
+                  feedError = 'missing_xsec_token';
+                }
+              } catch (e) {
+                feedError = String(e?.message || e || 'feed_exception');
+              }
+
+              return { ok: false, error: feedError || 'hydrate_failed' };
+            },
+          });
+          const result = injected?.result || { ok: false, error: 'no_result' };
+          if (allowNetwork) xhsFeedLastAt = Date.now();
+          const err = String(result?.error || '');
+          if (/risk_461|api_461|\b461\b|page_blocked_404|300031/i.test(err)) {
+            xhsFeedRiskUntil = Date.now() + 90_000;
+          }
+          return result;
+          };
+          const pending = runFeed().finally(() => xhsFeedInflight.delete(tid));
+          xhsFeedInflight.set(tid, pending);
+          sendResponse(await pending);
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+      })();
+      return true;
+    }
+    if (msg.type === 'forum-vdir:xhs-user') {
+      // Slow path for 粉丝: fetch author profile HTML (MediaCrawler-style) without
+      // navigating the explore tab. Click-only from sidepanel; never burst.
+      const userId = String(payload.userId || msg.userId || '');
+      const token = String(payload.token || msg.token || '');
+      (async () => {
+        try {
+          let tabId = _sender?.tab?.id;
+          if (tabId == null) {
+            const sourceTab = await resolveForumSourceTab(payload?.sourceId ?? msg.sourceId);
+            tabId = sourceTab?.id;
+          }
+          if (!/^[0-9a-f]{24}$/i.test(userId) || tabId == null) {
+            sendResponse({ ok: false, error: 'bad_request' });
+            return;
+          }
+          try {
+            await chrome.scripting.executeScript({
+              target: { tabId },
+              world: 'MAIN',
+              files: ['src/forum-vdir/xhs-signer.js'],
+            });
+          } catch {
+            /* page may already have it */
+          }
+          const xsecSource = String(payload.xsecSource || msg.xsecSource || 'pc_feed') || 'pc_feed';
+          const [injected] = await chrome.scripting.executeScript({
+            target: { tabId },
+            world: 'MAIN',
+            args: [userId, token, xsecSource],
+            func: async (uid, xsecToken, source) => {
+              if (
+                /\/404\b/i.test(location.pathname || '') ||
+                /error_code=300031/i.test(location.search || '')
+              ) {
+                return { ok: false, error: 'page_blocked_404' };
+              }
+              const countLabel = (raw) => {
+                const s = String(raw ?? '')
+                  .replace(/\s+/g, '')
+                  .trim();
+                if (!s || s === '0' || s === '0.0') return '';
+                return /[\d]/.test(s) ? s : '';
+              };
+              const unwrap = (value, depth = 0) => {
+                if (!value || typeof value !== 'object' || depth > 4) return value;
+                if ('value' in value && Object.keys(value).length <= 3) {
+                  try {
+                    return unwrap(value.value, depth + 1);
+                  } catch {
+                    return value;
+                  }
+                }
+                return value;
+              };
+              const fansFromInteractions = (list) => {
+                if (!Array.isArray(list)) return '';
+                for (const item of list) {
+                  const row = unwrap(item) || {};
+                  if (String(row.type || '') === 'fans') {
+                    return countLabel(row.count ?? row.value ?? '');
+                  }
+                }
+                return '';
+              };
+              const fansFromState = (stateRaw) => {
+                const state = unwrap(stateRaw) || {};
+                const page =
+                  unwrap(state.userPageData) ||
+                  unwrap(unwrap(state.user)?.userPageData) ||
+                  unwrap(state.user) ||
+                  state;
+                const fans =
+                  fansFromInteractions(page?.interactions) ||
+                  countLabel(
+                    page?.fans ||
+                      page?.followerCount ||
+                      unwrap(page?.basicInfo)?.fans ||
+                      '',
+                  );
+                const basic = unwrap(page?.basicInfo || page?.userBasicInfo || page) || {};
+                return {
+                  fans,
+                  nickname: String(
+                    basic.nickname || basic.nickName || basic.name || '',
+                  ).trim(),
+                };
+              };
+              const parseStateText = (text) => {
+                const src = String(text || '');
+                const m =
+                  src.match(/__INITIAL_STATE__\s*=\s*(\{[\s\S]*?\})\s*(?:;|<\/script>)/) ||
+                  src.match(/__INITIAL_STATE__\s*=\s*(\{[\s\S]*)/);
+                if (!m) return null;
+                let json = m[1]
+                  .replace(/undefined/g, 'null')
+                  .replace(/:\s*Null\b/g, ':null');
+                // Truncate trailing junk after balanced object if needed.
+                try {
+                  return JSON.parse(json);
+                } catch {
+                  /* fall through */
+                }
+                let depth = 0;
+                let end = -1;
+                for (let i = 0; i < json.length; i++) {
+                  const ch = json[i];
+                  if (ch === '{') depth += 1;
+                  else if (ch === '}') {
+                    depth -= 1;
+                    if (depth === 0) {
+                      end = i + 1;
+                      break;
+                    }
+                  }
+                }
+                if (end > 0) {
+                  try {
+                    return JSON.parse(json.slice(0, end));
+                  } catch {
+                    return null;
+                  }
+                }
+                return null;
+              };
+
+              // 1) Already on this author's profile — read live state (no fetch).
+              try {
+                if (location.pathname.includes(`/user/profile/${uid}`) && window.__INITIAL_STATE__) {
+                  const live = fansFromState(window.__INITIAL_STATE__);
+                  if (live.fans) return { ok: true, via: 'live', ...live, userId: uid };
+                }
+              } catch {
+                /* ignore */
+              }
+
+              // 2) MediaCrawler-style: GET profile HTML with page cookies (no tab navigate).
+              const q = new URLSearchParams();
+              if (xsecToken) q.set('xsec_token', xsecToken);
+              if (source) q.set('xsec_source', source);
+              const path = `/user/profile/${uid}${q.toString() ? `?${q}` : ''}`;
+              const url = `${location.origin}${path}`;
+              let html = '';
+              try {
+                const res = await fetch(url, {
+                  credentials: 'include',
+                  headers: { Accept: 'text/html' },
+                  redirect: 'follow',
+                });
+                if (res.status === 461) return { ok: false, error: 'risk_461' };
+                if (!res.ok) return { ok: false, error: `http_${res.status}` };
+                html = await res.text();
+              } catch (e) {
+                return { ok: false, error: String(e?.message || e || 'fetch_failed') };
+              }
+              if (/error_code=300031|你访问的页面不见了/i.test(html)) {
+                return { ok: false, error: 'page_blocked_404' };
+              }
+              const state = parseStateText(html);
+              if (!state) return { ok: false, error: 'no_state' };
+              const parsed = fansFromState(state);
+              if (!parsed.fans) return { ok: false, error: 'no_fans' };
+              return { ok: true, via: 'html', ...parsed, userId: uid };
+            },
+          });
+          sendResponse(injected?.result || { ok: false, error: 'no_result' });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+      })();
+      return true;
+    }
+    if (msg.type === 'forum-vdir:xhs-download') {
+      // Fetch media in the offscreen document (extension host permissions,
+      // CDN node rotation, length check) and save via chrome.downloads.
+      const urls = Array.isArray(payload.urls)
+        ? payload.urls.filter((u) => /^https:\/\//i.test(u || ''))
+        : [];
+      const filename = xhsSafeFilename(payload.filename || 'xiaohongshu.mp4');
+      if (!urls.length) {
+        sendResponse({ ok: false, error: 'no_candidates' });
+        return true;
+      }
+      (async () => {
+        let objectUrl = '';
+        try {
+          if (!(await ensureXhsOffscreen())) {
+            sendResponse({ ok: false, error: 'offscreen_unavailable' });
+            return;
+          }
+          const r = await chrome.runtime.sendMessage({
+            channel: 'lookon-xhs-offscreen',
+            action: 'fetch-media',
+            urls,
+            rounds: 2,
+          });
+          if (!r?.ok || !r.objectUrl) {
+            sendResponse({ ok: false, error: r?.error || 'fetch_failed', tried: r?.tried || urls.length });
+            return;
+          }
+          objectUrl = r.objectUrl;
+          const downloadId = await chrome.downloads.download({
+            url: objectUrl,
+            filename,
+            saveAs: false,
+            conflictAction: 'uniquify',
+          });
+          setTimeout(() => {
+            chrome.runtime.sendMessage({
+              channel: 'lookon-xhs-offscreen',
+              action: 'revoke',
+              url: objectUrl,
+            }).catch(() => {});
+          }, 120000);
+          sendResponse({ ok: true, downloadId, size: r.size, source: r.source });
+        } catch (err) {
+          if (objectUrl) {
+            chrome.runtime.sendMessage({ channel: 'lookon-xhs-offscreen', action: 'revoke', url: objectUrl }).catch(() => {});
+          }
           sendResponse({ ok: false, error: String(err?.message || err) });
         }
       })();
@@ -585,12 +1218,25 @@ export function bootForumVdirBackground() {
             return;
           }
           const mode = String(payload?.mode ?? msg.mode ?? 'page');
-          const value = Math.max(1, Number(payload?.value ?? msg.value) || 0);
+          const tid = String(payload?.tid ?? msg.tid ?? '').trim();
+          const url = String(payload?.url ?? msg.url ?? '').trim();
+          const valueRaw = payload?.value ?? msg.value;
+          const value =
+            mode === 'tid' || mode === 'note'
+              ? tid || String(valueRaw || '')
+              : Math.max(1, Number(valueRaw) || 0);
           const r = await chrome.tabs.sendMessage(tab.id, {
             type: 'forum-vdir:jump',
             mode,
             value,
-            payload: { mode, value },
+            tid: tid || (mode === 'tid' || mode === 'note' ? String(value) : ''),
+            url,
+            payload: {
+              mode,
+              value,
+              tid: tid || (mode === 'tid' || mode === 'note' ? String(value) : ''),
+              url,
+            },
           });
           sendResponse(r || { ok: false });
         } catch (err) {

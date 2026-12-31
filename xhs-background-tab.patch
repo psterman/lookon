@@ -1,0 +1,90 @@
+diff --git a/src/forum-vdir/forum-vdir-background.js b/src/forum-vdir/forum-vdir-background.js
+index 2cd869b..95341ec 100644
+--- a/src/forum-vdir/forum-vdir-background.js
++++ b/src/forum-vdir/forum-vdir-background.js
+@@ -288,6 +288,54 @@ export function bootForumVdirBackground() {
+       })();
+       return true;
+     }
++    if (msg.type === 'forum-vdir:xhs-resolve-tab') {
++      // List-page XHS download: note data is not in the fetched HTML shell,
++      // the site JS loads it via API. Open the note in an inactive tab,
++      // wait for the content script to parse EF streams, return candidates
++      // and close the tab. The user stays on the list page.
++      const url = String(payload.url || msg.url || '');
++      if (!/^https:\/\/(www\.)?xiaohongshu\.com\//i.test(url)) {
++        sendResponse({ ok: false, error: 'bad_url' });
++        return true;
++      }
++      (async () => {
++        let tabId = null;
++        try {
++          const tab = await chrome.tabs.create({ url, active: false });
++          tabId = tab?.id ?? null;
++          if (tabId == null) throw new Error('no_tab');
++          const deadline = Date.now() + 25000;
++          while (Date.now() < deadline) {
++            await new Promise((r) => setTimeout(r, 800));
++            try {
++              const r = await chrome.tabs.sendMessage(tabId, {
++                type: 'forum-vdir:get-snapshot',
++                readOnly: true,
++              });
++              const threads = r?.payload?.threads || [];
++              const hit = threads.find((t) => t.videoUrl || (t.videoUrls || []).length);
++              if (hit) {
++                sendResponse({
++                  ok: true,
++                  videoUrl: hit.videoUrl || '',
++                  videoUrls: hit.videoUrls || [],
++                  title: hit.title || '',
++                });
++                return;
++              }
++            } catch {
++              /* content script not ready yet */
++            }
++          }
++          sendResponse({ ok: false, error: 'timeout' });
++        } catch (err) {
++          sendResponse({ ok: false, error: String(err?.message || err) });
++        } finally {
++          if (tabId != null) chrome.tabs.remove(tabId).catch(() => {});
++        }
++      })();
++      return true;
++    }
+     if (msg.type === 'forum-vdir:ensure-hosts') {
+       ensureForumVdirHosts()
+         .then(async (r) => {
+diff --git a/src/forum-vdir/forum-vdir-rail.js b/src/forum-vdir/forum-vdir-rail.js
+index c165982..44b9bf4 100644
+--- a/src/forum-vdir/forum-vdir-rail.js
++++ b/src/forum-vdir/forum-vdir-rail.js
+@@ -2712,18 +2712,15 @@
+               try {
+                 let candidates = [...new Set([t.videoUrl, ...(t.videoUrls || [])].filter((u) => /^https:\/\//i.test(u || '')))];
+                 if (!candidates.length && t.url) {
+-                  // List-page preview: the card has no stream data. Fetch the
+-                  // note page in page context (login + xsec_token in t.url)
+-                  // and parse EF streams from its __INITIAL_STATE__ — the
+-                  // user does not need to open or play the note first.
++                  // List-page preview: the card has no stream data and the
++                  // fetched note HTML is an empty shell (site JS loads data
++                  // via API). Background opens the note in an inactive tab,
++                  // parses EF streams there and closes it — user stays put.
+                   btn.textContent = '正在解析视频…';
+-                  try {
+-                    const pageRes = await fetch(t.url, { credentials: 'include' });
+-                    if (pageRes.ok) {
+-                      const media = globalThis.LookonForumVdirParse?.extractXhsMedia?.(await pageRes.text(), t.url);
+-                      candidates = [...new Set([media?.videoUrl, ...(media?.videoUrls || [])].filter(Boolean))];
+-                    }
+-                  } catch { /* fall through to background resolve */ }
++                  const info = await chrome.runtime
++                    .sendMessage({ type: 'forum-vdir:xhs-resolve-tab', url: t.url })
++                    .catch(() => null);
++                  candidates = [...new Set([info?.videoUrl, ...(info?.videoUrls || [])].filter(Boolean))];
+                   btn.textContent = '下载中…';
+                 }
+                 if (!candidates.length) {

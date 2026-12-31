@@ -1526,48 +1526,1160 @@
   }
 
   /**
+   * Xiaohongshu media extraction. The note page's <video src> is usually a
+   * blob: MSE URL (truthy, but not downloadable), and __INITIAL_STATE__
+   * escapes slashes as \u002F, so a plain masterUrl regex never matches.
+   * Parse the state properly and collect every candidate, best first:
+   * originVideoKey CDN pool -> h264 master/backup -> h265/av1 -> mediaV2.
+   */
+  const XHS_VIDEO_CDNS = [
+    'https://sns-video-bd.xhscdn.com',
+    'https://sns-video-qc.xhscdn.com',
+    'https://sns-video-hw.xhscdn.com',
+    'https://sns-video-qn.xhscdn.com',
+  ];
+
+  function xhsHttpsUrl(raw) {
+    const value = String(raw || '').trim().replace(/^http:/i, 'https:');
+    return /^https:\/\//i.test(value) ? value : '';
+  }
+
+  function xhsSliceObject(text, fromIndex) {
+    const brace = text.indexOf('{', fromIndex);
+    if (brace < 0) return null;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = brace; i < text.length; i++) {
+      const ch = text[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') inString = true;
+      else if (ch === '{') depth++;
+      else if (ch === '}' && --depth === 0) return text.slice(brace, i + 1);
+    }
+    return null;
+  }
+
+  function xhsFindNote(state, noteId) {
+    if (!state || typeof state !== 'object') return null;
+    // Live MAIN `__INITIAL_STATE__` is Vue-reactive; unwrap `{ value }` bags.
+    const rootNote = xhsUnwrap(state.note) || {};
+    const detailMap = xhsUnwrap(rootNote.noteDetailMap) || {};
+    const noteDataRoot = xhsUnwrap(state.noteData) || {};
+    const direct = [
+      noteId && xhsUnwrap(xhsUnwrap(detailMap[noteId])?.note),
+      xhsUnwrap(xhsUnwrap(noteDataRoot.data)?.noteData),
+      xhsUnwrap(noteDataRoot.noteData),
+      ...Object.values(detailMap).map((v) => xhsUnwrap(xhsUnwrap(v)?.note)),
+    ];
+    const isNote = (nRaw) => {
+      const n = xhsUnwrap(nRaw);
+      if (!n || typeof n !== 'object' || Array.isArray(n)) return false;
+      const nid = n.noteId || n.note_id || n.id;
+      if (noteId && nid && String(nid) !== String(noteId)) return false;
+      // Feed/detail bags may use snake_case, or ship interact before media hydrates.
+      return Boolean(
+        n.video ||
+          n.imageList ||
+          n.image_list ||
+          n.interactInfo ||
+          n.interact_info ||
+          n.type ||
+          n.desc,
+      ) && Boolean(nid || n.type || n.title || n.desc);
+    };
+    for (const node of direct) if (isNote(node)) return xhsUnwrap(node);
+    let fallback = null;
+    const stack = [state];
+    const seen = new Set();
+    while (stack.length) {
+      const cur = xhsUnwrap(stack.pop());
+      if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
+      seen.add(cur);
+      if (isNote(cur)) {
+        const n = xhsUnwrap(cur);
+        const nid = n.noteId || n.note_id || n.id;
+        if (!noteId || String(nid) === String(noteId)) return n;
+        fallback = fallback || n;
+      }
+      stack.push(...(Array.isArray(cur) ? cur : Object.values(cur)));
+      if (seen.size > 4000) break;
+    }
+    return fallback;
+  }
+
+  /** Prefer SPA-updated window state; frozen script tags lag after in-place opens. */
+  function xhsLiveState(doc) {
+    try {
+      if (typeof globalThis !== 'undefined' && globalThis.__INITIAL_STATE__) {
+        return globalThis.__INITIAL_STATE__;
+      }
+    } catch {
+      /* ignore */
+    }
+    const stateScript = [...(doc?.querySelectorAll?.('script') || [])].find((s) =>
+      (s.textContent || '').includes('__INITIAL_STATE__'),
+    );
+    return xhsParseState(stateScript?.textContent || '');
+  }
+
+  /** Resolve a usable https image URL from cover / imageList item shapes. */
+  function xhsImageUrl(raw) {
+    const img = xhsUnwrap(raw) || {};
+    if (typeof img === 'string') return xhsHttpsUrl(img);
+    const info0 = xhsUnwrap((img.infoList || img.info_list || [])[0]) || {};
+    return (
+      xhsHttpsUrl(img.urlDefault || img.url_default) ||
+      xhsHttpsUrl(img.urlPre || img.url_pre) ||
+      xhsHttpsUrl(img.url) ||
+      xhsHttpsUrl(info0.url) ||
+      ''
+    );
+  }
+
+  function xhsStreamUrls(stream, out) {
+    // Stream keys are not just h264/h265: current PC pages use EF4 (h264),
+    // EF5 (hevc), EF6/EF7 (often empty), and there is no consumer/
+    // originVideoKey at all. Walk every key. Default download is the free,
+    // compatible path: EF4/h264 MP4 straight from the CDN, no server and
+    // no transcoding. Higher HEVC renditions stay as later candidates.
+    if (!stream || typeof stream !== 'object') return;
+    const rows = [];
+    for (const [codec, list] of Object.entries(stream)) {
+      if (Array.isArray(list)) {
+        for (const row of list) rows.push({ ...row, _codec: row?.videoCodec || codec });
+      }
+    }
+    const rank = (row) => (/^(EF4|h264|avc)$/i.test(row?._codec || '') ? 0 : 1);
+    rows.sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        Number(b?.height || 0) - Number(a?.height || 0) ||
+        Number(b?.videoBitrate || 0) - Number(a?.videoBitrate || 0),
+    );
+    for (const row of rows) {
+      const master = xhsHttpsUrl(row?.masterUrl || row?.mediaUrl);
+      if (master) out.push(master);
+      for (const backup of row?.backupUrls || []) {
+        const url = xhsHttpsUrl(backup);
+        if (url) out.push(url);
+      }
+    }
+  }
+
+  function isXhsGoneNoise(value) {
+    return /你访问的页面不见了|页面不存在|内容不存在|笔记不存在|该笔记不存在/i.test(String(value || ''));
+  }
+
+  function extractXhsMedia(html, pageUrl, domVideoSrc = '') {
+    const noteId =
+      String(pageUrl || '').match(/\/(?:explore|discovery\/item)\/([0-9a-f]{24})/i)?.[1] || '';
+    const source = String(html || '');
+    const urls = [];
+    let coverUrl = '';
+    let title = '';
+    let desc = '';
+
+    const stateAt = source.indexOf('__INITIAL_STATE__');
+    if (stateAt >= 0) {
+      const raw = xhsSliceObject(source, stateAt);
+      let state = null;
+      try {
+        // State is JS, not strict JSON: bare `undefined` appears.
+        state = raw ? JSON.parse(raw.replace(/:\s*undefined(?=[,}\]])/g, ':null')) : null;
+      } catch {
+        state = null;
+      }
+      const note = xhsFindNote(state, noteId);
+      if (note) {
+        title = String(note.title || '');
+        desc = String(note.desc || note.description || '');
+        coverUrl =
+          xhsImageUrl(note.cover) ||
+          xhsImageUrl((note.imageList || note.image_list || [])[0]) ||
+          xhsImageUrl(note.video?.image);
+        const video = note.video || {};
+        const originKey = String(
+          video.consumer?.originVideoKey || video.consumer?.origin_video_key || '',
+        ).replace(/^\/+/, '');
+        if (originKey && !/^https?:/i.test(originKey)) {
+          for (const cdn of XHS_VIDEO_CDNS) urls.push(`${cdn}/${originKey}`);
+        }
+        xhsStreamUrls(video.media?.stream, urls);
+        // mediaV2 is a JSON string on newer pages; streams hide inside it.
+        let mediaV2 = video.mediaV2;
+        if (typeof mediaV2 === 'string') {
+          try { mediaV2 = JSON.parse(mediaV2); } catch { mediaV2 = null; }
+        }
+        const v2Stream = mediaV2?.video?.media?.stream || mediaV2?.media?.stream || mediaV2?.stream;
+        if (v2Stream) xhsStreamUrls(v2Stream, urls);
+        const direct = xhsHttpsUrl(video.url);
+        if (direct) urls.push(direct);
+      }
+    }
+
+    if (!urls.length) {
+      // Fallback for state shapes JSON.parse still rejects: unescape first,
+      // the old regex required https:// right after the quote and never hit.
+      const flat = source.replace(/\\u002F/gi, '/').replace(/\\\//g, '/');
+      const originKey = flat.match(/"originVideoKey"\s*:\s*"([^"]+)"/)?.[1];
+      if (originKey) for (const cdn of XHS_VIDEO_CDNS) urls.push(`${cdn}/${originKey.replace(/^\/+/, '')}`);
+      for (const m of flat.matchAll(/"masterUrl"\s*:\s*"(https?:[^"]+)"/g)) {
+        const url = xhsHttpsUrl(m[1]);
+        if (url) urls.push(url);
+      }
+    }
+
+    // DOM <video> only as a last resort, and never blob:/data: (MSE player).
+    const domUrl = xhsHttpsUrl(domVideoSrc);
+    if (domUrl) urls.push(domUrl);
+
+    const videoUrls = [...new Set(urls)];
+    const keyMap = new Map();
+    if (stateAt >= 0) {
+      try {
+        const state = JSON.parse((xhsSliceObject(source, stateAt) || '').replace(/:\s*undefined(?=[,}\]])/g, ':null'));
+        const note = xhsFindNote(state, noteId);
+        if (note?.video) {
+          root.LookonXhsCdn?.xhsCollectPaths?.(note.video.media?.stream, keyMap);
+          let mv2 = note.video.mediaV2;
+          if (typeof mv2 === 'string') { try { mv2 = JSON.parse(mv2); } catch { mv2 = null; } }
+          root.LookonXhsCdn?.xhsCollectPaths?.(mv2?.video?.media?.stream || mv2?.media?.stream || mv2?.stream, keyMap);
+        }
+      } catch { /* state parse already guarded above */ }
+    }
+    const videoKeys = root.LookonXhsCdn?.xhsSortKeys?.([...keyMap.values()]) || [];
+    return { noteId, title, desc, coverUrl, videoUrl: videoUrls[0] || '', videoUrls, videoKeys };
+  }
+
+  function xhsParseState(source) {
+    const stateAt = String(source || '').indexOf('__INITIAL_STATE__');
+    if (stateAt < 0) return null;
+    const raw = xhsSliceObject(String(source), stateAt);
+    try { return raw ? JSON.parse(raw.replace(/:\s*undefined(?=[,}\]])/g, ':null')) : null; }
+    catch { return null; }
+  }
+
+  // Auth for /api/sns/web/v1/feed. Prefer note-level token; user tokens inside
+  // noteCard are a different scope and will 406.
+  function xhsAuthFromUrl(raw, base) {
+    try {
+      const u = new URL(String(raw || ''), base || 'https://www.xiaohongshu.com/');
+      return {
+        token: u.searchParams.get('xsec_token') || '',
+        source: u.searchParams.get('xsec_source') || '',
+      };
+    } catch {
+      return { token: '', source: '' };
+    }
+  }
+
+  // Feed items carry the note xsecToken at item level ({id, noteCard,
+  // xsecToken}). Explore card hrefs also carry ?xsec_token= — see xhsAuthFromUrl.
+  // The user object inside noteCard has its own xsecToken; ignore that.
+  function extractXhsToken(html, tid) {
+    const state = xhsParseState(html);
+    let found = '';
+    const walk = (node, depth) => {
+      if (found || !node || typeof node !== 'object' || depth > 12) return;
+      const id = node.id || node.noteId || node.note_id;
+      if (id === tid) {
+        const token = node.xsecToken || node.xsec_token;
+        if (typeof token === 'string' && token && (node.noteCard || node.note_card || node.modelType === 'note')) {
+          found = token;
+          return;
+        }
+      }
+      for (const v of Object.values(node)) walk(v, depth + 1);
+    };
+    walk(state, 0);
+    if (found) return found;
+    // Last resort: scrape the note's own explore/discovery href from HTML.
+    if (tid) {
+      const re = new RegExp(
+        String.raw`/(?:explore|discovery/item)/${tid}[^"'\\s>]*[?&]xsec_token=([^&"'\\s#]+)`,
+        'i',
+      );
+      const m = String(html || '').match(re);
+      if (m) {
+        try { return decodeURIComponent(m[1]); } catch { return m[1]; }
+      }
+    }
+    return found;
+  }
+
+  function extractXhsMediaFromNote(note) {
+    const urls = [];
+    const video = note?.video || {};
+    const originKey = String(video.consumer?.originVideoKey || video.consumer?.origin_video_key || '').replace(/^\/+/, '');
+    if (originKey && !/^https?:/i.test(originKey)) {
+      for (const cdn of XHS_VIDEO_CDNS) urls.push(`${cdn}/${originKey}`);
+    }
+    xhsStreamUrls(video.media?.stream, urls);
+    let mediaV2 = video.mediaV2;
+    if (typeof mediaV2 === 'string') { try { mediaV2 = JSON.parse(mediaV2); } catch { mediaV2 = null; } }
+    const v2Stream = mediaV2?.video?.media?.stream || mediaV2?.media?.stream || mediaV2?.stream;
+    if (v2Stream) xhsStreamUrls(v2Stream, urls);
+    const direct = xhsHttpsUrl(video.url);
+    if (direct) urls.push(direct);
+    const videoUrls = [...new Set(urls)];
+    const keyMap = root.LookonXhsCdn?.xhsCollectPaths?.(video.media?.stream) || new Map();
+    let mv2 = video.mediaV2;
+    if (typeof mv2 === 'string') { try { mv2 = JSON.parse(mv2); } catch { mv2 = null; } }
+    root.LookonXhsCdn?.xhsCollectPaths?.(mv2?.video?.media?.stream || mv2?.media?.stream || mv2?.stream, keyMap);
+    const videoKeys = root.LookonXhsCdn?.xhsSortKeys?.([...keyMap.values()]) || [];
+    const coverUrl =
+      xhsImageUrl(note?.cover) ||
+      xhsImageUrl((note?.imageList || note?.image_list || [])[0]) ||
+      xhsImageUrl(video?.image) ||
+      '';
+    return {
+      title: String(note?.title || note?.displayTitle || ''),
+      desc: String(note?.desc || note?.description || ''),
+      coverUrl,
+      videoUrl: videoUrls[0] || '',
+      videoUrls,
+      videoKeys,
+      tags: xhsTagList(note, note?.title, note?.desc),
+    };
+  }
+
+  /** Build explore URL that keeps the note-scoped xsec_token (bare /explore/id 404s). */
+  function xhsNoteUrl(tid, token, source, base) {
+    const id = String(tid || '');
+    if (!/^[0-9a-f]{24}$/i.test(id)) return '';
+    try {
+      const u = new URL(`/explore/${id}`, base || 'https://www.xiaohongshu.com/');
+      const tok = String(token || '').trim();
+      if (tok) {
+        u.searchParams.set('xsec_token', tok);
+        u.searchParams.set('xsec_source', String(source || '').trim() || 'pc_feed');
+      }
+      return u.href;
+    } catch {
+      return `https://www.xiaohongshu.com/explore/${id}`;
+    }
+  }
+
+  /** Unwrap Vue ref-ish `{ value: T }` bags that appear in live MAIN state. */
+  function xhsUnwrap(value, depth = 0) {
+    if (!value || typeof value !== 'object' || depth > 4) return value;
+    if ('value' in value && Object.keys(value).length <= 3) {
+      try {
+        return xhsUnwrap(value.value, depth + 1);
+      } catch {
+        return value;
+      }
+    }
+    return value;
+  }
+
+  function xhsFeedRowsFromState(state) {
+    if (!state || typeof state !== 'object') return [];
+    const root = xhsUnwrap(state);
+    const candidates = [
+      xhsUnwrap(root.feed)?.feeds,
+      root.feeds,
+      xhsUnwrap(xhsUnwrap(root.feed)?.value)?.feeds,
+      xhsUnwrap(root.search)?.feeds,
+      xhsUnwrap(root.homefeed)?.feeds,
+      xhsUnwrap(root.homeFeed)?.feeds,
+    ];
+    for (const raw of candidates) {
+      const list = xhsUnwrap(raw);
+      if (Array.isArray(list) && list.length) return list;
+    }
+    return [];
+  }
+
+  /** Keep XHS count labels like `1.2万` / `999+` readable in the sidepanel. */
+  function xhsCountLabel(raw) {
+    const s = String(raw ?? '')
+      .replace(/\s+/g, '')
+      .trim();
+    if (!s || s === '0' || s === '0.0') return '';
+    if (!/[\d]/.test(s)) return '';
+    return s;
+  }
+
+  function xhsCountNumber(raw) {
+    const label = xhsCountLabel(raw);
+    if (!label) return 0;
+    const m = label.match(/^([\d.]+)\s*([万wW亿])?/);
+    if (!m) return Number(String(label).replace(/[^\d.]/g, '')) || 0;
+    const n = Number(m[1]) || 0;
+    const unit = m[2] || '';
+    if (/万|w/i.test(unit)) return Math.round(n * 10000);
+    if (/亿/.test(unit)) return Math.round(n * 100000000);
+    return Math.round(n);
+  }
+
+  /** Topic / hash tags from note card or #hashtags in title/desc. */
+  function xhsTagList(cardRaw, ...textBits) {
+    const card = xhsUnwrap(cardRaw) || {};
+    const out = [];
+    const seen = new Set();
+    const push = (raw) => {
+      let s = String(raw || '')
+        .replace(/^#/, '')
+        .replace(/\s+/g, '')
+        .trim();
+      if (!s || s.length > 24) return;
+      const key = s.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(s);
+    };
+    const bags = [
+      card.tagList,
+      card.tag_list,
+      card.hashTag,
+      card.hash_tag,
+      card.topics,
+      card.topicList,
+      card.topic_list,
+    ];
+    for (const bag of bags) {
+      const list = xhsUnwrap(bag);
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        const row = xhsUnwrap(item) || {};
+        push(
+          row.name ||
+            row.tagName ||
+            row.tag_name ||
+            row.title ||
+            row.id ||
+            (typeof item === 'string' ? item : ''),
+        );
+        if (out.length >= 8) return out;
+      }
+    }
+    const blob = textBits
+      .map((x) => String(x || ''))
+      .join(' ');
+    for (const m of blob.matchAll(/#([^\s#　]{1,24})/g)) {
+      push(m[1]);
+      if (out.length >= 8) break;
+    }
+    return out;
+  }
+
+  /** Author id + optional user-scoped xsec from noteCard.user. */
+  function xhsAuthorFromUser(userRaw) {
+    const user = xhsUnwrap(userRaw) || {};
+    const authorId = String(
+      user.userId || user.user_id || user.id || '',
+    ).trim();
+    const authorXsecToken = String(user.xsecToken || user.xsec_token || '').trim();
+    return {
+      authorId: /^[0-9a-f]{24}$/i.test(authorId) ? authorId : '',
+      authorXsecToken,
+      nickname: String(user.nickname || user.nickName || user.name || '').trim(),
+    };
+  }
+
+  /**
+   * MediaCrawler / xiaohongshu-mcp shape:
+   * interactions: [{ type: 'fans'|'follows'|'interaction', count }]
+   */
+  function xhsFansFromInteractions(interactionsRaw) {
+    const list = xhsUnwrap(interactionsRaw);
+    if (!Array.isArray(list)) return '';
+    for (const item of list) {
+      const row = xhsUnwrap(item) || {};
+      if (String(row.type || '') === 'fans') {
+        return xhsCountLabel(row.count ?? row.value ?? '');
+      }
+    }
+    return '';
+  }
+
+  /** Fans (+ nickname) from a user-profile __INITIAL_STATE__ bag. */
+  function xhsFansFromProfileState(stateRaw) {
+    const state = xhsUnwrap(stateRaw) || {};
+    const page =
+      xhsUnwrap(state.userPageData) ||
+      xhsUnwrap(xhsUnwrap(state.user)?.userPageData) ||
+      xhsUnwrap(state.user) ||
+      state;
+    const fans =
+      xhsFansFromInteractions(page?.interactions) ||
+      xhsCountLabel(
+        page?.fans ||
+          page?.followerCount ||
+          page?.basicInfo?.fans ||
+          '',
+      );
+    const basic = xhsUnwrap(page?.basicInfo || page?.userBasicInfo || page) || {};
+    return {
+      fans,
+      fansLabel: fans,
+      nickname: String(basic.nickname || basic.nickName || basic.name || '').trim(),
+    };
+  }
+
+  /** likes / comments / collects (+ optional fans) from note interact + user bags. */
+  function xhsInteractMetrics(interactRaw, userRaw, cardRaw) {
+    const interact = xhsUnwrap(interactRaw) || {};
+    const user = xhsUnwrap(userRaw) || {};
+    const card = xhsUnwrap(cardRaw) || {};
+    const likesLabel = xhsCountLabel(
+      interact.likedCount ||
+        interact.liked_count ||
+        card.likedCount ||
+        card.liked_count ||
+        '',
+    );
+    const commentsLabel = xhsCountLabel(
+      interact.commentCount ||
+        interact.comment_count ||
+        card.commentCount ||
+        card.comment_count ||
+        '',
+    );
+    const collectsLabel = xhsCountLabel(
+      interact.collectedCount ||
+        interact.collected_count ||
+        interact.collectCount ||
+        interact.collect_count ||
+        card.collectedCount ||
+        card.collected_count ||
+        '',
+    );
+    const fansLabel = xhsCountLabel(
+      user.fans ||
+        user.fan ||
+        user.followerCount ||
+        user.follower_count ||
+        user.fansCount ||
+        user.fans_count ||
+        card.fans ||
+        card.followerCount ||
+        xhsFansFromInteractions(user.interactions) ||
+        '',
+    );
+    return {
+      likesLabel,
+      commentsLabel,
+      collectsLabel,
+      fansLabel,
+      likes: xhsCountNumber(likesLabel),
+      replies: xhsCountNumber(commentsLabel),
+      collects: xhsCountNumber(collectsLabel),
+      fans: fansLabel,
+    };
+  }
+
+  /** Hot comments nested on a feed/detail note (when the payload includes them). */
+  function xhsHotCommentsFromNote(noteRaw, limit = 3) {
+    const note = xhsUnwrap(noteRaw) || {};
+    const bags = [
+      note.comments,
+      note.commentList,
+      note.comment_list,
+      note.hotComments,
+      note.hot_comments,
+      note.topComments,
+      note.top_comments,
+      xhsUnwrap(note.comment)?.comments,
+      xhsUnwrap(note.comment)?.commentList,
+    ];
+    const out = [];
+    const seen = new Set();
+    for (const bag of bags) {
+      const list = xhsUnwrap(bag);
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        const row = xhsUnwrap(item) || {};
+        const content =
+          xhsUnwrap(row.content) ||
+          xhsUnwrap(row.comment) ||
+          row;
+        const text = String(
+          content?.content ||
+            content?.text ||
+            content?.desc ||
+            row.content ||
+            row.text ||
+            row.excerpt ||
+            '',
+        )
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!text || isXhsGoneNoise(text) || seen.has(text)) continue;
+        seen.add(text);
+        const user = xhsUnwrap(content?.user || row.user || row.userInfo) || {};
+        const likes = xhsCountNumber(
+          content?.likeCount ||
+            content?.like_count ||
+            content?.likedCount ||
+            content?.liked_count ||
+            row.likeCount ||
+            row.like_count ||
+            row.likedCount ||
+            row.likes ||
+            '',
+        );
+        out.push({
+          text: text.slice(0, 160),
+          likes,
+          author: String(user.nickname || user.nickName || user.name || row.author || '').trim(),
+        });
+        if (out.length >= Math.max(1, Number(limit) || 3)) return out;
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Explore / search feed cards from __INITIAL_STATE__ — covers + note tokens live
+   * here. DOM imgs are often lazy/empty until scrolled, which used to blank the
+   * sidepanel masonry. Prefer live `window.__INITIAL_STATE__` (SPA-updated) over
+   * the frozen script tag.
+   */
+  function parseXhsListFromState(doc, pageUrl) {
+    const state = xhsLiveState(doc);
+    if (!state) return [];
+    const feeds = xhsFeedRowsFromState(state);
+    const threads = [];
+    const seen = new Set();
+    for (const rawRow of feeds) {
+      const row = xhsUnwrap(rawRow);
+      if (!row || typeof row !== 'object') continue;
+      const card = xhsUnwrap(row.noteCard || row.note_card || row.note || row);
+      if (!card || typeof card !== 'object') continue;
+      const tid = String(
+        row.id || card.noteId || card.note_id || card.id || '',
+      );
+      if (!/^[0-9a-f]{24}$/i.test(tid) || seen.has(tid)) continue;
+      seen.add(tid);
+      const user = xhsUnwrap(card.user || card.userInfo || {}) || {};
+      const interact = xhsUnwrap(card.interactInfo || card.interact_info || {}) || {};
+      const video = xhsUnwrap(card.video || {}) || {};
+      const metrics = xhsInteractMetrics(interact, user, card);
+      const coverUrl =
+        xhsImageUrl(card.cover) ||
+        xhsImageUrl((card.imageList || card.image_list || [])[0]) ||
+        xhsImageUrl(video.image) ||
+        '';
+      const token = String(row.xsecToken || row.xsec_token || '').trim();
+      const source = 'pc_feed';
+      const desc = String(card.desc || card.description || '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const title = String(
+        card.displayTitle || card.title || desc || '',
+      )
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!title || isXhsGoneNoise(title)) continue;
+      const authorInfo = xhsAuthorFromUser(user);
+      const author = authorInfo.nickname;
+      const tags = xhsTagList(card, title, desc);
+      const excerpt = !desc || isXhsGoneNoise(desc) || desc === title
+        ? ''
+        : desc.slice(0, 480);
+      threads.push({
+        kind: 'topic',
+        tid,
+        title: title.slice(0, 120),
+        excerpt,
+        url: xhsNoteUrl(tid, token, source, pageUrl),
+        xsecToken: token,
+        xsecSource: source,
+        author,
+        authorName: author,
+        authorId: authorInfo.authorId,
+        authorXsecToken: authorInfo.authorXsecToken,
+        likes: metrics.likes,
+        likesLabel: metrics.likesLabel,
+        replies: metrics.replies,
+        commentsLabel: metrics.commentsLabel,
+        collects: metrics.collects,
+        collectsLabel: metrics.collectsLabel,
+        fans: metrics.fans,
+        fansLabel: metrics.fansLabel,
+        tags,
+        coverUrl,
+        videoUrl: '',
+        avatarUrl: xhsHttpsUrl(user.avatar || user.images || user.image),
+        comments: [],
+        hotComments: [],
+      });
+    }
+    return threads;
+  }
+
+  function xhsCoverFromDomCard(card, avatarUrl) {
+    const coverEl =
+      card?.querySelector?.(
+        '.cover img, a.cover img, .note-item img, section img, a[href*="/explore/"] img, a[href*="/discovery/item/"] img',
+      ) ||
+      [...(card?.querySelectorAll?.('img') || [])].find((img) => {
+        const src = img.currentSrc || img.src || img.getAttribute?.('data-src') || '';
+        return src && src !== avatarUrl && !/avatar/i.test(src);
+      });
+    let url =
+      coverEl?.currentSrc ||
+      coverEl?.src ||
+      coverEl?.getAttribute?.('data-src') ||
+      '';
+    if (!url && coverEl?.srcset) {
+      url = String(coverEl.srcset).split(',')[0]?.trim().split(/\s+/)[0] || '';
+    }
+    if (!url) {
+      const bgHost =
+        card?.querySelector?.('a.cover, .cover, [class*="cover"]') || card;
+      const style = String(bgHost?.getAttribute?.('style') || '');
+      const m = style.match(/url\(\s*['"]?(https?:[^'")\s]+)/i);
+      if (m) url = m[1];
+    }
+    return xhsHttpsUrl(url);
+  }
+
+  /**
    * Generic adapter registry — HiPDA first; more Discuz skins later.
    */
+  function xhsVideoUrl(root) {
+    const video = root.querySelector('video');
+    for (const raw of [video?.currentSrc, video?.src, root.querySelector('video source')?.src]) {
+      if (/^https?:\/\//i.test(raw || '')) return raw;
+    }
+    // Inspect serialized page data, never execute page scripts. Blob URLs belong
+    // to the page player and cannot be used as downloadable media addresses.
+    const html = root.documentElement?.innerHTML || root.innerHTML || '';
+    for (const match of html.matchAll(/"masterUrl"\s*:\s*"((?:\\.|[^"\\])*)"/g)) {
+      try {
+        const url = JSON.parse('"' + match[1] + '"');
+        if (/^https?:\/\//i.test(url)) return url;
+      } catch { /* malformed state: keep looking */ }
+    }
+    return '';
+  }
+
+  /**
+   * Read a count node. Unlike xhsCountLabel, keep explicit `0` so 评/藏=0 is
+   * distinguishable from "not scraped yet" (which the UI shows as —).
+   */
+  function xhsDomCount(wrap) {
+    if (!wrap) return { label: '', known: false };
+    const countEl =
+      wrap.matches?.('.count, span.count') ? wrap :
+      wrap.querySelector?.('.count, span.count') || wrap;
+    const s = String(countEl?.textContent || '')
+      .replace(/\s+/g, '')
+      .trim();
+    if (s === '0' || s === '0.0') return { label: '0', known: true };
+    const label = xhsCountLabel(s);
+    if (label) return { label, known: true };
+    // Wrapper found with an empty .count — XHS often hides a literal 0.
+    if (wrap.querySelector?.('.count, span.count') && !s) {
+      return { label: '0', known: true };
+    }
+    return { label: '', known: false };
+  }
+
+  /** Note-detail engage bar (赞/藏/评) — same wrappers as feed cards. */
+  function xhsInteractFromNoteDom(doc) {
+    // Prefer the bottom engage bar — never climb into the comment list.
+    const roots = [
+      doc?.querySelector?.('.note-detail-mask .engage-bar'),
+      doc?.querySelector?.('.note-container .engage-bar'),
+      doc?.querySelector?.('#noteContainer .engage-bar'),
+      doc?.querySelector?.('.engage-bar-container .engage-bar'),
+      doc?.querySelector?.('.engage-bar, .buttons.engage-bar, .interactions'),
+      doc?.querySelector?.('#noteContainer, .note-detail, .note-container, .note-content'),
+      doc,
+    ].filter(Boolean);
+    const pick = (sels) => {
+      for (const root of roots) {
+        for (const sel of sels) {
+          const wrap = root.querySelector?.(sel);
+          const hit = xhsDomCount(wrap);
+          if (hit.known) return hit;
+        }
+      }
+      return { label: '', known: false };
+    };
+    const like = pick([
+      '.like-wrapper',
+      '.like-lottie + .count',
+      '[class*="like-wrapper"]',
+    ]);
+    const comment = pick([
+      '.chat-wrapper',
+      '.comment-wrapper',
+      '[class*="chat-wrapper"]',
+    ]);
+    const collect = pick([
+      '.collect-wrapper',
+      '.star-wrapper',
+      '[class*="collect-wrapper"]',
+    ]);
+    const numKeepZero = (label) =>
+      label === '0' || label === '0.0' ? 0 : xhsCountNumber(label);
+    return {
+      likesLabel: like.label,
+      commentsLabel: comment.label,
+      collectsLabel: collect.label,
+      likes: numKeepZero(like.label),
+      replies: numKeepZero(comment.label),
+      collects: numKeepZero(collect.label),
+      likesKnown: like.known,
+      commentsKnown: comment.known,
+      collectsKnown: collect.known,
+    };
+  }
+
+  /**
+   * Merge live MAIN state + engage-bar DOM into a thread (rail + parse share this).
+   * Free / no API — call before any signed /feed.
+   */
+  function xhsApplyLiveMetrics(thread, doc, noteId) {
+    if (!thread || typeof thread !== 'object') return false;
+    const tid = String(noteId || thread.tid || '');
+    let changed = false;
+    const state = xhsLiveState(doc);
+    const note = (tid && xhsFindNote(state, tid)) || {};
+    const user = xhsUnwrap(note.user || note.userInfo) || {};
+    let metrics = xhsInteractMetrics(
+      note.interactInfo || note.interact_info,
+      user,
+      note,
+    );
+    const dom = xhsInteractFromNoteDom(
+      doc || (typeof document !== 'undefined' ? document : null),
+    );
+    if (!metrics.likesLabel && dom.likesLabel) {
+      metrics = { ...metrics, likesLabel: dom.likesLabel, likes: dom.likes };
+    }
+    if (!metrics.commentsLabel && (dom.commentsLabel || dom.commentsKnown)) {
+      metrics = {
+        ...metrics,
+        commentsLabel: dom.commentsLabel || '0',
+        replies: dom.commentsLabel === '0' ? 0 : dom.replies,
+      };
+    }
+    if (!metrics.collectsLabel && (dom.collectsLabel || dom.collectsKnown)) {
+      metrics = {
+        ...metrics,
+        collectsLabel: dom.collectsLabel || '0',
+        collects: dom.collectsLabel === '0' ? 0 : dom.collects,
+      };
+    }
+    const interact = note.interactInfo || note.interact_info || {};
+    const hydrated = !!(
+      interact.commentCount != null ||
+      interact.comment_count != null ||
+      interact.collectedCount != null ||
+      interact.collected_count != null ||
+      interact.collectCount != null ||
+      interact.collect_count != null ||
+      dom.commentsKnown ||
+      dom.collectsKnown ||
+      metrics.commentsLabel ||
+      metrics.collectsLabel
+    );
+
+    const setLabel = (key, labelKey, n, label) => {
+      if (label == null || label === '') return;
+      if (String(thread[labelKey] || '') === String(label) && Number(thread[key] || 0) === Number(n || 0)) {
+        return;
+      }
+      thread[key] = n;
+      thread[labelKey] = label;
+      changed = true;
+    };
+    if (metrics.likesLabel) setLabel('likes', 'likesLabel', metrics.likes, metrics.likesLabel);
+    else if (metrics.likes > 0) setLabel('likes', 'likesLabel', metrics.likes, String(metrics.likes));
+    if (metrics.commentsLabel || (hydrated && (interact.commentCount != null || interact.comment_count != null || dom.commentsKnown))) {
+      setLabel(
+        'replies',
+        'commentsLabel',
+        metrics.replies,
+        metrics.commentsLabel || String(metrics.replies || 0),
+      );
+    }
+    if (metrics.collectsLabel || (hydrated && (interact.collectedCount != null || interact.collected_count != null || interact.collectCount != null || dom.collectsKnown))) {
+      setLabel(
+        'collects',
+        'collectsLabel',
+        metrics.collects,
+        metrics.collectsLabel || String(metrics.collects || 0),
+      );
+    }
+    if (hydrated && !thread.xhsMetricsHydrated) {
+      thread.xhsMetricsHydrated = true;
+      changed = true;
+    }
+    if (Object.keys(note).length) {
+      const media = extractXhsMediaFromNote(note);
+      if (media.coverUrl && !thread.coverUrl) {
+        thread.coverUrl = media.coverUrl;
+        changed = true;
+      }
+      if (media.title && !String(thread.title || '').trim()) {
+        thread.title = media.title;
+        changed = true;
+      }
+      const author = xhsAuthorFromUser(user);
+      if (author.nickname && !String(thread.author || '').trim()) {
+        thread.author = author.nickname;
+        thread.authorName = author.nickname;
+        changed = true;
+      }
+      if (author.authorId && !thread.authorId) {
+        thread.authorId = author.authorId;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   function parseXhsPage(doc, pageUrl, kind) {
     const text = (el) => (el?.textContent || '').replace(/\s+/g, ' ').trim();
     const threads = [];
     if (kind === 'xhs-note') {
-      const title = text(doc.querySelector('#detail-title, .note-content .title, .title'));
-      const body = text(doc.querySelector('#detail-desc, .note-content .desc, .desc'));
-      const authorEl = doc.querySelector('.author-wrapper .name, .author .name, a[href*="/user/profile/"]');
-      threads.push({ kind: 'post', tid: '', floor: 1, title, videoUrl: doc.querySelector('video')?.src || (doc.documentElement.innerHTML.match(/masterUrl["']?\s*[:=]\s*["'](https?:[^"']+\.mp4[^"']*)/)?.[1] || '').replace(/\\u002F/g,'/'), excerpt: body.slice(0, 1200), author: text(authorEl), authorName: text(authorEl), isOp: true, url: pageUrl });
+      // Prefer note-scoped selectors — bare `.title` / `.desc` match site chrome
+      // and the 404 shell ("你访问的页面不见了") during SPA transitions.
+      const titleEl = doc.querySelector(
+        '#detail-title, .note-content .title, #noteContainer .title, .note-detail .title',
+      );
+      const bodyEl = doc.querySelector(
+        '#detail-desc, .note-content .desc, #noteContainer .desc, .note-detail .desc, .note-text',
+      );
+      let title = text(titleEl);
+      let body = text(bodyEl);
+      const stateScript = [...doc.querySelectorAll('script')].find((s) =>
+        (s.textContent || '').includes('__INITIAL_STATE__'),
+      );
+      const noteIdFromUrl =
+        String(pageUrl || '').match(/\/(?:explore|discovery\/item)\/([0-9a-f]{24})/i)?.[1] || '';
+      // SPA in-place open updates window.__INITIAL_STATE__; the script tag stays
+      // on the feed shell and often lacks this note's interactInfo / imageList.
+      const noteState = xhsLiveState(doc);
+      const noteCard = xhsUnwrap(xhsFindNote(noteState, noteIdFromUrl)) || {};
+      const fromNote = Object.keys(noteCard).length
+        ? extractXhsMediaFromNote(noteCard)
+        : null;
+      const fromScript = extractXhsMedia(
+        stateScript?.textContent || '',
+        pageUrl,
+        doc.querySelector('#noteContainer video, .note-detail-mask video, video')?.src || '',
+      );
+      const media = {
+        noteId: noteIdFromUrl || fromScript.noteId || String(noteCard.noteId || noteCard.note_id || ''),
+        title: fromNote?.title || fromScript.title || '',
+        desc: fromNote?.desc || fromScript.desc || '',
+        coverUrl: fromNote?.coverUrl || fromScript.coverUrl || '',
+        videoUrl: fromNote?.videoUrl || fromScript.videoUrl || '',
+        videoUrls: (fromNote?.videoUrls && fromNote.videoUrls.length
+          ? fromNote.videoUrls
+          : fromScript.videoUrls) || [],
+        videoKeys: (fromNote?.videoKeys && fromNote.videoKeys.length
+          ? fromNote.videoKeys
+          : fromScript.videoKeys) || [],
+        tags: fromNote?.tags || [],
+      };
+      if (!title || isXhsGoneNoise(title)) title = media.title || '';
+      if (!body || isXhsGoneNoise(body)) body = media.desc || '';
+      const auth = xhsAuthFromUrl(pageUrl, pageUrl);
+      const noteUser = xhsUnwrap(noteCard.user || noteCard.userInfo) || {};
+      const authorInfo = xhsAuthorFromUser(noteUser);
+      // Prefer note-scoped author nodes — bare a[href*=/user/profile/] often hits
+      // the logged-in "我" in the site header and poisons the data wall.
+      const authorEl = doc.querySelector(
+        '#noteContainer .author-wrapper .name, .note-detail .author-wrapper .name, .author-wrapper .username, .author-wrapper .name, .note-content .name',
+      );
+      const authorProfile = parseXhsAuthor(doc);
+      const authorName =
+        authorInfo.nickname ||
+        text(authorEl) ||
+        authorProfile.name ||
+        '';
+      const coverUrl =
+        media.coverUrl ||
+        xhsCoverFromDomCard(
+          doc.querySelector('#noteContainer, .note-detail, .note-container, .note-detail-mask') ||
+            doc,
+          authorProfile.avatarUrl || '',
+        ) ||
+        '';
+      const noteTitle = title || media.title || '';
+      const noteBody = body.slice(0, 1200);
+      const draft = {
+        kind: 'post',
+        tid: media.noteId,
+        floor: 1,
+        title: noteTitle,
+        videoUrl: media.videoUrl || xhsVideoUrl(doc),
+        videoUrls: media.videoUrls,
+        videoKeys: media.videoKeys,
+        coverUrl,
+        xsecToken: auth.token,
+        xsecSource: auth.source,
+        excerpt: noteBody,
+        author: authorName,
+        authorName,
+        authorId: authorInfo.authorId,
+        authorXsecToken: authorInfo.authorXsecToken,
+        likes: 0,
+        likesLabel: '',
+        replies: 0,
+        commentsLabel: '',
+        collects: 0,
+        collectsLabel: '',
+        fans: '',
+        fansLabel: '',
+        tags: (media.tags && media.tags.length)
+          ? media.tags
+          : xhsTagList(noteCard, noteTitle, noteBody),
+        isOp: true,
+        url: pageUrl,
+      };
+      // Live state + engage-bar DOM first (free). Signed /feed stays a last resort.
+      xhsApplyLiveMetrics(draft, doc, media.noteId);
+      if (!draft.fans && !draft.fansLabel) {
+        const fans = xhsCountLabel(authorProfile.fans) || '';
+        draft.fans = fans;
+        draft.fansLabel = fans;
+      }
+      threads.push(draft);
       const comments = [];
       doc.querySelectorAll('.comment-item, .comments-el .comment, .comment').forEach((el) => {
         const name = text(el.querySelector('.name, .author'));
         const content = text(el.querySelector('.content, .note-text'));
         const likeText = text(el.querySelector('.like .count, .like-wrapper, .count'));
-        if (content) comments.push({ author: name, authorName: name, excerpt: content.slice(0, 1200), likes: Number(String(likeText).replace(/[^0-9.]/g, '')) || 0 });
+        if (content && !isXhsGoneNoise(content)) {
+          comments.push({
+            author: name,
+            authorName: name,
+            excerpt: content.slice(0, 1200),
+            likes: Number(String(likeText).replace(/[^0-9.]/g, '')) || 0,
+          });
+        }
       });
       comments.sort((a, b) => b.likes - a.likes);
-      comments.forEach((c, i) => threads.push({ kind: 'post', tid: '', floor: i + 2, url: pageUrl, ...c }));
-      if (threads[0]) { threads[0].replies = comments.length; threads[0].hotComments = comments.slice(0, 3).map((c) => ({ text: c.excerpt.slice(0, 160), likes: c.likes })); }
+      // Keep comments on the cover card — do not explode into forum floor rows.
+      if (threads[0]) {
+        if (!threads[0].replies) threads[0].replies = comments.length;
+        if (!threads[0].commentsLabel && comments.length) {
+          threads[0].commentsLabel = String(comments.length);
+        }
+        threads[0].comments = comments;
+        threads[0].hotComments = comments.slice(0, 8).map((c) => ({
+          text: c.excerpt.slice(0, 160),
+          likes: c.likes,
+          author: c.author || c.authorName || '',
+        }));
+      }
     } else {
+      // Prefer __INITIAL_STATE__ feed (covers + note tokens). DOM imgs are often
+      // lazy-empty; bare /explore/{id} without xsec_token 404s on open.
+      const fromState = parseXhsListFromState(doc, pageUrl);
+      const byTid = new Map(fromState.map((t) => [t.tid, t]));
+      // Preserve DOM order (= visible XHS feed order). Do not re-rank by likes.
       doc.querySelectorAll('a[href*="/explore/"], a[href*="/discovery/item/"]').forEach((a) => {
         const href = a.getAttribute('href') || '';
         const m = href.match(/\/(?:explore|discovery\/item)\/([0-9a-f]+)/i);
         if (!m) return;
-        const card = a.closest('section, .note-item, div') || a;
-        const title = text(card.querySelector('.title, .footer .title')) || text(a);
-        if (!title || threads.some((t) => t.tid === m[1])) return;
-        const likeText = text(card.querySelector('.like-wrapper, .count'));
-        threads.push({ kind: 'topic', tid: m[1], title, url: new URL(href, pageUrl).href,
-          author: text(card.querySelector('.author .name, .name')), authorName: text(card.querySelector('.author .name, .name')),
-          likes: Number(String(likeText).replace(/[^0-9.]/g, '')) || 0, replies: Number(String(likeText).replace(/[^0-9.]/g, '')) || 0,
-          coverUrl: card.querySelector('img')?.src || '', videoUrl: card.querySelector('video')?.src || card.querySelector('video source')?.src || '', avatarUrl: card.querySelector('.author img, .avatar img, img.avatar')?.src || '' });
+        // Never fall back to bare `div` — that climbs into page chrome and can
+        // pick up a global 404 toast as every card's title.
+        const card = a.closest('section.note-item, .note-item, section, [data-index]') || a;
+        const title = text(card.querySelector('.footer .title, .title span, .title')) || text(a);
+        if (!title || isXhsGoneNoise(title) || threads.some((t) => t.tid === m[1])) return;
+        const likeText = text(card.querySelector('.like-wrapper .count, .like-wrapper, .count'));
+        const commentText = text(
+          card.querySelector(
+            '.comment-wrapper .count, .chat-wrapper .count, [class*="comment"] .count',
+          ),
+        );
+        const collectText = text(
+          card.querySelector(
+            '.collect-wrapper .count, .star-wrapper .count, [class*="collect"] .count',
+          ),
+        );
+        const absolute = new URL(href, pageUrl).href;
+        const auth = xhsAuthFromUrl(absolute, pageUrl);
+        const feed = byTid.get(m[1]);
+        byTid.delete(m[1]);
+        const avatarEl = card.querySelector('.author img, .avatar img, img.avatar');
+        const avatarUrl =
+          avatarEl?.currentSrc ||
+          avatarEl?.src ||
+          avatarEl?.getAttribute?.('data-src') ||
+          feed?.avatarUrl ||
+          '';
+        const coverUrl = xhsCoverFromDomCard(card, avatarUrl) || feed?.coverUrl || '';
+        const author =
+          text(card.querySelector('.author .name, .name, .author-wrapper .name')) ||
+          feed?.author ||
+          '';
+        const token = auth.token || feed?.xsecToken || '';
+        const source = auth.source || feed?.xsecSource || 'pc_feed';
+        const likesLabel = xhsCountLabel(likeText) || feed?.likesLabel || '';
+        const commentsLabel = xhsCountLabel(commentText) || feed?.commentsLabel || '';
+        const collectsLabel = xhsCountLabel(collectText) || feed?.collectsLabel || '';
+        const likes = xhsCountNumber(likesLabel) || feed?.likes || 0;
+        const replies = xhsCountNumber(commentsLabel) || feed?.replies || 0;
+        const collects = xhsCountNumber(collectsLabel) || feed?.collects || 0;
+        threads.push({
+          kind: 'topic',
+          tid: m[1],
+          title: title.slice(0, 120),
+          excerpt: feed?.excerpt || '',
+          url: token ? xhsNoteUrl(m[1], token, source, pageUrl) : absolute,
+          xsecToken: token,
+          xsecSource: source,
+          author,
+          authorName: author,
+          likes,
+          likesLabel: likesLabel || (likes ? String(likes) : ''),
+          replies,
+          commentsLabel: commentsLabel || (replies ? String(replies) : ''),
+          collects,
+          collectsLabel: collectsLabel || (collects ? String(collects) : ''),
+          fans: feed?.fans || '',
+          fansLabel: feed?.fansLabel || feed?.fans || '',
+          tags: Array.isArray(feed?.tags) && feed.tags.length
+            ? feed.tags
+            : xhsTagList(null, title, feed?.excerpt || ''),
+          coverUrl,
+          videoUrl: xhsHttpsUrl(xhsVideoUrl(card)),
+          avatarUrl: xhsHttpsUrl(avatarUrl) || avatarUrl,
+          comments: [],
+          hotComments: [],
+        });
       });
-      threads.sort((a, b) => (b.likes || 0) - (a.likes || 0));
+      // State-only notes (DOM not painted yet) — keep feed completeness.
+      for (const t of fromState) {
+        if (!threads.some((x) => x.tid === t.tid)) threads.push(t);
+      }
     }
     return { kind, threads, hasThreadRows: threads.length > 0, page: 1, lastPage: 1, graveEnabled: false, pagerUrls: {} };
   }
   function parseXhsAuthor(doc) {
     const text = (el) => (el?.textContent || '').replace(/\s+/g, ' ').trim();
-    const fansEl = [...doc.querySelectorAll('*')].find((el) => /粉丝/.test(text(el)) && text(el).length < 30);
-    return { name: text(doc.querySelector('.user-name, .name')), avatarUrl: doc.querySelector('.avatar img, img.avatar')?.src || '', fans: text(fansEl) };
+    // Scope to note chrome — global `.name` / `.user-name` often hits header「我」.
+    const root =
+      doc.querySelector('#noteContainer, .note-detail, .note-container, .note-content') || doc;
+    const nameEl = root.querySelector(
+      '.author-wrapper .username, .author-wrapper .name, .author .name, .user-name',
+    );
+    let name = text(nameEl);
+    if (!name || name === '我' || /^登录|注册/.test(name)) name = '';
+    const fansEl = [...root.querySelectorAll('*')].find(
+      (el) => /粉丝/.test(text(el)) && text(el).length < 30,
+    );
+    const avatarUrl =
+      root.querySelector('.author-wrapper img, .avatar img, img.avatar')?.src || '';
+    return { name, avatarUrl, fans: text(fansEl) };
   }
   function isXhsUrl(url) { try { return /(^|\.)xiaohongshu\.com$/i.test(new URL(String(url||'')).hostname); } catch { return false; } }
   function detectAdapter(url) {
@@ -1629,7 +2741,8 @@
         parse: (doc, pageUrl) => parseXhsPage(doc, pageUrl, kind),
         buildPageUrl: (pageUrl) => pageUrl,
         context: () => ({ kind: kind === 'xhs-note' ? 'topic' : kind === 'xhs-member' ? 'member' : 'stream' }),
-        threadTitle: (doc) => doc.querySelector('#detail-title, .title')?.textContent?.trim() || '',
+        threadTitle: (doc) =>
+          doc.querySelector('#detail-title, .note-content .title, #noteContainer .title')?.textContent?.trim() || '',
         siteExtras: () => ({ forumProfile: null, v2exReference: null, hipdaDataWall: null, hipdaIdentity: null }),
         listUrl: (pageUrl) => { try { return new URL(pageUrl).origin + '/explore'; } catch { return ''; } } });
     }
@@ -1770,6 +2883,7 @@
     isHipdaThreadUrl,
     isV2exHost, isV2exListUrl, isV2exThreadUrl, isV2exPlanesUrl, isV2exMemberUrl,
     detectAdapter,
+    xhsVideoUrl,
     getForumAdapter,
     parseThreadList,
     parseThreadRow,
@@ -1780,6 +2894,12 @@
     applyQuoteCounts,
     buildHotComments,
     parsePage,
+    extractXhsMedia, extractXhsToken, extractXhsMediaFromNote, xhsAuthFromUrl,
+    xhsNoteUrl, parseXhsListFromState, xhsCountLabel, xhsCountNumber, xhsInteractMetrics,
+    xhsInteractFromNoteDom, xhsApplyLiveMetrics, xhsFindNote, xhsLiveState,
+    xhsAuthorFromUser, xhsFansFromInteractions, xhsFansFromProfileState,
+    xhsHotCommentsFromNote, xhsTagList,
+    xhsCdnCandidates: (...args) => root.LookonXhsCdn?.xhsCdnCandidates?.(...args) || [],
     parseV2exList, parseV2exPosts, parseV2exNodes, parseV2exMember, parseV2exReference, parseV2exFavoriteNodes, parseHipdaDataWall, parseHipdaIdentity, parseHipdaSubject, isHipdaSpaceUrl, parsePostAuthorStats, parseAuthorStatsFromText,
     V2EX_PROFILE, normalizeV2exPreview,
     buildForumPageUrl,

@@ -35,6 +35,13 @@
 
   /** @type {any[]} */
   let threads = [];
+  /**
+   * Durable XHS 评/藏 cache by noteId. parseNow / MutationObserver rebuild
+   * list cards as likes-only and would wipe hydrate — re-apply from here.
+   * Local-only: never triggers signed /feed.
+   * @type {Map<string, object>}
+   */
+  const xhsMetricsCache = new Map();
   let v2exNodes = [];
   let v2exFavoriteNodes = null;
   let v2exFavoriteTimer = null;
@@ -1005,6 +1012,96 @@
     }
   }
 
+  /** Stash hydrated 赞/评/藏 so SPA re-parses cannot blank the rail/sidepanel. */
+  function stashXhsMetrics(t) {
+    if (siteId !== 'xiaohongshu' || !t) return;
+    const tid = String(t.tid || '');
+    if (!/^[0-9a-f]{24}$/i.test(tid)) return;
+    const comments = String(t.commentsLabel ?? '').trim();
+    const collects = String(t.collectsLabel ?? '').trim();
+    const has =
+      !!t.xhsMetricsHydrated ||
+      comments !== '' ||
+      collects !== '' ||
+      t.commentsLabel === 0 ||
+      t.collectsLabel === 0;
+    if (!has) return;
+    const prev = xhsMetricsCache.get(tid) || {};
+    xhsMetricsCache.set(tid, {
+      ...prev,
+      likes: t.likes ?? prev.likes,
+      likesLabel: t.likesLabel || prev.likesLabel || '',
+      replies: t.replies ?? prev.replies,
+      commentsLabel:
+        t.commentsLabel != null && t.commentsLabel !== ''
+          ? t.commentsLabel
+          : prev.commentsLabel,
+      collects: t.collects ?? prev.collects,
+      collectsLabel:
+        t.collectsLabel != null && t.collectsLabel !== ''
+          ? t.collectsLabel
+          : prev.collectsLabel,
+      fans: t.fans || prev.fans || '',
+      fansLabel: t.fansLabel || prev.fansLabel || '',
+      author: t.author || t.authorName || prev.author || '',
+      authorId: t.authorId || prev.authorId || '',
+      authorXsecToken: t.authorXsecToken || prev.authorXsecToken || '',
+      excerpt: t.excerpt || prev.excerpt || '',
+      coverUrl: t.coverUrl || prev.coverUrl || '',
+      xsecToken: t.xsecToken || prev.xsecToken || '',
+      xsecSource: t.xsecSource || prev.xsecSource || '',
+      xhsMetricsHydrated: true,
+      at: Date.now(),
+    });
+  }
+
+  function applyXhsMetricsCache(list) {
+    if (siteId !== 'xiaohongshu' || !Array.isArray(list) || !xhsMetricsCache.size) return;
+    for (const t of list) {
+      const tid = String(t?.tid || '');
+      const cached = xhsMetricsCache.get(tid);
+      if (!cached) continue;
+      const fill = (key, emptyOk = false) => {
+        const cur = t[key];
+        const next = cached[key];
+        if (next == null || next === '') return;
+        if (cur == null || cur === '' || (emptyOk && (cur === 0 || cur === '0') && next !== cur)) {
+          t[key] = next;
+        } else if (
+          (key === 'commentsLabel' || key === 'collectsLabel' || key === 'likesLabel') &&
+          !String(cur).trim() &&
+          String(next).trim()
+        ) {
+          t[key] = next;
+        }
+      };
+      // Prefer cached hydrate over likes-only re-parse.
+      if (cached.likesLabel || cached.likes) {
+        t.likes = cached.likes;
+        t.likesLabel = cached.likesLabel || String(cached.likes || '');
+      }
+      if (cached.commentsLabel != null && cached.commentsLabel !== '') {
+        t.replies = cached.replies;
+        t.commentsLabel = cached.commentsLabel;
+      }
+      if (cached.collectsLabel != null && cached.collectsLabel !== '') {
+        t.collects = cached.collects;
+        t.collectsLabel = cached.collectsLabel;
+      }
+      fill('fans');
+      fill('fansLabel');
+      fill('author');
+      fill('authorId');
+      fill('authorXsecToken');
+      fill('excerpt');
+      fill('coverUrl');
+      fill('xsecToken');
+      fill('xsecSource');
+      t.xhsMetricsHydrated = true;
+      if (cached.author && !t.authorName) t.authorName = cached.author;
+    }
+  }
+
   function parseNow({ resetExtras = true } = {}) {
     const nextMode = detectMode(location.href);
     if (!nextMode) {
@@ -1065,6 +1162,8 @@
       threads = pageThreads.concat(extras.filter((t) => !seen.has(String(t.tid))));
       pageStates[listPage] = 'ok';
     }
+    // Re-apply durable XHS hydrate after likes-only list re-parse.
+    applyXhsMetricsCache(threads);
     if (mode === 'thread') recomputeLoadedPostDerived();
     applyFilterDim();
     if (mode === 'thread') {
@@ -1282,8 +1381,10 @@
           title: String(t.title || ''),
           excerpt,
           author: String(t.author || t.authorName || ''),
+          authorName: String(t.authorName || t.author || ''),
           authorId: String(t.authorId || ''),
           authorUrl: String(t.authorUrl || ''),
+          authorXsecToken: String(t.authorXsecToken || ''),
           authorLevel: String(t.authorLevel || cached?.authorLevel || ''),
           authorPoints: String(t.authorPoints || cached?.authorPoints || ''),
           authorPosts: String(t.authorPosts || cached?.authorPosts || ''),
@@ -1307,7 +1408,10 @@
           isPopular: !!cls.isPopular,
           isGrave: !!cls.isGrave,
           isSticky: !!t.isSticky,
-          tags: Array.isArray(cls.tags) ? cls.tags.slice() : [],
+          // Prefer note hash-tags when present (XHS); else Discuz classify tags.
+          tags: Array.isArray(t.tags) && t.tags.length
+            ? t.tags.slice(0, 12)
+            : Array.isArray(cls.tags) ? cls.tags.slice() : [],
           read: saved.read || (hasRead(t.kind === 'post' ? liveTid : t.tid) ? 'partial' : 'unread'),
           starred: !!saved.starred,
           later: !!saved.later,
@@ -1322,16 +1426,35 @@
           mentions: Array.isArray(t.mentions) ? t.mentions.map(String) : [],
           depth: Number(t.depth) || 0,
           likes: Number(t.likes || t.thanks) || 0,
+          likesLabel: String(t.likesLabel || ''),
+          commentsLabel: String(t.commentsLabel || ''),
+          collects: Number(t.collects) || 0,
+          collectsLabel: String(t.collectsLabel || ''),
+          fans: String(t.fans || t.fansLabel || ''),
+          fansLabel: String(t.fansLabel || t.fans || ''),
+          xhsMetricsHydrated: !!t.xhsMetricsHydrated,
           rateSummary: String(t.rateSummary || cached?.rateSummary || ''),
           hotComments,
+          comments: Array.isArray(t.comments) ? t.comments.slice(0, 12) : [],
           previewStatus,
           previewAt,
           imageMap: Array.isArray(t.imageMap) ? t.imageMap.slice(0, 40) : [],
-          videoUrls: Array.isArray(t.videoUrls) ? t.videoUrls.slice(0, 4) : [],
+          // XHS download candidates; without these the rail button saw
+          // t.videoUrl === undefined and silently did nothing.
+          videoUrl: String(t.videoUrl || ''),
+          coverUrl: String(t.coverUrl || ''),
+          videoUrls: Array.isArray(t.videoUrls) ? t.videoUrls.slice(0, 12) : [],
+          videoKeys: Array.isArray(t.videoKeys) ? t.videoKeys.slice(0, 12) : [],
+          xsecToken: String(t.xsecToken || ''),
+          xsecSource: String(t.xsecSource || ''),
         };
       }),
     };
     return globalThis.LookonForumSnapshot?.normalize(snap) || snap;
+  }
+
+  function isXhsGoneNoise(value) {
+    return /你访问的页面不见了|页面不存在|内容不存在|笔记不存在|该笔记不存在/i.test(String(value || ''));
   }
 
   function applyPreviewPack(tid, pack) {
@@ -1340,12 +1463,20 @@
     const st = String(pack?.status || 'idle');
     live.previewStatus = st === 'err' ? 'error' : st;
     if (st === 'ok') {
+      // Drop XHS 404 shells so they never overwrite a good list-card title.
+      if (isXhsGoneNoise(pack.excerpt) || isXhsGoneNoise(pack.threadTitle)) {
+        live.previewStatus = 'error';
+        live._previewStatus = 'error';
+        return;
+      }
       // Prefer fetched excerpt even when empty string after trim elsewhere; keep prior if missing.
       if (pack.excerpt != null && String(pack.excerpt).trim()) live.excerpt = pack.excerpt;
       else if (pack.excerpt != null && !live.excerpt) live.excerpt = pack.excerpt;
       live.hotComments = Array.isArray(pack.hotComments) ? pack.hotComments : live.hotComments || [];
       live.rateSummary = pack.rateSummary || live.rateSummary;
-      live.threadTitle = pack.threadTitle || live.threadTitle;
+      if (pack.threadTitle && !isXhsGoneNoise(pack.threadTitle)) {
+        live.threadTitle = pack.threadTitle;
+      }
       if (Array.isArray(pack.videoUrls) && pack.videoUrls.length) {
         live.videoUrls = pack.videoUrls.slice(0, 4);
       }
@@ -1409,6 +1540,24 @@
       const url = String(thread?.url || '').trim();
       if (!url) throw new Error('no_url');
       const tParse0 = performance.now();
+      // Xiaohongshu explore HTML fetched without the live xsec_token returns the
+      // site 404 shell ("你访问的页面不见了"). Discuz parsePostList then stamps
+      // that into threadTitle and pollutes every card body. Keep the list-card
+      // fields we already have — media comes from live MAIN state / download.
+      if (caps.cards) {
+        void signal;
+        return {
+          excerpt: String(thread?.excerpt || '').trim(),
+          hotComments: Array.isArray(thread?.hotComments) ? thread.hotComments : [],
+          rateSummary: '',
+          threadTitle: String(thread?.title || '').trim(),
+          videoUrls: Array.isArray(thread?.videoUrls) ? thread.videoUrls.slice(0, 4) : [],
+          videoKeys: Array.isArray(thread?.videoKeys) ? thread.videoKeys.slice(0, 12) : [],
+          coverUrl: String(thread?.coverUrl || ''),
+          author: String(thread?.author || thread?.authorName || ''),
+          parseMs: performance.now() - tParse0,
+        };
+      }
       const fetchHtmlPreview = async () => {
         const res = await fetch(url, { credentials: 'include', signal });
         if (!res.ok) throw new Error(String(res.status));
@@ -1885,8 +2034,34 @@
       return;
     }
     if (caps.cards && thread.tid) {
-      const link = document.querySelector(`a[href*="${thread.tid}"]`);
-      if (link) { link.click(); return; }
+      // XHS 导览: scroll + highlight the explore card only.
+      // Do NOT location.assign / el.click — opening the note switches snapshot to
+      // thread mode and drops the sidepanel data wall; synthetic clicks trip 300031.
+      window.__lookonXhsPinnedTid = String(thread.tid);
+      try {
+        rail?.showThread?.(thread, { pin: true });
+      } catch {
+        /* ignore */
+      }
+      const tid = String(thread.tid);
+      const cover =
+        document.querySelector(
+          `a.cover[href*="/explore/${tid}"], a.cover[href*="/discovery/item/${tid}"]`,
+        ) ||
+        document.querySelector(
+          `a[href*="/explore/${tid}"], a[href*="/discovery/item/${tid}"]`,
+        );
+      const el =
+        thread.element ||
+        cover?.closest?.('section.note-item, .note-item, section, [data-index]') ||
+        cover;
+      if (el && typeof el.scrollIntoView === 'function') {
+        freezeList?.(false, null);
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList?.add?.(GHOST_CLASS);
+        setTimeout(() => el.classList?.remove?.(GHOST_CLASS), 1200);
+      }
+      return;
     }
     if (thread.url) {
       location.assign(thread.url);
@@ -2262,25 +2437,157 @@
 
   let xhsObserver = null;
   function mount() {
-    if (caps.cards && !window.__lookonXhsHover) {
-      window.__lookonXhsHover = true;
-      document.addEventListener('mouseover', (e) => {
-        const a = e.target.closest?.('a[href*="/explore/"], a[href*="/discovery/item/"]');
-        if (!a) return;
-        const m = (a.getAttribute('href') || '').match(/\/(?:explore|discovery\/item)\/([0-9a-f]+)/i);
-        if (!m) return;
-        const t = (threads || []).find((x) => x.tid === m[1]);
-        if (t) rail?.showThread?.(t);
-      }, true);
+    // XHS: open floating card on real click (not hover). Hover was noisy and
+    // competed with preview/download; click follows the user's intent.
+    if (caps.cards && !window.__lookonXhsClickCard) {
+      window.__lookonXhsClickCard = true;
+      document.addEventListener(
+        'click',
+        (e) => {
+          if (e.button != null && e.button !== 0) return;
+          if (e.target?.closest?.('.lookon-xhs-cover-dl, [data-xhs-act], [data-xhs-close]')) return;
+          const a = e.target?.closest?.(
+            'a.cover[href*="/explore/"], a.cover[href*="/discovery/item/"], a[href*="/explore/"], a[href*="/discovery/item/"]',
+          );
+          if (!a) return;
+          const href = a.getAttribute('href') || a.href || '';
+          const m = href.match(/\/(?:explore|discovery\/item)\/([0-9a-f]{24})/i);
+          if (!m) return;
+          const tid = m[1];
+          // Let XHS open the note first, then pin our card with fresh parse data.
+          setTimeout(() => {
+            try {
+              parseNow();
+            } catch {
+              /* ignore */
+            }
+            const list = threads || [];
+            const t =
+              list.find((x) => String(x?.tid) === tid) || {
+                tid,
+                url: /^https?:/i.test(href) ? href : new URL(href, location.origin).href,
+                title: '',
+              };
+            window.__lookonXhsPinnedTid = tid;
+            rail?.showThread?.(t, { pin: true });
+            publishSnapshot();
+          }, 160);
+        },
+        true,
+      );
     }
-    if (caps.cards && mode === 'thread' && !window.__lookonXhsWall) {
-      window.__lookonXhsWall = location.href;
-      chrome.runtime.sendMessage({ type: 'forum-vdir:focus-sidepanel', payload: buildSnapshotPayload() }).catch(() => {});
+    if (caps.cards && mode === 'thread') {
+      const op =
+        (threads || []).find((x) => x.isOp || x.floor === 1) ||
+        (threads || []).find((x) => /^[0-9a-f]{24}$/i.test(String(x?.tid || '')));
+      const tid = String(op?.tid || '');
+      if (tid && window.__lookonXhsPinnedTid !== tid) {
+        window.__lookonXhsPinnedTid = tid;
+        rail?.showThread?.(op, { pin: true });
+      }
+      if (!window.__lookonXhsWall) {
+        window.__lookonXhsWall = location.href;
+        chrome.runtime
+          .sendMessage({ type: 'forum-vdir:focus-sidepanel', payload: buildSnapshotPayload() })
+          .catch(() => {});
+      }
+    } else if (mode !== 'thread') {
+      window.__lookonXhsWall = '';
     }
     if (caps.cards && !xhsObserver) {
       let timer = 0;
       xhsObserver = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(() => { parseNow(); rail?.refresh?.(); publishSnapshot(); }, 600); });
       xhsObserver.observe(document.body, { childList: true, subtree: true });
+    }
+    // Sidepanel /feed hydrate → patch list threads in place (no note navigation).
+    if (caps.cards && !window.__lookonXhsHydratedBound) {
+      window.__lookonXhsHydratedBound = true;
+      document.documentElement.addEventListener('lookon-xhs-note-hydrated', (ev) => {
+        const d = ev?.detail;
+        const noteId = String(d?.noteId || '');
+        if (!/^[0-9a-f]{24}$/i.test(noteId)) return;
+        const label = (raw) => {
+          const s = String(raw ?? '').replace(/\s+/g, '').trim();
+          if (!s) return '';
+          if (s === '0' || s === '0.0') return '0';
+          return /[\d]/.test(s) ? s : '';
+        };
+        const num = (raw) => {
+          const s = label(raw);
+          if (!s) return 0;
+          const m = s.match(/^([\d.]+)\s*([万wW亿])?/);
+          if (!m) return Number(String(s).replace(/[^\d.]/g, '')) || 0;
+          const n = Number(m[1]) || 0;
+          if (/万|w/i.test(m[2] || '')) return Math.round(n * 10000);
+          if (/亿/.test(m[2] || '')) return Math.round(n * 100000000);
+          return Math.round(n);
+        };
+        let hit = false;
+        for (const t of threads || []) {
+          if (String(t.tid || '') !== noteId) continue;
+          hit = true;
+          const likesLabel = label(d.likedCount);
+          const commentsLabel = label(d.commentCount);
+          const collectsLabel = label(d.collectedCount);
+          if (likesLabel) {
+            t.likes = num(likesLabel);
+            t.likesLabel = likesLabel;
+          }
+          if (commentsLabel !== '') {
+            t.replies = num(commentsLabel);
+            t.commentsLabel = commentsLabel;
+          }
+          if (collectsLabel !== '') {
+            t.collects = num(collectsLabel);
+            t.collectsLabel = collectsLabel;
+          }
+          if (d.desc) t.excerpt = String(d.desc).slice(0, 480);
+          if (d.title && !String(t.title || '').trim()) t.title = String(d.title).slice(0, 120);
+          if (d.nickname) {
+            t.author = String(d.nickname);
+            t.authorName = String(d.nickname);
+          }
+          if (d.userId) t.authorId = String(d.userId);
+          if (d.authorXsecToken) t.authorXsecToken = String(d.authorXsecToken);
+          if (d.fans) {
+            t.fans = label(d.fans);
+            t.fansLabel = t.fans;
+          }
+          if (d.token) t.xsecToken = String(d.token);
+          if (d.xsecSource) t.xsecSource = String(d.xsecSource);
+          t.xhsMetricsHydrated = true;
+          stashXhsMetrics(t);
+        }
+        // Even if list row missing, keep cache so next parse/hover fills both UIs.
+        if (!hit) {
+          stashXhsMetrics({
+            tid: noteId,
+            likesLabel: label(d.likedCount),
+            likes: num(d.likedCount),
+            commentsLabel: label(d.commentCount),
+            replies: num(d.commentCount),
+            collectsLabel: label(d.collectedCount),
+            collects: num(d.collectedCount),
+            fans: label(d.fans),
+            fansLabel: label(d.fans),
+            author: d.nickname,
+            authorId: d.userId,
+            authorXsecToken: d.authorXsecToken,
+            excerpt: d.desc,
+            xsecToken: d.token,
+            xsecSource: d.xsecSource,
+            xhsMetricsHydrated: true,
+          });
+        }
+        try {
+          rail?.paint?.();
+          // Preview metrics live in a separate paint path — ticks alone stay stale.
+          rail?.refreshFocusPreview?.();
+        } catch {
+          /* ignore */
+        }
+        publishSnapshot();
+      });
     }
     if (!prefOn) {
       teardown();
@@ -2354,6 +2661,14 @@
           }),
         onRetryPage: (page) => loadMoreThreads({ pages: 1, retryPage: page }),
         onPrefetchPreview: (t) => prefetchThreadPreview(t),
+        // Rail filled 评/藏 from local DOM — stash + snapshot so sidepanel matches.
+        // Do not refreshFocusPreview here (re-enters showPreview).
+        onXhsMetricsLocal: (t) => {
+          if (!t) return;
+          stashXhsMetrics(t);
+          applyXhsMetricsCache(threads);
+          publishSnapshot();
+        },
         getPageMeta,
         freezeList,
       });
@@ -2498,6 +2813,7 @@
     shadow = null;
     mode = null;
     threads = [];
+    xhsMetricsCache.clear();
     pagerUrls = Object.create(null);
     pageStates = Object.create(null);
     allowAutoResume = false;
@@ -2594,6 +2910,30 @@
         .catch((err) => sendResponse({ ok: false, error: String(err) }));
       return true;
     }
+    if (msg.type === 'forum-vdir:xhs-media') {
+      // Live-DOM extract for background-tab download resolve: hidden tabs
+      // throttle timers, so the MutationObserver reparse may never run;
+      // parse on demand instead of relying on snapshot threads.
+      try {
+        parseNow();
+      } catch {
+        /* fall through to direct extract */
+      }
+      const media = Parse.extractXhsMedia?.(
+        document.documentElement?.innerHTML || '',
+        location.href,
+        document.querySelector('video')?.src || '',
+      );
+      const fromThreads = (threads || []).find((t) => t.videoUrl || (t.videoUrls || []).length);
+      sendResponse({
+        ok: true,
+        videoUrl: media?.videoUrl || fromThreads?.videoUrl || '',
+        videoUrls: media?.videoUrls?.length ? media.videoUrls : fromThreads?.videoUrls || [],
+        videoKeys: media?.videoKeys?.length ? media.videoKeys : fromThreads?.videoKeys || [],
+        title: media?.title || fromThreads?.title || '',
+      });
+      return true;
+    }
     if (msg.type === 'forum-vdir:get-snapshot') {
       const snap = msg.readOnly ? buildSnapshotPayload() : publishSnapshot();
       sendResponse({
@@ -2668,6 +3008,28 @@
     }
     if (msg.type === 'forum-vdir:jump') {
       const jumpMode = String(msg.mode || msg.payload?.mode || 'page');
+      // Sidepanel XHS card → open matching note (cover href + token) for 导览.
+      if (jumpMode === 'tid' || jumpMode === 'note') {
+        const tid = String(
+          msg.tid || msg.payload?.tid || msg.value || msg.payload?.value || '',
+        ).trim();
+        const jumpUrl = String(msg.url || msg.payload?.url || '').trim();
+        if (!tid) {
+          sendResponse({ ok: false, error: 'bad_tid' });
+          return true;
+        }
+        try {
+          const found = (threads || []).find((t) => String(t.tid) === tid);
+          const thread = found
+            ? { ...found, url: found.url || jumpUrl }
+            : { tid, kind: 'topic', url: jumpUrl };
+          jumpToThread(thread);
+          sendResponse({ ok: true, mode: jumpMode, tid });
+        } catch (err) {
+          sendResponse({ ok: false, error: String(err?.message || err) });
+        }
+        return true;
+      }
       const value = Math.max(1, Number(msg.value ?? msg.payload?.value) || 0);
       if (!value) {
         sendResponse({ ok: false, error: 'bad_value' });
