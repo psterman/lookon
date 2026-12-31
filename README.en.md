@@ -43,7 +43,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | | |
 |---|---|
-| Version | `0.11.67` (`manifest.json`) · [Releases](https://github.com/psterman/lookon/releases) |
+| Version | `0.11.68` (`manifest.json`) · [Releases](https://github.com/psterman/lookon/releases) |
 | Repo | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | Install | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · load unpacked on Edge |
 | Updates | [Website update list](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md) |
@@ -66,12 +66,12 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/local-import-banner.png" alt="Local client import · 11 sources" width="880" />
 </p>
 
-### Recent updates (0.11.66 → 0.11.67)
+### Recent updates (0.11.67 → 0.11.68)
 
 | Version | Highlights |
 |---|---|
-| **0.11.67** | Xiaohongshu joins the forum directory: feed/note sidepanel, metrics wall, watermark-free download; Search/top fabs stay clear of the note video; metrics stack on the right; green download bar removed |
-| **0.11.66** | (see CHANGELOG) |
+| **0.11.68** | 修复侧栏 YouTube 视频点「播放」无反应，播放中不再被目录刷新或中间页超时打断；帖内楼层与悬浮卡片只在第一楼展示热门评论，后面楼层只保留该用户回复 |
+| **0.11.67** | (see CHANGELOG) |
 
 Full notes: [Website update list](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md).
 

@@ -50,7 +50,7 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
 
 | | |
 |---|---|
-| 版本 | `0.11.67`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
+| 版本 | `0.11.68`（`manifest.json`） · [Releases](https://github.com/psterman/lookon/releases) |
 | 仓库 | [github.com/psterman/lookon](https://github.com/psterman/lookon) |
 | 关注 | [X @stolenothers](https://x.com/stolenothers) |
 | 安装 | [Chrome 应用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) · [源码 ZIP](https://github.com/psterman/lookon/archive/refs/heads/main.zip) · Edge 可加载已解压扩展 |
@@ -76,12 +76,12 @@ Lookon: remember what you read and asked with AI — side panel, searchable sess
   <img src="docs/readme/local-import-banner.png" alt="本机客户端导入 · 11 个源" width="880" />
 </p>
 
-### 近期更新（0.11.66 → 0.11.67）
+### 近期更新（0.11.67 → 0.11.68）
 
 | 版本 | 要点 |
 |---|---|
-| **0.11.67** | 小红书接入论坛虚拟目录：信息流／笔记侧栏浏览，赞评藏数据墙与无水印下载；打开笔记时搜索／到顶不挡画面，数据墙竖排靠右；去掉绿色下载进度条 |
-| **0.11.66** | （见 CHANGELOG） |
+| **0.11.68** | 修复侧栏 YouTube 视频点「播放」无反应，播放中不再被目录刷新或中间页超时打断；帖内楼层与悬浮卡片只在第一楼展示热门评论，后面楼层只保留该用户回复 |
+| **0.11.67** | （见 CHANGELOG） |
 
 完整条目见 [网站更新列表](https://www.onetone.app/lookon-updates.html) · [CHANGELOG.md](./CHANGELOG.md)。
 

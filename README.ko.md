@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 버전 | `0.11.67` · [Releases](https://github.com/psterman/lookon/releases) |
+| 버전 | `0.11.68` · [Releases](https://github.com/psterman/lookon/releases) |
 | 설치 | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 개인정보 | https://www.onetone.app/lookon-privacy.html |
 | 라이선스 | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="로컬 클라이언트 가져오기 · 11개 소스" width="880" />
 </p>
 
-### 최근 업데이트（0.11.66 → 0.11.67）
+### 최근 업데이트（0.11.67 → 0.11.68）
 
-- **0.11.67**: Xiaohongshu joins the forum directory: feed/note sidepanel, metrics wall, watermark-free download; Search/top fabs stay clear of the note video; metrics stack on the right; green download bar removed
-- **0.11.66**: (CHANGELOG 참고)
+- **0.11.68**: 修复侧栏 YouTube 视频点「播放」无反应，播放中不再被目录刷新或中间页超时打断；帖内楼层与悬浮卡片只在第一楼展示热门评论，后面楼层只保留该用户回复
+- **0.11.67**: (CHANGELOG 참고)
 
 
 목록: [업데이트 리스트](https://www.onetone.app/lookon-updates.html)  

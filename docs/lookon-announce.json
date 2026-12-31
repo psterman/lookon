@@ -1,39 +1,39 @@
 {
-  "latest": "0.11.67",
-  "title": "过目 0.11.67",
-  "body": "小红书接入论坛虚拟目录：信息流／笔记侧栏浏览，赞评藏数据墙与无水印下载；打开笔记时搜索／到顶不挡画面，数据墙竖排靠右；去掉绿色下载进度条。商店可热更；解压安装请下最新 ZIP。",
-  "highlight": "本版：小红书接入论坛虚拟目录：信息流／笔记侧栏浏览，赞评藏数据墙与无水印下载",
+  "latest": "0.11.68",
+  "title": "过目 0.11.68",
+  "body": "修复侧栏 YouTube 视频点「播放」无反应，播放中不再被目录刷新或中间页超时打断；帖内楼层与悬浮卡片只在第一楼展示热门评论，后面楼层只保留该用户回复。商店可热更；解压安装请下最新 ZIP。",
+  "highlight": "本版：修复侧栏 YouTube 视频点「播放」无反应，播放中不再被目录刷新或中间页超时打断",
   "ctaUrl": "https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh",
   "releaseUrl": "https://github.com/psterman/lookon/releases/latest",
   "badge": "",
   "locales": {
     "en": {
-      "title": "Lookon 0.11.67",
+      "title": "Lookon 0.11.68",
       "body": "Xiaohongshu joins the forum directory: feed/note sidepanel, metrics wall, watermark-free download; search/top fabs stay clear of the note video; metrics stack on the right; green download bar removed. Store can hot-update; for unpacked installs download the latest ZIP.",
       "highlight": "This release: Xiaohongshu forum directory, metrics wall, watermark-free download"
     },
     "zh-TW": {
-      "title": "過目 0.11.67",
+      "title": "過目 0.11.68",
       "body": "論壇帖內／側欄：抖音／YouTube／B站／小紅書可內嵌播放；抖音走直鏈解析，避免 open.douyin unknown_type，同帖去重；論壇目錄搜尋後可「返回帖子」；加友／發短消息移到用戶名旁（Discuz 樣式圖示）。商店可熱更新；解壓安裝請下載最新 ZIP。",
       "highlight": "本版：論壇影片內嵌、抖音直鏈解析、返回帖子與 Discuz 樣式加友／短消息"
     },
     "ja": {
-      "title": "過目 0.11.67",
+      "title": "過目 0.11.68",
       "body": "フォーラム投稿／サイドバーで Douyin／YouTube／Bilibili／小紅書を埋め込み再生。Douyin は直リンク解析（open.douyin の unknown_type 回避）と同投稿の重複排除。検索後は「スレに戻る」。友だち追加／PM はユーザー名横（Discuz 風アイコン）。ストアはホット更新可。解凍は最新 ZIP。",
       "highlight": "本版：フォーラム動画埋め込み、Douyin 直リンク、スレ復帰、Discuz 風 PM／友だち"
     },
     "ko": {
-      "title": "과목 0.11.67",
+      "title": "과목 0.11.68",
       "body": "포럼 글/사이드바에서 Douyin/YouTube/Bilibili/샤오홍슈 임베드 재생. Douyin은 직링크 해석(open.douyin unknown_type 회피)과 같은 글 중복 제거. 검색 후 「게시글로 돌아가기」. 친구 추가/쪽지는 사용자명 옆(Discuz 스타일 아이콘). 스토어 핫업데이트 가능. 압축 해제는 최신 ZIP.",
       "highlight": "이번 버전: 포럼 영상 임베드, Douyin 직링크, 글 복귀, Discuz 스타일 쪽지/친구"
     },
     "es": {
-      "title": "Lookon 0.11.67",
+      "title": "Lookon 0.11.68",
       "body": "En el foro/panel: incrusta Douyin/YouTube/Bilibili/XHS; Douyin resuelve URL directa (sin unknown_type de open.douyin) y deduplica por post; tras buscar, «volver al hilo»; añadir amigo/MP junto al nombre (iconos estilo Discuz). La tienda puede actualizar en caliente; para ZIP descarga el último.",
       "highlight": "Esta versión: vídeo del foro, Douyin directo, volver al hilo y PM/amigo estilo Discuz"
     },
     "ru": {
-      "title": "Lookon 0.11.67",
+      "title": "Lookon 0.11.68",
       "body": "В посте/панели форума: встраивание Douyin/YouTube/Bilibili/XHS; Douyin через прямую ссылку (без unknown_type open.douyin) и без дублей в одном посте; после поиска — «вернуться к теме»; добавить в друзья/ЛС рядом с именем (иконки в стиле Discuz). Магазин может обновиться сам; для ZIP скачайте последний.",
       "highlight": "В этом выпуске: видео на форуме, прямой Douyin, возврат к теме, Discuz-стиль ЛС/друзья"
     }
