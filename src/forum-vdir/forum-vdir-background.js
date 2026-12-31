@@ -876,6 +876,16 @@ export function bootForumVdirBackground() {
         ? payload.urls.filter((u) => /^https:\/\//i.test(u || ''))
         : [];
       const filename = xhsSafeFilename(payload.filename || 'xiaohongshu.mp4');
+      const noteTid = String(payload.tid || msg.tid || '');
+      const emitDlProgress = (partial) => {
+        chrome.runtime
+          .sendMessage({
+            type: 'forum-vdir:xhs-download-progress',
+            tid: noteTid,
+            ...partial,
+          })
+          .catch(() => {});
+      };
       if (!urls.length) {
         sendResponse({ ok: false, error: 'no_candidates' });
         return true;
@@ -883,7 +893,9 @@ export function bootForumVdirBackground() {
       (async () => {
         let objectUrl = '';
         try {
+          emitDlProgress({ phase: 'fetch', pct: 15 });
           if (!(await ensureXhsOffscreen())) {
+            emitDlProgress({ phase: 'error', pct: 100 });
             sendResponse({ ok: false, error: 'offscreen_unavailable' });
             return;
           }
@@ -892,18 +904,52 @@ export function bootForumVdirBackground() {
             action: 'fetch-media',
             urls,
             rounds: 2,
+            zip: String(filename).toLowerCase().endsWith('.zip'),
           });
           if (!r?.ok || !r.objectUrl) {
+            emitDlProgress({ phase: 'error', pct: 100 });
             sendResponse({ ok: false, error: r?.error || 'fetch_failed', tried: r?.tried || urls.length });
             return;
           }
           objectUrl = r.objectUrl;
+          emitDlProgress({ phase: 'save', pct: 55 });
           const downloadId = await chrome.downloads.download({
             url: objectUrl,
             filename,
             saveAs: false,
             conflictAction: 'uniquify',
           });
+          // Track chrome.downloads bytes until complete.
+          let settled = false;
+          const finish = (phase) => {
+            if (settled) return;
+            settled = true;
+            emitDlProgress({ phase, pct: 100, downloadId });
+            try {
+              chrome.downloads.onChanged.removeListener(onChanged);
+            } catch {
+              /* ignore */
+            }
+          };
+          const onChanged = (delta) => {
+            if (delta.id !== downloadId) return;
+            const state = delta.state?.current;
+            const received = Number(delta.bytesReceived?.current);
+            const total = Number(delta.totalBytes?.current);
+            if (Number.isFinite(received) && Number.isFinite(total) && total > 0) {
+              const pct = Math.max(55, Math.min(99, Math.round(55 + (received / total) * 40)));
+              emitDlProgress({ phase: 'save', pct, downloadId });
+            }
+            if (state === 'complete') finish('done');
+            else if (state === 'interrupted') finish('error');
+          };
+          try {
+            chrome.downloads.onChanged.addListener(onChanged);
+          } catch {
+            /* ignore */
+          }
+          // Fallback done if onChanged never fires (some Chromium builds).
+          setTimeout(() => finish('done'), 8000);
           setTimeout(() => {
             chrome.runtime.sendMessage({
               channel: 'lookon-xhs-offscreen',
@@ -913,6 +959,7 @@ export function bootForumVdirBackground() {
           }, 120000);
           sendResponse({ ok: true, downloadId, size: r.size, source: r.source });
         } catch (err) {
+          emitDlProgress({ phase: 'error', pct: 100 });
           if (objectUrl) {
             chrome.runtime.sendMessage({ channel: 'lookon-xhs-offscreen', action: 'revoke', url: objectUrl }).catch(() => {});
           }

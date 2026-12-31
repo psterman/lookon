@@ -440,6 +440,113 @@
   text-decoration: underline;
 }
 .preview .card-time { color: #9ca3af; }
+.preview .xhs-cover-wrap {
+  position: relative;
+  width: 100%;
+  margin: 6px 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #e2e8f0;
+  aspect-ratio: 3 / 4;
+}
+.preview .xhs-cover-wrap[hidden] { display: none !important; }
+.preview .xhs-cover-wrap img[data-cover] {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 14px;
+  margin: 0;
+}
+.preview .xhs-cover-wrap img[data-cover][hidden] { display: none !important; }
+.preview .xhs-cover-wrap .xhs-gal-prev,
+.preview .xhs-cover-wrap .xhs-gal-next {
+  display: none !important;
+}
+.preview .xhs-cover-wrap .xhs-gal-count[hidden],
+.preview .xhs-cover-stack[hidden] {
+  display: none !important;
+}
+.preview .xhs-cover-wrap .xhs-gal-count {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.55);
+  color: #fff;
+  font: 650 11px/1.2 system-ui, sans-serif;
+  pointer-events: none;
+}
+.preview .xhs-cover-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  margin: 0 0 8px;
+  background: #0f172a;
+  border-radius: 0 0 14px 14px;
+  overflow: hidden;
+}
+.preview .xhs-cover-stack img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 280px;
+  object-fit: contain;
+  background: #0f172a;
+  border: 0;
+}
+.preview.is-xhs-stack .xhs-cover-wrap {
+  aspect-ratio: auto;
+  border-radius: 14px 14px 0 0;
+}
+.preview.is-xhs-stack .xhs-cover-wrap img[data-cover] {
+  max-height: 240px;
+  height: auto;
+  object-fit: contain;
+  background: #0f172a;
+}
+.preview .xhs-cover-metrics {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.preview .xhs-cover-metrics[hidden] { display: none !important; }
+.preview .xhs-cm {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 28px;
+  line-height: 1.15;
+}
+.preview .xhs-cm[hidden] { display: none !important; }
+.preview .xhs-cm small {
+  font-size: 10px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.78);
+}
+.preview .xhs-cm b {
+  font-size: 13px;
+  font-weight: 750;
+  color: #fff;
+}
+.preview .xhs-cm[data-cm="likes"] b { color: #fecdd3; }
 .preview .card-user-metrics {
   display: flex;
   flex-wrap: wrap;
@@ -447,6 +554,7 @@
   margin: 8px 0 0;
   padding: 0;
 }
+.preview.is-xhs .card-user-metrics { display: none !important; }
 .preview .card-user-metrics[hidden] { display: none !important; }
 .preview .card-metric {
   display: inline-flex;
@@ -1104,7 +1212,16 @@
         <span class="card-stats" data-stats></span>
         <button type="button" data-star aria-label="收藏帖子" title="收藏帖子" style="border:0;background:transparent;color:#cbd5e1;font:16px system-ui;cursor:pointer;padding:2px;border-radius:8px">☆</button>
       </div>
-      <img data-cover alt="" referrerpolicy="no-referrer" hidden style="width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:14px;margin:6px 0" />
+      <div class="xhs-cover-wrap" data-cover-wrap hidden>
+        <img data-cover alt="" referrerpolicy="no-referrer" hidden />
+        <span class="xhs-gal-count" data-gal-count hidden></span>
+        <div class="xhs-cover-metrics" data-cover-metrics hidden>
+          <span class="xhs-cm" data-cm="likes"><small>赞</small><b></b></span>
+          <span class="xhs-cm" data-cm="comments" hidden><small>评</small><b></b></span>
+          <span class="xhs-cm" data-cm="collects" hidden><small>藏</small><b></b></span>
+        </div>
+      </div>
+      <div class="xhs-cover-stack" data-cover-stack hidden></div>
       <div class="title" data-title></div>
       <div class="meta" data-meta></div>
       <div class="pv-actions">
@@ -1112,12 +1229,16 @@
         <button type="button" class="pv-expand" data-ignore hidden>忽略</button>
       </div>
       <div class="pv-body" data-body hidden></div>
-      <div class="xhs-acts" data-xhs-acts hidden style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+      <div class="xhs-acts" data-xhs-acts hidden style="display:none;gap:8px;margin-top:12px;flex-wrap:wrap">
         <button type="button" data-xhs-act="collect" style="flex:1;min-width:120px;border:none;background:#ff2442;color:#fff;border-radius:999px;padding:11px 0;font-size:13px;font-weight:700;cursor:pointer">一键脱水收藏</button>
         <button type="button" data-xhs-act="download" style="flex:1;min-width:120px;border:1px solid #dcfce7;background:#f0fdf4;color:#166534;border-radius:999px;padding:11px 0;font-size:13px;font-weight:700;cursor:pointer">无水印下载</button>
         <button type="button" data-xhs-close style="flex:0 0 auto;border:1px solid #e2e8f0;background:#fff;color:#64748b;border-radius:999px;padding:11px 14px;font-size:13px;font-weight:600;cursor:pointer">关闭</button>
       </div>
-      <label data-xhs-autoplay-wrap hidden style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;cursor:pointer">
+      <div data-xhs-dl-progress hidden style="display:none;margin-top:8px;height:6px;border-radius:999px;background:#e2e8f0;overflow:hidden">
+        <i data-xhs-dl-bar style="display:block;height:100%;width:0%;border-radius:999px;background:#166534;transition:width .2s ease"></i>
+      </div>
+      <div data-xhs-download-error role="status" style="font-size:12px;line-height:1.5;margin-top:6px;overflow-wrap:anywhere"></div>
+      <label data-xhs-autoplay-wrap hidden style="display:none;align-items:center;gap:6px;margin-top:8px;font-size:12px;cursor:pointer">
         <input type="checkbox" data-xhs-autoplay> 自动播放时下载
       </label>
       <div class="pv-rate" data-rate hidden></div>
@@ -2066,7 +2187,36 @@
       return String(opts().siteId || '') === 'xiaohongshu';
     }
 
-    async function lookonXhsDownloadMedia(candidates, filename) {
+    /**
+     * Listen for background download progress (fetch + chrome.downloads).
+     * @returns {() => void} unsubscribe
+     */
+    function watchXhsDownloadProgress(tid, onProgress) {
+      const noteId = String(tid || '');
+      const handler = (msg) => {
+        if (msg?.type !== 'forum-vdir:xhs-download-progress') return;
+        if (noteId && msg.tid && String(msg.tid) !== noteId) return;
+        try {
+          onProgress?.(msg);
+        } catch {
+          /* ignore */
+        }
+      };
+      try {
+        chrome.runtime.onMessage.addListener(handler);
+      } catch {
+        /* ignore */
+      }
+      return () => {
+        try {
+          chrome.runtime.onMessage.removeListener(handler);
+        } catch {
+          /* ignore */
+        }
+      };
+    }
+
+    async function lookonXhsDownloadMedia(candidates, filename, opts = {}) {
       const urls = [...new Set((candidates || []).filter((u) => /^https:\/\//i.test(u || '')))];
       if (!urls.length) throw new Error('no_candidates');
       let res = null;
@@ -2075,6 +2225,7 @@
           type: 'forum-vdir:xhs-download',
           urls,
           filename,
+          tid: String(opts.tid || ''),
         });
       } catch (e) {
         res = { ok: false, error: String(e?.message || e) };
@@ -2225,6 +2376,33 @@
       return e ? '接口解析失败（' + e + '）' : '接口解析失败';
     }
 
+    function lookonXhsImageUrls(t) {
+      const urls = [];
+      const push = (u) => {
+        const s = String(u || '')
+          .trim()
+          .replace(/^http:/i, 'https:');
+        if (!/^https:\/\//i.test(s) || urls.includes(s)) return;
+        urls.push(s);
+      };
+      if (Array.isArray(t?.imageUrls)) {
+        for (const u of t.imageUrls) push(u);
+      }
+      push(t?.coverUrl);
+      return urls;
+    }
+
+    function lookonXhsImageExt(url) {
+      try {
+        const path = new URL(String(url || '')).pathname;
+        const m = /\.(jpe?g|png|webp|gif|heic|bmp)$/i.exec(path);
+        if (m) return m[1].toLowerCase().replace('jpeg', 'jpg');
+      } catch {
+        /* ignore */
+      }
+      return 'jpg';
+    }
+
     /** Resolve + download one note (rail button and cover hotspot share this). */
     async function lookonXhsDownloadNote(t) {
       const tid = String(t?.tid || '');
@@ -2234,6 +2412,8 @@
         videoUrls: t?.videoUrls,
         videoKeys: t?.videoKeys,
         title: t?.title,
+        coverUrl: t?.coverUrl,
+        imageUrls: Array.isArray(t?.imageUrls) ? t.imageUrls.slice() : [],
       };
       let candidates = Parse?.xhsCdnCandidates?.(media) || [];
       let feedError = '';
@@ -2249,7 +2429,13 @@
           media = Parse?.extractXhsMediaFromNote?.(feed.note) || media;
           candidates = Parse?.xhsCdnCandidates?.(media) || [];
           if (!candidates.length && media?.videoUrl) candidates = [media.videoUrl];
-          if (!candidates.length && feed.hasStream === false) feedError = 'feed_no_stream';
+          if (
+            !candidates.length &&
+            feed.hasStream === false &&
+            !(Array.isArray(media.imageUrls) && media.imageUrls.length)
+          ) {
+            feedError = 'feed_no_stream';
+          }
         } else if (feed?.error) {
           feedError = String(feed.error);
           if (/risk_461|api_461|\b461\b|page_blocked_404/i.test(feedError)) {
@@ -2266,21 +2452,34 @@
           candidates = Parse?.xhsCdnCandidates?.({ videoUrl: info.videoUrl }) || [info.videoUrl];
         }
       }
-      if (!candidates.length) {
+      const pics = lookonXhsImageUrls({ ...t, ...media });
+      if (!candidates.length && !pics.length) {
         throw new Error(
           feedError
             ? lookonXhsFeedFailMessage(feedError)
-            : '未解析到视频直链，请先点开预览或刷新页面后再试',
+            : '未解析到可下载媒体，请先点开预览或刷新页面后再试',
         );
       }
-      const name =
+      const base =
         String(t?.title || media.title || 'xiaohongshu')
           .replace(/[\\/:*?"<>|]+/g, ' ')
           .trim()
-          .slice(0, 60) +
-        (tid ? '-' + tid : '') +
-        '.mp4';
-      await lookonXhsDownloadMedia(candidates, name);
+          .slice(0, 60) + (tid ? '-' + tid : '');
+      if (candidates.length) {
+        await lookonXhsDownloadMedia(candidates, `${base}.mp4`, { tid });
+      } else {
+        for (let i = 0; i < pics.length; i++) {
+          const ext = lookonXhsImageExt(pics[i]);
+          const filename =
+            pics.length > 1
+              ? `${base}-${String(i + 1).padStart(2, '0')}.${ext}`
+              : `${base}.${ext}`;
+          setXhsDlProgress(Math.round(((i + 0.4) / pics.length) * 90), {
+            text: pics.length > 1 ? `下载图片 ${i + 1}/${pics.length}` : '下载图片…',
+          });
+          await lookonXhsDownloadMedia([pics[i]], filename, { tid });
+        }
+      }
       if (tid) {
         xhsDownloadedTids.add(tid);
         document.querySelectorAll(`.lookon-xhs-cover-dl[data-tid="${CSS.escape(tid)}"]`).forEach((el) => {
@@ -2291,7 +2490,7 @@
           setTimeout(() => el.classList.remove('is-done'), 2200);
         });
       }
-      lookonXhsToast('下载完成');
+      lookonXhsToast(candidates.length ? '下载完成' : pics.length > 1 ? `已下载 ${pics.length} 张图` : '下载完成');
       return { ok: true, tid };
     }
 
@@ -2331,6 +2530,23 @@
       }, opts.err ? 3200 : 2400);
     }
 
+    function setXhsDlProgress(pct, { done = false, err = false } = {}) {
+      const wrap = preview.querySelector('[data-xhs-dl-progress]');
+      const bar = preview.querySelector('[data-xhs-dl-bar]');
+      if (!wrap || !bar) return;
+      if (pct == null && !done && !err) {
+        wrap.hidden = true;
+        wrap.style.display = 'none';
+        bar.style.width = '0%';
+        return;
+      }
+      wrap.hidden = false;
+      wrap.style.display = 'block';
+      const n = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+      bar.style.width = `${done ? 100 : n}%`;
+      bar.style.background = err ? '#991b1b' : done ? '#166534' : '#22c55e';
+    }
+
     function resetXhsPreviewActions(t) {
       const xhsActs = preview.querySelector('[data-xhs-acts]');
       if (!xhsActs) return;
@@ -2347,6 +2563,12 @@
       }
       const errorEl = preview.querySelector('[data-xhs-download-error]');
       if (errorEl) errorEl.textContent = '';
+      setXhsDlProgress(null);
+    }
+
+    /** Download button only after a note page is open (thread / post mode). */
+    function xhsNoteOpened() {
+      return isPostMode() || /\/explore\/[0-9a-f]{24}/i.test(location.pathname || '');
     }
 
     /**
@@ -2612,12 +2834,71 @@
       return applyV2exAuthorCache(t);
     }
 
+    /** Paint 赞/评/藏 onto the cover glass chip (XHS only). */
+    function fillXhsCoverMetrics(t, noteOpen) {
+      const coverMetrics = preview.querySelector('[data-cover-metrics]');
+      if (!coverMetrics || !t) {
+        if (coverMetrics) coverMetrics.hidden = true;
+        return;
+      }
+      const countText = (keys, fallbackNum) => {
+        for (const key of keys) {
+          const raw = t?.[key];
+          if (raw == null) continue;
+          const s = String(raw).replace(/\s+/g, '').trim();
+          if (s === '0' || s === '0.0') return '0';
+          if (s && /[\d]/.test(s)) return s;
+        }
+        const n = Number(fallbackNum);
+        if (!Number.isFinite(n) || n < 0) return '';
+        if (n === 0 && t?.xhsMetricsHydrated) return '0';
+        return n > 0 ? String(n) : '';
+      };
+      const likes = countText(['likesLabel', 'likes'], t.likes);
+      const comments = countText(
+        ['commentsLabel', 'commentCount', 'replies'],
+        Number(t.replies) ||
+          (Array.isArray(t.hotComments) ? t.hotComments.length : 0) ||
+          (Array.isArray(t.comments) ? t.comments.length : 0) ||
+          0,
+      );
+      const collects = countText(
+        ['collectsLabel', 'collectedCount', 'collectCount', 'collects'],
+        t.collects,
+      );
+      const hydrated = !!t.xhsMetricsHydrated;
+      // List skim: likes only. Note page: 赞/评/藏.
+      const showLikes = !!(likes || (noteOpen && hydrated));
+      const showComments = !!(noteOpen && (comments || hydrated));
+      const showCollects = !!(noteOpen && (collects || hydrated));
+      const setCm = (key, value, show) => {
+        const el = coverMetrics.querySelector(`[data-cm="${key}"]`);
+        if (!el) return;
+        const b = el.querySelector('b');
+        if (b) b.textContent = value || (hydrated ? '0' : '');
+        el.hidden = !show || !(value || (hydrated && noteOpen));
+      };
+      setCm('likes', likes || (hydrated ? '0' : ''), showLikes || !!likes);
+      setCm('comments', comments || (hydrated ? '0' : ''), showComments);
+      setCm('collects', collects || (hydrated ? '0' : ''), showCollects);
+      const any =
+        [...coverMetrics.querySelectorAll('.xhs-cm')].some((el) => !el.hidden);
+      coverMetrics.hidden = !any;
+    }
+
     function fillPreviewUserMetrics(t, postMode) {
       if (!userMetricsEl || !t) {
         if (userMetricsEl) {
           userMetricsEl.hidden = true;
           userMetricsEl.replaceChildren();
         }
+        return;
+      }
+      // XHS metrics live on the cover glass chip — keep foot strip empty.
+      if (isXhsSite()) {
+        userMetricsEl.replaceChildren();
+        userMetricsEl.hidden = true;
+        fillXhsCoverMetrics(t, xhsNoteOpened() || !!postMode);
         return;
       }
       if (isV2exSite()) applyV2exAuthorCache(t);
@@ -2632,46 +2913,7 @@
           ? `${location.origin}/member/${encodeURIComponent(String(t.author || t.authorName).trim())}`
           : '');
       // 「数据墙」= this metrics strip. Never render a separate 数据墙/打开 cell.
-      if (isXhsSite()) {
-        const countText = (keys, fallbackNum) => {
-          for (const key of keys) {
-            const raw = t?.[key];
-            if (raw == null) continue;
-            const s = String(raw).replace(/\s+/g, '').trim();
-            // Keep explicit 0 from live/DOM/feed — "—" only when still unknown.
-            if (s === '0' || s === '0.0') return '0';
-            if (s && /[\d]/.test(s)) return s;
-          }
-          const n = Number(fallbackNum);
-          if (!Number.isFinite(n) || n < 0) return '';
-          if (n === 0 && t?.xhsMetricsHydrated) return '0';
-          return n > 0 ? String(n) : '';
-        };
-        const likes = countText(['likesLabel', 'likes'], t.likes);
-        const comments = countText(
-          ['commentsLabel', 'commentCount', 'replies'],
-          Number(t.replies) ||
-            (Array.isArray(t.hotComments) ? t.hotComments.length : 0) ||
-            (Array.isArray(t.comments) ? t.comments.length : 0) ||
-            0,
-        );
-        const collects = countText(
-          ['collectsLabel', 'collectedCount', 'collectCount', 'collects'],
-          t.collects,
-        );
-        let fans = countText(['fansLabel', 'fans', 'followerCount', 'fansCount'], 0);
-        fans = fans
-          .replace(/^粉丝[:：]?/, '')
-          .replace(/粉丝$/, '')
-          .replace(/^粉[:：]?/, '')
-          .trim();
-        // Hydrated 0 must show "0", not "—" (— means still unknown / needs probe).
-        const hydrated = !!t.xhsMetricsHydrated;
-        push('赞', likes || '0');
-        push('评', comments || (hydrated ? '0' : '—'));
-        push('藏', collects || (hydrated ? '0' : '—'));
-        if (fans) push('粉', fans);
-      } else if (isV2exSite()) {
+      if (isV2exSite()) {
         push('会员编号', t.memberNumber, wallHref);
         push('活跃排名', t.activityRank);
         push('加入', joinYearOf(t.authorJoined || t.joinedDate));
@@ -3182,10 +3424,15 @@
         }
       }
       preview.classList.toggle('is-xhs', isXhsSite());
+      const noteOpen = isXhsSite() && xhsNoteOpened();
       const autoplayWrap = preview.querySelector('[data-xhs-autoplay-wrap]');
       const autoplayBox = preview.querySelector('[data-xhs-autoplay]');
-      if (autoplayWrap) autoplayWrap.style.display = isXhsSite() ? 'flex' : 'none';
-      if (autoplayBox && isXhsSite()) {
+      // Auto-download checkbox only after the note page is open.
+      if (autoplayWrap) {
+        autoplayWrap.hidden = !noteOpen;
+        autoplayWrap.style.display = noteOpen ? 'flex' : 'none';
+      }
+      if (autoplayBox && noteOpen) {
         chrome.storage.local.get('lookonXhsAutoDownloadOnPlay', (d) => {
           autoplayBox.checked = !!d?.lookonXhsAutoDownloadOnPlay;
         });
@@ -3237,45 +3484,85 @@
       }
       const xhsActs = preview.querySelector('[data-xhs-acts]');
       if (xhsActs) {
-        xhsActs.style.display = isXhsSite() ? 'flex' : 'none';
+        // List skim: only「关闭」. Note page: collect + download + close.
+        const collectBtn = xhsActs.querySelector('[data-xhs-act="collect"]');
+        const downloadBtn = xhsActs.querySelector('[data-xhs-act="download"]');
+        if (isXhsSite()) {
+          xhsActs.hidden = false;
+          xhsActs.style.display = 'flex';
+          if (collectBtn) {
+            collectBtn.hidden = !noteOpen;
+            collectBtn.style.display = noteOpen ? '' : 'none';
+          }
+          if (downloadBtn) {
+            downloadBtn.hidden = !noteOpen;
+            downloadBtn.style.display = noteOpen ? '' : 'none';
+          }
+        } else {
+          xhsActs.hidden = true;
+          xhsActs.style.display = 'none';
+        }
         // Shared preview DOM — always reset labels for THIS note so "✓ 已下载"
         // from another card does not stick on every float window.
-        resetXhsPreviewActions(t);
+        if (noteOpen) resetXhsPreviewActions(t);
+        const dlProgress = preview.querySelector('[data-xhs-dl-progress]');
+        if (dlProgress && !noteOpen) {
+          dlProgress.hidden = true;
+          dlProgress.style.display = 'none';
+        }
+        const dlErr = preview.querySelector('[data-xhs-download-error]');
+        if (dlErr && !noteOpen) dlErr.textContent = '';
         xhsActs.querySelectorAll('[data-xhs-act]').forEach((btn) => {
           btn.onclick = async (e) => {
             e.stopPropagation();
             const act = btn.dataset.xhsAct;
             const boundTid = String(t.tid || '');
             if (act === 'download') {
-              let errorEl = preview.querySelector('[data-xhs-download-error]');
-              if (!errorEl) {
-                errorEl = document.createElement('div');
-                errorEl.dataset.xhsDownloadError = '';
-                errorEl.setAttribute('role', 'status');
-                errorEl.style.cssText = 'font-size:12px;line-height:1.5;margin-top:8px;overflow-wrap:anywhere';
-                xhsActs.after(errorEl);
-              }
-              errorEl.textContent = '';
+              if (!xhsNoteOpened()) return;
+              const errorEl = preview.querySelector('[data-xhs-download-error]');
+              if (errorEl) errorEl.textContent = '';
               btn.disabled = true;
-              btn.textContent = '下载中…';
+              btn.textContent = '解析中…';
+              setXhsDlProgress(8);
+              let stopWatch = null;
               try {
+                stopWatch = watchXhsDownloadProgress(boundTid, (p) => {
+                  if (String(threads()[focusIdx]?.tid || '') !== boundTid) return;
+                  if (p.phase === 'fetch') {
+                    btn.textContent = '下载中…';
+                    setXhsDlProgress(Math.max(12, p.pct || 20));
+                  } else if (p.phase === 'save') {
+                    btn.textContent = `下载中 ${p.pct || 0}%`;
+                    setXhsDlProgress(Math.max(30, p.pct || 30));
+                  } else if (p.phase === 'done') {
+                    btn.textContent = '✓ 已下载';
+                    setXhsDlProgress(100, { done: true });
+                  } else if (p.phase === 'error') {
+                    setXhsDlProgress(100, { err: true });
+                  }
+                });
                 await lookonXhsDownloadNote(t);
                 // Only paint success if preview still shows the same note.
                 if (String(threads()[focusIdx]?.tid || '') === boundTid) {
                   btn.textContent = '✓ 已下载';
+                  setXhsDlProgress(100, { done: true });
                 }
               } catch (error) {
                 if (String(threads()[focusIdx]?.tid || '') === boundTid) {
                   btn.textContent = '下载失败，点击重试';
-                  errorEl.textContent = String(error?.message || error);
+                  if (errorEl) errorEl.textContent = String(error?.message || error);
+                  setXhsDlProgress(100, { err: true });
                 }
               } finally {
+                stopWatch?.();
                 btn.disabled = false;
                 setTimeout(() => {
                   if (String(threads()[focusIdx]?.tid || '') !== boundTid) return;
                   btn.textContent = xhsDownloadedTids.has(boundTid)
                     ? '✓ 已下载'
                     : XHS_DOWNLOAD_LABEL;
+                  if (xhsDownloadedTids.has(boundTid)) setXhsDlProgress(100, { done: true });
+                  else setXhsDlProgress(null);
                 }, 4000);
               }
             } else {
@@ -3309,8 +3596,74 @@
           };
         }
       }
+      const coverWrap = preview.querySelector('[data-cover-wrap]');
       const coverEl = preview.querySelector('[data-cover]');
-      if (coverEl) { coverEl.src = t.coverUrl || ''; coverEl.hidden = !t.coverUrl; }
+      const galCount = preview.querySelector('[data-gal-count]');
+      const coverStack = preview.querySelector('[data-cover-stack]');
+      if (coverWrap && coverEl) {
+        const pics = isXhsSite() ? lookonXhsImageUrls(t) : [];
+        if (isXhsSite() && (pics.length || t.coverUrl)) {
+          coverWrap.hidden = false;
+          preview.dataset.tid = String(t.tid || '');
+          coverEl.src = pics[0] || t.coverUrl || '';
+          coverEl.hidden = !coverEl.src;
+          const multi = pics.length > 1;
+          const stackOpen = multi && xhsNoteOpened();
+          if (galCount) {
+            galCount.hidden = !multi;
+            galCount.textContent = multi ? `${pics.length}图` : '';
+          }
+          if (coverStack) {
+            if (stackOpen) {
+              const rest = pics.slice(1);
+              const existing = [...coverStack.querySelectorAll('img')];
+              const same =
+                existing.length === rest.length &&
+                existing.every((img, i) => img.getAttribute('data-src') === rest[i]);
+              if (!same) {
+                coverStack.replaceChildren();
+                for (let i = 0; i < rest.length; i++) {
+                  const img = document.createElement('img');
+                  img.loading = 'lazy';
+                  img.referrerPolicy = 'no-referrer';
+                  img.alt = `图 ${i + 2}/${pics.length}`;
+                  img.dataset.src = rest[i];
+                  img.src = rest[i];
+                  coverStack.appendChild(img);
+                }
+              }
+              coverStack.hidden = false;
+              preview.classList.add('is-xhs-stack');
+            } else {
+              coverStack.hidden = true;
+              coverStack.replaceChildren();
+              preview.classList.remove('is-xhs-stack');
+            }
+          }
+        } else if (t.coverUrl && !isXhsSite()) {
+          // Non-XHS: keep legacy bare img if present outside wrap — hide wrap.
+          coverWrap.hidden = true;
+          coverEl.hidden = true;
+          if (galCount) galCount.hidden = true;
+          if (coverStack) {
+            coverStack.hidden = true;
+            coverStack.replaceChildren();
+          }
+          preview.classList.remove('is-xhs-stack');
+        } else {
+          coverWrap.hidden = true;
+          coverEl.src = '';
+          coverEl.hidden = true;
+          if (galCount) galCount.hidden = true;
+          if (coverStack) {
+            coverStack.hidden = true;
+            coverStack.replaceChildren();
+          }
+          preview.classList.remove('is-xhs-stack');
+          const coverMetrics = preview.querySelector('[data-cover-metrics]');
+          if (coverMetrics) coverMetrics.hidden = true;
+        }
+      }
       if (authorEl) authorEl.textContent = t.author || t.authorName || '';
       // 4d4y comment previews drop the post time; list cards keep last-update time.
       if (timeEl) {
@@ -3333,11 +3686,16 @@
           lastEl.replaceChildren(link);
         }
       }
-      // XHS: merge live state + engage-bar into this thread before painting 赞/评/藏.
-      // Sidepanel may already have numbers while the pinned rail card is still stale.
+      // XHS: merge live state + engage-bar + sidepanel-hydrated stash before painting.
+      // Sidepanel may already have 评/藏 while the float card is still empty.
       if (isXhsSite()) {
         try {
           globalThis.LookonForumVdirParse?.xhsApplyLiveMetrics?.(t, document, t.tid);
+        } catch {
+          /* ignore */
+        }
+        try {
+          api.applyXhsMetricsCache?.([t]);
         } catch {
           /* ignore */
         }
@@ -3376,17 +3734,25 @@
         }
       }
       if (hotsEl) {
-        // List cards show fetched hot comments by default. XHS note cards also
-        // surface comments inside the floating cover card (not as floor rows).
-        const showHots =
-          showBody &&
-          (!postMode || (isXhsSite() && Array.isArray(t.hotComments) && t.hotComments.length));
+        // XHS: comments only after the note page is open. Other sites: list hots as before.
+        const showHots = isXhsSite()
+          ? noteOpen &&
+            showBody &&
+            Array.isArray(t.hotComments) &&
+            t.hotComments.length
+          : showBody &&
+            (!postMode || (Array.isArray(t.hotComments) && t.hotComments.length));
         hotsEl.hidden = !showHots;
         if (showHots) {
           const hLabel = hotsEl.querySelector('.h');
           if (hLabel) hLabel.textContent = isXhsSite() ? '评论 / 热评' : '热门回复';
           fillHotList(t, postMode);
         } else if (hotListEl) hotListEl.replaceChildren();
+      }
+      // XHS list skim: keep body collapsed until the note is opened.
+      if (isXhsSite() && bodyEl && !noteOpen) {
+        bodyEl.hidden = true;
+        bodyEl.textContent = '';
       }
       if (expandBtn) {
         // V2EX keeps the body preview visible by default. The button remains
@@ -4025,6 +4391,17 @@
       resize,
       scheduleIdleDim,
       refreshFocusPreview,
+      /** Close / unpin floating card without clearing rail ticks. */
+      unpinPreview() {
+        pinned = false;
+        previewLevel = 2;
+        focusIdx = -1;
+        gateFocus = null;
+        pageFocus = 0;
+        hidePreview(true);
+        paint();
+        scheduleIdleDim();
+      },
       showThread(t, opts = {}) {
         const list = threads() || [];
         let idx = list.findIndex((x) => String(x?.tid) === String(t?.tid));

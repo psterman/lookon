@@ -14007,8 +14007,11 @@ async function mountForumVdirDouyin(box, share, info) {
     }
     revoke();
     if (res.objectUrl) {
-      objectUrl = res.objectUrl;
-      remoteObjectUrl = true;
+      // The offscreen blob URL belongs to another document context. Copy the
+      // bytes into a sidebar-local blob URL before assigning it to <video>.
+      const copied = await fetch(res.objectUrl).then((r) => r.blob());
+      objectUrl = URL.createObjectURL(copied);
+      remoteObjectUrl = false;
     } else {
       const bytes = Uint8Array.from(atob(res.base64), (char) => char.charCodeAt(0));
       const blob = new Blob([bytes], { type: res.type || 'video/mp4' });
@@ -14094,6 +14097,17 @@ async function mountForumVdirXhs(box, share, info) {
   video.setAttribute('referrerpolicy', 'no-referrer');
   if (info.cover || share.cover) video.poster = info.cover || share.cover;
   stage.appendChild(video);
+  const unmute = document.createElement('button');
+  unmute.type = 'button';
+  unmute.className = 'fv-video-unmute';
+  unmute.textContent = '点击开启声音';
+  unmute.setAttribute('aria-label', '点击开启声音');
+  unmute.addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    video.muted = false; video.volume = 1; unmute.hidden = true;
+    video.play().catch(() => {});
+  });
+  stage.appendChild(unmute);
 
   let objectUrl = '';
   let remoteObjectUrl = false;
@@ -14116,14 +14130,15 @@ async function mountForumVdirXhs(box, share, info) {
     setForumVdirVideoStatus(box, '点击播放键播放（竖屏 · 侧栏内嵌）');
     // Autoplay after left-note open — browsers may block unmuted; try muted then unmute.
     const tryPlay = () => {
+      // Sidebar entry is always silent; the large unmute control is the only
+      // user gesture that restores audio.
+      video.muted = true;
       const p = video.play();
       if (p && typeof p.then === 'function') {
         p.catch(() => {
           try {
             video.muted = true;
-            video.play().then(() => {
-              video.muted = false;
-            }).catch(() => {});
+            video.play().catch(() => {});
           } catch {
             /* ignore */
           }
@@ -14152,8 +14167,9 @@ async function mountForumVdirXhs(box, share, info) {
     }
     revoke();
     if (res.objectUrl) {
-      objectUrl = res.objectUrl;
-      remoteObjectUrl = true;
+      const copied = await fetch(res.objectUrl).then((r) => r.blob());
+      objectUrl = URL.createObjectURL(copied);
+      remoteObjectUrl = false;
     } else {
       const bytes = Uint8Array.from(atob(res.base64), (char) => char.charCodeAt(0));
       const blob = new Blob([bytes], { type: res.type || 'video/mp4' });
@@ -14188,6 +14204,23 @@ async function mountForumVdirXhs(box, share, info) {
       setForumVdirVideoStatus(box, '侧栏加载失败，请点击「下载」或「在小红书打开」', true);
     });
   });
+
+  // Prominent watermark-free download — native XHS note stage only (never Douyin/4d4y).
+  const nativeRow = box.closest?.('.forum-vdir-row.is-xhs-cover');
+  if ((share?.nativeNote || nativeRow) && !stage.querySelector('.fv-xhs-stage-dl')) {
+    const fab = document.createElement('button');
+    fab.type = 'button';
+    fab.className = 'fv-xhs-stage-dl';
+    fab.title = '无水印下载';
+    fab.textContent = '无水印下载';
+    fab.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      downloadForumVdirXhs(box, share).catch(() => {});
+    });
+    stage.appendChild(fab);
+  }
+  nativeRow?.classList.add('has-xhs-player');
 
   // Prefer progressive CDN play — whole-file blob proxy was the black-screen hang.
   useNextDirect();
@@ -14293,31 +14326,114 @@ function forumVdirXhsFeedFailMessage(err) {
     return '缺少分享令牌，请先在页面点开预览一次，或刷新后再试';
   }
   if (/feed_no_stream/i.test(e)) {
-    return '未解析到视频流，可能是图文，或请先点开预览后再试';
+    return '未解析到视频流；若是图文请点开笔记后再下图片';
   }
   return e || 'feed_failed';
 }
 
-function applyForumVdirXhsCover(coverImg, coverUrl, alt) {
+/** Survives list rebuilds — innerHTML wipes img.dataset every paint. */
+const forumVdirXhsCoverOkCache = new Map();
+
+/** Build resilient XHS cover candidates (CDN / query / protocol variants). */
+function forumVdirXhsCoverCandidates(coverUrl, tid) {
+  const raw = String(coverUrl || '').trim();
+  const cached = tid ? String(forumVdirXhsCoverOkCache.get(String(tid)) || '').trim() : '';
+  const https = raw.replace(/^http:/i, 'https:');
+  const out = [];
+  const push = (u) => {
+    const s = String(u || '').trim();
+    if (!/^https:\/\//i.test(s) || out.includes(s)) return;
+    out.push(s);
+  };
+  // Prefer last known-good URL so rebuilds don't re-hit expired signed links first.
+  push(cached);
+  push(https);
+  try {
+    const u = new URL(https);
+    // Strip ephemeral query tokens that often expire in the sidepanel.
+    if (u.search) {
+      u.search = '';
+      push(u.toString());
+    }
+    // Common XHS image host aliases.
+    if (/sns-webpic/i.test(u.hostname)) {
+      push(https.replace(u.hostname, 'sns-webpic-qc.xhscdn.com'));
+      push(https.replace(u.hostname, 'sns-webpic-bd.xhscdn.com'));
+    }
+    if (/ci\.xiaohongshu\.com/i.test(u.hostname)) {
+      push(https.replace(u.hostname, 'sns-webpic.xhscdn.com'));
+    }
+  } catch {
+    /* ignore */
+  }
+  return out;
+}
+
+function applyForumVdirXhsCover(coverImg, coverUrl, alt, tid) {
   if (!coverImg) return;
-  const cover = String(coverUrl || '').trim();
-  if (!cover) {
+  const noteId = String(tid || coverImg.closest?.('.forum-vdir-row')?.dataset?.tid || '');
+  const face = coverImg.closest?.('.fv-xhs-face');
+  const candidates = forumVdirXhsCoverCandidates(coverUrl, noteId);
+  const markMissing = () => {
     coverImg.removeAttribute('src');
     coverImg.hidden = true;
     coverImg.classList.add('is-missing');
+    if (face) {
+      face.classList.add('is-missing');
+      face.dataset.coverFallback = String(alt || '封面暂不可用').slice(0, 24);
+    }
+  };
+  if (!candidates.length) {
+    markMissing();
     return;
   }
   coverImg.classList.remove('is-missing');
+  if (face) {
+    face.classList.remove('is-missing');
+    delete face.dataset.coverFallback;
+  }
   coverImg.hidden = false;
   coverImg.alt = alt || '';
+  // Prefer no-referrer; on failure try without (some CDN edges want a blank/origin).
   coverImg.referrerPolicy = 'no-referrer';
-  // Keep the 3:4 slot on error — hide only the broken image, not the face.
-  coverImg.onerror = () => {
-    coverImg.removeAttribute('src');
-    coverImg.hidden = true;
-    coverImg.classList.add('is-missing');
+  let idx = 0;
+  const tryNext = () => {
+    if (idx >= candidates.length) {
+      markMissing();
+      return;
+    }
+    const next = candidates[idx++];
+    coverImg.onerror = () => {
+      // First failure: drop referrerPolicy and retry same URL once.
+      if (coverImg.dataset.refTried !== next) {
+        coverImg.dataset.refTried = next;
+        coverImg.referrerPolicy = '';
+        coverImg.removeAttribute('src');
+        coverImg.src = next;
+        return;
+      }
+      tryNext();
+    };
+    coverImg.onload = () => {
+      if (noteId) forumVdirXhsCoverOkCache.set(noteId, next);
+      // Keep primary cover sticky; don't clobber it with mid-gallery slides.
+      if (noteId && Array.isArray(forumVdirSnap?.threads)) {
+        const row = forumVdirSnap.threads.find((t) => String(t?.tid || '') === noteId);
+        if (row) {
+          const pics = Array.isArray(row.imageUrls) ? row.imageUrls : [];
+          if (!row.coverUrl || !pics.length || next === pics[0]) row.coverUrl = next;
+        }
+      }
+      coverImg.classList.remove('is-missing');
+      if (face) {
+        face.classList.remove('is-missing');
+        delete face.dataset.coverFallback;
+      }
+    };
+    if (coverImg.getAttribute('src') === next) return;
+    coverImg.src = next;
   };
-  if (coverImg.src !== cover) coverImg.src = cover;
+  tryNext();
 }
 
 /** List cards usually only ship likes — probe until 评/藏 hydrate (incl. explicit 0). */
@@ -14494,6 +14610,7 @@ async function enrichForumVdirXhsCard(row, t, opts = {}) {
         row.querySelector('.fv-xhs-cover'),
         t.coverUrl,
         forumVdirNativeTitle(t, false),
+        t.tid,
       );
     }
     if (opts.wantFans) await enrichForumVdirXhsFans(row, t);
@@ -14554,6 +14671,7 @@ async function enrichForumVdirXhsCard(row, t, opts = {}) {
     }
     const media = Parse?.extractXhsMediaFromNote?.(feed.note) || {};
     if (media.coverUrl) t.coverUrl = media.coverUrl;
+    if (Array.isArray(media.imageUrls) && media.imageUrls.length) t.imageUrls = media.imageUrls;
     if (media.title && !String(t.title || '').trim()) t.title = media.title;
     if (media.videoUrl) t.videoUrl = media.videoUrl;
     if (Array.isArray(media.videoUrls) && media.videoUrls.length) t.videoUrls = media.videoUrls;
@@ -14656,8 +14774,17 @@ async function enrichForumVdirXhsCard(row, t, opts = {}) {
     }
     if (!row.isConnected) return true;
     const coverImg = row.querySelector('.fv-xhs-cover');
-    applyForumVdirXhsCover(coverImg, t.coverUrl, forumVdirNativeTitle(t, false));
-    paintForumVdirXhsMeta(row, t);
+    const pics = forumVdirXhsImageUrls(t);
+    applyForumVdirXhsCover(
+      coverImg,
+      pics[0] || t.coverUrl,
+      forumVdirNativeTitle(t, false),
+      t.tid,
+    );
+    syncForumVdirXhsGallery(row, t);
+    paintForumVdirXhsMeta(row, t, {
+      noteOpen: forumVdirSnap?.mode === 'thread' || row.classList.contains('is-xhs-note-row'),
+    });
     const titleEl = row.querySelector('.fv-title');
     if (titleEl && (media.title || t.title)) {
       titleEl.textContent =
@@ -14666,7 +14793,26 @@ async function enrichForumVdirXhsCard(row, t, opts = {}) {
           .trim()
           .slice(0, 80) || forumVdirNativeTitle(t, false);
     }
-    fillForumVdirRowPreview(row, t, false);
+    const noteOpen =
+      forumVdirSnap?.mode === 'thread' || row.classList.contains('is-xhs-note-row');
+    fillForumVdirRowPreview(row, t, noteOpen);
+    // Feed just filled videoUrls — kick autoplay if the note is open and idle.
+    if (noteOpen && forumVdirXhsHasVideo(t)) {
+      const playing = row.querySelector(
+        '.fv-video-stage:not([hidden]) video[src], .fv-video-stage:not([hidden]) iframe[src]',
+      );
+      if (!playing) {
+        const box = row.querySelector('.fv-video');
+        const shares = forumVdirFindVideoShares(t, true);
+        const share = shares.find((s) => s.platform === 'xhs') || shares[0];
+        if (box && share) {
+          setTimeout(() => {
+            if (!box.isConnected) return;
+            playForumVdirVideo(box, share).catch(() => {});
+          }, 60);
+        }
+      }
+    }
     // Also refresh the floating rail preview if it's pinned on this note.
     try {
       const railTid = String(window.__lookonXhsPinnedTid || '');
@@ -14690,6 +14836,152 @@ async function enrichForumVdirXhsCard(row, t, opts = {}) {
   }
 }
 
+/** Distinct https image URLs for an XHS note (imageUrls + cover). */
+function forumVdirXhsImageUrls(t) {
+  const urls = [];
+  const push = (u) => {
+    const s = String(u || '')
+      .trim()
+      .replace(/^http:/i, 'https:');
+    if (!/^https:\/\//i.test(s) || urls.includes(s)) return;
+    urls.push(s);
+  };
+  if (Array.isArray(t?.imageUrls)) {
+    for (const u of t.imageUrls) push(u);
+  }
+  push(t?.coverUrl || t?.cover);
+  return urls;
+}
+
+function forumVdirXhsImageExt(url) {
+  try {
+    const path = new URL(String(url || '')).pathname;
+    const m = /\.(jpe?g|png|webp|gif|heic|bmp)$/i.exec(path);
+    if (m) return m[1].toLowerCase().replace('jpeg', 'jpg');
+  } catch {
+    /* ignore */
+  }
+  return 'jpg';
+}
+
+/** True when the note carries a playable XHS video stream. */
+function forumVdirXhsHasVideo(t) {
+  if (!t) return false;
+  if (String(t.videoUrl || '').trim()) return true;
+  if (Array.isArray(t.videoUrls) && t.videoUrls.some((u) => /^https?:\/\//i.test(String(u || '')))) {
+    return true;
+  }
+  if (Array.isArray(t.videoKeys) && t.videoKeys.length) return true;
+  return false;
+}
+
+function forumVdirXhsGalleryIndex(row) {
+  const n = Number(row?.dataset?.xhsGalIdx);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+}
+
+function setForumVdirXhsGalleryIndex(row, t, idx) {
+  if (!row || !t) return;
+  const urls = forumVdirXhsImageUrls(t);
+  if (!urls.length) return;
+  const next = ((Number(idx) % urls.length) + urls.length) % urls.length;
+  row.dataset.xhsGalIdx = String(next);
+  const coverImg = row.querySelector('.fv-xhs-cover');
+  const count = row.querySelector('.fv-xhs-gal-count');
+  applyForumVdirXhsCover(coverImg, urls[next], forumVdirNativeTitle(t, true), t.tid);
+  if (count) {
+    count.hidden = urls.length <= 1;
+    count.textContent = urls.length > 1 ? `${next + 1}/${urls.length}` : '';
+  }
+  const prev = row.querySelector('.fv-xhs-gal-prev');
+  const nextBtn = row.querySelector('.fv-xhs-gal-next');
+  if (prev) prev.disabled = urls.length <= 1;
+  if (nextBtn) nextBtn.disabled = urls.length <= 1;
+  // Keep sidebar toolbar 上一张/下一张 counter in sync.
+  const chip = forumVdirFilters?.querySelector?.('.fv-xhs-gal-chip');
+  if (chip && urls.length) {
+    chip.textContent = `${next + 1}/${urls.length}`;
+    chip.title = `第 ${next + 1} / ${urls.length} 张`;
+    chip.setAttribute('aria-label', chip.title);
+  }
+}
+
+function syncForumVdirXhsGallery(row, t) {
+  if (!row) return;
+  const urls = forumVdirXhsImageUrls(t);
+  const noteOpen =
+    forumVdirSnap?.siteId === 'xiaohongshu' &&
+    (forumVdirSnap?.mode === 'thread' || row.classList.contains('is-xhs-note-row'));
+  const multi = urls.length > 1;
+  const hasVideo = forumVdirXhsHasVideo(t);
+  row.dataset.xhsGalCount = String(urls.length);
+  const prev = row.querySelector('.fv-xhs-gal-prev');
+  const next = row.querySelector('.fv-xhs-gal-next');
+  const count = row.querySelector('.fv-xhs-gal-count');
+  const stack = row.querySelector('.fv-xhs-stack');
+  // Video notes: no image carousel. Image notes (opened): cover carousel.
+  if (hasVideo || !noteOpen || !multi) {
+    if (prev) prev.hidden = true;
+    if (next) next.hidden = true;
+  } else {
+    if (prev) prev.hidden = false;
+    if (next) next.hidden = false;
+    if (!row.dataset.galBound) {
+      row.dataset.galBound = '1';
+      prev?.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const thread =
+          (forumVdirSnap?.threads || []).find((x) => String(x.tid) === String(row.dataset.tid)) || t;
+        setForumVdirXhsGalleryIndex(row, thread, forumVdirXhsGalleryIndex(row) - 1);
+      });
+      next?.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const thread =
+          (forumVdirSnap?.threads || []).find((x) => String(x.tid) === String(row.dataset.tid)) || t;
+        setForumVdirXhsGalleryIndex(row, thread, forumVdirXhsGalleryIndex(row) + 1);
+      });
+    }
+  }
+  if (!noteOpen) {
+    if (stack) {
+      stack.hidden = true;
+      stack.replaceChildren();
+    }
+    row.classList.toggle('has-xhs-stack', false);
+    if (count) {
+      count.hidden = !multi;
+      count.textContent = multi ? `${urls.length}图` : '';
+    }
+    return;
+  }
+  // Note open + images: single-cover carousel (no vertical stack).
+  if (!hasVideo && urls.length) {
+    const idx = Math.min(forumVdirXhsGalleryIndex(row), urls.length - 1);
+    row.dataset.xhsGalIdx = String(idx);
+    if (count) {
+      count.hidden = !multi;
+      count.textContent = multi ? `${idx + 1}/${urls.length}` : '';
+    }
+    if (stack) {
+      stack.hidden = true;
+      stack.replaceChildren();
+    }
+    row.classList.toggle('has-xhs-stack', false);
+    return;
+  }
+  if (count) {
+    count.hidden = !multi;
+    count.textContent = multi ? `${urls.length}图` : '';
+  }
+  if (stack) {
+    stack.hidden = true;
+    stack.replaceChildren();
+  }
+  row.classList.toggle('has-xhs-stack', false);
+}
+
 async function resolveForumVdirXhsMedia(share) {
   const Parse = globalThis.LookonForumVdirParse;
   const Cdn = globalThis.LookonXhsCdn;
@@ -14702,6 +14994,8 @@ async function resolveForumVdirXhsMedia(share) {
     videoUrl: String(share?.videoUrl || ''),
     videoUrls: Array.isArray(share?.videoUrls) ? share.videoUrls : [],
     videoKeys: Array.isArray(share?.videoKeys) ? share.videoKeys : [],
+    coverUrl: String(share?.cover || share?.coverUrl || ''),
+    imageUrls: Array.isArray(share?.imageUrls) ? share.imageUrls.slice() : [],
   };
   let candidates = build?.(media) || [];
   if (!candidates.length && media.videoUrl) candidates = [media.videoUrl];
@@ -14720,8 +15014,10 @@ async function resolveForumVdirXhsMedia(share) {
     if (feed?.ok && feed.note) {
       media = Parse?.extractXhsMediaFromNote?.(feed.note) || media;
       candidates = build?.(media) || [];
-      // 图文 notes succeed for metrics but have no playable stream.
-      if (!candidates.length) lastError = 'feed_no_stream';
+      // 图文 notes: no video stream, but imageList is enough for download/gallery.
+      if (!candidates.length && !(Array.isArray(media.imageUrls) && media.imageUrls.length)) {
+        lastError = 'feed_no_stream';
+      }
     } else {
       lastError = String(feed?.error || 'feed_failed');
       if (/risk_461|api_461|\b461\b|page_blocked_404/i.test(lastError)) {
@@ -14741,63 +15037,228 @@ async function resolveForumVdirXhsMedia(share) {
         coverUrl: resolved.cover || share.cover || '',
       };
       candidates = build?.(media) || [resolved.videoUrl];
-    } else if (!lastError) {
+    } else if (!lastError && !(Array.isArray(media.imageUrls) && media.imageUrls.length)) {
       lastError = String(resolved?.error || 'resolve_failed');
     }
   }
+  const imageUrls = forumVdirXhsImageUrls({ ...media, cover: media.coverUrl, coverUrl: media.coverUrl });
+  if (imageUrls.length) media.imageUrls = imageUrls;
   return {
     media,
     candidates: [...new Set((candidates || []).filter((u) => /^https:\/\//i.test(u || '')))],
+    imageUrls,
     error: lastError,
+  };
+}
+
+function setForumVdirXhsDlProgress(host, pct, { done = false, err = false, text = '' } = {}) {
+  const bar = host?.querySelector?.('.fv-xhs-dl-bar, .fv-video-dl-bar');
+  const fill = bar?.querySelector?.('i');
+  const status = host?.querySelector?.('.fv-xhs-dl-status, .fv-video-status');
+  const mark = host?.querySelector?.('.fv-xhs-dl-mark');
+  // Keep the green progress strip hidden — status / button label is enough.
+  if (bar) {
+    bar.hidden = true;
+    if (fill) fill.style.width = '0%';
+    bar.classList.remove('is-done', 'is-err');
+  }
+  if (mark) {
+    mark.hidden = !done;
+  }
+  if (status && text) {
+    status.textContent = text;
+    status.classList.toggle('is-err', !!err);
+  } else if (status && pct == null && !done && !err) {
+    status.textContent = '';
+    status.classList.remove('is-err');
+  }
+}
+
+function watchForumVdirXhsDlProgress(tid, onProgress) {
+  const noteId = String(tid || '');
+  const handler = (msg) => {
+    if (msg?.type !== 'forum-vdir:xhs-download-progress') return;
+    if (noteId && msg.tid && String(msg.tid) !== noteId) return;
+    try {
+      onProgress?.(msg);
+    } catch {
+      /* ignore */
+    }
+  };
+  try {
+    chrome.runtime.onMessage.addListener(handler);
+  } catch {
+    /* ignore */
+  }
+  return () => {
+    try {
+      chrome.runtime.onMessage.removeListener(handler);
+    } catch {
+      /* ignore */
+    }
   };
 }
 
 async function downloadForumVdirXhs(box, share) {
   if (!box || !share) return;
   if (!(await ensureForumVdirVideoPerm(share))) return;
-  const dlBtn = box.querySelector('.fv-video-download');
-  const playBtn = box.querySelector('.fv-video-play');
-  if (dlBtn) dlBtn.disabled = true;
+  const host = box.closest?.('.forum-vdir-row') || box;
+  const progressHost =
+    host.querySelector?.('.fv-video') ||
+    host.querySelector?.('.fv-xhs-dl') ||
+    host;
+  const dlBtns = [
+    ...(host.querySelectorAll?.(
+      '.fv-xhs-download, .fv-video-download, .fv-xhs-stage-dl',
+    ) || []),
+  ];
+  // Toolbar download chip lives outside the row box.
+  const toolbarDl = forumVdirFilters?.querySelector?.(
+    '[data-filter-id="xhs:download"], [data-filter-id="xhs:pack"]',
+  );
+  if (toolbarDl) dlBtns.push(toolbarDl);
+  const playBtn = host.querySelector('.fv-video-play');
+  const noteId = String(share.noteId || share.tid || '');
+  for (const dlBtn of dlBtns) dlBtn.disabled = true;
   if (playBtn) playBtn.disabled = true;
-  setForumVdirVideoStatus(box, '正在解析并下载…');
+  setForumVdirVideoStatus(progressHost, '正在解析并下载…');
+  setForumVdirXhsDlProgress(progressHost, 8, { text: '解析中…' });
+  const stopWatch = watchForumVdirXhsDlProgress(noteId, (p) => {
+    if (p.phase === 'fetch') {
+      setForumVdirXhsDlProgress(progressHost, Math.max(12, p.pct || 20), { text: '下载中…' });
+      setForumVdirVideoStatus(progressHost, '下载中…');
+    } else if (p.phase === 'save') {
+      const label = `下载中 ${p.pct || 0}%`;
+      setForumVdirXhsDlProgress(progressHost, Math.max(30, p.pct || 30), { text: label });
+      setForumVdirVideoStatus(progressHost, label);
+    } else if (p.phase === 'done') {
+      setForumVdirXhsDlProgress(progressHost, 100, { done: true, text: '✓ 已下载' });
+      setForumVdirVideoStatus(progressHost, '✓ 已下载');
+      for (const dlBtn of dlBtns) {
+        if (/下载|无水印|打包/.test(dlBtn.textContent || '')) dlBtn.textContent = '✓ 已下载';
+      }
+    } else if (p.phase === 'error') {
+      setForumVdirXhsDlProgress(progressHost, 100, { err: true, text: '下载失败' });
+    }
+  });
   try {
-    const { media, candidates, error } = await resolveForumVdirXhsMedia(share);
-    if (!candidates.length) {
-      setForumVdirVideoStatus(
-        box,
-        error ? forumVdirXhsFeedFailMessage(error) : '未解析到视频直链，请先点开预览或刷新后再试',
-        true,
-      );
+    const { media, candidates, imageUrls, error } = await resolveForumVdirXhsMedia(share);
+    // Merge resolved media back onto the open note so 数据墙 can paint without a second click.
+    if (host.classList?.contains('forum-vdir-row') || host.closest?.('.forum-vdir-row')) {
+      const row = host.classList?.contains('forum-vdir-row') ? host : host.closest('.forum-vdir-row');
+      const tid = String(share.noteId || row?.dataset?.tid || '');
+      const thread = (forumVdirSnap?.threads || []).find((x) => String(x.tid) === tid);
+      if (thread && media) {
+        if (media.coverUrl) thread.coverUrl = media.coverUrl;
+        if (Array.isArray(media.imageUrls) && media.imageUrls.length) thread.imageUrls = media.imageUrls;
+        if (media.videoUrl) thread.videoUrl = media.videoUrl;
+        if (Array.isArray(media.videoUrls) && media.videoUrls.length) thread.videoUrls = media.videoUrls;
+        paintForumVdirXhsMeta(row, thread, { noteOpen: true });
+      }
+    }
+    const pics = Array.isArray(imageUrls) ? imageUrls : forumVdirXhsImageUrls(media);
+    // Prefer video when present; otherwise download the full image set.
+    if (!candidates.length && !pics.length) {
+      const msg = error
+        ? forumVdirXhsFeedFailMessage(error)
+        : '未解析到可下载媒体，请先点开笔记或刷新后再试';
+      setForumVdirVideoStatus(progressHost, msg, true);
+      setForumVdirXhsDlProgress(progressHost, 100, { err: true, text: msg });
       return;
     }
-    const name =
+    const base =
       String(media.title || share.title || 'xiaohongshu')
         .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ')
         .replace(/\s+/g, ' ')
         .trim()
-        .slice(0, 60) +
-      (share.noteId ? '-' + share.noteId : '') +
-      '.mp4';
-    const res = await send('forum-vdir:xhs-download', { urls: candidates, filename: name });
-    if (!res?.ok) throw new Error(res?.error || 'download_failed');
-    setForumVdirVideoStatus(box, '✓ 已开始下载');
+        .slice(0, 60) + (share.noteId ? '-' + share.noteId : '');
+    if (candidates.length) {
+      setForumVdirXhsDlProgress(progressHost, 25, { text: '下载中…' });
+      const res = await send('forum-vdir:xhs-download', {
+        urls: candidates,
+        filename: `${base}.mp4`,
+        tid: noteId,
+      });
+      if (!res?.ok) throw new Error(res?.error || 'download_failed');
+    } else {
+      const total = pics.length;
+      if (total > 1 && /pack|zip/i.test(String(toolbarDl?.dataset?.filterId || ''))) {
+        setForumVdirXhsDlProgress(progressHost, 25, { text: '正在打包图片…' });
+        const res = await send('forum-vdir:xhs-download', {
+          urls: pics, filename: `${base}.zip`, tid: noteId,
+        });
+        if (!res?.ok) throw new Error(res?.error || 'download_failed');
+      } else {
+      for (let i = 0; i < total; i++) {
+        const pct = Math.round(((i + 0.35) / total) * 90);
+        setForumVdirXhsDlProgress(progressHost, pct, {
+          text: total > 1 ? `下载图片 ${i + 1}/${total}` : '下载图片…',
+        });
+        setForumVdirVideoStatus(progressHost, total > 1 ? `下载图片 ${i + 1}/${total}` : '下载图片…');
+        const ext = forumVdirXhsImageExt(pics[i]);
+        const filename =
+          total > 1
+            ? `${base}-${String(i + 1).padStart(2, '0')}.${ext}`
+            : `${base}.${ext}`;
+        const res = await send('forum-vdir:xhs-download', {
+          urls: [pics[i]],
+          filename,
+          tid: noteId,
+        });
+        if (!res?.ok) throw new Error(res?.error || 'download_failed');
+      }
+      }
+    }
+    setForumVdirVideoStatus(progressHost, '✓ 已下载');
+    setForumVdirXhsDlProgress(progressHost, 100, { done: true, text: '✓ 已下载' });
+    for (const dlBtn of dlBtns) dlBtn.textContent = '✓ 已下载';
   } catch (err) {
-    setForumVdirVideoStatus(box, '下载失败：' + String(err?.message || err), true);
+    const msg = '下载失败：' + String(err?.message || err);
+    setForumVdirVideoStatus(progressHost, msg, true);
+    setForumVdirXhsDlProgress(progressHost, 100, { err: true, text: msg });
   } finally {
-    if (dlBtn) dlBtn.disabled = false;
+    stopWatch?.();
+    for (const dlBtn of dlBtns) dlBtn.disabled = false;
     if (playBtn) playBtn.disabled = false;
+    setTimeout(() => {
+      for (const dlBtn of dlBtns) {
+        if (!/已下载/.test(dlBtn.textContent || '')) continue;
+        if (dlBtn.classList?.contains('fv-xhs-stage-dl') || dlBtn.matches?.('.fv-xhs-download, .fv-video-download')) {
+          dlBtn.textContent = '无水印下载';
+        } else if (dlBtn.getAttribute('data-filter-id') === 'xhs:pack') {
+          const n = forumVdirXhsImageUrls(share).length || forumVdirXhsImageUrls(
+            (forumVdirSnap?.threads || []).find((x) => String(x.tid) === noteId),
+          ).length;
+          dlBtn.textContent = n > 1 ? `打包下载(${n})` : '打包下载';
+        } else if (dlBtn.getAttribute('data-filter-id') === 'xhs:download') {
+          dlBtn.textContent = '下载';
+        }
+      }
+    }, 4200);
   }
 }
 
 async function playForumVdirVideo(box, share) {
   const api = globalThis.LookonForumVideo;
   if (!box || !share || !api) return;
-  if (!(await ensureForumVdirVideoPerm(share))) {
+  if (box.dataset.resolving === '1') return;
+  box.dataset.resolving = '1';
+  let permitted = false;
+  try {
+    permitted = await ensureForumVdirVideoPerm(share);
+  } catch (err) {
+    delete box.dataset.resolving;
+    setForumVdirVideoStatus(box, '授权检查失败：' + (err?.message || '请重新加载扩展'), true);
+    return;
+  }
+  if (!permitted) {
+    delete box.dataset.resolving;
     setForumVdirVideoStatus(box, '需要授权后才能播放', true);
     return;
   }
 
   const playBtn = box.querySelector('.fv-video-play');
+  box.dataset.resolving = '1';
   const coverHit = box.querySelector('.fv-video-cover-hit');
   if (playBtn) playBtn.disabled = true;
   if (coverHit) coverHit.disabled = true;
@@ -14879,6 +15340,8 @@ async function playForumVdirVideo(box, share) {
     finish(info);
   } catch (err) {
     finish({ error: '播放失败：' + (err?.message || '扩展已失效') });
+  } finally {
+    delete box.dataset.resolving;
   }
 }
 
@@ -14931,7 +15394,11 @@ function buildForumVdirVideoBox(share) {
   stage.hidden = true;
   const status = document.createElement('div');
   status.className = 'fv-video-status';
-  box.append(idle, stage, status);
+  const dlBar = document.createElement('div');
+  dlBar.className = 'fv-video-dl-bar';
+  dlBar.hidden = true;
+  dlBar.innerHTML = '<i></i>';
+  box.append(idle, stage, dlBar, status);
   // Enter sidepanel → cover visible; click cover (or 播放) to resolve + play.
   if (
     share.platform === 'xhs' ||
@@ -14945,15 +15412,15 @@ function buildForumVdirVideoBox(share) {
 }
 
 function fillForumVdirRowVideo(row, t, isThreadMode) {
-  const wrap = row?.querySelector('.fv-videos');
+  let wrap = row?.querySelector('.fv-videos');
   if (!wrap) return;
   const tid = String(t?.tid || row?.dataset?.tid || '');
   const preserved = tid && forumVdirPreservedVideos?.get?.(tid);
   if (preserved && preserved !== wrap) {
     // Reattach a player that was mid-play before the list rebuild.
     wrap.replaceWith(preserved);
+    wrap = preserved;
     forumVdirPreservedVideos.delete(tid);
-    return;
   }
   const shares = forumVdirFindVideoShares(t, isThreadMode);
   if (!shares.length) {
@@ -14968,14 +15435,21 @@ function fillForumVdirRowVideo(row, t, isThreadMode) {
   const nextKeys = shares
     .map((s) => (api?.dedupeKey ? api.dedupeKey(s) : '') || s.url)
     .join('\n');
-  // Drop stale Douyin/YouTube iframes (unknown_type / Error 150) from older builds.
-  const staleEmbed = !!wrap.querySelector('.fv-video-stage iframe');
   // Keep already-expanded native players when the link set is unchanged.
-  if (prevKeys === nextKeys && wrap.querySelector('.fv-video') && !staleEmbed) return;
+  if (prevKeys === nextKeys && wrap.querySelector('.fv-video')) return;
 
-  wrap.replaceChildren();
+  const existing = new Map([...wrap.querySelectorAll('.fv-video')].map((el) => [
+    el.dataset.dedupeKey || el.dataset.videoUrl || '', el,
+  ]));
+  const keep = new Set();
   for (const share of shares) {
-    wrap.appendChild(buildForumVdirVideoBox(share));
+    const key = (api?.dedupeKey ? api.dedupeKey(share) : '') || share.url;
+    const player = existing.get(key) || buildForumVdirVideoBox(share);
+    keep.add(player);
+    if (player.parentNode !== wrap) wrap.appendChild(player);
+  }
+  for (const player of existing.values()) {
+    if (!keep.has(player)) player.remove();
   }
 }
 
@@ -15589,10 +16063,176 @@ async function paintReminders(rows) {
   }
 }
 
+/** Xiaohongshu-only media toolbar (replaces forum 全部/楼主… chips). */
+function paintForumVdirXhsMediaToolbar(isThreadMode, rows) {
+  if (!forumVdirFilters) return;
+  const jump = document.getElementById('forumVdirJump');
+  if (jump) jump.hidden = true;
+  forumVdirFilters.classList.add('is-xhs-media');
+  const op =
+    (rows || []).find((r) => r.isOp) ||
+    (rows || []).find((r) => Number(r.floor) === 1) ||
+    (rows || [])[0] ||
+    (forumVdirSnap?.threads || []).find((r) => r.isOp) ||
+    (forumVdirSnap?.threads || [])[0];
+  let items;
+  if (!isThreadMode) {
+    items = [{ id: 'xhs:skim', label: '笔记流', tip: '当前小红书信息流' }];
+  } else if (forumVdirXhsHasVideo(op)) {
+    items = [
+      { id: 'xhs:fullscreen', label: '全屏', tip: '全屏播放' },
+      { id: 'xhs:download', label: '下载', tip: '无水印下载' },
+      { id: 'xhs:mute', label: '静音', tip: '切换静音' },
+    ];
+  } else {
+    const urls = forumVdirXhsImageUrls(op);
+    const n = urls.length;
+    const noteRow =
+      forumVdirList?.querySelector?.('.forum-vdir-row.is-xhs-note-row') ||
+      forumVdirList?.querySelector?.('.forum-vdir-row.is-xhs-cover');
+    const idx = Math.min(forumVdirXhsGalleryIndex(noteRow), Math.max(0, n - 1));
+    // Image notes: prev/next in the sidebar toolbar for multi-pic switching.
+    items = [
+      { id: 'xhs:prev', label: '上一张', tip: '上一张图片', disabled: n <= 1 },
+      {
+        id: 'xhs:gal',
+        kind: 'chip',
+        label: n > 1 ? `${idx + 1}/${n}` : n === 1 ? '1/1' : '—',
+        tip: n > 1 ? `第 ${idx + 1} / ${n} 张` : '图片',
+      },
+      { id: 'xhs:next', label: '下一张', tip: '下一张图片', disabled: n <= 1 },
+      {
+        id: 'xhs:pack',
+        label: n > 1 ? `打包下载(${n})` : '打包下载',
+        tip: '无水印打包下载全部图片',
+      },
+    ];
+  }
+  const sig = `xhs|${isThreadMode ? 't' : 'l'}|${items.map((x) => `${x.id}:${x.label}:${x.disabled ? 1 : 0}`).join(',')}`;
+  const sameSet = forumVdirFilters.dataset.filterSig === sig;
+  if (sameSet && forumVdirFilters.childElementCount === items.length) {
+    [...forumVdirFilters.children].forEach((el, i) => {
+      const item = items[i];
+      if (!item || !(el instanceof HTMLElement)) return;
+      if (el.textContent !== item.label) el.textContent = item.label;
+      el.title = item.tip || item.label;
+      el.setAttribute('aria-label', item.tip || item.label);
+      if (item.kind === 'chip') return;
+      el.setAttribute('data-filter-id', item.id);
+      el.disabled = !!item.disabled;
+      el.classList.toggle('is-xhs-act', true);
+      el.classList.toggle('is-on', false);
+    });
+    // Refresh mute label from live video.
+    const muteBtn = forumVdirFilters.querySelector('[data-filter-id="xhs:mute"]');
+    const video = forumVdirList?.querySelector?.(
+      '.is-xhs-note-row .fv-video-stage:not([hidden]) video',
+    );
+    if (muteBtn && video) muteBtn.textContent = video.muted ? '取消静音' : '静音';
+    return;
+  }
+  forumVdirFilters.dataset.filterSig = sig;
+  forumVdirFilters.replaceChildren();
+  for (const item of items) {
+    if (item.kind === 'chip') {
+      const chip = document.createElement('span');
+      chip.className = 'fv-xhs-gal-chip';
+      chip.dataset.filterId = item.id;
+      chip.textContent = item.label;
+      chip.title = item.tip || item.label;
+      chip.setAttribute('aria-label', item.tip || item.label);
+      forumVdirFilters.appendChild(chip);
+      continue;
+    }
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = item.label;
+    btn.title = item.tip || item.label;
+    btn.setAttribute('aria-label', item.tip || item.label);
+    btn.setAttribute('data-filter-id', item.id);
+    btn.classList.add('is-xhs-act');
+    if (item.disabled) btn.disabled = true;
+    if (item.id === 'xhs:download' || item.id === 'xhs:pack') {
+      btn.classList.add('is-xhs-dl');
+    }
+    forumVdirFilters.appendChild(btn);
+  }
+}
+
+function runForumVdirXhsMediaAct(id) {
+  if (!id || !String(id).startsWith('xhs:')) return false;
+  const row =
+    forumVdirList?.querySelector?.('.forum-vdir-row.is-xhs-note-row') ||
+    forumVdirList?.querySelector?.('.forum-vdir-row.is-xhs-cover');
+  if (!row) return true;
+  const tid = String(row.dataset.tid || '');
+  const t =
+    (forumVdirSnap?.threads || []).find((x) => String(x.tid) === tid) ||
+    (forumVdirSnap?.threads || []).find((x) => x.isOp) ||
+    (forumVdirSnap?.threads || [])[0];
+  const video = row.querySelector('.fv-video-stage:not([hidden]) video');
+  const box = row.querySelector('.fv-video') || row.querySelector('.fv-xhs-dl') || row;
+  const shares = t ? forumVdirFindVideoShares(t, true) : [];
+  const share = shares.find((s) => s.platform === 'xhs') || {
+    platform: 'xhs',
+    noteId: tid,
+    url: t?.url,
+    title: t?.title,
+    cover: t?.coverUrl,
+    coverUrl: t?.coverUrl,
+    videoUrl: t?.videoUrl,
+    videoUrls: t?.videoUrls,
+    videoKeys: t?.videoKeys,
+    imageUrls: t?.imageUrls,
+    xsecToken: t?.xsecToken,
+    xsecSource: t?.xsecSource,
+    nativeNote: true,
+  };
+  if (share && t?.imageUrls && !share.imageUrls) share.imageUrls = t.imageUrls;
+  if (id === 'xhs:fullscreen') {
+    try {
+      if (video?.requestFullscreen) video.requestFullscreen();
+      else if (video?.webkitRequestFullscreen) video.webkitRequestFullscreen();
+    } catch {
+      /* ignore */
+    }
+    return true;
+  }
+  if (id === 'xhs:mute') {
+    if (video) {
+      video.muted = !video.muted;
+      const muteBtn = forumVdirFilters?.querySelector?.('[data-filter-id="xhs:mute"]');
+      if (muteBtn) muteBtn.textContent = video.muted ? '取消静音' : '静音';
+    }
+    return true;
+  }
+  if (id === 'xhs:download' || id === 'xhs:pack') {
+    downloadForumVdirXhs(box, share).catch(() => {});
+    return true;
+  }
+  if (id === 'xhs:prev' && t) {
+    setForumVdirXhsGalleryIndex(row, t, forumVdirXhsGalleryIndex(row) - 1);
+    return true;
+  }
+  if (id === 'xhs:next' && t) {
+    setForumVdirXhsGalleryIndex(row, t, forumVdirXhsGalleryIndex(row) + 1);
+    return true;
+  }
+  return true;
+}
+
 function paintForumVdirFilters(isThreadMode, rows) {
   paintHotBrief(isThreadMode, rows).catch(() => {});
   paintReminders(rows).catch(() => {});
   if (!forumVdirFilters) return;
+  // Xiaohongshu: media-aware toolbar — never reuse HiPDA 楼主/热评/页楼 chips.
+  if (forumVdirSnap?.siteId === 'xiaohongshu') {
+    paintForumVdirXhsMediaToolbar(isThreadMode, rows);
+    return;
+  }
+  forumVdirFilters.classList.remove('is-xhs-media');
+  const jumpRestore = document.getElementById('forumVdirJump');
+  if (jumpRestore) jumpRestore.hidden = false;
   const isV2ex = readingScheme(forumVdirSnap) === 'node-stream';
   const normFilters = normSnap(forumVdirSnap);
   const memberList = !isThreadMode && (
@@ -15849,6 +16489,10 @@ function bindForumVdirFilterClicks() {
     e.preventDefault();
     setForumVdirChromeHidden(false);
     const id = btn.getAttribute('data-filter-id') || '';
+    if (String(id).startsWith('xhs:')) {
+      runForumVdirXhsMediaAct(id);
+      return;
+    }
     const isThreadMode = forumVdirSnap?.mode === 'thread';
     if ((readingScheme(forumVdirSnap) === 'node-stream' || v2exWorkbench?.dataset.v2ex === '1') && !isThreadMode) {
       forumVdirFilterId = id;
@@ -15904,6 +16548,13 @@ function bindForumVdirFilterClicks() {
 }
 
 function syncForumVdirJumpUi(isThreadMode) {
+  const jump = document.getElementById('forumVdirJump');
+  // XHS has no 页/楼 jump — media toolbar owns the right side.
+  if (forumVdirSnap?.siteId === 'xiaohongshu') {
+    if (jump) jump.hidden = true;
+    return;
+  }
+  if (jump) jump.hidden = false;
   if (forumVdirJumpModes) {
     if (isThreadMode) forumVdirJumpModes.removeAttribute('data-floor-off');
     else {
@@ -16344,7 +16995,7 @@ function consumeForumVdirSnapshot(snap, opts = {}) {
           'likes', 'likesLabel', 'replies', 'commentsLabel',
           'collects', 'collectsLabel', 'fans', 'fansLabel',
           'authorId', 'authorXsecToken', 'xhsMetricsHydrated',
-          'excerpt', 'tags', 'hotComments', 'comments', 'coverUrl',
+          'excerpt', 'tags', 'hotComments', 'comments', 'coverUrl', 'imageUrls',
           'xsecToken', 'xsecSource', 'author', 'authorName',
         ]) {
           const empty =
@@ -16675,7 +17326,7 @@ function createForumWallCard(kind, title, groups) {
 function paintForumCards(snap, showReference) {
   const panel = document.createElement('div');
   panel.className = 'forum-data-wall';
-  forumVdirList.classList.remove('is-xhs-feed');
+  forumVdirList.classList.remove('is-xhs-feed', 'is-xhs-note');
   forumVdirList.replaceChildren(panel);
   if (showReference) {
     const cards = (normSnap(snap)?.cards || [])
@@ -16728,7 +17379,7 @@ function paintV2exNodeDirectory(snap, opts = {}) {
   guide.innerHTML = '<div class="v2ex-section-title">🔥 实时热点导览 <span data-guide-count style="color:#94a3b8;font-size:11px;font-weight:400"></span> <button type="button" data-guide-refresh style="font-size:11px;color:#166534;background:#f0fdf4;border:1px solid #dcfce7;border-radius:999px;padding:2px 9px;cursor:pointer">换一批</button></div><div data-guide-list></div><div data-guide-sentinel style="text-align:center;color:#94a3b8;font-size:12px;padding:12px">加载中…</div>';
   panel.append(guide);
   const savedScroll = forumVdirList.scrollTop;
-  forumVdirList.classList.remove('is-xhs-feed');
+  forumVdirList.classList.remove('is-xhs-feed', 'is-xhs-note');
   forumVdirList.replaceChildren(panel);
   if (savedScroll > 0) forumVdirList.scrollTop = savedScroll;
   guide.querySelector('[data-guide-refresh]')?.addEventListener('click', () => { window.__lookonGuideSeen = new Set([...(window.__lookonGuideSeen || []), ...listEl.querySelectorAll('a')].map((a) => a.href)); paintV2exNodeDirectory(snap, { force: true }); });
@@ -17356,15 +18007,19 @@ function paintForumVdirPane(snap, opts = {}) {
     const playing = wrap.querySelector(
       '.fv-video-stage:not([hidden]) video, .fv-video-stage:not([hidden]) iframe',
     );
-    if (playing) preservedVideos.set(tid, wrap);
+    // Preserve cover and resolving states too: snapshots can arrive while
+    // permission checks / URL resolution are pending, before <video> exists.
+    if (playing || wrap.querySelector('.fv-video')) preservedVideos.set(tid, wrap);
   });
   teardownForumVdirRowIo();
   forumVdirList.replaceChildren();
-  // XHS list + note detail both use the mobile data-wall card chrome.
-  // Note detail is usually one OP card; keeping is-xhs-feed is what paints 赞/评/藏/粉.
+  // XHS list keeps feed cards; note detail uses flat full-bleed reading (is-xhs-note).
+  // Keeping is-xhs-feed is what paints 赞/评/藏/粉 chrome for both.
+  const isXhsSitePaint = forumVdirSnap.siteId === 'xiaohongshu';
+  forumVdirList.classList.toggle('is-xhs-feed', isXhsSitePaint);
   forumVdirList.classList.toggle(
-    'is-xhs-feed',
-    forumVdirSnap.siteId === 'xiaohongshu',
+    'is-xhs-note',
+    isXhsSitePaint && forumVdirSnap.mode === 'thread',
   );
   forumVdirRowByTid = new Map();
   forumVdirPaintedTids = [];
@@ -17438,7 +18093,8 @@ function paintForumVdirPane(snap, opts = {}) {
     row.className =
       'forum-vdir-row' +
       (t.tid === forumVdirSelTid ? ' is-on' : '') +
-      (isXhsSite ? ' is-xhs-cover' : '');
+      (isXhsSite ? ' is-xhs-cover' : '') +
+      (isXhsSite && isThreadMode ? ' is-xhs-note-row' : '');
     if (forumVdirUpdatesOnly && t.newReplies > 0) row.classList.add('is-update-hit');
     if (memberRecordPage || t.memberRecord) row.classList.add('is-member-record');
     row.setAttribute('role', 'listitem');
@@ -17458,14 +18114,25 @@ function paintForumVdirPane(snap, opts = {}) {
     const caps = normSnap(forumVdirSnap)?.capabilities || forumVdirSnap.capabilities || {};
     const social = !!caps.socialActions && !isXhsSite;
     const isV2exSite = readingScheme(forumVdirSnap) === 'node-stream' || forumVdirSnap.siteId === 'v2ex';
-    // XHS read-only feed: cover → title → author → 数据墙 → 正文 → 标签 → 热评.
+    // XHS read-only feed: cover → title → author → 数据墙 → 正文 → 热评 → 标签.
     // No action buttons — XHS risk control makes open/profile/later/ask ineffective.
     // Keep a hidden .fv-sub so the shared tag/meta path never null-derefs.
     row.innerHTML = isXhsSite
       ? `
       <div class="fv-xhs-face">
         <img class="fv-xhs-cover" alt="" referrerpolicy="no-referrer" hidden />
+        <div class="fv-videos"></div>
+        <button type="button" class="fv-xhs-gal-prev" hidden aria-label="上一张" title="上一张">‹</button>
+        <button type="button" class="fv-xhs-gal-next" hidden aria-label="下一张" title="下一张">›</button>
+        <span class="fv-xhs-gal-count" hidden></span>
+        <div class="fv-xhs-metrics" aria-label="数据墙" hidden>
+          <span class="fv-xhs-metric" data-metric="likes"><b>赞</b><i></i></span>
+          <span class="fv-xhs-metric" data-metric="comments" hidden><b>评</b><i></i></span>
+          <span class="fv-xhs-metric" data-metric="collects" hidden><b>藏</b><i></i></span>
+          <span class="fv-xhs-metric" data-metric="fans" hidden><b>粉</b><i></i></span>
+        </div>
       </div>
+      <div class="fv-xhs-stack" hidden></div>
       <div class="fv-main">
         <div class="fv-title"></div>
         <div class="fv-xhs-user">
@@ -17474,15 +18141,15 @@ function paintForumVdirPane(snap, opts = {}) {
           <span class="fv-xhs-author"></span>
           <span class="fv-xhs-fans"></span>
         </div>
-        <div class="fv-xhs-metrics" aria-label="数据墙">
-          <span class="fv-xhs-metric" data-metric="likes"><b>赞</b><i>0</i></span>
-          <span class="fv-xhs-metric" data-metric="comments"><b>评</b><i>—</i></span>
-          <span class="fv-xhs-metric" data-metric="collects"><b>藏</b><i>—</i></span>
-          <span class="fv-xhs-metric" data-metric="fans" hidden><b>粉</b><i></i></span>
+        <div class="fv-body" hidden></div>
+        <div class="fv-hots" hidden></div>
+        <div class="fv-xhs-tags" aria-label="标签" hidden></div>
+        <div class="fv-xhs-dl" hidden>
+          <button type="button" class="fv-xhs-download" data-act="xhs-dl" title="无水印下载">无水印下载</button>
+          <span class="fv-xhs-dl-mark" hidden>✓</span>
+          <div class="fv-xhs-dl-bar" hidden><i></i></div>
+          <div class="fv-xhs-dl-status" role="status"></div>
         </div>
-        <div class="fv-body"></div>
-        <div class="fv-xhs-tags" aria-label="标签"></div>
-        <div class="fv-hots"></div>
         <div class="fv-sub" hidden></div>
       </div>
     `
@@ -17572,8 +18239,10 @@ function paintForumVdirPane(snap, opts = {}) {
       }
       paintForumVdirXhsMeta(row, t);
       if (coverImg) {
-        applyForumVdirXhsCover(coverImg, t.coverUrl, xhsTitle);
+        const pics = forumVdirXhsImageUrls(t);
+        applyForumVdirXhsCover(coverImg, pics[0] || t.coverUrl, xhsTitle, t.tid);
       }
+      syncForumVdirXhsGallery(row, t);
     } else {
       row.querySelector('.fv-title').textContent = titleText;
     }
@@ -17809,6 +18478,25 @@ function paintForumVdirPane(snap, opts = {}) {
         chrome.tabs.create({ url: t.url, active: false }).catch(() => {});
       });
     });
+    bindAct('xhs-dl', () => {
+      const share = {
+        platform: 'xhs',
+        noteId: String(t.tid || ''),
+        tid: String(t.tid || ''),
+        url: t.url,
+        title: t.title,
+        cover: t.coverUrl,
+        coverUrl: t.coverUrl,
+        imageUrls: forumVdirXhsImageUrls(t),
+        videoUrl: t.videoUrl,
+        videoUrls: t.videoUrls,
+        videoKeys: t.videoKeys,
+        xsecToken: t.xsecToken,
+        xsecSource: t.xsecSource,
+      };
+      const host = row.querySelector('.fv-xhs-dl') || row;
+      downloadForumVdirXhs(host, share).catch(() => {});
+    });
     bindAct('open-xhs', () => {
       const Parse = globalThis.LookonForumVdirParse;
       const auth = Parse?.xhsAuthFromUrl?.(t.url) || { token: '', source: '' };
@@ -17889,9 +18577,17 @@ function paintForumVdirPane(snap, opts = {}) {
       forumVdirSnap.threads?.[0];
     const opEl = op ? forumVdirRowByTid.get(String(op.tid || '')) : null;
     if (op && opEl) {
-      paintForumVdirXhsMeta(opEl, op);
+      // Always paint whatever we already have so 数据墙 is visible without download.
+      paintForumVdirXhsMeta(opEl, op, { noteOpen: true });
+      paintForumVdirXhsMediaToolbar(true, forumVdirSnap.threads || []);
       if (forumVdirXhsNeedsProbe(op)) {
-        enrichForumVdirXhsCard(opEl, op).catch(() => {});
+        enrichForumVdirXhsCard(opEl, op)
+          .then((ok) => {
+            if (!opEl.isConnected) return;
+            paintForumVdirXhsMeta(opEl, op, { noteOpen: true });
+            if (ok) paintForumVdirXhsMediaToolbar(true, forumVdirSnap.threads || []);
+          })
+          .catch(() => {});
       } else {
         forumVdirXhsProbedTids.add(String(op.tid || ''));
       }
@@ -17954,7 +18650,13 @@ function maybeAutoPlayForumVdirXhs({ previousMode, previousPageUrl, isThreadMode
   setTimeout(() => {
     if (forumVdirXhsAutoPlayNoteId !== noteId) return;
     if (!box.isConnected) return;
-    playForumVdirVideo(box, share).catch(() => {});
+    playForumVdirVideo(box, share)
+      .catch(() => {})
+      .finally(() => {
+        if (forumVdirSnap?.siteId === 'xiaohongshu') {
+          paintForumVdirXhsMediaToolbar(true, forumVdirSnap.threads || []);
+        }
+      });
   }, 80);
 }
 
@@ -18130,13 +18832,20 @@ function forumVdirXhsCountText(t, keys, fallbackNum) {
   return n > 0 ? String(n) : '';
 }
 
-function paintForumVdirXhsMeta(row, t) {
+/** True when the left tab is on an opened XHS note (thread mode). */
+function forumVdirXhsNoteOpen() {
+  return forumVdirSnap?.siteId === 'xiaohongshu' && forumVdirSnap?.mode === 'thread';
+}
+
+function paintForumVdirXhsMeta(row, t, opts = {}) {
   if (!row || !t) return;
+  const noteOpen = opts.noteOpen != null ? !!opts.noteOpen : forumVdirXhsNoteOpen();
   const authorEl = row.querySelector('.fv-xhs-author');
   const fansEl = row.querySelector('.fv-xhs-fans');
   const metricsEl = row.querySelector('.fv-xhs-metrics');
   const tagsEl = row.querySelector('.fv-xhs-tags');
   const bodyEl = row.querySelector('.fv-body');
+  const dlWrap = row.querySelector('.fv-xhs-dl');
   const authorBit = String(t.author || t.authorName || '').trim();
   if (authorEl) authorEl.textContent = authorBit || '用户';
   const fansRaw = forumVdirXhsCountText(
@@ -18175,7 +18884,7 @@ function paintForumVdirXhsMeta(row, t) {
   if (!collects && t.xhsMetricsHydrated && (t.collectsLabel === '0' || t.collects === 0)) {
     collects = '0';
   }
-  const setMetric = (key, label, value, { keep = false } = {}) => {
+  const setMetric = (key, label, value, { show = false } = {}) => {
     const el = metricsEl?.querySelector(`[data-metric="${key}"]`);
     if (!el) return;
     let lab = el.querySelector('b');
@@ -18187,51 +18896,74 @@ function paintForumVdirXhsMeta(row, t) {
       el.append(lab, num);
     }
     lab.textContent = label;
-    if (value) {
+    if (show && value) {
       num.textContent = value;
       el.hidden = false;
       el.classList.toggle('is-empty', false);
-    } else if (keep) {
-      num.textContent = '—';
-      el.hidden = false;
-      el.classList.toggle('is-empty', true);
     } else {
       num.textContent = '';
       el.hidden = true;
       el.classList.toggle('is-empty', false);
     }
   };
-  // Always show 赞/评/藏 on XHS list cards (粉 only when known).
-  setMetric('likes', '赞', likes || '0', { keep: true });
-  setMetric('comments', '评', comments, { keep: true });
-  setMetric('collects', '藏', collects, { keep: true });
-  setMetric('fans', '粉', fans, { keep: false });
-  if (metricsEl) {
-    metricsEl.hidden = false;
-    metricsEl.removeAttribute('hidden');
+  // Cover glass chip: list = 赞 only; note page = 赞/评/藏 (+粉 when known).
+  const hydrated = !!t.xhsMetricsHydrated;
+  const likeVal = likes || (noteOpen && hydrated ? '0' : '');
+  const commentVal = noteOpen ? comments || (hydrated ? '0' : '') : '';
+  const collectVal = noteOpen ? collects || (hydrated ? '0' : '') : '';
+  const hasWall = !!(likeVal || commentVal || collectVal || (noteOpen && fans));
+  if (!hasWall) {
+    if (metricsEl) {
+      metricsEl.hidden = true;
+      metricsEl.setAttribute('hidden', '');
+    }
+  } else {
+    setMetric('likes', '赞', likeVal, { show: !!likeVal });
+    setMetric('comments', '评', commentVal, { show: !!commentVal });
+    setMetric('collects', '藏', collectVal, { show: !!collectVal });
+    // Hide 粉 when unknown / literal 0 — clutter on the glass chip.
+    const fansShow =
+      noteOpen && fans && fans !== '0' && fans !== '0.0' && !/^0(\.0+)?$/.test(fans);
+    setMetric('fans', '粉', fans, { show: !!fansShow });
+    if (metricsEl) {
+      metricsEl.hidden = false;
+      metricsEl.removeAttribute('hidden');
+    }
   }
+  // Body / tags / download only after the user opens the note.
   if (bodyEl) {
-    const body = forumVdirCardBody(t, false);
-    bodyEl.textContent = body;
-    bodyEl.hidden = !body;
+    if (noteOpen) {
+      const body = forumVdirCardBody(t, true);
+      bodyEl.textContent = body;
+      bodyEl.hidden = !body;
+    } else {
+      bodyEl.textContent = '';
+      bodyEl.hidden = true;
+    }
   }
   if (tagsEl) {
     tagsEl.replaceChildren();
-    const ParseTags = globalThis.LookonForumVdirParse?.xhsTagList;
-    const tags = Array.isArray(t.tags) && t.tags.length
-      ? t.tags
-      : typeof ParseTags === 'function'
-        ? ParseTags(null, t.title, t.excerpt || t.desc || '')
-        : [];
-    for (const tag of tags.slice(0, 8)) {
-      const name = String(tag || '').replace(/^#/, '').trim();
-      if (!name) continue;
-      const chip = document.createElement('span');
-      chip.className = 'fv-xhs-tag';
-      chip.textContent = `#${name}`;
-      tagsEl.appendChild(chip);
+    if (noteOpen) {
+      const ParseTags = globalThis.LookonForumVdirParse?.xhsTagList;
+      const tags = Array.isArray(t.tags) && t.tags.length
+        ? t.tags
+        : typeof ParseTags === 'function'
+          ? ParseTags(null, t.title, t.excerpt || t.desc || '')
+          : [];
+      for (const tag of tags.slice(0, 8)) {
+        const name = String(tag || '').replace(/^#/, '').trim();
+        if (!name) continue;
+        const chip = document.createElement('span');
+        chip.className = 'fv-xhs-tag';
+        chip.textContent = `#${name}`;
+        tagsEl.appendChild(chip);
+      }
     }
     tagsEl.hidden = !tagsEl.childElementCount;
+  }
+  if (dlWrap) {
+    // Primary downloads: XHS media toolbar + video stage FAB (body chip would duplicate).
+    dlWrap.hidden = true;
   }
 }
 
@@ -18239,14 +18971,36 @@ function fillForumVdirRowPreview(row, t, isThreadMode) {
   if (!row || !t) return;
   const bodyEl = row.querySelector('.fv-body');
   const hotsEl = row.querySelector('.fv-hots');
-  if (bodyEl) bodyEl.textContent = forumVdirCardBody(t, isThreadMode);
   const isXhs = forumVdirSnap?.siteId === 'xiaohongshu' || row.classList.contains('is-xhs-cover');
-  if (!isXhs) fillForumVdirRowVideo(row, t, isThreadMode);
+  if (!isXhs) {
+    if (bodyEl) bodyEl.textContent = forumVdirCardBody(t, isThreadMode);
+    fillForumVdirRowVideo(row, t, isThreadMode);
+  } else {
+    // Native XHS: only mount the sidepanel player when a note is open and has video.
+    // List skim stays cover-only (风控 / layout). Forum (4d4y) rows are untouched above.
+    const noteOpen = !!isThreadMode || forumVdirSnap?.mode === 'thread';
+    if (noteOpen && forumVdirXhsHasVideo(t)) {
+      fillForumVdirRowVideo(row, t, true);
+      row.classList.add('has-xhs-player');
+    } else {
+      const wrap = row.querySelector('.fv-videos');
+      if (wrap && !wrap.querySelector('.fv-video-stage:not([hidden]) video[src]')) {
+        wrap.replaceChildren();
+      }
+      row.classList.remove('has-xhs-player');
+    }
+  }
   if (!hotsEl) return;
   hotsEl.replaceChildren();
-  // XHS read-only feed: data wall + body + tags + hot comments (no action/player chrome).
+  // XHS: list skim = cover+title+赞; note page expands body/tags/hots/download.
   if (isXhs) {
-    paintForumVdirXhsMeta(row, t);
+    const noteOpen = !!isThreadMode || forumVdirSnap?.mode === 'thread';
+    paintForumVdirXhsMeta(row, t, { noteOpen });
+    if (!noteOpen) {
+      hotsEl.hidden = true;
+      return;
+    }
+    hotsEl.hidden = false;
     const comments = Array.isArray(t.hotComments) && t.hotComments.length
       ? t.hotComments
       : Array.isArray(t.comments)
@@ -18256,8 +19010,8 @@ function fillForumVdirRowPreview(row, t, isThreadMode) {
             author: c.author || c.authorName || '',
           }))
         : [];
-    const limit = isThreadMode ? 6 : 3;
-    for (const hot of comments.slice(0, limit)) {
+    const hotLines = [];
+    for (const hot of comments.slice(0, 6)) {
       const text = cleanForumVdirBody(hot.text || hot.excerpt || '');
       if (!text) continue;
       const line = document.createElement('div');
@@ -18267,10 +19021,18 @@ function fillForumVdirRowPreview(row, t, isThreadMode) {
       const badge = likes > 0 ? `▲${likes}` : author ? author.slice(0, 6) : '热评';
       line.innerHTML = `<small>${badge}</small>`;
       line.appendChild(
-        document.createTextNode((author ? `${author}：` : '') + text.slice(0, isThreadMode ? 120 : 72)),
+        document.createTextNode((author ? `${author}：` : '') + text.slice(0, 120)),
       );
-      hotsEl.appendChild(line);
+      hotLines.push(line);
     }
+    if (!hotLines.length) {
+      hotsEl.hidden = true;
+      return;
+    }
+    const label = document.createElement('div');
+    label.className = 'fv-hots-label';
+    label.textContent = '热评';
+    hotsEl.append(label, ...hotLines);
     return;
   }
   // List: only the first card (or the selected one) shows hot comments so

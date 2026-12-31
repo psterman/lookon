@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| Versión | `0.11.66` · [Releases](https://github.com/psterman/lookon/releases) |
+| Versión | `0.11.67` · [Releases](https://github.com/psterman/lookon/releases) |
 | Instalar | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | Privacidad | https://www.onetone.app/lookon-privacy.html |
 | Licencia | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="Importación local · 11 fuentes" width="880" />
 </p>
 
-### Novedades recientes (0.11.65 → 0.11.66)
+### Novedades recientes (0.11.66 → 0.11.67)
 
-- **0.11.66**: V2EX list cards now show the body and fetched hot replies by default; Hot replies are visible from the hover directory without an extra Preview click
-- **0.11.65**: (ver CHANGELOG)
+- **0.11.67**: Xiaohongshu joins the forum directory: feed/note sidepanel, metrics wall, watermark-free download; Search/top fabs stay clear of the note video; metrics stack on the right; green download bar removed
+- **0.11.66**: (ver CHANGELOG)
 
 
 Lista: [actualizaciones](https://www.onetone.app/lookon-updates.html)  

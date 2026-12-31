@@ -339,8 +339,35 @@
       video.preload = 'metadata';
       video.src = info.videoUrl || info.playUrl;
       if (info.cover) video.poster = info.cover;
-      video.addEventListener('error', () => {
-        showError(card, '直链播放失败，请点击「在抖音打开」');
+      let retried = false;
+      video.addEventListener('error', async () => {
+        if (retried) {
+          showError(card, '直链播放失败，请点击「在抖音打开」');
+          return;
+        }
+        retried = true;
+        setStatus(card, '正在使用侧栏代理加载…');
+        try {
+          const res = await chrome.runtime.sendMessage({
+            type: 'forum-video:fetch-media',
+            payload: { url: info.videoUrl || info.playUrl, referer: 'https://www.iesdouyin.com/' },
+          });
+          let localUrl = res?.objectUrl || '';
+          if (localUrl) {
+            const blob = await fetch(localUrl).then((r) => r.blob());
+            localUrl = URL.createObjectURL(blob);
+          } else if (res?.base64) {
+            const raw = atob(res.base64); const bytes = new Uint8Array(raw.length);
+            for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+            localUrl = URL.createObjectURL(new Blob([bytes], { type: res.type || 'video/mp4' }));
+          }
+          if (!localUrl) throw new Error(res?.error || '代理加载失败');
+          video.src = localUrl;
+          video.load();
+          setStatus(card, '点击播放');
+        } catch {
+          showError(card, '视频加载失败，请点击「在抖音打开」');
+        }
       });
       stage.appendChild(video);
       setStatus(card, '点击播放键播放');

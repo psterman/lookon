@@ -45,46 +45,6 @@
       <video id="v" controls playsinline></video>
       <div class="status" id="s">加载中…</div>
     </div>
-    <script>
-      (async () => {
-        const params = new URLSearchParams(location.search);
-        const src = params.get('src') || '';
-        const poster = params.get('poster') || '';
-        const video = document.getElementById('v');
-        const status = document.getElementById('s');
-        if (poster) video.poster = poster;
-        if (!src) {
-          status.textContent = '缺少视频地址';
-          status.classList.add('err');
-          return;
-        }
-        const setErr = (t) => {
-          status.textContent = t;
-          status.classList.add('err');
-        };
-        try {
-          const res = await chrome.runtime.sendMessage({
-            type: 'forum-video:fetch-media',
-            payload: { url: src },
-          });
-          if (!res || !res.ok || !res.buffer) {
-            video.src = src;
-            status.textContent = '直链播放（回退）';
-            return;
-          }
-          const blob = new Blob([res.buffer], { type: res.type || 'video/mp4' });
-          video.src = URL.createObjectURL(blob);
-          status.textContent = '竖屏播放';
-          video.play().catch(() => {});
-        } catch (e) {
-          try {
-            video.src = src;
-            status.textContent = '直链播放';
-          } catch {
-            setErr(String((e && e.message) || e || '加载失败'));
-          }
-        }
-      })();
-    </script>
+    <script src="douyin-player.js"></script>
   </body>
 </html>

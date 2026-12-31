@@ -818,6 +818,13 @@
       .forum-vdir-pane:has(#forumVdirList.is-xhs-feed) .forum-vdir-fabs {
         filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.18));
       }
+      /* Opened XHS note: keep 搜索/到顶 in the left gutter, not on the 9:16 picture. */
+      .forum-vdir-pane:has(#forumVdirList.is-xhs-note) .forum-vdir-fabs {
+        left: 6px;
+        bottom: auto;
+        top: 42%;
+        transform: translateY(-50%);
+      }
       .forum-vdir-fabs[hidden] { display: none !important; }
       .forum-vdir-fab {
         pointer-events: auto;
@@ -926,6 +933,37 @@
       }
       .forum-vdir-filters button.is-tree.is-on {
         background: #0f172a; color: #fff; border-color: #0f172a;
+      }
+      /* Xiaohongshu media toolbar — download stands out like 前往. */
+      .forum-vdir-filters.is-xhs-media button.is-xhs-dl {
+        background: #059669;
+        color: #fff;
+        border-color: #6ee7b7;
+        font-weight: 700;
+      }
+      .forum-vdir-filters.is-xhs-media button.is-xhs-dl:hover {
+        background: #047857;
+        border-color: #34d399;
+      }
+      .forum-vdir-filters.is-xhs-media button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      .forum-vdir-filters.is-xhs-media .fv-xhs-gal-chip {
+        flex: none;
+        min-width: 2.5em;
+        padding: 5px 6px;
+        color: #64748b;
+        font-size: 12px;
+        font-weight: 650;
+        font-variant-numeric: tabular-nums;
+        text-align: center;
+        line-height: 1.2;
+        pointer-events: none;
+        user-select: none;
+      }
+      .forum-vdir-jump[hidden] {
+        display: none !important;
       }
       .forum-vdir-jump {
         display: flex; flex-wrap: nowrap; gap: 4px; align-items: center;
@@ -1059,8 +1097,8 @@
         align-content: start;
         align-items: start;
         justify-content: stretch;
-        /* FABs float; don't reserve 52px — that crushed the first column. */
-        padding: 8px 8px 56px;
+        /* Bottom room for FABs; modest left gutter so 36px FABs don't cover card text. */
+        padding: 8px 8px 56px 48px;
         min-height: 0;
       }
       @container forumvdir (min-width: 340px) {
@@ -1137,12 +1175,89 @@
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-cover.is-missing {
         display: none !important;
       }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-gal-prev,
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-gal-next {
+        display: none !important;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-xhs-gal-prev,
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-xhs-gal-next {
+        display: flex !important;
+        position: absolute;
+        top: 50%;
+        z-index: 4;
+        transform: translateY(-50%);
+        width: 32px;
+        height: 32px;
+        align-items: center;
+        justify-content: center;
+        border: 0;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.55);
+        color: #fff;
+        font-size: 20px;
+        line-height: 1;
+        cursor: pointer;
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-xhs-gal-prev[hidden],
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-xhs-gal-next[hidden] {
+        display: none !important;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-xhs-gal-prev {
+        left: 8px;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-xhs-gal-next {
+        right: 8px;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-xhs-gal-prev:hover,
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-xhs-gal-next:hover {
+        background: rgba(15, 23, 42, 0.78);
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-gal-count[hidden],
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-stack[hidden] {
+        display: none !important;
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-gal-count {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        z-index: 3;
+        padding: 3px 8px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.55);
+        color: #fff;
+        font: 650 11px/1.2 system-ui, sans-serif;
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        pointer-events: none;
+      }
+      /* Note open: remaining images stack under the cover, full width. */
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        width: 100%;
+        margin: 0;
+        padding: 0;
+        background: #0f172a;
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-stack-img {
+        display: block;
+        width: 100%;
+        height: auto;
+        max-height: min(70vh, 560px);
+        object-fit: contain;
+        object-position: center;
+        background: #0f172a;
+        border: 0;
+      }
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover > .fv-main {
         display: flex !important;
         flex: 0 0 auto !important;
         flex-direction: column;
-        gap: 6px;
-        padding: 8px 9px 12px;
+        gap: 10px;
+        padding: 10px 10px 12px;
         min-width: 0;
         min-height: 0;
         height: auto;
@@ -1150,6 +1265,24 @@
         background: #fff;
         position: relative;
         border-radius: 0 0 12px 12px;
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-face.is-missing {
+        background:
+          linear-gradient(160deg, #e2e8f0 0%, #f8fafc 48%, #eef2f7 100%);
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-face.is-missing::before {
+        content: attr(data-cover-fallback);
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        padding: 16px;
+        color: #94a3b8;
+        font-size: 13px;
+        font-weight: 600;
+        text-align: center;
+        line-height: 1.35;
+        pointer-events: none;
       }
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-main > .fv-title {
         flex: none !important;
@@ -1213,23 +1346,45 @@
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-fans[hidden] {
         display: none !important;
       }
-      /* Data wall: always-on strip under author — must stay in normal flow. */
+      /* Data wall: glass chip on cover (赞 only on list; 评/藏 after note open). */
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-metrics {
-        display: grid !important;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 4px;
-        min-width: 0;
-        width: 100%;
+        position: absolute !important;
+        left: 8px;
+        bottom: 8px;
+        z-index: 3;
+        display: inline-flex !important;
+        align-items: stretch;
+        gap: 8px;
+        width: auto;
+        max-width: calc(100% - 16px);
         margin: 0;
-        padding: 0;
+        padding: 7px 10px;
         border: 0;
-        border-radius: 0;
-        background: transparent;
-        color: #0f172a;
+        border-radius: 12px;
+        background: rgba(15, 23, 42, 0.42);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+        color: #fff;
         font-variant-numeric: tabular-nums;
+        pointer-events: none;
+      }
+      /* Opened note: vertical 赞/评/藏 on the right, clear of the picture center. */
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-xhs-metrics {
+        left: auto;
+        right: 8px;
+        bottom: auto;
+        top: 50%;
+        transform: translateY(-50%);
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        max-width: none;
+        padding: 10px 8px;
+        border-radius: 14px;
       }
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-metrics[hidden] {
-        display: grid !important;
+        display: none !important;
       }
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-metric {
         display: flex !important;
@@ -1237,10 +1392,10 @@
         align-items: center;
         justify-content: center;
         gap: 1px;
-        min-width: 0;
-        padding: 6px 4px;
-        border-radius: 8px;
-        background: #f1f5f9;
+        min-width: 28px;
+        padding: 0;
+        border-radius: 0;
+        background: transparent;
         line-height: 1.15;
         text-align: center;
       }
@@ -1250,27 +1405,29 @@
       }
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-metric b {
         display: block;
-        color: #64748b;
+        color: rgba(255, 255, 255, 0.78);
         font-size: 10px;
         font-weight: 600;
         letter-spacing: 0.02em;
       }
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-metric i {
         display: block;
-        color: #0f172a;
+        color: #fff;
         font-size: clamp(12px, 3cqi, 14px);
-        font-weight: 700;
+        font-weight: 750;
         font-style: normal;
       }
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-metric[data-metric="likes"] i {
-        color: #e11d48;
+        color: #fecdd3;
       }
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-metric.is-empty i {
-        color: #94a3b8;
+        color: rgba(255, 255, 255, 0.55);
         font-weight: 600;
       }
-      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-metrics:has([data-metric="fans"]:not([hidden])) {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-dl[hidden],
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-hots[hidden],
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-tags[hidden] {
+        display: none !important;
       }
       /* Read-only skim: body + tags + hots; no acts / player chrome (风控无效). */
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-sub,
@@ -1280,15 +1437,117 @@
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-acts {
         display: none !important;
       }
+      /* Opened note: allow the native XHS player inside the face (list skim still hides it). */
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-xhs-face > .fv-videos {
+        display: block !important;
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        padding: 0;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-xhs-face > .fv-videos:empty {
+        display: none !important;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover.has-xhs-player .fv-xhs-cover {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover.has-xhs-player .fv-xhs-face {
+        aspect-ratio: 9 / 16;
+        max-height: min(62vh, 560px);
+        min-height: 220px;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-video {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        margin: 0;
+        border: 0;
+        background: #0f172a;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-video-stage {
+        position: relative;
+        flex: 1 1 auto;
+        width: 100%;
+        min-height: 0;
+        height: auto;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-video-idle {
+        display: none !important;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-video-stage.is-portrait {
+        width: 100%;
+        max-width: none;
+        max-height: none;
+        height: auto;
+        aspect-ratio: auto;
+        margin: 0;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-video-status {
+        position: absolute;
+        left: 10px;
+        right: 10px;
+        bottom: 56px;
+        z-index: 4;
+        padding: 4px 8px;
+        border-radius: 8px;
+        background: rgba(15, 23, 42, 0.55);
+        color: #e2e8f0;
+        pointer-events: none;
+      }
+      /* Download progress bar removed — status text (✓已下载) is enough. */
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-video-dl-bar,
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-xhs-dl-bar,
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-video-dl-bar,
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-dl-bar {
+        display: none !important;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-xhs-metrics {
+        z-index: 6;
+      }
+      /* Corner FAB — above native video controls; XHS note only (never Douyin/4d4y). */
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-xhs-stage-dl {
+        position: absolute;
+        right: 10px;
+        bottom: 48px;
+        z-index: 5;
+        appearance: none;
+        border: 1px solid #6ee7b7;
+        border-radius: 999px;
+        padding: 8px 14px;
+        background: #059669;
+        color: #fff;
+        font: 800 12px/1.2 system-ui, sans-serif;
+        letter-spacing: 0.02em;
+        box-shadow: 0 6px 18px rgba(5, 150, 105, 0.35);
+        cursor: pointer;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-xhs-stage-dl:hover {
+        background: #047857;
+        border-color: #34d399;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-xhs-stage-dl:disabled {
+        opacity: 0.6;
+        cursor: wait;
+      }
+      /* Body first — primary reading block. */
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-body {
         display: -webkit-box !important;
         -webkit-box-orient: vertical;
-        -webkit-line-clamp: 4;
-        margin: 0;
-        color: #475569;
-        font-size: clamp(11px, 2.5cqi, 12.5px);
-        font-weight: 400;
-        line-height: 1.45;
+        -webkit-line-clamp: 5;
+        order: 3;
+        margin: 2px 0 0;
+        padding: 0;
+        color: #1e293b;
+        font-size: clamp(12.5px, 2.9cqi, 13.5px);
+        font-weight: 450;
+        line-height: 1.55;
         overflow: hidden;
         word-break: break-word;
       }
@@ -1296,11 +1555,56 @@
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-body[hidden] {
         display: none !important;
       }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-title {
+        order: 1;
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-user {
+        order: 2;
+      }
+      /* Hot comments second — clear separator from body. */
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-hots {
+        display: flex;
+        flex-direction: column;
+        order: 4;
+        margin: 2px 0 0;
+        padding: 8px 0 0;
+        border: 0;
+        border-top: 1px solid #e2e8f0;
+        gap: 6px;
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-hots:empty,
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-hots[hidden] {
+        display: none !important;
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-hots-label {
+        margin: 0;
+        color: #64748b;
+        font-size: 11px;
+        font-weight: 650;
+        letter-spacing: 0.02em;
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-hots .fv-hot {
+        font-size: clamp(12px, 2.7cqi, 13px);
+        line-height: 1.45;
+        color: #334155;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-hots .fv-hot small {
+        margin-right: 5px;
+        color: #e11d48;
+        font-weight: 700;
+      }
+      /* Tags last — quiet gray chips, not competing with body/hots. */
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-tags {
         display: flex;
         flex-wrap: wrap;
+        order: 5;
         gap: 4px;
         min-width: 0;
+        margin-top: 0;
       }
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-tags:empty,
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-tags[hidden] {
@@ -1312,43 +1616,103 @@
         max-width: 100%;
         padding: 2px 7px;
         border-radius: 999px;
-        background: #fff1f2;
-        color: #be123c;
-        font-size: clamp(10px, 2.3cqi, 11.5px);
+        background: #f1f5f9;
+        color: #64748b;
+        font-size: clamp(10px, 2.2cqi, 11px);
         font-weight: 500;
         line-height: 1.35;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-hots {
-        display: flex;
-        flex-direction: column;
-        margin: 0;
-        padding: 0;
-        border: 0;
-        gap: 3px;
-      }
-      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-hots:empty {
-        display: none;
-      }
-      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-hots .fv-hot {
-        font-size: clamp(10.5px, 2.4cqi, 12px);
-        line-height: 1.35;
-        color: #475569;
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        -webkit-box-orient: vertical;
-        overflow: hidden;
-      }
-      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-hots .fv-hot small {
-        margin-right: 4px;
-        color: #e11d48;
-        font-weight: 700;
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-dl {
+        order: 6;
       }
       #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover.is-on {
         grid-column: auto;
         z-index: auto;
+      }
+      /*
+       * Opened note: sidepanel IS the frame — drop nested card chrome,
+       * force one full-width column, cap cover so body/hots stay above the fold.
+       */
+      #forumVdirList.is-xhs-feed.is-xhs-note.forum-vdir-pane-list,
+      #forumVdirList.is-xhs-feed.is-xhs-note {
+        grid-template-columns: minmax(0, 1fr) !important;
+        gap: 0;
+        padding: 0 0 56px;
+        align-items: stretch;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover {
+        width: 100%;
+        max-width: none;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+        background: transparent;
+        align-self: stretch;
+        /* Left gutter for 搜索/到顶 — keep them off the video sides. */
+        padding-left: 44px;
+        box-sizing: border-box;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover:hover,
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover.is-on {
+        box-shadow: none;
+        border: 0;
+        background: transparent;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-xhs-face {
+        aspect-ratio: unset;
+        width: 100%;
+        height: auto;
+        max-height: none;
+        min-height: 160px;
+        border-radius: 0;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-xhs-cover {
+        position: relative;
+        inset: auto;
+        width: 100%;
+        height: auto;
+        max-height: min(56vh, 480px);
+        object-fit: contain;
+        background: #0f172a;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover.has-xhs-stack .fv-xhs-cover {
+        max-height: min(48vh, 420px);
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover > .fv-main {
+        gap: 12px;
+        padding: 12px 14px 18px;
+        border-radius: 0;
+        background: transparent;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-body {
+        display: block !important;
+        -webkit-line-clamp: unset;
+        -webkit-box-orient: unset;
+        overflow: visible;
+        font-size: 13.5px;
+        line-height: 1.6;
+        color: #0f172a;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-body[hidden],
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-body:empty {
+        display: none !important;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-hots {
+        margin-top: 4px;
+        padding: 10px 0 0;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-hots .fv-hot {
+        -webkit-line-clamp: 4;
+        font-size: 13px;
+      }
+      #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover .fv-main > .fv-title {
+        -webkit-line-clamp: 4;
+        font-size: 16px;
+        font-weight: 700;
+        line-height: 1.35;
       }
       .forum-vdir-row:hover {
         background: #ffffff;
@@ -1495,6 +1859,81 @@
         border-color: #166534;
       }
       .forum-vdir-row .fv-video-download:disabled { opacity: 0.55; cursor: wait; }
+      .forum-vdir-row .fv-video-dl-bar,
+      .forum-vdir-row .fv-xhs-dl-bar {
+        display: block;
+        height: 6px;
+        margin-top: 6px;
+        border-radius: 999px;
+        background: #e2e8f0;
+        overflow: hidden;
+      }
+      .forum-vdir-row .fv-video-dl-bar[hidden],
+      .forum-vdir-row .fv-xhs-dl-bar[hidden] { display: none !important; }
+      .forum-vdir-row .fv-video-dl-bar > i,
+      .forum-vdir-row .fv-xhs-dl-bar > i {
+        display: block;
+        height: 100%;
+        width: 0%;
+        border-radius: 999px;
+        background: #22c55e;
+        transition: width .2s ease;
+      }
+      .forum-vdir-row .fv-video-dl-bar.is-done > i,
+      .forum-vdir-row .fv-xhs-dl-bar.is-done > i { background: #166534; width: 100% !important; }
+      .forum-vdir-row .fv-video-dl-bar.is-err > i,
+      .forum-vdir-row .fv-xhs-dl-bar.is-err > i { background: #991b1b; width: 100% !important; }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-dl {
+        display: flex !important;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 8px;
+        margin-top: 6px;
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-download {
+        appearance: none;
+        border: 1px solid #bbf7d0;
+        background: #f0fdf4;
+        color: #166534;
+        border-radius: 999px;
+        padding: 5px 12px;
+        font: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-download:hover {
+        background: #dcfce7;
+        border-color: #166534;
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-download:disabled {
+        opacity: 0.55;
+        cursor: wait;
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-dl-mark {
+        color: #166534;
+        font-size: 13px;
+        font-weight: 800;
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-dl-mark[hidden] {
+        display: none !important;
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-dl-bar {
+        flex: 1 1 100%;
+        margin-top: 0;
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-dl-status {
+        flex: 1 1 100%;
+        color: #64748b;
+        font-size: 11px;
+        line-height: 1.35;
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-dl-status.is-err {
+        color: #b91c1c;
+      }
+      #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-dl-status:empty {
+        display: none;
+      }
       .forum-vdir-row .fv-video-open {
         margin-left: auto; font-size: 11px; font-weight: 650;
         color: var(--accent); text-decoration: none;
@@ -1518,6 +1957,13 @@
         position: absolute; inset: 0; width: 100%; height: 100%;
         border: 0; object-fit: contain; background: #0f172a;
       }
+      .forum-vdir-row .fv-video-unmute {
+        position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+        z-index: 8; border: 0; border-radius: 999px; padding: 16px 26px;
+        background: #10b981; color: #06251b; font: 700 15px/1 system-ui, sans-serif;
+        box-shadow: 0 8px 28px rgba(0,0,0,.34); cursor: pointer;
+      }
+      .forum-vdir-row .fv-video-unmute:hover { background: #34d399; transform: translate(-50%, -50%) scale(1.04); }
       /* Idle cover: click anywhere on the stage to play */
       .forum-vdir-row .fv-video-stage.is-cover-preview {
         cursor: pointer;
@@ -1753,6 +2199,9 @@
         background: var(--ghost-btn-bg); border-color: var(--ghost-btn-border); color: var(--ghost-btn-fg);
       }
       html[data-theme="dark"] .forum-vdir-filters button:hover { background: var(--hover); color: var(--ink); }
+      html[data-theme="dark"] .forum-vdir-filters.is-xhs-media .fv-xhs-gal-chip {
+        color: var(--muted);
+      }
       html[data-theme="dark"] .forum-vdir-filters button.is-on,
       html[data-theme="dark"] .forum-vdir-filters button.is-tree.is-on {
         background: #f4f4f5; color: #09090b; border-color: #f4f4f5;
@@ -1794,6 +2243,14 @@
       html[data-theme="dark"] #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover > .fv-main {
         background: var(--card);
       }
+      html[data-theme="dark"] #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover,
+      html[data-theme="dark"] #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover:hover,
+      html[data-theme="dark"] #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover.is-on,
+      html[data-theme="dark"] #forumVdirList.is-xhs-feed.is-xhs-note > .forum-vdir-row.is-xhs-cover > .fv-main {
+        background: transparent;
+        border-color: transparent;
+        box-shadow: none;
+      }
       html[data-theme="dark"] #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-author {
         color: var(--ink);
       }
@@ -1801,25 +2258,31 @@
         color: var(--muted);
       }
       html[data-theme="dark"] #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-metrics {
-        background: transparent;
-        color: var(--ink);
+        background: rgba(2, 6, 23, 0.55);
+        color: #fff;
       }
       html[data-theme="dark"] #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-metric {
-        background: var(--surface-2);
+        background: transparent;
       }
       html[data-theme="dark"] #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-metric b {
-        color: var(--muted);
+        color: rgba(255, 255, 255, 0.78);
       }
       html[data-theme="dark"] #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-metric i {
-        color: var(--ink);
+        color: #fff;
       }
       html[data-theme="dark"] #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-body,
       html[data-theme="dark"] #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-hots .fv-hot {
         color: var(--muted);
       }
       html[data-theme="dark"] #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-tag {
-        background: rgba(251, 113, 133, 0.12);
-        color: #fb7185;
+        background: rgba(148, 163, 184, 0.14);
+        color: #94a3b8;
+      }
+      html[data-theme="dark"] #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-hots {
+        border-top-color: rgba(148, 163, 184, 0.22);
+      }
+      html[data-theme="dark"] #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-hots-label {
+        color: #94a3b8;
       }
       html[data-theme="dark"] #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-hots .fv-hot small,
       html[data-theme="dark"] #forumVdirList.is-xhs-feed > .forum-vdir-row.is-xhs-cover .fv-xhs-metric[data-metric="likes"] i {
@@ -6567,7 +7030,7 @@
       .perm-extra { margin-top: 8px; }
       .perm-extra .ghost { width: 100%; justify-content: center; }
     </style>
-    <script src="src/ui/sidepanel-boot.js?v=0.11.57"></script>
+    <script src="src/ui/sidepanel-boot.js?v=20261231-bootfix1"></script>
   </head>
   <body>
     <div class="app-top">
@@ -8730,7 +9193,7 @@
     <script src="src/providers/raccoon-qr.js?v=0.11.57"></script>
     <script src="src/forum-vdir/forum-vdir-preview.js?v=0.11.61"></script>
     <script src="src/forum-video/forum-video-link.js"></script>
-    <script type="module" src="src/ui/sidepanel.js"></script>
+    <script type="module" src="src/ui/sidepanel.js?v=20261231-bootfix1"></script>
     <script type="module" src="src/saved/saved-panel.js?v=0.11.57"></script>
   <div id="lookonUpdateBar" hidden style="position:fixed;left:12px;right:12px;bottom:12px;z-index:90;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-md);padding:10px 12px;font-size:13px">
       <span id="lookonUpdateText"></span>

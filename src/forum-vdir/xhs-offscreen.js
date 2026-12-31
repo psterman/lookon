@@ -59,10 +59,58 @@
     return { ok: false, error: lastError, tried: list.length };
   }
 
+  function crc32(bytes) {
+    let c = 0xffffffff;
+    for (const b of bytes) {
+      c ^= b;
+      for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+    }
+    return (c ^ 0xffffffff) >>> 0;
+  }
+
+  function zipStore(files) {
+    const enc = new TextEncoder();
+    const chunks = [], central = [];
+    let offset = 0;
+    for (const file of files) {
+      const name = enc.encode(file.name);
+      const data = new Uint8Array(file.data);
+      const head = new Uint8Array(30 + name.length);
+      const v = new DataView(head.buffer);
+      v.setUint32(0, 0x04034b50, true); v.setUint16(4, 20, true);
+      v.setUint16(8, 0, true); v.setUint16(10, 0, true);
+      v.setUint32(14, crc32(data), true); v.setUint32(18, data.length, true);
+      v.setUint32(22, data.length, true); v.setUint16(26, name.length, true);
+      head.set(name, 30); chunks.push(head, data);
+      const cd = new Uint8Array(46 + name.length); const d = new DataView(cd.buffer);
+      d.setUint32(0, 0x02014b50, true); d.setUint16(4, 20, true); d.setUint16(6, 20, true);
+      d.setUint32(16, crc32(data), true); d.setUint32(20, data.length, true); d.setUint32(24, data.length, true);
+      d.setUint16(28, name.length, true); d.setUint32(42, offset, true); cd.set(name, 46);
+      central.push(cd); offset += head.length + data.length;
+    }
+    const centralSize = central.reduce((n, x) => n + x.length, 0);
+    const end = new Uint8Array(22); const e = new DataView(end.buffer);
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+    e.setUint32(12, centralSize, true); e.setUint32(16, offset, true);
+    return new Blob([...chunks, ...central, end], { type: 'application/zip' });
+  }
+
+  async function fetchZip({ urls, rounds = 2, timeout = 45000, referer = '', allowHttp = false }) {
+    const list = [...new Set((urls || []).filter((u) => /^https?:\/\//i.test(u || '')))].slice(0, 50);
+    const files = [];
+    for (let i = 0; i < list.length; i++) {
+      const r = await fetchMedia({ urls: [list[i]], rounds, timeout, referer, allowHttp });
+      if (!r?.ok) return r;
+      const res = await fetch(r.objectUrl); const data = await res.arrayBuffer(); URL.revokeObjectURL(r.objectUrl);
+      files.push({ name: `image-${String(i + 1).padStart(2, '0')}.${(r.type || '').includes('png') ? 'png' : 'jpg'}`, data });
+    }
+    return { ok: true, objectUrl: URL.createObjectURL(zipStore(files)), type: 'application/zip', size: files.length };
+  }
+
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg || msg.channel !== 'lookon-xhs-offscreen') return;
     if (msg.action === 'fetch-media') {
-      fetchMedia(msg).then(sendResponse).catch((e) =>
+      (msg.zip ? fetchZip(msg) : fetchMedia(msg)).then(sendResponse).catch((e) =>
         sendResponse({ ok: false, error: String(e?.message || e) }));
       return true;
     }

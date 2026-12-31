@@ -1642,6 +1642,24 @@
     );
   }
 
+  /** All distinct image URLs from a note/card (cover + imageList), order preserved. */
+  function xhsImageListUrls(note) {
+    const n = xhsUnwrap(note) || {};
+    const out = [];
+    const push = (raw) => {
+      const url = xhsImageUrl(raw);
+      if (url && !out.includes(url)) out.push(url);
+    };
+    push(n.cover);
+    const list = n.imageList || n.image_list;
+    if (Array.isArray(list)) {
+      for (const item of list) push(item);
+    }
+    const video = xhsUnwrap(n.video) || {};
+    push(video.image);
+    return out;
+  }
+
   function xhsStreamUrls(stream, out) {
     // Stream keys are not just h264/h265: current PC pages use EF4 (h264),
     // EF5 (hevc), EF6/EF7 (often empty), and there is no consumer/
@@ -1682,6 +1700,7 @@
     const source = String(html || '');
     const urls = [];
     let coverUrl = '';
+    let imageUrls = [];
     let title = '';
     let desc = '';
 
@@ -1699,7 +1718,9 @@
       if (note) {
         title = String(note.title || '');
         desc = String(note.desc || note.description || '');
+        imageUrls = xhsImageListUrls(note);
         coverUrl =
+          imageUrls[0] ||
           xhsImageUrl(note.cover) ||
           xhsImageUrl((note.imageList || note.image_list || [])[0]) ||
           xhsImageUrl(note.video?.image);
@@ -1754,7 +1775,17 @@
       } catch { /* state parse already guarded above */ }
     }
     const videoKeys = root.LookonXhsCdn?.xhsSortKeys?.([...keyMap.values()]) || [];
-    return { noteId, title, desc, coverUrl, videoUrl: videoUrls[0] || '', videoUrls, videoKeys };
+    if (coverUrl && !imageUrls.includes(coverUrl)) imageUrls = [coverUrl, ...imageUrls];
+    return {
+      noteId,
+      title,
+      desc,
+      coverUrl,
+      imageUrls,
+      videoUrl: videoUrls[0] || '',
+      videoUrls,
+      videoKeys,
+    };
   }
 
   function xhsParseState(source) {
@@ -1833,7 +1864,9 @@
     if (typeof mv2 === 'string') { try { mv2 = JSON.parse(mv2); } catch { mv2 = null; } }
     root.LookonXhsCdn?.xhsCollectPaths?.(mv2?.video?.media?.stream || mv2?.media?.stream || mv2?.stream, keyMap);
     const videoKeys = root.LookonXhsCdn?.xhsSortKeys?.([...keyMap.values()]) || [];
+    const imageUrls = xhsImageListUrls(note);
     const coverUrl =
+      imageUrls[0] ||
       xhsImageUrl(note?.cover) ||
       xhsImageUrl((note?.imageList || note?.image_list || [])[0]) ||
       xhsImageUrl(video?.image) ||
@@ -1842,6 +1875,7 @@
       title: String(note?.title || note?.displayTitle || ''),
       desc: String(note?.desc || note?.description || ''),
       coverUrl,
+      imageUrls: coverUrl && !imageUrls.includes(coverUrl) ? [coverUrl, ...imageUrls] : imageUrls,
       videoUrl: videoUrls[0] || '',
       videoUrls,
       videoKeys,
@@ -2163,7 +2197,9 @@
       const interact = xhsUnwrap(card.interactInfo || card.interact_info || {}) || {};
       const video = xhsUnwrap(card.video || {}) || {};
       const metrics = xhsInteractMetrics(interact, user, card);
+      const imageUrls = xhsImageListUrls(card);
       const coverUrl =
+        imageUrls[0] ||
         xhsImageUrl(card.cover) ||
         xhsImageUrl((card.imageList || card.image_list || [])[0]) ||
         xhsImageUrl(video.image) ||
@@ -2207,6 +2243,7 @@
         fansLabel: metrics.fansLabel,
         tags,
         coverUrl,
+        imageUrls: coverUrl && !imageUrls.includes(coverUrl) ? [coverUrl, ...imageUrls] : imageUrls,
         videoUrl: '',
         avatarUrl: xhsHttpsUrl(user.avatar || user.images || user.image),
         comments: [],
@@ -2424,6 +2461,15 @@
         thread.coverUrl = media.coverUrl;
         changed = true;
       }
+      if (
+        Array.isArray(media.imageUrls) &&
+        media.imageUrls.length &&
+        !(Array.isArray(thread.imageUrls) && thread.imageUrls.length >= media.imageUrls.length)
+      ) {
+        thread.imageUrls = media.imageUrls;
+        if (!thread.coverUrl) thread.coverUrl = media.imageUrls[0];
+        changed = true;
+      }
       if (media.title && !String(thread.title || '').trim()) {
         thread.title = media.title;
         changed = true;
@@ -2478,6 +2524,9 @@
         title: fromNote?.title || fromScript.title || '',
         desc: fromNote?.desc || fromScript.desc || '',
         coverUrl: fromNote?.coverUrl || fromScript.coverUrl || '',
+        imageUrls: (fromNote?.imageUrls && fromNote.imageUrls.length
+          ? fromNote.imageUrls
+          : fromScript.imageUrls) || [],
         videoUrl: fromNote?.videoUrl || fromScript.videoUrl || '',
         videoUrls: (fromNote?.videoUrls && fromNote.videoUrls.length
           ? fromNote.videoUrls
@@ -2511,6 +2560,12 @@
           authorProfile.avatarUrl || '',
         ) ||
         '';
+      const imageUrls = Array.isArray(media.imageUrls) && media.imageUrls.length
+        ? media.imageUrls
+        : coverUrl
+          ? [coverUrl]
+          : [];
+      if (coverUrl && !imageUrls.includes(coverUrl)) imageUrls.unshift(coverUrl);
       const noteTitle = title || media.title || '';
       const noteBody = body.slice(0, 1200);
       const draft = {
@@ -2522,6 +2577,7 @@
         videoUrls: media.videoUrls,
         videoKeys: media.videoKeys,
         coverUrl,
+        imageUrls,
         xsecToken: auth.token,
         xsecSource: auth.source,
         excerpt: noteBody,
@@ -2651,6 +2707,11 @@
             ? feed.tags
             : xhsTagList(null, title, feed?.excerpt || ''),
           coverUrl,
+          imageUrls: Array.isArray(feed?.imageUrls) && feed.imageUrls.length
+            ? feed.imageUrls
+            : coverUrl
+              ? [coverUrl]
+              : [],
           videoUrl: xhsHttpsUrl(xhsVideoUrl(card)),
           avatarUrl: xhsHttpsUrl(avatarUrl) || avatarUrl,
           comments: [],
@@ -2895,6 +2956,7 @@
     buildHotComments,
     parsePage,
     extractXhsMedia, extractXhsToken, extractXhsMediaFromNote, xhsAuthFromUrl,
+    xhsImageUrl, xhsImageListUrls,
     xhsNoteUrl, parseXhsListFromState, xhsCountLabel, xhsCountNumber, xhsInteractMetrics,
     xhsInteractFromNoteDom, xhsApplyLiveMetrics, xhsFindNote, xhsLiveState,
     xhsAuthorFromUser, xhsFansFromInteractions, xhsFansFromProfileState,

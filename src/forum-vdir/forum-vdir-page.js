@@ -1048,6 +1048,9 @@
       authorXsecToken: t.authorXsecToken || prev.authorXsecToken || '',
       excerpt: t.excerpt || prev.excerpt || '',
       coverUrl: t.coverUrl || prev.coverUrl || '',
+      imageUrls: Array.isArray(t.imageUrls) && t.imageUrls.length
+        ? t.imageUrls
+        : prev.imageUrls || [],
       xsecToken: t.xsecToken || prev.xsecToken || '',
       xsecSource: t.xsecSource || prev.xsecSource || '',
       xhsMetricsHydrated: true,
@@ -1095,6 +1098,13 @@
       fill('authorXsecToken');
       fill('excerpt');
       fill('coverUrl');
+      if (
+        Array.isArray(cached.imageUrls) &&
+        cached.imageUrls.length &&
+        !(Array.isArray(t.imageUrls) && t.imageUrls.length >= cached.imageUrls.length)
+      ) {
+        t.imageUrls = cached.imageUrls;
+      }
       fill('xsecToken');
       fill('xsecSource');
       t.xhsMetricsHydrated = true;
@@ -1443,6 +1453,7 @@
           // t.videoUrl === undefined and silently did nothing.
           videoUrl: String(t.videoUrl || ''),
           coverUrl: String(t.coverUrl || ''),
+          imageUrls: Array.isArray(t.imageUrls) ? t.imageUrls.filter((u) => /^https:\/\//i.test(u || '')).slice(0, 18) : [],
           videoUrls: Array.isArray(t.videoUrls) ? t.videoUrls.slice(0, 12) : [],
           videoKeys: Array.isArray(t.videoKeys) ? t.videoKeys.slice(0, 12) : [],
           xsecToken: String(t.xsecToken || ''),
@@ -1554,6 +1565,9 @@
           videoUrls: Array.isArray(thread?.videoUrls) ? thread.videoUrls.slice(0, 4) : [],
           videoKeys: Array.isArray(thread?.videoKeys) ? thread.videoKeys.slice(0, 12) : [],
           coverUrl: String(thread?.coverUrl || ''),
+          imageUrls: Array.isArray(thread?.imageUrls)
+            ? thread.imageUrls.filter((u) => /^https:\/\//i.test(u || '')).slice(0, 18)
+            : [],
           author: String(thread?.author || thread?.authorName || ''),
           parseMs: performance.now() - tParse0,
         };
@@ -2037,11 +2051,21 @@
       // XHS 导览: scroll + highlight the explore card only.
       // Do NOT location.assign / el.click — opening the note switches snapshot to
       // thread mode and drops the sidepanel data wall; synthetic clicks trip 300031.
-      window.__lookonXhsPinnedTid = String(thread.tid);
-      try {
-        rail?.showThread?.(thread, { pin: true });
-      } catch {
-        /* ignore */
+      // Sidepanel jumps pass pinRail:false — don't cover the page with a float card.
+      if (opts.pinRail !== false) {
+        window.__lookonXhsPinnedTid = String(thread.tid);
+        try {
+          rail?.showThread?.(thread, { pin: true });
+        } catch {
+          /* ignore */
+        }
+      } else {
+        try {
+          window.__lookonXhsPinnedTid = '';
+          rail?.unpinPreview?.();
+        } catch {
+          /* ignore */
+        }
       }
       const tid = String(thread.tid);
       const cover =
@@ -2454,22 +2478,20 @@
           const m = href.match(/\/(?:explore|discovery\/item)\/([0-9a-f]{24})/i);
           if (!m) return;
           const tid = m[1];
-          // Let XHS open the note first, then pin our card with fresh parse data.
+          // Let XHS open the note first, then refresh snapshot — do NOT auto-pin
+          // the floating card (it blocks the note page). User opens rail on demand.
           setTimeout(() => {
             try {
               parseNow();
             } catch {
               /* ignore */
             }
-            const list = threads || [];
-            const t =
-              list.find((x) => String(x?.tid) === tid) || {
-                tid,
-                url: /^https?:/i.test(href) ? href : new URL(href, location.origin).href,
-                title: '',
-              };
-            window.__lookonXhsPinnedTid = tid;
-            rail?.showThread?.(t, { pin: true });
+            try {
+              window.__lookonXhsPinnedTid = '';
+              rail?.unpinPreview?.();
+            } catch {
+              /* ignore */
+            }
             publishSnapshot();
           }, 160);
         },
@@ -2477,13 +2499,12 @@
       );
     }
     if (caps.cards && mode === 'thread') {
-      const op =
-        (threads || []).find((x) => x.isOp || x.floor === 1) ||
-        (threads || []).find((x) => /^[0-9a-f]{24}$/i.test(String(x?.tid || '')));
-      const tid = String(op?.tid || '');
-      if (tid && window.__lookonXhsPinnedTid !== tid) {
-        window.__lookonXhsPinnedTid = tid;
-        rail?.showThread?.(op, { pin: true });
+      // Note page: focus sidepanel data wall only — never auto-show floating card.
+      try {
+        window.__lookonXhsPinnedTid = '';
+        rail?.unpinPreview?.();
+      } catch {
+        /* ignore */
       }
       if (!window.__lookonXhsWall) {
         window.__lookonXhsWall = location.href;
@@ -2669,6 +2690,8 @@
           applyXhsMetricsCache(threads);
           publishSnapshot();
         },
+        // Float card open → pull sidepanel /feed hydrate from stash.
+        applyXhsMetricsCache: (list) => applyXhsMetricsCache(list || threads),
         getPageMeta,
         freezeList,
       });
@@ -3023,7 +3046,8 @@
           const thread = found
             ? { ...found, url: found.url || jumpUrl }
             : { tid, kind: 'topic', url: jumpUrl };
-          jumpToThread(thread);
+          // Sidepanel-initiated: scroll/highlight only — no floating card overlay.
+          jumpToThread(thread, { pinRail: false });
           sendResponse({ ok: true, mode: jumpMode, tid });
         } catch (err) {
           sendResponse({ ok: false, error: String(err?.message || err) });

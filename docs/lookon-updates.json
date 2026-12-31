@@ -4,9 +4,39 @@
     "zh": "过目更新列表",
     "en": "Lookon updates"
   },
-  "updatedAt": "2026-12-30",
+  "updatedAt": "2026-12-31",
   "sourceChangelog": "https://github.com/psterman/lookon/blob/main/CHANGELOG.md",
   "releases": [
+    {
+      "version": "0.11.67",
+      "date": "2026-12-31",
+      "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.67",
+      "title": {
+        "zh": "小红书接入论坛虚拟目录：信息流／笔记侧栏浏览，赞评藏数据墙与无水印下载；打开笔记时搜索／到顶不挡",
+        "en": "Xiaohongshu joins the forum directory: feed/note sidepanel, metrics wall"
+      },
+      "summary": {
+        "zh": "小红书接入论坛虚拟目录：信息流／笔记侧栏浏览，赞评藏数据墙与无水印下载；打开笔记时搜索／到顶不挡画面，数据墙竖排靠右；去掉绿色下载进度条。",
+        "en": "Xiaohongshu joins the forum directory: feed/note sidepanel, metrics wall, watermark-free download; Search/top fabs stay clear of the note video; metrics stack on the right; green download bar removed"
+      },
+      "specs": [
+        {
+          "id": "spec-1",
+          "zh": "小红书接入论坛虚拟目录：信息流／笔记侧栏浏览，赞评藏数据墙与无水印下载",
+          "en": "Xiaohongshu joins the forum directory: feed/note sidepanel, metrics wall, watermark-free download"
+        },
+        {
+          "id": "spec-2",
+          "zh": "打开笔记时搜索／到顶不挡画面，数据墙竖排靠右；去掉绿色下载进度条",
+          "en": "Search/top fabs stay clear of the note video; metrics stack on the right; green download bar removed"
+        },
+        {
+          "id": "spec-3",
+          "zh": "图文笔记工具栏增加上一张／下一张与张数指示，便于多图切换",
+          "en": "Image-note toolbar adds previous/next and a 1/n indicator for multi-image posts"
+        }
+      ]
+    },
     {
       "version": "0.11.66",
       "date": "2026-12-30",

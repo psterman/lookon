@@ -406,7 +406,7 @@ async function resolveDouyinCdnUrl(playUrl) {
     const res = await fetch(playUrl, {
       redirect: 'follow',
       cache: 'no-store',
-      credentials: 'omit',
+      credentials: 'include',
       method: 'GET',
       headers: {
         accept: '*/*',
@@ -457,10 +457,10 @@ async function douyinResult(id, kind, url, html = '') {
 async function fetchDouyinShareHtml(id) {
   const pageUrl = 'https://www.iesdouyin.com/share/video/' + encodeURIComponent(id) + '/';
   // Do not set User-Agent here (forbidden header). DOUYIN_UA_RULE injects mobile UA.
-  const page = await fetch(pageUrl, {
+  const request = () => fetch(pageUrl, {
     redirect: 'follow',
     cache: 'no-store',
-    credentials: 'omit',
+    credentials: 'include',
     headers: {
       accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
@@ -468,7 +468,14 @@ async function fetchDouyinShareHtml(id) {
     },
     signal: abortAfter(15000),
   });
-  const html = page.ok ? (await page.text()).slice(0, 500000) : '';
+  let page = await request();
+  let html = page.ok ? (await page.text()).slice(0, 500000) : '';
+  // Douyin now frequently sends a shell first and sets ttwid. Re-request the
+  // same share page with the browser's newly stored cookie before giving up.
+  if (html && !/videoInfoRes|play_addr|url_list/i.test(html)) {
+    page = await request();
+    html = page.ok ? (await page.text()).slice(0, 500000) : html;
+  }
   return { html, url: page.url || pageUrl };
 }
 
@@ -547,7 +554,7 @@ async function resolveDouyinShare(share) {
     const page = await fetch(share.url, {
       redirect: 'follow',
       cache: 'no-store',
-      credentials: 'omit',
+      credentials: 'include',
       headers: {
         accept: 'text/html,application/xhtml+xml',
         referer: 'https://www.douyin.com/',
@@ -1011,7 +1018,9 @@ export async function resolveForumVideoShare(rawUrl) {
   if (!share) return { error: '不是有效的抖音/B站/小红书/YouTube 链接' };
 
   const cached = await readVideoCache(share.url);
-  if (cached && share.platform !== 'xhs') return cached;
+  // Signed Douyin CDN URLs can expire long before the general 30-day cache.
+  // Resolve a fresh stream instead of replaying yesterday's cached URL.
+  if (cached && !['xhs', 'douyin'].includes(share.platform)) return cached;
 
   let result;
   if (share.platform === 'douyin') result = await resolveDouyinShare(share);
@@ -1024,7 +1033,7 @@ export async function resolveForumVideoShare(rawUrl) {
   const cacheable =
     result &&
     !result.error &&
-    share.platform !== 'xhs' &&
+    !['xhs', 'douyin'].includes(share.platform) &&
     (share.platform !== 'douyin' || !!result.videoUrl);
   if (cacheable) await writeVideoCache(share.url, result);
   return result;
