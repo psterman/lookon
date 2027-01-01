@@ -16492,7 +16492,16 @@ function paintForumVdirFilters(isThreadMode, rows) {
   const hotN = isThreadMode
     ? rows.filter((r) => Number(r.quoteCount) > 0).length
     : 0;
-  const items = memberList && isV2ex
+  const items = forumVdirSnap?.siteId === 'linuxdo' && !isThreadMode
+    ? [
+        { id: '', label: '当前' },
+        { id: 'linuxdo:latest', label: '最新' },
+        { id: 'linuxdo:top', label: '热门' },
+        { id: 'linuxdo:tags', label: '标签' },
+        { id: 'linuxdo:categories', label: '版块' },
+        { id: 'later', label: laterLabel },
+      ]
+    : memberList && isV2ex
     ? (() => {
         const me = String(normFilters?.identity?.username || '').toLowerCase();
         const who = String(forumVdirSnap.context?.username || forumVdirSnap.member?.username || '').toLowerCase();
@@ -16782,6 +16791,18 @@ function bindForumVdirFilterClicks() {
       return;
     }
     const isThreadMode = forumVdirSnap?.mode === 'thread';
+    if (!isThreadMode && id.startsWith('linuxdo:')) {
+      const target = id.slice('linuxdo:'.length);
+      const current = new URL(forumVdirSnap.pageUrl);
+      const category = current.pathname.match(/^\/c\/[^/]+(?:\/\d+)?/i)?.[0];
+      const tag = current.pathname.match(/^\/tag\/(?:[^/]+)(?:\/\d+)?/i)?.[0];
+      const base = category || tag;
+      const path = (target === 'latest' || target === 'top') && base
+        ? `${base}/l/${target}`
+        : `/${target}`;
+      openForumVdirUserUrl(new URL(path, current.origin).href);
+      return;
+    }
     if ((readingScheme(forumVdirSnap) === 'node-stream' || v2exWorkbench?.dataset.v2ex === '1') && !isThreadMode) {
       forumVdirFilterId = id;
       if (id === 'hot') {
@@ -16837,6 +16858,10 @@ function bindForumVdirFilterClicks() {
 
 function syncForumVdirJumpUi(isThreadMode) {
   const jump = document.getElementById('forumVdirJump');
+  if (forumVdirSnap?.siteId === 'linuxdo' && !isThreadMode) {
+    if (jump) jump.hidden = true;
+    return;
+  }
   // XHS has no 页/楼 jump — media toolbar owns the right side.
   if (forumVdirSnap?.siteId === 'xiaohongshu') {
     if (jump) jump.hidden = true;
@@ -16901,7 +16926,7 @@ function setForumVdirChromeHidden(on) {
 }
 
 function syncForumVdirShell() {
-  const _n = normSnap(forumVdirSnap); const has = !!(forumVdirSnap?.threads?.length || _n?.identity || _n?.wall?.metrics?.length || _n?.nav?.groups?.length);
+  const _n = normSnap(forumVdirSnap); const has = !!(forumVdirSnap?.threads?.length || (forumVdirSnap?.siteId === 'linuxdo' && forumVdirSnap?.context?.kind === 'tags') || _n?.identity || _n?.wall?.metrics?.length || _n?.nav?.groups?.length);
   document.body.classList.toggle('is-forum-vdir-list',
     has && !forumVdirDocked && readingScheme(forumVdirSnap) === 'node-stream' && forumVdirSnap.mode !== 'thread');
   if (!has) forumVdirDocked = false;
@@ -17222,7 +17247,12 @@ async function runForumVdirAsk(thread) {
  */
 function consumeForumVdirSnapshot(snap, opts = {}) {
   const focus = !!opts.focus;
-  const _nn = normSnap(snap); const next = snap && Array.isArray(snap.threads) && (snap.threads.length || _nn?.identity || _nn?.wall?.metrics?.length || _nn?.nav?.groups?.length) ? _nn : null;
+  const normalized = normSnap(snap);
+  const isTagDirectory = normalized?.siteId === 'linuxdo' && normalized?.context?.kind === 'tags';
+  const next = Array.isArray(snap?.threads) && (
+    isTagDirectory || snap.threads.length || normalized?.identity ||
+    normalized?.wall?.metrics?.length || normalized?.nav?.groups?.length
+  ) ? normalized : null;
   if (!next) {
     // Docked ask OR search-pin: keep last good directory through teardown blanks.
     if ((forumVdirDocked || forumVdirReturnPin) && forumVdirSnap) {
@@ -17753,7 +17783,6 @@ function paintV2exNodeDirectory(snap, opts = {}) {
 }
 
 function paintLinuxdoTagDirectory(snap, opts = {}) {
-  if (!opts.force && forumVdirList.querySelector('[data-linuxdo-tags]')) return;
   const groups = Array.isArray(snap.tags) ? snap.tags : [];
   const panel = document.createElement('div');
   panel.dataset.linuxdoTags = 'true';
@@ -17764,6 +17793,11 @@ function paintLinuxdoTagDirectory(snap, opts = {}) {
   title.className = 'v2ex-section-title';
   title.textContent = 'LinuxDo 标签目录';
   card.appendChild(title);
+  if (!groups.some((group) => group.tags?.length)) {
+    const message = document.createElement('p');
+    message.textContent = '正在等待原站加载标签目录…';
+    card.appendChild(message);
+  }
   for (const group of groups) {
     const section = document.createElement('div');
     section.className = 'forum-wall-group';
@@ -17986,6 +18020,8 @@ function paintForumVdirPane(snap, opts = {}) {
   const isThreadMode = forumVdirSnap.mode === 'thread';
   const floorRows = isThreadMode ? allRows.filter((row) => row.kind === 'post' || row.floor != null) : [];
   if (forumVdirSnap.siteId === 'linuxdo' && forumVdirSnap.context?.kind === 'tags' && Array.isArray(forumVdirSnap.tags)) {
+    paintForumVdirFilters(false, allRows);
+    syncForumVdirJumpUi(false);
     paintLinuxdoTagDirectory(forumVdirSnap);
     if (focus) focusForumVdirPane();
     return;
