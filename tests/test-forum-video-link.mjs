@@ -20,6 +20,17 @@ assert.equal(ytShort.videoId, 'dQw4w9WgXcQ');
 const ytShorts = V.extract('https://www.youtube.com/shorts/abcDEF12345');
 assert.equal(ytShorts.videoId, 'abcDEF12345');
 
+const ytEmbed = V.extract('https://www.youtube.com/embed/QN3SAxTSt94');
+assert.equal(ytEmbed.videoId, 'QN3SAxTSt94');
+assert.equal(V.needsResolve(ytEmbed), false);
+assert.match(V.playerUrl(ytEmbed), /youtube\.com\/embed\/QN3SAxTSt94/);
+assert.equal(V.dedupeKey(ytEmbed), V.dedupeKey(V.extract('https://youtu.be/QN3SAxTSt94')));
+
+const b23Http = V.extract('http://b23.tv/HbGggzY');
+const b23Https = V.extract('https://b23.tv/HbGggzY');
+assert.equal(b23Http.kind, 'short');
+assert.equal(V.dedupeKey(b23Http), V.dedupeKey(b23Https), 'b23 http/https share one key');
+
 const bili = V.extract('https://www.bilibili.com/video/BV1xx411c7mD?p=2');
 assert.equal(bili.platform, 'bilibili');
 assert.equal(bili.bvid, 'BV1xx411c7mD');
@@ -105,23 +116,44 @@ assert.match(videoBg, /v2ex\.com/, 'forum video page origins include V2EX');
 assert.match(videoBg, /isSiteEnabled/, 'video inject respects per-site enable');
 assert.match(videoBg, /\*:\/\/\*\.v2ex\.com\/\*/, 'floating/focus tab query includes V2EX');
 assert.match(videoBg, /initiatorDomains: \[[^\]]*v2ex\.com/, 'DNR initiatorDomains include v2ex');
+assert.match(
+  videoBg,
+  /B站短链已失效|recoverBilibiliFromShortResponse/,
+  'b23 short-link expiry is detected with a clear error',
+);
 const videoCard = readFileSync(join(root, 'src/forum-video/forum-video-card.js'), 'utf8');
 assert.match(videoCard, /topic_content|reply_content/, 'video containers include V2EX bodies');
+assert.match(videoCard, /scanAnchors|MutationObserver/, 'page embed scans anchors + observes DOM');
+assert.match(videoCard, /scanEmbeds|embedded_video/, 'page embed scans V2EX YouTube iframes');
 assert.match(side, /forum-vdir:daily-checkin|daily-checkin/, 'sidepanel wires V2EX check-in');
 assert.match(side, /shouldFoldReply/, 'sidepanel folds long replies');
 assert.match(side, /heatScore|scoreHeat|fv-heat-pin/, 'sidepanel paints heat pin');
 assert.doesNotMatch(side, /slice\(0,\s*1600\)/, 'expand no longer hard-truncates at 1600');
 assert.match(side, /isFirstListRow|showListHots/, 'list hot comments only on first/selected row');
 const rail = readFileSync(join(root, 'src/forum-vdir/forum-vdir-rail.js'), 'utf8');
-assert.match(rail, /idx === pageFirst/, 'rail hover hots only for first tick (or pinned)');
+assert.match(rail, /isFirstFloorPost/, 'rail post-mode hots only on first floor');
+assert.match(rail, /fillPreviewVideos|pv-videos/, 'rail preview mounts video play cards');
+assert.match(rail, /forum-video:focus-page-player|forum-video:play-floating/, 'rail play uses page/floating player');
 
 const page = readFileSync(join(root, 'src/forum-vdir/forum-vdir-page.js'), 'utf8');
 assert.match(page, /site_disabled/, 'check-in gated when site off');
 assert.match(page, /tid_mismatch|fetchHtmlPreview|cooldownMs/, 'V2EX preview has HTML fallback + 429');
 assert.match(page, /mode !== 'thread'/, 'V2EX thread mode can loadMore HTML pages');
+assert.match(page, /cached\?\.videoUrls/, 'snapshot merges preview-cache videoUrls');
+
+const preview = readFileSync(join(root, 'src/forum-vdir/forum-vdir-preview.js'), 'utf8');
+assert.match(preview, /videoUrls: Array\.isArray\(result\?\.videoUrls\)/, 'preview pack keeps videoUrls');
+assert.match(preview, /out\.videoUrls = next\.videoUrls/, 'mergeThreadPreview keeps videoUrls');
 
 const vdirBg = readFileSync(join(root, 'src/forum-vdir/forum-vdir-background.js'), 'utf8');
 assert.match(vdirBg, /isSiteEnabled\(prefs,\s*'v2ex'\)/, 'SW check-in respects site enable');
+assert.match(vdirBg, /forum-video\/forum-video-link\.js/, 'rail bundle includes video link parser');
+
+assert.match(
+  videoBg,
+  /site\.id === 'hipda' \|\| site\.id === 'v2ex'/,
+  'video inject limited to hipda/v2ex (not xhs)',
+);
 
 const i18n = readFileSync(join(root, 'src/i18n/i18n.js'), 'utf8');
 assert.match(i18n, /已接入 HiPDA \/ 4d4y 与 V2EX/, 'prefs intro mentions V2EX');

@@ -13831,7 +13831,13 @@ function clearForumVdirVideoStage(box, vid, alt) {
 	    /* ignore — boot also installs rules */
 	  }
 
-	  if (idle) idle.hidden = true;
+	  // Keep badge / 「在 YouTube 打开」 so the row is not mistaken for B站 while playing.
+	  if (idle) idle.hidden = false;
+	  const playBtn = box.querySelector('.fv-video-play');
+	  if (playBtn) {
+	    playBtn.disabled = true;
+	    playBtn.textContent = '播放中';
+	  }
 	  stage.hidden = false;
 	  stage.replaceChildren();
 	  stage.classList.remove('is-cover-preview', 'is-portrait');
@@ -13849,9 +13855,9 @@ function clearForumVdirVideoStage(box, vid, alt) {
 	}
 
 	/**
-	 * Sidepanel YouTube playback: deployed middle page first (works in extension
-	 * sidepanel), direct embed only as fallback. Middle page no longer has a
-	 * ready-timeout teardown, so slow loads never kill a working player.
+	 * Sidepanel YouTube playback: prefer direct embed (DNR rewrites Referer so
+	 * chrome-extension:// does not trip Error 150/153). Middle page often posts
+	 * `ready` while the stage stays black — use it only when embed fails.
 	 */
 	async function playForumVdirYoutube(box, share, info) {
 	  const vid = info?.videoId || share?.videoId;
@@ -13859,6 +13865,7 @@ function clearForumVdirVideoStage(box, vid, alt) {
 	    setForumVdirVideoStatus(box, '无效的 YouTube 链接', true);
 	    return false;
 	  }
+	  if (await mountForumVdirYoutubeEmbed(box, share, info)) return true;
 	  await mountForumVdirYoutubeMiddle(box, share, info);
 	  return true;
 	}
@@ -13873,7 +13880,12 @@ function clearForumVdirVideoStage(box, vid, alt) {
 	    setForumVdirVideoStatus(box, '无效的 YouTube 链接', true);
 	    return;
 	  }
-	  if (idle) idle.hidden = true;
+	  if (idle) idle.hidden = false;
+	  const playBtn = box.querySelector('.fv-video-play');
+	  if (playBtn) {
+	    playBtn.disabled = true;
+	    playBtn.textContent = '播放中';
+	  }
 	  stage.hidden = false;
 
 	  setForumVdirVideoStatus(box, '检查 Lookon 播放页…');
@@ -13900,6 +13912,7 @@ function clearForumVdirVideoStage(box, vid, alt) {
     if (settled) return;
     settled = true;
     window.removeEventListener('message', onMsg);
+    clearTimeout(blankTimer);
     clearForumVdirVideoStage(box, vid, 'YouTube');
     setForumVdirVideoStatus(box, `中间页播放失败（${code ?? '?'}），改用侧栏内嵌…`, true);
     fallbackForumVdirYoutube(box, share, info, code).catch(() => {});
@@ -13913,15 +13926,21 @@ function clearForumVdirVideoStage(box, vid, alt) {
 	    if (data.type === 'ready') {
 	      settled = true;
 	      window.removeEventListener('message', onMsg);
+	      clearTimeout(blankTimer);
 	      setForumVdirVideoStatus(box, '播放中（Lookon 中间页）');
 	      return;
 	    }
 	    if (data.type === 'error') finishErr(data.code);
 	  };
   window.addEventListener('message', onMsg);
-  // No timeout teardown: a slow middle page must not kill a playing iframe.
+  // Middle page historically posted ready while the stage stayed black — if we
+  // never hear ready, fall through to the direct embed instead of hanging.
+  const blankTimer = setTimeout(() => {
+    if (settled) return;
+    finishErr('timeout');
+  }, 8000);
   setTimeout(() => {
-    if (!settled) setForumVdirVideoStatus(box, '等待播放页响应…（加载慢可稍候，不会自动中断）');
+    if (!settled) setForumVdirVideoStatus(box, '等待播放页响应…');
   }, 2500);
 }
 
@@ -16531,33 +16550,72 @@ async function loadV2exTopicStream(stream, nodeName = '') {
   const sameStream = stream === forumVdirSnap.context?.stream ||
     (stream === 'node' && nodeName && nodeName === forumVdirSnap.context?.nodeName);
   const nextPage = sameStream ? Number(forumVdirSnap.page || 1) + 1 : 1;
-  const suffix = `page=${nextPage}`;
-  const path = stream === 'hot'
-    ? `/api/topics/hot.json?${suffix}`
-    : stream === 'node' && nodeName
-      ? `/api/topics/show.json?node_name=${encodeURIComponent(nodeName)}&${suffix}`
-      : `/api/topics/latest.json?${suffix}`;
-  const response = await fetch(`${origin}${path}`, { credentials: 'omit', headers: { Accept: 'application/json' } });
-  if (!response.ok) throw new Error(`V2EX topics ${response.status}`);
-  const items = await response.json();
-  if (!Array.isArray(items)) throw new Error('V2EX topics response is not an array');
-  const rows = items.map((item) => ({
-    kind: 'thread', tid: String(item.id || ''), pid: '', floor: null,
-    url: `${origin}/t/${item.id}`, title: String(item.title || ''), excerpt: String(item.title || ''),
-    node: item.node ? { name: String(item.node.name || ''), title: String(item.node.title || item.node.name || ''), url: `${origin}/go/${item.node.name || ''}` } : null,
-    authorName: String(item.member?.username || ''), avatarUrl: String(item.member?.avatar_normal || ''),
-    replyCount: Number(item.replies || 0), listPage: nextPage,
-  })).filter((row) => row.tid && row.title);
+  // Never call /api/topics/show.json (any query) — CF bans IP after >5 / 10s.
+  // Node pages use HTML /go/{node}?p=N; hot/latest keep their dedicated JSON APIs.
+  let rows = [];
+  let parsedLast = nextPage;
+  if (stream === 'node' && nodeName) {
+    const url = `${origin}/go/${encodeURIComponent(nodeName)}?p=${nextPage}`;
+    const response = await fetch(url, { credentials: 'include' });
+    if (!response.ok) throw new Error(`V2EX node page ${response.status}`);
+    const html = await response.text();
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const parsed = globalThis.LookonForumVdirParse?.parseV2exList?.(doc, url);
+    rows = dedupeForumThreads(parsed?.threads || []).map((row) => ({
+      ...row,
+      listPage: nextPage,
+    }));
+    parsedLast = Number(parsed?.lastPage) || nextPage;
+  } else {
+    const path =
+      stream === 'hot'
+        ? `/api/topics/hot.json?page=${nextPage}`
+        : `/api/topics/latest.json?page=${nextPage}`;
+    const response = await fetch(`${origin}${path}`, {
+      credentials: 'omit',
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) throw new Error(`V2EX topics ${response.status}`);
+    const items = await response.json();
+    if (!Array.isArray(items)) throw new Error('V2EX topics response is not an array');
+    rows = items
+      .map((item) => ({
+        kind: 'thread',
+        tid: String(item.id || ''),
+        pid: '',
+        floor: null,
+        url: `${origin}/t/${item.id}`,
+        title: String(item.title || ''),
+        excerpt: String(item.title || ''),
+        node: item.node
+          ? {
+              name: String(item.node.name || ''),
+              title: String(item.node.title || item.node.name || ''),
+              url: `${origin}/go/${item.node.name || ''}`,
+            }
+          : null,
+        authorName: String(item.member?.username || ''),
+        avatarUrl: String(item.member?.avatar_normal || ''),
+        replyCount: Number(item.replies || 0),
+        listPage: nextPage,
+      }))
+      .filter((row) => row.tid && row.title);
+  }
   if (epoch !== ForumContextManager.epoch || forumVdirSnap?.pageUrl !== source) return;
   const existing = sameStream && nextPage > 1 ? forumVdirSnap.threads || [] : [];
   const seen = new Set(existing.map((row) => String(row.tid)));
   forumVdirSnap = {
     ...forumVdirSnap,
-    context: { ...(forumVdirSnap.context || {}), kind: stream === 'node' ? 'node' : 'stream', stream, ...(stream === 'node' && nodeName ? { nodeName } : {}) },
+    context: {
+      ...(forumVdirSnap.context || {}),
+      kind: stream === 'node' ? 'node' : 'stream',
+      stream,
+      ...(stream === 'node' && nodeName ? { nodeName } : {}),
+    },
     member: null,
     threads: dedupeForumThreads([...existing, ...rows.filter((row) => !seen.has(String(row.tid)))]),
     page: nextPage,
-    lastPage: nextPage,
+    lastPage: parsedLast > nextPage ? parsedLast : nextPage,
     loadedThrough: nextPage,
   };
   paintForumVdirPane(forumVdirSnap, { focus: true });
@@ -17483,7 +17541,9 @@ function paintV2exNodeDirectory(snap, opts = {}) {
   const panel = document.createElement('div');
   panel.className = 'forum-data-wall';
   // Guide-first: no node chip cards on top, infinite posts directly.
-  // Real-time guide: hot+latest official API, heat-sorted, infinite append.
+  // Real-time guide: ONLY hot.json + latest.json.
+  // Never hit /api/topics/show.json here — CF bans the IP after >5 / 10s
+  // (same rule that took down V2Next's list prefetch).
   const guide = document.createElement('div');
   guide.className = 'forum-wall-card';
   guide.innerHTML = '<div class="v2ex-section-title">🔥 实时热点导览 <span data-guide-count style="color:#94a3b8;font-size:11px;font-weight:400"></span> <button type="button" data-guide-refresh style="font-size:11px;color:#166534;background:#f0fdf4;border:1px solid #dcfce7;border-radius:999px;padding:2px 9px;cursor:pointer">换一批</button></div><div data-guide-list></div><div data-guide-sentinel style="text-align:center;color:#94a3b8;font-size:12px;padding:12px">加载中…</div>';
@@ -17492,19 +17552,36 @@ function paintV2exNodeDirectory(snap, opts = {}) {
   forumVdirList.classList.remove('is-xhs-feed', 'is-xhs-note');
   forumVdirList.replaceChildren(panel);
   if (savedScroll > 0) forumVdirList.scrollTop = savedScroll;
-  guide.querySelector('[data-guide-refresh]')?.addEventListener('click', () => { window.__lookonGuideSeen = new Set([...(window.__lookonGuideSeen || []), ...listEl.querySelectorAll('a')].map((a) => a.href)); paintV2exNodeDirectory(snap, { force: true }); });
   const origin = new URL(snap.pageUrl).origin;
   const listEl = guide.querySelector('[data-guide-list]');
   const sentinel = guide.querySelector('[data-guide-sentinel]');
-  let pool = [], page = 0;
+  guide.querySelector('[data-guide-refresh]')?.addEventListener('click', () => {
+    window.__lookonGuideSeen = new Set([
+      ...(window.__lookonGuideSeen || []),
+      ...[...listEl.querySelectorAll('a')].map((a) => a.href),
+    ]);
+    paintV2exNodeDirectory(snap, { force: true });
+  });
+  let pool = [];
+  let page = 0;
   const rowHtml = (t) => {
     const a = document.createElement('a');
-    a.href = t.url; a.target = '_blank';
-    a.style.cssText = 'display:grid;grid-template-columns:84px 1fr 54px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #f8fafc;text-decoration:none;color:inherit';
+    a.href = t.url;
+    a.target = '_blank';
+    a.style.cssText =
+      'display:grid;grid-template-columns:84px 1fr 54px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #f8fafc;text-decoration:none;color:inherit';
     const replies = Number(t.replies) || 0;
-    const palette = [['#166534','#f0fdf4','#dcfce7'],['#1d4ed8','#eff6ff','#dbeafe'],['#7c3aed','#f5f3ff','#ede9fe'],['#b45309','#fffbeb','#fde68a'],['#be185d','#fdf2f8','#fbcfe8'],['#0f766e','#f0fdfa','#ccfbf1']];
+    const palette = [
+      ['#166534', '#f0fdf4', '#dcfce7'],
+      ['#1d4ed8', '#eff6ff', '#dbeafe'],
+      ['#7c3aed', '#f5f3ff', '#ede9fe'],
+      ['#b45309', '#fffbeb', '#fde68a'],
+      ['#be185d', '#fdf2f8', '#fbcfe8'],
+      ['#0f766e', '#f0fdfa', '#ccfbf1'],
+    ];
     const nodeName = t.node?.title || '';
-    let hash = 0; for (const ch of nodeName) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+    let hash = 0;
+    for (const ch of nodeName) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
     const [fg, bg, bd] = palette[hash % palette.length];
     const tier = `color:${fg};background:${bg};border:1px solid ${replies >= 100 ? '#fca5a5' : bd};font-weight:${replies >= 30 ? 800 : 700}`;
     a.innerHTML = `<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;${tier}"></span><span style="font-size:13px;flex:1"></span><span style="font-size:11px;color:#94a3b8;white-space:nowrap;text-align:right">${Number(t.replies) || 0} 回复</span>`;
@@ -17512,52 +17589,46 @@ function paintV2exNodeDirectory(snap, opts = {}) {
     a.children[1].textContent = t.title || '';
     return a;
   };
-  const nodeCycle = ['share','qna','programmer','life','create','jobs','apple','python','linux','android','macos','windows','iphone','career','openai','claude','google','rss','all4all','flamewar','t','bb','java','go','rust','js','fe','be','devops','cloud','ml'];
-  let cycleIdx = 0, refilling = false, emptyBatches = 0;
   const append = () => {
     const slice = pool.slice(page * 15, page * 15 + 15);
     if (!slice.length) {
-      if (refilling) return;
-      refilling = true; sentinel.textContent = '继续加载更多节点…';
-      const batch = Array.from({ length: 5 }, () => nodeCycle[cycleIdx++ % nodeCycle.length]);
-      Promise.all(batch.map((n) => fetch(`${origin}/api/topics/show.json?node_name=${n}`, { credentials: 'omit' }).then((r) => r.json()).catch(() => [])))
-        .then((all) => {
-          const seen = new Set(pool.map((t) => t.id));
-          const fresh = all.flat().filter((t) => t?.id && Number(t.replies) >= 3 && !seen.has(t.id) && !(window.__lookonGuideSeen || new Set()).has(t.url))
-            .sort((a, b) => Number(b.replies) - Number(a.replies));
-          pool.push(...fresh); refilling = false;
-          emptyBatches = fresh.length ? 0 : emptyBatches + 1;
-          if (emptyBatches >= Math.ceil(nodeCycle.length / 5)) {
-            sentinel.textContent = '这一批刷完了 · 点换一批看新的';
-            return;
-          }
-          append();
-        })
-        .catch(() => {
-          refilling = false;
-          sentinel.textContent = '加载失败 · 上拉重试';
-        });
+      sentinel.textContent = '已到底 · 点换一批刷新热点';
       return;
     }
     slice.forEach((t) => listEl.append(rowHtml(t)));
-    const countEl = guide.querySelector('[data-guide-count]'); if (countEl) countEl.textContent = `已加载 ${listEl.childElementCount} 条 · 下拉继续`;
+    const countEl = guide.querySelector('[data-guide-count]');
+    if (countEl) countEl.textContent = `已加载 ${listEl.childElementCount} 条`;
     page += 1;
+    if (page * 15 >= pool.length) sentinel.textContent = '已到底 · 点换一批刷新热点';
   };
   Promise.all([
     fetch(`${origin}/api/topics/hot.json`, { credentials: 'omit' }).then((r) => r.json()),
     fetch(`${origin}/api/topics/latest.json`, { credentials: 'omit' }).then((r) => r.json()),
-    ...seedNodes
-      .map((n) => fetch(`${origin}/api/topics/show.json?node_name=${n}`, { credentials: 'omit' }).then((r) => r.json()).catch(() => [])),
-  ]).then(([hot, latest, ...nodeRows]) => { latest = [...latest, ...nodeRows.flat()];
-    const seen = new Set();
-    pool = [...hot, ...latest].filter((t) => t?.id && Number(t.replies) >= 3 && !seen.has(t.id) && seen.add(t.id) && !(window.__lookonGuideSeen || new Set()).has(t.url))
-      .sort((a, b) => Number(b.replies) - Number(a.replies));
-    append();
-    new IntersectionObserver((e) => { if (e[0].isIntersecting) append(); }, { root: forumVdirList, rootMargin: '400px' }).observe(sentinel);
-    forumVdirList.addEventListener('scroll', () => {
-      if (forumVdirList.scrollTop + forumVdirList.clientHeight >= forumVdirList.scrollHeight - 400) append();
-    }, { passive: true });
-  }).catch(() => { sentinel.textContent = '热点拉取失败'; });
+  ])
+    .then(([hot, latest]) => {
+      const seen = new Set();
+      const seenUrls = window.__lookonGuideSeen || new Set();
+      pool = [...(Array.isArray(hot) ? hot : []), ...(Array.isArray(latest) ? latest : [])]
+        .filter(
+          (t) =>
+            t?.id &&
+            Number(t.replies) >= 3 &&
+            !seen.has(t.id) &&
+            seen.add(t.id) &&
+            !seenUrls.has(t.url),
+        )
+        .sort((a, b) => Number(b.replies) - Number(a.replies));
+      append();
+      new IntersectionObserver(
+        (e) => {
+          if (e[0].isIntersecting) append();
+        },
+        { root: forumVdirList, rootMargin: '400px' },
+      ).observe(sentinel);
+    })
+    .catch(() => {
+      sentinel.textContent = '热点拉取失败';
+    });
 }
 
 function paintForumVdirPane(snap, opts = {}) {
@@ -17685,24 +17756,30 @@ function paintForumVdirPane(snap, opts = {}) {
           paintForumVdirPane(forumVdirSnap);
         }).catch(() => {});
       }
-      const topicUrl = `${origin}/api/topics/show.json?username=${encodeURIComponent(username)}`;
+      // HTML member page only — never /api/topics/show.json?username= (CF ban path).
+      const memberTopicsUrl = `${origin}/member/${encodeURIComponent(username)}`;
       if (!forumVdirSnap.threads.length && !v2exMemberTopicsCache.has(username)) {
-        fetch(topicUrl, { credentials: 'omit', headers: { Accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null)).then((items) => {
-          if (!Array.isArray(items) || !items.length) return;
-          const rows = dedupeForumThreads(items.map((item) => ({
-            kind: 'thread', tid: String(item.id || ''), pid: '', floor: null,
-            title: String(item.title || ''), excerpt: String(item.content || item.title || '').slice(0, 240),
-            node: item.node ? { name: item.node.name || '', title: item.node.title || item.node.name || '', url: `${origin}/go/${item.node.name || ''}` } : null,
-            author: username, authorName: username, authorUrl: `${origin}/member/${encodeURIComponent(username)}`,
-            avatarUrl: item.member?.avatar_normal || avatarUrl,
-            replies: Number(item.replies) || 0, url: `${origin}/t/${item.id}`, listPage: 1,
-            memberRecord: true,
-          })).filter((item) => item.tid && item.title));
-          v2exMemberTopicsCache.set(username, rows);
-          if (epoch !== ForumContextManager.epoch || forumVdirSnap?.siteId !== 'v2ex' || forumVdirSnap.pageUrl !== source) return;
-          forumVdirSnap = { ...forumVdirSnap, threads: rows };
-          paintForumVdirPane(forumVdirSnap, { focus: true });
-        }).catch(() => {});
+        fetch(memberTopicsUrl, { credentials: 'include' })
+          .then((r) => (r.ok ? r.text() : ''))
+          .then((html) => {
+            if (!html) return;
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const parsed = globalThis.LookonForumVdirParse?.parseV2exMember?.(doc, memberTopicsUrl);
+            const rows = dedupeForumThreads(parsed?.threads || []).map((row) => ({
+              ...row,
+              author: row.author || username,
+              authorName: row.authorName || username,
+              authorUrl: row.authorUrl || `${origin}/member/${encodeURIComponent(username)}`,
+              avatarUrl: row.avatarUrl || avatarUrl,
+              memberRecord: true,
+            }));
+            if (!rows.length) return;
+            v2exMemberTopicsCache.set(username, rows);
+            if (epoch !== ForumContextManager.epoch || forumVdirSnap?.siteId !== 'v2ex' || forumVdirSnap.pageUrl !== source) return;
+            forumVdirSnap = { ...forumVdirSnap, threads: rows };
+            paintForumVdirPane(forumVdirSnap, { focus: true });
+          })
+          .catch(() => {});
       } else if (forumVdirSnap.threads.length) {
         // Dedupe + stamp profile face on page-parsed member topics.
         let changed = false;
@@ -19357,6 +19434,10 @@ function scheduleForumVdirPrefetch(reason) {
     scheduleForumVdirXhsProbe(reason || 'xhs');
     return;
   }
+  // V2EX: never auto-prefetch topic bodies while scrolling. Even HTML topic
+  // fetches look like crawling; show.json was already banned by CF.
+  // Focus/hover preview still works via explicit enqueue.
+  if (forumVdirSnap.siteId === 'v2ex') return;
   if (document.visibilityState !== 'visible') return;
   if (forumVdirScrolling || forumVdirLoadingMore) return;
   if (forumVdirPrefetchBusy) return;

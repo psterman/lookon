@@ -145,23 +145,26 @@ export async function registerForumVideoContentScript() {
   } catch {
     prefs = {};
   }
-  const enabledSites = (Sites?.SITES || []).filter((site) =>
-    Sites?.isSiteEnabled ? Sites.isSiteEnabled(prefs, site.id) : true,
+  // Only HiPDA/4d4y + V2EX get page embeds (XHS uses its own note player).
+  const videoSites = (Sites?.SITES || []).filter(
+    (site) =>
+      (site.id === 'hipda' || site.id === 'v2ex') &&
+      (Sites?.isSiteEnabled ? Sites.isSiteEnabled(prefs, site.id) : true),
   );
-  const matches = enabledSites.length
-    ? enabledSites.flatMap((site) => [...(site.origins || [])])
-    : [];
+  const matches = videoSites.length
+    ? videoSites.flatMap((site) => [...(site.origins || [])])
+    : MATCHES.slice();
   try {
     await chrome.scripting.unregisterContentScripts({ ids: [FORUM_VIDEO_SCRIPT_ID] }).catch(() => {});
   } catch {
     /* ignore */
   }
-  if (!granted || !enabled) return;
+  if (!granted || !enabled || !matches.length) return;
   try {
     await chrome.scripting.registerContentScripts([
       {
         id: FORUM_VIDEO_SCRIPT_ID,
-        matches: MATCHES,
+        matches,
         js: FILES,
         runAt: 'document_idle',
         persistAcrossSessions: true,
@@ -172,7 +175,9 @@ export async function registerForumVideoContentScript() {
   }
   try {
     const tabPatterns = matches.map((o) => String(o).replace(/^https:/, '*:')).filter(Boolean);
-    const tabs = await chrome.tabs.query({ url: tabPatterns.length ? tabPatterns : MATCHES.map((o) => o.replace(/^https:/, '*:')) });
+    const tabs = await chrome.tabs.query({
+      url: tabPatterns.length ? tabPatterns : MATCHES.map((o) => o.replace(/^https:/, '*:')),
+    });
     for (const tab of tabs) {
       if (tab.id == null) continue;
       const site = Sites?.siteForUrl?.(tab.url || '');
@@ -640,6 +645,46 @@ function pickBilibiliEpisode(season, epId) {
   return episodes[0] || sections[0] || null;
 }
 
+/** Recover a full Bilibili entry from short-link fetch body / final URL. */
+function recoverBilibiliFromShortResponse(response, bodyText) {
+  const finalUrl = String(response?.url || '');
+  let target = Link.extract(finalUrl);
+  if (target && target.platform === 'bilibili' && target.kind !== 'short') return { entry: target };
+
+  const text = String(bodyText || '');
+  // Dead / expired short codes return JSON { code: -404, message: "啥都木有" }.
+  if (
+    /"code"\s*:\s*-404\b/.test(text) ||
+    /啥都木有/.test(text) ||
+    String(response?.headers?.get?.('bili-status-code') || '') === '-404'
+  ) {
+    return { error: 'B站短链已失效（过期或被删除），请改用完整 BV/av 链接' };
+  }
+
+  // HTML / JS redirects sometimes leave finalUrl on b23.tv — dig BV/av/ep out of body.
+  const hrefMatch =
+    /https?:\/\/(?:www\.)?bilibili\.com\/(?:video\/(?:BV[0-9A-Za-z]{10}|av\d+)|bangumi\/play\/(?:ep|ss)\d+)[^"'\\\s]*/i.exec(
+      text,
+    ) ||
+    /(?:url|location|href)\s*[:=]\s*["']([^"']*bilibili\.com\/(?:video|bangumi)[^"']*)["']/i.exec(text);
+  if (hrefMatch) {
+    const raw = hrefMatch[1] || hrefMatch[0];
+    target = Link.extract(raw.replace(/\\u002F/g, '/').replace(/\\\//g, '/'));
+    if (target && target.platform === 'bilibili' && target.kind !== 'short') return { entry: target };
+  }
+  const bv = /\b(BV[0-9A-Za-z]{10})\b/.exec(text);
+  if (bv) {
+    target = Link.extract('https://www.bilibili.com/video/' + bv[1]);
+    if (target) return { entry: target };
+  }
+  const av = /\bav(\d{3,})\b/i.exec(text);
+  if (av) {
+    target = Link.extract('https://www.bilibili.com/video/av' + av[1]);
+    if (target) return { entry: target };
+  }
+  return { error: '无法解析 B 站短链' };
+}
+
 async function resolveBilibiliShare(share) {
   const originalUrl = share.url;
   let entry = share;
@@ -650,15 +695,15 @@ async function resolveBilibiliShare(share) {
         redirect: 'follow',
         cache: 'no-store',
         credentials: 'omit',
-        headers: { accept: 'text/html' },
+        headers: {
+          accept: 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
+        },
         signal: abortAfter(12000),
       });
-      const finalUrl = response.url || '';
-      const target = Link.extract(finalUrl);
-      if (!target || target.platform !== 'bilibili' || target.kind === 'short') {
-        return { error: '无法解析 B 站短链' };
-      }
-      entry = target;
+      const bodyText = await response.text().catch(() => '');
+      const recovered = recoverBilibiliFromShortResponse(response, bodyText);
+      if (recovered.error) return { error: recovered.error };
+      entry = recovered.entry;
     }
 
     if (entry.kind === 'video') {

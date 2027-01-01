@@ -340,6 +340,7 @@
               views: cached.views ?? null,
               authorUrl: cached.authorUrl || '',
               avatarUrl: cached.avatarUrl || '',
+              videoUrls: Array.isArray(cached.videoUrls) ? cached.videoUrls.slice(0, 4) : [],
             },
           ]);
         }
@@ -401,6 +402,7 @@
           views: result?.views ?? null,
           authorUrl: String(result?.authorUrl || ''),
           avatarUrl: String(result?.avatarUrl || ''),
+          videoUrls: Array.isArray(result?.videoUrls) ? result.videoUrls.slice(0, 4) : [],
           at: Date.now(),
         };
         cache.set(tid, pack);
@@ -427,6 +429,7 @@
             views: pack.views,
             authorUrl: pack.authorUrl,
             avatarUrl: pack.avatarUrl,
+            videoUrls: pack.videoUrls,
           },
         ]);
       } catch (err) {
@@ -532,6 +535,11 @@
       keep('views');
       keep('authorUrl');
       keep('avatarUrl');
+      if (Array.isArray(next.videoUrls) && next.videoUrls.length) {
+        out.videoUrls = next.videoUrls.slice(0, 4);
+      } else if (Array.isArray(prev.videoUrls) && prev.videoUrls.length) {
+        out.videoUrls = prev.videoUrls.slice(0, 4);
+      }
     }
     return out;
   }

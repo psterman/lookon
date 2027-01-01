@@ -125,6 +125,73 @@ assert.ok(
   'V2EX OP videoUrls from body text',
 );
 
+// V2EX turns youtu.be into iframe.embedded_video — must still surface for sidepanel play.
+const ytEmbed = parseHTML(`<html><body><h1>码率</h1>
+  <div class="cell"><div class="topic_content">比如极客湾的视频<br>
+    <a href="http://b23.tv/HbGggzY">http://b23.tv/HbGggzY</a><br>
+    <div class="embedded_video_wrapper">
+      <iframe src="https://www.youtube.com/embed/QN3SAxTSt94" class="embedded_video"></iframe>
+    </div>
+    选择 4K
+  </div></div>
+</body></html>`).document;
+const ytThread = P.parseV2exPosts(ytEmbed, 'https://www.v2ex.com/t/836650');
+assert.ok(
+  (ytThread.posts[0].videoUrls || []).some((u) => /b23\.tv\/HbGggzY/i.test(u)),
+  'V2EX keeps b23 short link',
+);
+assert.ok(
+  (ytThread.posts[0].videoUrls || []).some((u) => /youtube\.com\/embed\/QN3SAxTSt94/i.test(u)),
+  'V2EX iframe.embedded_video YouTube src is collected',
+);
+assert.equal(
+  (ytThread.posts[0].videoUrls || []).filter((u) => /b23\.tv\/HbGggzY/i.test(u)).length,
+  1,
+  'http/https b23 variants dedupe to one',
+);
+
+// After Lookon page cards inject, MutationObserver re-parses — must not pollute
+// excerpt with error status text, and must not invent a second B站 from our footer.
+const polluted = parseHTML(`<html><body><h1>码率</h1>
+  <div class="cell"><div class="topic_content">比如极客湾的视频<br>
+    <a href="http://b23.tv/HbGggzY">http://b23.tv/HbGggzY</a><br>
+    <div class="lookon-forum-video lookon-forum-video--bilibili" data-url="https://b23.tv/HbGggzY">
+      <span class="lookon-forum-video-badge">B站</span>
+      <p class="lookon-forum-video-hint">B站短链已失效（过期或被删除），请改用完整 BV/av 链接</p>
+      <a class="lookon-forum-video-link" href="https://b23.tv/HbGggzY">在B站打开</a>
+    </div>
+    <div class="embedded_video_wrapper">
+      <iframe src="https://www.youtube.com/embed/QN3SAxTSt94" class="embedded_video"></iframe>
+    </div>
+    <div class="lookon-forum-video lookon-forum-video--youtube" data-url="https://www.youtube.com/watch?v=QN3SAxTSt94">
+      <span class="lookon-forum-video-badge">YouTube</span>
+      <iframe class="lookon-forum-video-frame" src="https://www.youtube.com/embed/QN3SAxTSt94"></iframe>
+      <a class="lookon-forum-video-link" href="https://www.youtube.com/watch?v=QN3SAxTSt94">在 YouTube 打开</a>
+    </div>
+    选择 4K
+  </div></div>
+  <script type="application/ld+json">${JSON.stringify({
+    headline: '码率',
+    text: '比如极客湾的视频\nhttp://b23.tv/HbGggzY\nhttps://youtu.be/QN3SAxTSt94\n选择 4K',
+  })}</script>
+</body></html>`).document;
+const pollutedThread = P.parseV2exPosts(polluted, 'https://www.v2ex.com/t/836650');
+assert.ok(
+  !/短链已失效|在B站打开|在 YouTube 打开/.test(pollutedThread.posts[0].excerpt || ''),
+  'Lookon injected card text excluded from V2EX excerpt',
+);
+assert.equal(
+  (pollutedThread.posts[0].videoUrls || []).filter((u) => /b23\.tv\/HbGggzY/i.test(u)).length,
+  1,
+  'Lookon B站 footer does not create a second b23 videoUrl',
+);
+assert.ok(
+  (pollutedThread.posts[0].videoUrls || []).some(
+    (u) => /youtube\.com\/(?:embed|watch)|youtu\.be\/QN3SAxTSt94/i.test(u),
+  ),
+  'YouTube still collected after Lookon inject + JSON-LD fallback',
+);
+
 // New skin: .markdown_body + #r_ cells; Rightbar member boxes must not become replies.
 const newSkin = parseHTML(`<html><body>
   <div id="Rightbar"><div class="box"><div class="cell"><a href="/member/sidebar">sidebar</a>噪声</div></div></div>

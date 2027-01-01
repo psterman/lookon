@@ -265,8 +265,61 @@
   overflow: auto;
 }
 .preview .pv-body[hidden],
+.preview .pv-videos[hidden],
 .preview .pv-hots[hidden],
 .preview .pv-nav[hidden] { display: none !important; }
+.preview .pv-videos {
+  margin: 8px 0 0;
+  display: grid;
+  gap: 6px;
+}
+.preview .pv-video {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-size: 12px;
+}
+.preview .pv-video-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #334155;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.preview .pv-video[data-platform="bilibili"] .pv-video-badge { background: #00a1d6; }
+.preview .pv-video[data-platform="youtube"] .pv-video-badge { background: #ff0000; }
+.preview .pv-video[data-platform="douyin"] .pv-video-badge { background: #fe2c55; }
+.preview .pv-video[data-platform="xhs"] .pv-video-badge { background: #ff2442; }
+.preview .pv-video-play {
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 12px;
+  background: #22c55e;
+  color: #052e16;
+  font: 700 12px/1.2 system-ui, sans-serif;
+  cursor: pointer;
+}
+.preview .pv-video-play:hover { filter: brightness(1.05); }
+.preview .pv-video-play:disabled { opacity: 0.55; cursor: wait; }
+.preview .pv-video-open {
+  color: #93c5fd;
+  text-decoration: none;
+  margin-left: auto;
+}
+.preview .pv-video-open:hover { text-decoration: underline; }
+.preview .pv-video-status {
+  flex: 1 1 100%;
+  color: #94a3b8;
+  font-size: 11px;
+}
 .preview .pv-hots {
   margin-top: 10px;
   padding: 10px 12px;
@@ -352,6 +405,7 @@
 .preview.is-page-jump .pv-actions { display: none; }
 .preview .pv-expand[hidden] { display: none !important; }
 .preview.is-page-jump .pv-body,
+.preview.is-page-jump .pv-videos,
 .preview.is-page-jump .pv-hots,
 .preview.is-page-jump .pv-nav,
 .preview.is-page-jump .pv-expand { display: none !important; }
@@ -1230,6 +1284,7 @@
         <button type="button" class="pv-expand" data-ignore hidden>忽略</button>
       </div>
       <div class="pv-body" data-body hidden></div>
+      <div class="pv-videos" data-videos hidden></div>
       <div class="xhs-acts" data-xhs-acts hidden style="display:none;gap:8px;margin-top:12px;flex-wrap:wrap">
         <button type="button" data-xhs-act="collect" style="flex:1;min-width:120px;border:none;background:#ff2442;color:#fff;border-radius:999px;padding:11px 0;font-size:13px;font-weight:700;cursor:pointer">一键脱水收藏</button>
         <button type="button" data-xhs-act="download" style="flex:1;min-width:120px;border:1px solid #dcfce7;background:#f0fdf4;color:#166534;border-radius:999px;padding:11px 0;font-size:13px;font-weight:700;cursor:pointer">无水印下载</button>
@@ -1304,6 +1359,7 @@
     const expandBtn = preview.querySelector('[data-expand]');
     const ignoreBtn = preview.querySelector('[data-ignore]');
     const bodyEl = preview.querySelector('[data-body]');
+    const videosEl = preview.querySelector('[data-videos]');
     const rateEl = preview.querySelector('[data-rate]');
     const hotsEl = preview.querySelector('[data-hots]');
     const hotListEl = preview.querySelector('[data-hot-list]');
@@ -3201,6 +3257,140 @@
       return base;
     }
 
+    function previewOpenVideoLabel(platform) {
+      if (platform === 'bilibili') return '在B站打开';
+      if (platform === 'xhs') return '在小红书打开';
+      if (platform === 'youtube') return '在 YouTube 打开';
+      return '在抖音打开';
+    }
+
+    /** Collect video shares for the rail card — same sources as sidepanel. */
+    function previewVideoShares(t) {
+      const api = globalThis.LookonForumVideo;
+      if (!api || !t || isXhsSite()) return [];
+      const found = [];
+      const seen = Object.create(null);
+      const push = (info) => {
+        if (!info?.url) return;
+        const key = api.dedupeKey ? api.dedupeKey(info) : info.url;
+        if (!key || seen[key] || seen[info.url]) return;
+        seen[key] = true;
+        seen[info.url] = true;
+        found.push(info);
+      };
+      if (Array.isArray(t.videoUrls) && api.extract) {
+        for (const raw of t.videoUrls) push(api.extract(raw));
+      }
+      if (api.findInText) {
+        const text = [t.excerpt, t.title, t.threadTitle].filter(Boolean).join('\n');
+        for (const info of api.findInText(text)) push(info);
+      }
+      const preferDy =
+        found.find((info) => info.platform === 'douyin' && info.id) ||
+        found.find((info) => info.platform === 'douyin') ||
+        null;
+      const out = [];
+      let dyPicked = false;
+      for (const info of found) {
+        if (info.platform === 'douyin') {
+          if (dyPicked || info !== preferDy) continue;
+          dyPicked = true;
+        }
+        out.push(info);
+      }
+      return out.slice(0, 4);
+    }
+
+    function fillPreviewVideos(t, show) {
+      if (!videosEl) return;
+      if (!show || isXhsSite()) {
+        videosEl.hidden = true;
+        videosEl.replaceChildren();
+        return;
+      }
+      const shares = previewVideoShares(t);
+      if (!shares.length) {
+        videosEl.hidden = true;
+        videosEl.replaceChildren();
+        return;
+      }
+      const api = globalThis.LookonForumVideo;
+      const prevKeys = [...videosEl.querySelectorAll('.pv-video')]
+        .map((el) => el.dataset.dedupeKey || el.dataset.videoUrl || '')
+        .join('\n');
+      const nextKeys = shares
+        .map((s) => (api?.dedupeKey ? api.dedupeKey(s) : '') || s.url)
+        .join('\n');
+      if (prevKeys === nextKeys && videosEl.querySelector('.pv-video')) {
+        videosEl.hidden = false;
+        return;
+      }
+      videosEl.replaceChildren();
+      for (const share of shares) {
+        const box = document.createElement('div');
+        box.className = 'pv-video';
+        box.dataset.platform = share.platform || '';
+        box.dataset.videoUrl = share.url || '';
+        box.dataset.dedupeKey = (api?.dedupeKey ? api.dedupeKey(share) : '') || share.url || '';
+        const badge = document.createElement('span');
+        badge.className = 'pv-video-badge';
+        badge.textContent = api?.platformLabel?.(share) || '视频';
+        const playBtn = document.createElement('button');
+        playBtn.type = 'button';
+        playBtn.className = 'pv-video-play';
+        playBtn.textContent = '播放';
+        const status = document.createElement('div');
+        status.className = 'pv-video-status';
+        status.textContent = '点播放：帖内定位，失败则贴边播放';
+        playBtn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          playBtn.disabled = true;
+          status.textContent = '正在打开播放…';
+          const payload = {
+            url: share.url || '',
+            videoId: share.videoId || share.bvid || share.id || '',
+          };
+          const finish = (ok, text) => {
+            playBtn.disabled = false;
+            status.textContent = text;
+            if (!ok) status.style.color = '#fca5a5';
+            else status.style.color = '';
+          };
+          chrome.runtime
+            .sendMessage({ type: 'forum-video:focus-page-player', ...payload })
+            .then((res) => {
+              if (res?.ok) {
+                finish(true, '已定位到帖内播放器');
+                return null;
+              }
+              status.textContent = '改用贴边播放…';
+              return chrome.runtime.sendMessage({
+                type: 'forum-video:play-floating',
+                ...payload,
+                reason: 'rail_preview',
+              });
+            })
+            .then((floated) => {
+              if (floated == null) return;
+              if (floated?.ok) finish(true, '已在页面贴边播放');
+              else finish(false, floated?.error || '播放失败，请点右侧外链');
+            })
+            .catch((err) => finish(false, String(err?.message || err || '播放失败')));
+        });
+        const open = document.createElement('a');
+        open.className = 'pv-video-open';
+        open.href = share.url;
+        open.target = '_blank';
+        open.rel = 'noopener noreferrer';
+        open.textContent = previewOpenVideoLabel(share.platform);
+        open.addEventListener('click', (event) => event.stopPropagation());
+        box.append(badge, playBtn, open, status);
+        videosEl.appendChild(box);
+      }
+      videosEl.hidden = false;
+    }
+
     function fillHotList(t, postMode) {
       if (!hotListEl) return;
       hotListEl.replaceChildren();
@@ -3731,6 +3921,7 @@
         bodyEl.hidden = !showBody;
         if (showBody) bodyEl.textContent = previewBodyText(t, postMode, wantLevel);
       }
+      fillPreviewVideos(t, showBody);
       if (rateEl) {
         const rate = String(t.rateSummary || '').trim();
         if (showBody && rate) {
@@ -3873,6 +4064,10 @@
       preview.classList.remove('is-on', 'is-tier-bg', 'is-tier-cancel', 'is-page-jump', 'is-post', 'is-pinned');
       previewBridge.classList.remove('is-on');
       if (bodyEl) bodyEl.hidden = true;
+      if (videosEl) {
+        videosEl.hidden = true;
+        videosEl.replaceChildren();
+      }
       if (rateEl) {
         rateEl.hidden = true;
         rateEl.replaceChildren();

@@ -475,7 +475,7 @@
       const authorName = textOf(author);
       const authorUrl = author?.href ? absUrl(author.href, pageUrl) : '';
       const avatarUrl = avatar?.src ? absUrl(avatar.src, pageUrl) : '';
-      const fullText = textOf(topic);
+      const fullText = cleanPostText(topic);
       posts.push({
         kind: 'post', tid, pid: 'op', floor: 0, url: topicUrl,
         excerpt: fullText.slice(0, 8000), author: authorName, authorName, authorUrl, avatarUrl,
@@ -519,7 +519,7 @@
       const authorName = textOf(author);
       const authorUrl = author?.href ? absUrl(author.href, pageUrl) : '';
       const avatarUrl = avatar?.src ? absUrl(avatar.src, pageUrl) : '';
-      const fullText = textOf(node);
+      const fullText = cleanPostText(node);
       const post = {
         kind: 'post', tid, pid, floor,
         url: `${topicUrl}#reply${floor}`,
@@ -534,10 +534,19 @@
       if (post.excerpt) hotComments.push({ text: post.excerpt.slice(0, 160), likes: votes, floor, pid });
     }
     // JSON-LD is present on V2EX pages and supplies reliable body/comment text when DOM skins change.
+    // Also keeps youtu.be share URLs that V2EX already turned into iframe.embedded_video
+    // (textContent of the OP no longer contains the original link).
     try {
       const raw = textOf(doc?.querySelector?.('script[type="application/ld+json"]'));
       const data = raw ? JSON.parse(raw) : null;
       if (data?.headline && !title) posts[0] && (posts[0].threadTitle = String(data.headline));
+      if (posts[0] && data?.text) {
+        const fromLd = collectVideoUrls(null, String(data.text));
+        if (fromLd.length) {
+          const merged = collectVideoUrls(null, [...(posts[0].videoUrls || []), ...fromLd].join('\n'));
+          posts[0].videoUrls = merged;
+        }
+      }
       for (const [i, c] of (data?.comment || []).entries()) {
         if (!c?.text || posts.some((p) => p.excerpt === c.text || p.excerpt?.startsWith(String(c.text).slice(0, 80)))) continue;
         hotComments.push({ text: String(c.text).slice(0, 160), likes: Number(c.interactionStatistic?.userInteractionCount || 0), floor: i + 1, pid: String(i + 1) });
@@ -642,6 +651,27 @@
 
   function textOf(el) {
     return el ? String(el.textContent || '').trim() : '';
+  }
+
+  /**
+   * Body text for excerpts / video scan — strip Lookon injected players so a
+   * re-parse after card mount does not pollute V2EX OP text with
+   * 「B站短链已失效…」 / badge labels, and does not re-collect our own links.
+   */
+  function cleanPostText(el) {
+    if (!el) return '';
+    if (!el.querySelector?.('.lookon-forum-video, script, style, noscript')) {
+      return textOf(el);
+    }
+    try {
+      const clone = el.cloneNode(true);
+      clone
+        .querySelectorAll?.('.lookon-forum-video, script, style, noscript')
+        ?.forEach?.((node) => node.remove());
+      return String(clone.textContent || '').trim();
+    } catch {
+      return textOf(el);
+    }
   }
 
   function parseIntLoose(text) {
@@ -1147,7 +1177,7 @@
     'gi',
   );
 
-  /** Pull share URLs from anchors + body text before excerpt truncate. */
+  /** Pull share URLs from anchors + embeds + body text before excerpt truncate. */
   function collectVideoUrls(msgEl, fullText) {
     const out = [];
     const seen = Object.create(null);
@@ -1163,14 +1193,33 @@
         return;
       }
       if (!VIDEO_URL_HOST_RE.test(url.hostname)) return;
+      // Prefer https so http://b23.tv/x and https://b23.tv/x don't double-mount.
+      if (url.protocol === 'http:') url.protocol = 'https:';
       const href = url.href;
-      if (seen[href]) return;
-      seen[href] = true;
+      const key = href.replace(/\/+$/, '').toLowerCase();
+      if (seen[key]) return;
+      seen[key] = true;
       out.push(href);
     };
     if (msgEl && msgEl.querySelectorAll) {
       for (const a of msgEl.querySelectorAll('a[href]')) {
+        // Skip Lookon-injected footers ("在B站打开") — they duplicate real anchors
+        // and can inflate sidepanel into two B站 cards after MutationObserver reparse.
+        if (a.closest?.('.lookon-forum-video')) continue;
         push(a.getAttribute('href') || a.href || '');
+      }
+      // V2EX turns youtu.be / youtube links into <iframe class="embedded_video"> —
+      // textContent loses the src, so scan embeds explicitly.
+      for (const frame of msgEl.querySelectorAll(
+        'iframe[src], iframe[data-src], video[src], source[src]',
+      )) {
+        if (frame.closest?.('.lookon-forum-video')) continue;
+        push(
+          frame.getAttribute('src') ||
+            frame.getAttribute('data-src') ||
+            frame.src ||
+            '',
+        );
       }
     }
     if (fullText) {
@@ -1278,7 +1327,7 @@
     if (msgEl) {
       const clone = msgEl.cloneNode(true);
       for (const junk of clone.querySelectorAll(
-        'script, style, .quote, .blockcode, .pstatus, .tip, noscript',
+        'script, style, .quote, .blockcode, .pstatus, .tip, noscript, .lookon-forum-video',
       )) {
         junk.remove();
       }

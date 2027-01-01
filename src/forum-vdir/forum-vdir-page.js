@@ -1451,10 +1451,18 @@
           imageMap: Array.isArray(t.imageMap) ? t.imageMap.slice(0, 40) : [],
           // XHS download candidates; without these the rail button saw
           // t.videoUrl === undefined and silently did nothing.
-          videoUrl: String(t.videoUrl || ''),
+          videoUrl: String(t.videoUrl || cached?.videoUrl || ''),
           coverUrl: String(t.coverUrl || ''),
           imageUrls: Array.isArray(t.imageUrls) ? t.imageUrls.filter((u) => /^https:\/\//i.test(u || '')).slice(0, 18) : [],
-          videoUrls: Array.isArray(t.videoUrls) ? t.videoUrls.slice(0, 12) : [],
+          // Preview cache may already hold share URLs while the live row is
+          // still empty — merge so V2EX/4d4y sidepanel players still mount.
+          videoUrls: (
+            Array.isArray(t.videoUrls) && t.videoUrls.length
+              ? t.videoUrls
+              : Array.isArray(cached?.videoUrls)
+                ? cached.videoUrls
+                : []
+          ).slice(0, 12),
           videoKeys: Array.isArray(t.videoKeys) ? t.videoKeys.slice(0, 12) : [],
           xsecToken: String(t.xsecToken || ''),
           xsecSource: String(t.xsecSource || ''),
@@ -1613,71 +1621,8 @@
           parseMs: performance.now() - tParse0,
         };
       };
-      if (caps.apiPreview) {
-        const apiFetch = async (path) => {
-          const r = await fetch(path, { credentials: 'include', signal, headers: { Accept: 'application/json' } });
-          if (r.status === 429) {
-            const err = new Error('429');
-            err.cooldownMs = 5 * 60 * 1000;
-            throw err;
-          }
-          if (!r.ok) throw new Error(String(r.status));
-          const data = await r.json();
-          if (!Array.isArray(data)) throw new Error('v2ex_api_shape');
-          return data;
-        };
-        try {
-          const topicRows = await apiFetch(`/api/topics/show.json?id=${encodeURIComponent(tid)}`);
-          const topic = topicRows[0] || {};
-          if (topic?.id != null && String(topic.id) !== String(tid)) {
-            throw new Error('tid_mismatch');
-          }
-          let replies = [];
-          try {
-            replies = await apiFetch(`/api/replies/show.json?topic_id=${encodeURIComponent(tid)}`);
-          } catch (replyErr) {
-            // 429 must not fall through — pause auto preview.
-            if (String(replyErr?.message) === '429' || replyErr?.cooldownMs) throw replyErr;
-            // Topic body alone is enough for hover preview.
-            replies = [];
-          }
-          const normalized = Parse.normalizeV2exPreview(topic, replies);
-          let views = normalized.views;
-          if (views == null) {
-            try {
-              views = (await fetchHtmlPreview()).views;
-            } catch (error) {
-              if (signal?.aborted) throw error;
-            }
-          }
-          if (!normalized.excerpt && !normalized.threadTitle) throw new Error('api_empty');
-          const member = topic?.member || {};
-          const created = Number(member.created) || 0;
-          const apiJoined = created > 0
-            ? `${new Date(created * 1000).getUTCFullYear()}-${String(new Date(created * 1000).getUTCMonth() + 1).padStart(2, '0')}-${String(new Date(created * 1000).getUTCDate()).padStart(2, '0')}`
-            : '';
-          return {
-            excerpt: normalized.excerpt,
-            hotComments: normalized.hotComments,
-            rateSummary: '',
-            threadTitle: normalized.threadTitle || String(thread?.title || '').trim(),
-            videoUrls: Array.isArray(normalized.videoUrls) ? normalized.videoUrls.slice(0, 4) : [],
-            authorUrl: member.username
-              ? new URL(`/member/${encodeURIComponent(member.username)}`, location.origin).href
-              : '',
-            avatarUrl: String(member.avatar_normal || member.avatar_large || ''),
-            authorJoined: apiJoined,
-            memberNumber: member.id != null ? String(member.id) : '',
-            author: String(member.username || ''),
-            views,
-            parseMs: performance.now() - tParse0,
-          };
-        } catch (apiErr) {
-          if (String(apiErr?.message) === '429' || apiErr?.cooldownMs) throw apiErr;
-          // API failed → HTML parse fallback (same as Discuz path).
-          return fetchHtmlPreview();
-        }
-      }
+      // V2EX CF rate-limits /api/topics/show.json: >5 hits / 10s → IP ban ~1 day
+      // (same trap that took down V2Next). Never prefetch that path — HTML only.
       return fetchHtmlPreview();
     },
   });
@@ -2862,7 +2807,41 @@
       document.body;
     if (!root) return;
     let timer = 0;
-    mo = new MutationObserver(() => {
+    mo = new MutationObserver((records) => {
+      // Ignore Lookon video-card / float mounts — they used to re-enter parseNow
+      // every 180ms and made rail/sidepanel 播放 buttons flicker.
+      let meaningful = false;
+      for (let i = 0; i < records.length; i++) {
+        const rec = records[i];
+        const target = rec.target;
+        if (
+          target?.closest?.(
+            '.lookon-forum-video, .lookon-forum-video-float, #lookon-forum-vdir-host, #lookon-forum-vdir-rail',
+          )
+        ) {
+          continue;
+        }
+        const nodes = [...(rec.addedNodes || []), ...(rec.removedNodes || [])];
+        if (
+          nodes.length &&
+          nodes.every((n) => {
+            if (n.nodeType !== 1) return true;
+            return !!(
+              n.matches?.(
+                '.lookon-forum-video, .lookon-forum-video-float, #lookon-forum-video-style, #lookon-forum-video-float-style',
+              ) ||
+              n.closest?.(
+                '.lookon-forum-video, .lookon-forum-video-float, #lookon-forum-vdir-host',
+              )
+            );
+          })
+        ) {
+          continue;
+        }
+        meaningful = true;
+        break;
+      }
+      if (!meaningful) return;
       clearTimeout(timer);
       timer = setTimeout(() => {
         if (!isVdirUrl(location.href)) {

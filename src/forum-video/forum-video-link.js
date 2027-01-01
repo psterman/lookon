@@ -317,6 +317,9 @@
     }
     if (entry.platform === 'bilibili' && entry.bvid) return 'bv:' + entry.bvid;
     if (entry.platform === 'bilibili' && entry.aid) return 'av:' + entry.aid;
+    if (entry.platform === 'bilibili' && entry.kind === 'short' && entry.code) {
+      return 'b23:' + String(entry.code).toLowerCase();
+    }
     if (entry.platform === 'xhs' && entry.noteId) return 'xhs:' + entry.noteId;
     let url = String(entry.url || '')
       .trim()
@@ -325,6 +328,7 @@
     try {
       const u = new URL(url);
       u.search = '';
+      if (u.protocol === 'http:') u.protocol = 'https:';
       url = u.href.replace(/\/+$/, '');
     } catch {
       /* keep */

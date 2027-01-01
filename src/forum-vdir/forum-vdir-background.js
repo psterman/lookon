@@ -28,6 +28,8 @@ const FILES = [
   'src/forum-vdir/forum-vdir-core.js',
   'src/forum-vdir/forum-vdir-parse.js',
   'src/forum-vdir/forum-vdir-preview.js',
+  // Share parse for rail preview video cards (same as sidepanel / 4d4y page embeds).
+  'src/forum-video/forum-video-link.js',
   'src/forum-vdir/forum-vdir-rail.js',
   'src/forum-vdir/forum-vdir-panel.js',
   'src/forum-vdir/forum-vdir-page.js',

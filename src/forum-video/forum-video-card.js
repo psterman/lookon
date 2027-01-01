@@ -584,6 +584,42 @@
     });
   }
 
+  function scanAnchors() {
+    // V2EX / markdown often put the share only in href while link text is
+    // "视频" / truncated — text-node scan alone misses those.
+    const anchors = document.querySelectorAll('a[href]');
+    for (let i = 0; i < anchors.length; i++) {
+      const anchor = anchors[i];
+      if (!anchor || anchor.closest(SKIP_SELECTOR)) continue;
+      const href = anchor.getAttribute('href') || anchor.href || '';
+      if (!href || !HINT_RE.test(href)) continue;
+      const share = api.extract(href);
+      if (!share) continue;
+      mount(share, anchor, href + '\n' + (anchor.textContent || ''));
+    }
+  }
+
+  function scanEmbeds() {
+    // V2EX auto-embeds YouTube as iframe.embedded_video — no text/anchor left.
+    const frames = document.querySelectorAll(
+      'iframe.embedded_video[src], iframe.embedded_video[data-src], .embedded_video_wrapper iframe[src], .embedded_video_wrapper iframe[data-src], iframe[src*="youtube.com/embed/"], iframe[src*="youtube-nocookie.com/embed/"], iframe[src*="player.bilibili.com"]',
+    );
+    for (let i = 0; i < frames.length; i++) {
+      const frame = frames[i];
+      if (!frame || frame.closest(SKIP_SELECTOR + ', .lookon-forum-video')) continue;
+      const src = frame.getAttribute('src') || frame.getAttribute('data-src') || frame.src || '';
+      if (!src || !HINT_RE.test(src)) continue;
+      const share = api.extract(src);
+      if (!share) continue;
+      // Mount after the wrapper so we don't nest inside the native iframe box.
+      const host =
+        frame.closest('.embedded_video_wrapper, .topic_content, .reply_content, .markdown_body, .pcb, .t_f') ||
+        frame.parentElement ||
+        frame;
+      mount(share, host, src);
+    }
+  }
+
   function scan() {
     if (!document.body) return;
     pruneDuplicateCards();
@@ -610,7 +646,78 @@
         mount(share, node, text);
       });
     });
+    scanAnchors();
+    scanEmbeds();
     pruneDuplicateCards();
+  }
+
+  let scanTimer = 0;
+  function scheduleScan() {
+    if (scanTimer) return;
+    scanTimer = setTimeout(() => {
+      scanTimer = 0;
+      isEnabled((enabled) => {
+        if (enabled) scan();
+      });
+    }, 400);
+  }
+
+  /** True when a mutation is only our own player UI (must not re-enter scan). */
+  function isSelfVideoMutation(rec) {
+    const root =
+      rec.target?.nodeType === 1
+        ? rec.target
+        : rec.target?.parentElement;
+    if (root?.closest?.('.lookon-forum-video, .lookon-forum-video-float, #lookon-forum-video-style, #lookon-forum-video-float-style')) {
+      return true;
+    }
+    const nodes = [];
+    if (rec.addedNodes?.length) nodes.push(...rec.addedNodes);
+    if (rec.removedNodes?.length) nodes.push(...rec.removedNodes);
+    if (!nodes.length) return false;
+    return nodes.every((n) => {
+      if (n.nodeType === 3) {
+        return !!n.parentElement?.closest?.(
+          '.lookon-forum-video, .lookon-forum-video-float',
+        );
+      }
+      if (n.nodeType !== 1) return true;
+      return (
+        n.matches?.('.lookon-forum-video, .lookon-forum-video-float, #lookon-forum-video-style, #lookon-forum-video-float-style') ||
+        !!n.closest?.('.lookon-forum-video, .lookon-forum-video-float') ||
+        !!n.querySelector?.('.lookon-forum-video, .lookon-forum-video-float')
+      );
+    });
+  }
+
+  function watchDom() {
+    if (globalThis.__lookonForumVideoObserver || typeof MutationObserver !== 'function') return;
+    try {
+      const observer = new MutationObserver((records) => {
+        for (let i = 0; i < records.length; i++) {
+          const rec = records[i];
+          // Mounting / resolving our own cards must not re-trigger scan — that
+          // remounted players and made the 播放 control flicker.
+          if (isSelfVideoMutation(rec)) continue;
+          if (rec.type === 'childList' && (rec.addedNodes?.length || rec.removedNodes?.length)) {
+            scheduleScan();
+            return;
+          }
+          if (rec.type === 'characterData' && HINT_RE.test(rec.target?.nodeValue || '')) {
+            scheduleScan();
+            return;
+          }
+        }
+      });
+      observer.observe(document.documentElement || document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+      globalThis.__lookonForumVideoObserver = observer;
+    } catch {
+      /* ignore */
+    }
   }
 
   function focusPlayer(url, videoId) {
@@ -837,6 +944,7 @@
   function start() {
     isEnabled((enabled) => {
       if (!enabled) return;
+      watchDom();
       if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', scan, { once: true });
       } else {
@@ -849,7 +957,10 @@
     'load',
     () => {
       isEnabled((enabled) => {
-        if (enabled) setTimeout(scan, 800);
+        if (enabled) {
+          watchDom();
+          setTimeout(scan, 800);
+        }
       });
     },
     { once: true },
@@ -861,6 +972,7 @@
       document.querySelectorAll('.lookon-forum-video').forEach((el) => el.remove());
       return;
     }
+    watchDom();
     scan();
   });
 
