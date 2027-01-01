@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| 版本 | `0.11.68` · [Releases](https://github.com/psterman/lookon/releases) |
+| 版本 | `0.11.69` · [Releases](https://github.com/psterman/lookon/releases) |
 | 安裝 | [Chrome 應用商店](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | 隱私 | https://www.onetone.app/lookon-privacy.html |
 | 授權 | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="本機用戶端匯入 · 11 個來源" width="880" />
 </p>
 
-### 近期更新（0.11.67 → 0.11.68）
+### 近期更新（0.11.68 → 0.11.69）
 
-- **0.11.68**：修复侧栏 YouTube 视频点「播放」无反应，播放中不再被目录刷新或中间页超时打断；帖内楼层与悬浮卡片只在第一楼展示热门评论，后面楼层只保留该用户回复
-- **0.11.67**：（見 CHANGELOG）
+- **0.11.69**：V2EX 帖内侧栏可直接播放嵌入的 YouTube，优先走本机 Referer 改写内嵌，避免点播放闪一下又停；不再请求 V2EX /api/topics/show.json，减轻 Cloudflare IP 封禁与预览/播放连环失败
+- **0.11.68**：（見 CHANGELOG）
 
 
 完整列表：[網站更新列表](https://www.onetone.app/lookon-updates.html)  

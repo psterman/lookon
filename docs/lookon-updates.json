@@ -8,6 +8,36 @@
   "sourceChangelog": "https://github.com/psterman/lookon/blob/main/CHANGELOG.md",
   "releases": [
     {
+      "version": "0.11.69",
+      "date": "2027-01-01",
+      "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.69",
+      "title": {
+        "zh": "V2EX 帖内侧栏可直接播放嵌入的 YouTube，优先走本机 Referer 改写内嵌，避免点",
+        "en": "V2EX thread sidepanel plays embedded YouTube via DNR Referer rewrite so "
+      },
+      "summary": {
+        "zh": "V2EX 帖内侧栏可直接播放嵌入的 YouTube，优先走本机 Referer 改写内嵌，避免点播放闪一下又停；不再请求 V2EX /api/topics/show.json，减轻 Cloudflare IP 封禁与预览/播放连环失败。",
+        "en": "V2EX thread sidepanel plays embedded YouTube via DNR Referer rewrite so Play no longer flickers off; Stop calling V2EX /api/topics/show.json to avoid Cloudflare IP bans stacking with preview/play failures"
+      },
+      "specs": [
+        {
+          "id": "spec-1",
+          "zh": "V2EX 帖内侧栏可直接播放嵌入的 YouTube，优先走本机 Referer 改写内嵌，避免点播放闪一下又停",
+          "en": "V2EX thread sidepanel plays embedded YouTube via DNR Referer rewrite so Play no longer flickers off"
+        },
+        {
+          "id": "spec-2",
+          "zh": "不再请求 V2EX /api/topics/show.json，减轻 Cloudflare IP 封禁与预览/播放连环失败",
+          "en": "Stop calling V2EX /api/topics/show.json to avoid Cloudflare IP bans stacking with preview/play failures"
+        },
+        {
+          "id": "spec-3",
+          "zh": "继续沿用侧栏直连嵌入优先、中间页仅作失败回退的播放链路",
+          "en": "Keep sidepanel direct embed first; Lookon middle page remains failure fallback only"
+        }
+      ]
+    },
+    {
       "version": "0.11.68",
       "date": "2027-01-01",
       "releaseUrl": "https://github.com/psterman/lookon/releases/tag/v0.11.68",

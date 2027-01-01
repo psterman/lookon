@@ -21,7 +21,7 @@
 
 | | |
 |---|---|
-| バージョン | `0.11.68` · [Releases](https://github.com/psterman/lookon/releases) |
+| バージョン | `0.11.69` · [Releases](https://github.com/psterman/lookon/releases) |
 | インストール | [Chrome Web Store](https://chromewebstore.google.com/detail/%E8%BF%87%E7%9B%AE/pinbbhdoegcoacbkhghjnfdfjipkhbfh) · [Release ZIP](https://github.com/psterman/lookon/releases/latest) |
 | プライバシー | https://www.onetone.app/lookon-privacy.html |
 | ライセンス | [Apache-2.0](./LICENSE) |
@@ -42,10 +42,10 @@
   <img src="docs/readme/local-import-banner.png" alt="ローカル取り込み · 11 ソース" width="880" />
 </p>
 
-### 最近の更新（0.11.67 → 0.11.68）
+### 最近の更新（0.11.68 → 0.11.69）
 
-- **0.11.68**：修复侧栏 YouTube 视频点「播放」无反应，播放中不再被目录刷新或中间页超时打断；帖内楼层与悬浮卡片只在第一楼展示热门评论，后面楼层只保留该用户回复
-- **0.11.67**：（CHANGELOG を参照）
+- **0.11.69**：V2EX thread sidepanel plays embedded YouTube via DNR Referer rewrite so Play no longer flickers off; Stop calling V2EX /api/topics/show.json to avoid Cloudflare IP bans stacking with preview/play failures
+- **0.11.68**：（CHANGELOG を参照）
 
 
 一覧：[更新リスト](https://www.onetone.app/lookon-updates.html)  

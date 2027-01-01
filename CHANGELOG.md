@@ -2,6 +2,18 @@
 
 格式大致遵循 [Keep a Changelog](https://keepachangelog.com/)。版本号与 `manifest.json` 对齐。
 
+## [0.11.69] — 2027-01-01
+
+### 修复 / 增强
+
+- V2EX 帖内侧栏可直接播放嵌入的 YouTube，优先走本机 Referer 改写内嵌，避免点播放闪一下又停
+- 不再请求 V2EX /api/topics/show.json，减轻 Cloudflare IP 封禁与预览/播放连环失败
+- 继续沿用侧栏直连嵌入优先、中间页仅作失败回退的播放链路
+
+### 维护
+
+- 版本 `0.11.69`（Chrome / Edge 商店包）
+- 发布脚本：`node scripts/release.mjs`
 ## [0.11.68] — 2027-01-01
 
 ### 修复 / 增强
