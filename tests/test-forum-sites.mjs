@@ -11,7 +11,7 @@ const Sites = globalThis.LookonForumSites;
 const Parse = globalThis.LookonForumVdirParse;
 
 // Registry shape: unique ids / origins, every site reachable by host.
-assert.deepEqual(Sites.SITES.map((s) => s.id), ['hipda', 'v2ex']);
+assert.deepEqual(Sites.SITES.map((s) => s.id), ['hipda', 'v2ex', 'xiaohongshu', 'linuxdo']);
 assert.equal(new Set(Sites.allOrigins()).size, Sites.allOrigins().length);
 for (const site of Sites.SITES) {
   assert.ok(site.origins.length, site.id);
@@ -20,9 +20,11 @@ for (const site of Sites.SITES) {
 assert.equal(Sites.siteForHost('www.4d4y.com').id, 'hipda');
 assert.equal(Sites.siteForHost('hipda.com').id, 'hipda');
 assert.equal(Sites.siteForHost('www.v2ex.com').id, 'v2ex');
+assert.equal(Sites.siteForHost('linux.do').id, 'linuxdo');
 assert.equal(Sites.siteForHost('evil-v2ex.com'), null);
 assert.equal(Sites.siteForHost('v2ex.com.evil.example'), null);
 assert.equal(Sites.siteForUrl('https://www.v2ex.com/t/123').id, 'v2ex');
+assert.equal(Sites.siteForUrl('https://linux.do/t/slug/9').id, 'linuxdo');
 assert.equal(Sites.siteForUrl('not a url'), null);
 
 // Legacy id alias.
@@ -53,6 +55,10 @@ assert.equal(
   true,
 );
 assert.equal(Sites.isSiteEnabled({}, 'linuxdo'), false);
+assert.equal(
+  Sites.isSiteEnabled({ [Sites.SITE_ENABLED_KEY]: { linuxdo: true } }, 'linuxdo'),
+  true,
+);
 
 // Adapter contract is uniform across sites.
 const v2 = Parse.getForumAdapter('https://www.v2ex.com/t/123');
@@ -65,6 +71,10 @@ assert.equal(hipda.engine, 'discuz');
 assert.equal(hipda.topicIdFromUrl('https://www.4d4y.com/thread-99-1-1.html'), '99');
 const hipdaList = Parse.getForumAdapter('https://www.4d4y.com/forum-2-1.html');
 assert.match(hipdaList.buildPageUrl('https://www.4d4y.com/forum-2-1.html', 3), /forum-2-3\.html/);
+const linuxdo = Parse.getForumAdapter('https://linux.do/t/slug/99');
+assert.equal(linuxdo.siteId, 'linuxdo');
+assert.equal(linuxdo.engine, 'discourse');
+assert.equal(linuxdo.topicIdFromUrl('https://linux.do/t/slug/99/4'), '99');
 assert.equal(Parse.getForumAdapter('https://example.org/t/123'), null);
 
 // Manifest must not statically inject a forum (switch-off must mean off);
@@ -77,11 +87,12 @@ for (const origin of Sites.allOrigins()) {
 
 // Adapter sealing: page code consumes siteExtras/context/listUrl/threadTitle
 // and capability gates; it must not branch on site names.
-for (const a of [v2, hipda]) {
+for (const a of [v2, hipda, linuxdo]) {
   for (const m of ['siteExtras', 'context', 'listUrl', 'threadTitle', 'buildPageUrl', 'parse', 'topicIdFromUrl']) {
     assert.equal(typeof a[m], 'function', `${a.siteId} adapter missing ${m}`);
   }
 }
+assert.equal(typeof linuxdo.previewJsonUrl, 'function');
 assert.deepEqual(v2.context('https://www.v2ex.com/planes'), { kind: 'planes' });
 assert.deepEqual(v2.context('https://www.v2ex.com/member/ale'), { kind: 'member', username: 'ale', subpage: 'topics' });
 assert.equal(v2.context('https://www.v2ex.com/go/tech', { nodeTitle: '技术' }).nodeTitle, '技术');

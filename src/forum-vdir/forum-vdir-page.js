@@ -43,6 +43,7 @@
    */
   const xhsMetricsCache = new Map();
   let v2exNodes = [];
+  let linuxdoTags = null;
   let v2exFavoriteNodes = null;
   let v2exFavoriteTimer = null;
   let v2exMember = null;
@@ -1119,14 +1120,22 @@
       return false;
     }
     mode = nextMode;
-    const currentTid = mode === 'thread' ? (Parse.isV2exThreadUrl?.(location.href) ? String(new URL(location.href).pathname.match(/^\/t\/(\d+)/i)?.[1] || '') : Parse.tidFromUrl(location.href)) : '';
+    const pageAdapter = Parse.getForumAdapter?.(location.href);
+    const currentTid =
+      mode === 'thread'
+        ? String(pageAdapter?.topicIdFromUrl?.(location.href) || Parse.tidFromUrl(location.href) || '')
+        : '';
     const cachedOpUid = currentTid ? String(threadState[stateKey(currentTid)]?.opUid || '') : '';
+    const useSealedParse =
+      caps.cards ||
+      pageAdapter?.engine === 'v2ex' ||
+      pageAdapter?.engine === 'discourse';
     const parsed =
       Parse.isV2exPlanesUrl?.(location.href)
         ? Parse.parseV2exNodes(document, location.href)
         : Parse.isV2exMemberUrl?.(location.href)
         ? Parse.parseV2exMember(document, location.href)
-        : Parse.isV2exListUrl?.(location.href) || Parse.isV2exThreadUrl?.(location.href) || caps.cards
+        : useSealedParse
         ? Parse.parsePage(document, location.href)
         : mode === 'thread'
         ? Parse.parsePostList(document, { pageUrl: location.href, opAuthorId: cachedOpUid, onOpAuthor: (uid) => {
@@ -1136,6 +1145,7 @@
         : Parse.parseThreadList(document, { pageUrl: location.href });
     const pageThreads = parsed.threads || parsed.posts || [];
     if (Array.isArray(parsed.nodes)) v2exNodes = parsed.nodes;
+    if (parsed.kind === 'linuxdo-tags' && Array.isArray(parsed.groups)) linuxdoTags = parsed.groups;
     // V2EX 首页把节点导航和主题流放在同一份 HTML 中；collect the
     // navigation separately so the sidepanel can render a node column even
     // when the current page is `/` or `/?p=...` rather than `/planes`.
@@ -1190,7 +1200,7 @@
     // adapter mounted for an otherwise valid V2EX page even when the first
     // DOM pass is temporarily empty; tearing down here prevents any snapshot
     // or later mutation observer from reaching the sidepanel.
-    return threads.length > 0 || !!caps.nodes;
+    return threads.length > 0 || !!caps.nodes || parsed.kind === 'linuxdo-tags';
   }
 
   /**
@@ -1346,6 +1356,7 @@
       hipdaIdentity: extras.hipdaIdentity,
       hipdaSubject: extras.hipdaSubject || null,
       nodes: v2exNodes.slice(0, 300),
+      tags: Array.isArray(linuxdoTags) ? linuxdoTags : [],
       member: v2exMember,
       rev: snapshotRev,
       at: Date.now(),
@@ -1404,7 +1415,19 @@
           activityRank: String(t.activityRank || cached?.activityRank || ''),
           memberNumber: String(t.memberNumber || cached?.memberNumber || ''),
           url: String(t.url || ''),
-          node: t.node || null,
+          node: t.node || (t.category
+            ? {
+                title: String(t.category),
+                name: String(t.category),
+                color: String(t.categoryColor || t.node?.color || ''),
+              }
+            : null),
+          category: String(t.category || t.node?.title || ''),
+          categoryColor: String(t.categoryColor || t.node?.color || ''),
+          categoryIconId: String(t.categoryIconId || ''),
+          categoryIconHref: String(t.categoryIconHref || ''),
+          categoryIconData: t.categoryIconData && typeof t.categoryIconData === 'object' ? t.categoryIconData : null,
+          tagIcons: t.tagIcons && typeof t.tagIcons === 'object' ? t.tagIcons : null,
           avatarUrl: t.avatarUrl || '',
           replies: t.replies ?? t.replyCount,
           views: t.views,
@@ -1418,10 +1441,43 @@
           isPopular: !!cls.isPopular,
           isGrave: !!cls.isGrave,
           isSticky: !!t.isSticky,
-          // Prefer note hash-tags when present (XHS); else Discuz classify tags.
-          tags: Array.isArray(t.tags) && t.tags.length
-            ? t.tags.slice(0, 12)
-            : Array.isArray(cls.tags) ? cls.tags.slice() : [],
+          // Freeform tags (XHS / Discourse) first; keep classify chips too.
+          tags: (() => {
+            const nameOf = (x) => {
+              if (x == null) return '';
+              if (typeof x === 'string' || typeof x === 'number') {
+                const s = String(x).trim();
+                return !s || s === '[object Object]' ? '' : s;
+              }
+              if (typeof x === 'object') {
+                const s = String(x.name || x.text || x.title || x.tag_name || x.slug || '').trim();
+                return !s || s === '[object Object]' ? '' : s;
+              }
+              return '';
+            };
+            const free = Array.isArray(t.tags) ? t.tags.map((x) => {
+              const name = nameOf(x);
+              const icon = name && t.tagIcons && typeof t.tagIcons === 'object' ? t.tagIcons[name] : null;
+              return name && icon
+                ? {
+                    name,
+                    iconId: String(icon.iconId || ''),
+                    iconHref: String(icon.iconHref || ''),
+                    iconColor: String(icon.iconColor || ''),
+                    iconViewBox: String(icon.viewBox || ''),
+                    iconPaths: Array.isArray(icon.paths) ? icon.paths : [],
+                  }
+                : name;
+            }).filter(Boolean) : [];
+            const classify = Array.isArray(cls.tags) ? cls.tags.map(nameOf).filter(Boolean) : [];
+            const out = [];
+            for (const x of free.concat(classify)) {
+              const name = nameOf(x);
+              if (name && !out.some((item) => nameOf(item) === name)) out.push(x);
+              if (out.length >= 12) break;
+            }
+            return out;
+          })(),
           read: saved.read || (hasRead(t.kind === 'post' ? liveTid : t.tid) ? 'partial' : 'unread'),
           starred: !!saved.starred,
           later: !!saved.later,
@@ -1509,6 +1565,39 @@
       if (pack.memberNumber) live.memberNumber = pack.memberNumber;
       if (pack.author && !live.author) live.author = pack.author;
       if (pack.views != null) live.views = pack.views;
+      if (pack.replies != null && Number.isFinite(Number(pack.replies))) {
+        live.replies = Number(pack.replies);
+        live.replyCount = Number(pack.replies);
+      }
+      if (pack.category && !live.category) {
+        live.category = String(pack.category);
+        if (!live.node) live.node = { title: live.category, name: live.category, color: '' };
+      }
+      if (pack.categoryColor && !live.categoryColor) {
+        live.categoryColor = String(pack.categoryColor);
+        if (live.node) live.node.color = live.categoryColor;
+      }
+      if (Array.isArray(pack.tags) && pack.tags.length) {
+        const nameOf = (x) => {
+          if (x == null) return '';
+          if (typeof x === 'string' || typeof x === 'number') {
+            const s = String(x).trim();
+            return !s || s === '[object Object]' ? '' : s;
+          }
+          if (typeof x === 'object') {
+                const s = String(x.name || x.text || x.title || x.tag_name || x.slug || '').trim();
+            return !s || s === '[object Object]' ? '' : s;
+          }
+          return '';
+        };
+        const merged = [];
+        for (const x of [...(Array.isArray(live.tags) ? live.tags : []), ...pack.tags]) {
+          const s = nameOf(x);
+          if (s && !merged.some((item) => nameOf(item) === s)) merged.push(x);
+          if (merged.length >= 12) break;
+        }
+        live.tags = merged;
+      }
       if (pack.authorUrl && !live.authorUrl) live.authorUrl = pack.authorUrl;
       if (pack.avatarUrl && !live.avatarUrl) live.avatarUrl = pack.avatarUrl;
       live.previewAt = Number(pack.at) || Date.now();
@@ -1580,6 +1669,118 @@
           parseMs: performance.now() - tParse0,
         };
       }
+      const discoursePreviewResult = (pack, extras = {}) => ({
+        excerpt: String(pack.excerpt || '').trim(),
+        hotComments: Array.isArray(pack.hotComments) ? pack.hotComments : [],
+        rateSummary: '',
+        threadTitle: String(pack.threadTitle || thread?.title || '').trim(),
+        videoUrls: [],
+        authorUrl: String(pack.authorUrl || ''),
+        avatarUrl: String(pack.avatarUrl || ''),
+        author: String(pack.author || ''),
+        views: pack.views ?? null,
+        replies: pack.replyCount ?? pack.replies ?? null,
+        category: String(pack.category || ''),
+        categoryColor: String(pack.categoryColor || ''),
+        tags: Parse.discourseTagNames
+          ? Parse.discourseTagNames(pack.tags)
+          : (Array.isArray(pack.tags)
+              ? pack.tags
+                  .map((x) =>
+                    typeof x === 'object' && x
+                      ? String(x.name || x.text || x.title || '').trim()
+                      : String(x || '').trim(),
+                  )
+                  .filter((s) => s && s !== '[object Object]')
+              : []),
+        parseMs: performance.now() - tParse0,
+        ...extras,
+      });
+      const fetchDiscourseJsonPreview = async () => {
+        const previewAdapter = Parse.getForumAdapter?.(url);
+        const jsonUrl =
+          typeof previewAdapter?.previewJsonUrl === 'function'
+            ? previewAdapter.previewJsonUrl(tid, url)
+            : (() => {
+                try {
+                  return `${new URL(url).origin}/t/${encodeURIComponent(String(tid))}.json`;
+                } catch {
+                  return `https://linux.do/t/${encodeURIComponent(String(tid))}.json`;
+                }
+              })();
+        const res = await fetch(jsonUrl, {
+          credentials: 'include',
+          signal,
+          headers: { Accept: 'application/json' },
+        });
+        if (res.status === 429) {
+          const retryAfter = Number(res.headers.get('Retry-After') || 0);
+          const err = new Error('429');
+          err.cooldownMs = (Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 60) * 1000;
+          throw err;
+        }
+        if (res.status === 401 || res.status === 403 || !res.ok) {
+          const err = new Error(String(res.status));
+          err.retryable = true;
+          throw err;
+        }
+        const ct = String(res.headers.get('content-type') || '');
+        if (!/json/i.test(ct)) {
+          // Cloudflare challenge / HTML interstitial — try HTML/raw fallbacks.
+          const err = new Error('non_json');
+          err.retryable = true;
+          throw err;
+        }
+        const json = await res.json();
+        if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+        const pack = Parse.parseDiscourseTopicJson?.(json, url) || {};
+        if (
+          !String(pack.excerpt || '').trim() ||
+          (Number(pack.replyCount) > 0 && !(Array.isArray(pack.hotComments) && pack.hotComments.length))
+        ) {
+          throw new Error('empty_topic');
+        }
+        return discoursePreviewResult(pack);
+      };
+      const fetchDiscourseRawPreview = async () => {
+        let origin = 'https://linux.do';
+        try {
+          origin = new URL(url).origin;
+        } catch {
+          /* keep default */
+        }
+        const rawPost = async (floor) => {
+          const res = await fetch(`${origin}/raw/${encodeURIComponent(String(tid))}/${floor}`, {
+            credentials: 'include',
+            signal,
+          });
+          if (!res.ok) return '';
+          const text = String(await res.text() || '').trim();
+          if (!text || /just a moment|cf-mitigated|challenge-platform/i.test(text.slice(0, 400))) return '';
+          return text.replace(/\s+/g, ' ').trim();
+        };
+        const rawPosts = await Promise.all([1, 2, 3, 4].map(rawPost));
+        if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+        const excerpt = String(rawPosts[0] || '').slice(0, 8000);
+        if (!excerpt) throw new Error('raw_blocked');
+        const hotComments = rawPosts.slice(1).map((text, i) => ({
+          text: text.slice(0, 180),
+          likes: 0,
+          floor: i + 2,
+          pid: '',
+          author: '',
+        })).filter((x) => x.text);
+        return discoursePreviewResult({
+          excerpt,
+          hotComments,
+          threadTitle: thread?.title || '',
+          author: thread?.author || '',
+          views: thread?.views ?? null,
+          replyCount: thread?.replies ?? null,
+          category: thread?.category || '',
+          tags: Array.isArray(thread?.tags) ? thread.tags : [],
+        });
+      };
       const fetchHtmlPreview = async () => {
         const res = await fetch(url, { credentials: 'include', signal });
         if (!res.ok) throw new Error(String(res.status));
@@ -1593,7 +1794,9 @@
         if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
         const parsed = Parse.isV2exThreadUrl?.(url)
           ? Parse.parseV2exPosts(doc, url)
-          : Parse.parsePostList(doc, { pageUrl: url });
+          : Parse.isLinuxdoThreadUrl?.(url)
+            ? Parse.parseDiscoursePosts(doc, url)
+            : Parse.parsePostList(doc, { pageUrl: url });
         const op =
           parsed.posts?.find((p) => p.isOp) ||
           parsed.posts?.find((p) => Number(p.floor) === 1) ||
@@ -1621,8 +1824,37 @@
           parseMs: performance.now() - tParse0,
         };
       };
-      // V2EX CF rate-limits /api/topics/show.json: >5 hits / 10s → IP ban ~1 day
-      // (same trap that took down V2Next). Never prefetch that path — HTML only.
+      // LinuxDo: prefer /t/{id}.json; fall back to topic HTML then /raw/{id}.
+      // V2EX CF rate-limits /api/topics/show.json — HTML only.
+      const previewEngine =
+        Parse.getForumAdapter?.(url)?.engine || Sites?.siteForUrl?.(url)?.engine || '';
+      if (previewEngine === 'discourse' || Parse.isLinuxdoThreadUrl?.(url)) {
+        try {
+          return await fetchDiscourseJsonPreview();
+        } catch (err) {
+          if (err?.name === 'AbortError') throw err;
+          if (String(err?.message || '') === '429') throw err;
+          try {
+            const htmlPack = await fetchHtmlPreview();
+            if (String(htmlPack.excerpt || '').trim() || (htmlPack.hotComments || []).length) {
+              return {
+                ...htmlPack,
+                category: String(thread?.category || ''),
+                tags: Array.isArray(thread?.tags) ? thread.tags : [],
+                replies: thread?.replies ?? null,
+              };
+            }
+          } catch (htmlErr) {
+            if (htmlErr?.name === 'AbortError') throw htmlErr;
+          }
+          try {
+            return await fetchDiscourseRawPreview();
+          } catch (rawErr) {
+            if (rawErr?.name === 'AbortError') throw rawErr;
+            throw err;
+          }
+        }
+      }
       return fetchHtmlPreview();
     },
   });
@@ -2101,14 +2333,15 @@
     // Prefer parsed author link; never resolve home.php under /forum/
     if (!url && uid) {
       try {
-        url = siteId === 'v2ex'
+        // Discuz space URLs only; V2EX / Discourse use authorUrl or username paths.
+        url = caps.apiPreview || caps.nodes
           ? ''
           : `${location.origin}/home.php?mod=space&uid=${encodeURIComponent(uid)}`;
       } catch {
         return;
       }
     }
-    if (!url && siteId === 'v2ex') {
+    if (!url && caps.nodes) {
       const name = String(thread.author || thread.authorName || '').trim();
       if (name) url = `${location.origin}/member/${encodeURIComponent(name)}`;
     }
@@ -2313,8 +2546,8 @@
 
     const fire = (fn, meta) => ({ ok: true, run: fn, ...meta });
 
-    // V2EX: native /search?q= (Discuz search.php does not exist here).
-    if (Parse.isV2exHost?.(location.hostname) || Sites?.siteForHost?.(location.hostname)?.id === 'v2ex') {
+    // Sites without Discuz search.php (V2EX / Discourse): native /search?q=.
+    if (caps.nodes || caps.apiPreview) {
       const q = srchtxt || srchuname;
       return fire(() => {
         try {
@@ -2322,7 +2555,7 @@
         } catch {
           location.href = `/search?q=${encodeURIComponent(q)}`;
         }
-      }, { via: 'v2ex-search' });
+      }, { via: 'native-search' });
     }
 
     // 1) Live header / page search form — inherits document GBK charset.

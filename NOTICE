@@ -76,6 +76,17 @@ Trademarks and brand assets
   Apache-2.0 by this project.
 
 ------------------------------------------------------------------------------
+Reference implementations (not vendored)
+------------------------------------------------------------------------------
+
+LinuxDo / Discourse JSON field mapping for forum virtual-directory preview
+was cross-checked against the public Discourse topic JSON shape and the
+MIT-licensed project https://github.com/fashionzzZ/linuxdo-read-script
+(commit tip as of 2026-12 / Greasy Fork 584412). No source files from that
+repository are copied into Lookon. Lookon does not incorporate its write
+paths (likes, replies, bookmarks, Boost) or topics/timings read reporting.
+
+------------------------------------------------------------------------------
 Fixtures and non-source material
 ------------------------------------------------------------------------------
 
@@ -83,6 +94,8 @@ Fixtures and non-source material
   third-party page markup or sample payloads and is not claimed as original
   Lookon product content under Apache-2.0. Fixtures are excluded from store
   packaging scripts.
+- tests/fixtures/linuxdo-* are synthetic Discourse-shaped samples (no real
+  account content) used by test-forum-discourse.mjs.
 
 - User session data, API keys, store credentials, and build outputs
   (e.g. artifacts/, node_modules/) must not be committed. See CONTRIBUTING.md

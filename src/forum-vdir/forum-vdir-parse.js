@@ -91,6 +91,105 @@
     try { const u = new URL(String(url || '')); return isV2exHost(u.hostname) && /^\/member\/[^/]+/i.test(u.pathname); } catch { return false; }
   }
   function v2exTopicId(href) { const m = String(href || '').match(/\/t\/(\d+)/i); return m ? m[1] : ''; }
+
+  const LINUXDO_HOST_RE = /(^|\.)linux\.do$/i;
+  function isLinuxdoHost(hostname) {
+    if (Sites) return Sites.siteForHost(hostname)?.id === 'linuxdo';
+    try {
+      return LINUXDO_HOST_RE.test(String(hostname || ''));
+    } catch {
+      return false;
+    }
+  }
+  /** Discourse topic id from /t/slug/123(/45) or /t/123. */
+  function discourseTopicId(href) {
+    const s = String(href || '');
+    const withSlug = s.match(/\/t\/[^/?#]+\/(\d+)/i);
+    if (withSlug) return withSlug[1];
+    const bare = s.match(/\/t\/(\d+)(?:\/|$|\?|#)/i);
+    return bare ? bare[1] : '';
+  }
+  function discourseTargetFloor(href) {
+    try {
+      const u = new URL(String(href || ''), 'https://linux.do/');
+      const parts = u.pathname.split('/').filter(Boolean);
+      // /t/slug/id/floor
+      if (parts[0] === 't' && parts.length >= 4 && /^\d+$/.test(parts[2]) && /^\d+$/.test(parts[3])) {
+        return Number(parts[3]) || 0;
+      }
+      if (parts[0] === 't' && parts.length >= 3 && /^\d+$/.test(parts[1]) && /^\d+$/.test(parts[2])) {
+        return Number(parts[2]) || 0;
+      }
+    } catch {
+      /* ignore */
+    }
+    return 0;
+  }
+  function isLinuxdoExcludedPath(pathname) {
+    const p = String(pathname || '');
+    return (
+      /^\/(login|signup|session|admin|chat|about|faq|guidelines|tos|privacy|badges|g|groups|u|my|users|user-api-key|email|auth|invites?|q|search|new-topic|new-message)(\/|$)/i.test(p) ||
+      /^\/t\/[^/]+\/\d+\/whisper/i.test(p)
+    );
+  }
+  function isLinuxdoThreadUrl(url) {
+    try {
+      const u = new URL(String(url || ''));
+      if (!isLinuxdoHost(u.hostname)) return false;
+      if (isLinuxdoExcludedPath(u.pathname)) return false;
+      return !!discourseTopicId(u.href);
+    } catch {
+      return false;
+    }
+  }
+  function isLinuxdoListUrl(url) {
+    try {
+      const u = new URL(String(url || ''));
+      if (!isLinuxdoHost(u.hostname)) return false;
+      if (/^\/tags\/?$/i.test(u.pathname)) return false;
+      if (isLinuxdoExcludedPath(u.pathname)) return false;
+      if (discourseTopicId(u.href)) return false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  function isLinuxdoTagsUrl(url) {
+    try {
+      const u = new URL(String(url || ''));
+      return isLinuxdoHost(u.hostname) && /^\/tags\/?$/i.test(u.pathname);
+    } catch { return false; }
+  }
+
+  /** Reproduce the native LinuxDo tag directory as grouped, navigable data. */
+  function parseDiscourseTags(doc, pageUrl) {
+    const groups = [];
+    const byTitle = new Map();
+    const links = Array.from(doc?.querySelectorAll?.('a[href*="/tag/"]') || []);
+    for (const link of links) {
+      let slug = '';
+      try { slug = decodeURIComponent(String(link.getAttribute?.('href') || '').match(/\/tag\/([^/?#]+)/)?.[1] || ''); } catch { slug = ''; }
+      const name = discourseTagName(link.getAttribute?.('data-tag-name')) || discourseTagName(link.textContent);
+      if (!name || !slug) continue;
+      const text = String(link.textContent || '').replace(/\s+/g, ' ').trim();
+      const countMatch = text.match(/(?:x|×)\s*([\d,.]+)/i);
+      const count = countMatch ? parseDiscourseCount(countMatch[1]) : null;
+      let heading = link.closest?.('section, .tag-group, .directory-column, .tag-list')?.querySelector?.('h2,h3,h4') || null;
+      if (!heading) {
+        let node = link.parentElement;
+        for (let i = 0; node && i < 5; i += 1, node = node.previousElementSibling) {
+          if (/^H[2-4]$/.test(node.tagName || '')) { heading = node; break; }
+        }
+      }
+      const groupTitle = String(heading?.textContent || '全部标签').replace(/\s+/g, ' ').trim() || '全部标签';
+      let group = byTitle.get(groupTitle);
+      if (!group) { group = { title: groupTitle, tags: [] }; byTitle.set(groupTitle, group); groups.push(group); }
+      if (!group.tags.some((tag) => tag.slug === slug)) {
+        group.tags.push({ name, slug, count, url: absUrl(`/tag/${encodeURIComponent(slug)}`, pageUrl) });
+      }
+    }
+    return { kind: 'linuxdo-tags', groups, tags: groups.flatMap((group) => group.tags) };
+  }
   /** Native reply id from `r_18439646`, `#r_18439646`, or `#replyN` href (replyN is floor, not id). */
   function v2exPostId(raw) {
     const s = String(raw || '');
@@ -613,6 +712,422 @@
     };
   }
 
+  const DISCOURSE_PROFILE = Object.freeze({
+    siteId: 'linuxdo',
+    contentModel: 'topic-posts',
+    listModel: 'topic-list',
+    replyModel: 'post',
+    supports: Object.freeze({ likes: true, categories: true, quoteTree: true, pages: false }),
+  });
+
+  function discourseHtmlText(html) {
+    return String(html || '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/p>/gi, '\n')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  /** Discourse like action id is conventionally 2. */
+  function discourseLikeCount(post) {
+    const explicit = Number(post?.like_count);
+    if (Number.isFinite(explicit) && explicit > 0) return explicit;
+    const actions = Array.isArray(post?.actions_summary) ? post.actions_summary : [];
+    for (const a of actions) {
+      if (Number(a?.id) === 2 && Number(a?.count) > 0) return Number(a.count);
+    }
+    return Number.isFinite(explicit) ? explicit : 0;
+  }
+
+  function discourseTopicUrl(pageUrl, tid, slug = '', floor = 0) {
+    try {
+      const origin = new URL(String(pageUrl || 'https://linux.do/')).origin;
+      const base = slug
+        ? `${origin}/t/${encodeURIComponent(slug)}/${tid}`
+        : `${origin}/t/${tid}`;
+      return floor > 1 ? `${base}/${floor}` : base;
+    } catch {
+      return `/t/${tid}`;
+    }
+  }
+
+  /**
+   * List rows from Discourse topic-list DOM (desktop table / card list).
+   * Author: prefer first poster / creator — never substitute last poster.
+   */
+  function parseDiscourseList(doc, pageUrl) {
+    const threads = [];
+    const seen = new Set();
+    const rows = Array.from(
+      doc?.querySelectorAll?.(
+        'tr.topic-list-item[data-topic-id], .topic-list-item[data-topic-id], .topic-list-body tr.topic-list-item, .latest-topic-list-item[data-topic-id], .topic-list .topic-list-item',
+      ) || [],
+    );
+    for (const row of rows) {
+      const tid = String(
+        row.getAttribute('data-topic-id') ||
+          discourseTopicId(row.querySelector?.('a.title, a.raw-topic-link, a[href*="/t/"]')?.getAttribute?.('href') || '') ||
+          '',
+      );
+      if (!tid || seen.has(tid)) continue;
+      const titleLink =
+        row.querySelector?.('a.title.raw-link, a.title.raw-topic-link, a.raw-topic-link, a.title[href*="/t/"]') ||
+        row.querySelector?.('a[href*="/t/"]');
+      const title = textOf(titleLink);
+      if (!title || !titleLink) continue;
+      seen.add(tid);
+      const href = titleLink.getAttribute?.('href') || titleLink.href || '';
+      const url = absUrl(href, pageUrl) || discourseTopicUrl(pageUrl, tid);
+      const catEl =
+        row.querySelector?.(
+          '.badge-category__name, .badge-category .category-name, .badge-category__wrapper .badge-category__name, span.category-name, a.badge-category',
+        ) || row.querySelector?.('[data-category-id]');
+      const category = textOf(catEl);
+      const categoryColor = discourseCategoryColor(catEl);
+      const categoryIconSvg = row.querySelector?.('svg.badge-category__icon, .badge-category__icon svg, .badge-category svg.d-icon, .badge-category__wrapper svg');
+      const categoryIconUse = categoryIconSvg?.querySelector?.('use');
+      const categoryIconRef = String(categoryIconUse?.getAttribute?.('href') || categoryIconUse?.getAttribute?.('xlink:href') || '');
+      const categoryIconHref = categoryIconRef;
+      const categoryIconClass = String(categoryIconSvg?.getAttribute?.('class') || '').match(/(?:^|\s)d-icon-([\w-]+)/)?.[1] || '';
+      const categoryIconId = categoryIconRef.match(/#([\w-]+)$/)?.[1] || categoryIconClass;
+      const svgIconData = (svg, ref) => {
+        const refId = String(ref || '').match(/#([\w-]+)$/)?.[1] || '';
+        const sprite = refId ? doc?.getElementById?.(refId) : null;
+        const source = sprite?.querySelectorAll ? sprite : svg;
+        const viewBox = String(source?.getAttribute?.('viewBox') || svg?.getAttribute?.('viewBox') || '0 0 24 24');
+        const paths = Array.from(source?.querySelectorAll?.('path') || []).slice(0, 8)
+          .map((path) => ({ d: String(path.getAttribute?.('d') || '').slice(0, 5000), fillRule: String(path.getAttribute?.('fill-rule') || '') }))
+          .filter((path) => path.d);
+        return paths.length ? { viewBox, paths } : null;
+      };
+      const categoryIconData = svgIconData(categoryIconSvg, categoryIconRef);
+      const catHref =
+        (catEl?.closest?.('a[href*="/c/"]') ||
+          row.querySelector?.('a.badge-category__wrapper[href*="/c/"], a.badge-category[href*="/c/"]'))?.getAttribute?.(
+          'href',
+        ) || '';
+      const catSlug = String(catHref.match(/\/c\/([^/?#]+)/)?.[1] || '').trim();
+      const tagEls = Array.from(
+        row.querySelectorAll?.(
+          '.discourse-tags .discourse-tag, a.discourse-tag, .link-bottom-line a[href*="/tag/"], .discourse-tag.box',
+        ) || [],
+      );
+      const tags = [];
+      const tagIcons = Object.create(null);
+      for (const el of tagEls) {
+        let tagSlug = '';
+        try {
+          tagSlug = decodeURIComponent(String(el.getAttribute?.('href') || '').match(/\/tag\/([^/?#]+)/)?.[1] || '').trim();
+        } catch {
+          tagSlug = '';
+        }
+        const visibleTagName = discourseTagName(textOf(el));
+        const dataTagName = discourseTagName(el.getAttribute?.('data-tag-name'));
+        const name = visibleTagName || dataTagName || tagSlug;
+        if (name && name !== category) {
+          const iconSvg = el.querySelector?.('svg') ||
+            (el.previousElementSibling?.matches?.('.tag-icon, svg')
+              ? (el.previousElementSibling.matches('svg') ? el.previousElementSibling : el.previousElementSibling.querySelector('svg'))
+              : null);
+          const iconUse = iconSvg?.querySelector?.('use');
+          const iconRef = String(iconUse?.getAttribute?.('href') || iconUse?.getAttribute?.('xlink:href') || '');
+          const iconClass = String(iconSvg?.getAttribute?.('class') || '').match(/(?:^|\s)d-icon-([\w-]+)/)?.[1] || '';
+          const iconId = (iconRef.match(/#([\w-]+)$/)?.[1] || iconClass).replace(/^d-icon-/, '');
+          const iconStyle = `${String(el.getAttribute?.('style') || '')};${String(el.querySelector?.('.tag-icon')?.getAttribute?.('style') || '')}`;
+          const iconColor = iconStyle.match(/(?:--color1|color):\s*([^;]+)/i)?.[1]?.trim() || '';
+          const iconData = svgIconData(iconSvg, iconRef);
+          if (!tags.includes(name)) tags.push(name);
+          if (iconId || iconData || iconRef) {
+            const iconInfo = { iconId, iconHref: iconRef, iconColor, ...(iconData || {}) };
+            tagIcons[name] = iconInfo;
+            if (tagSlug) tagIcons[tagSlug] = iconInfo;
+            if (dataTagName) tagIcons[dataTagName] = iconInfo;
+          }
+        }
+        if (tags.length >= 12) break;
+      }
+      const isSticky =
+        row.classList?.contains?.('pinned') ||
+        row.classList?.contains?.('pinned-globally') ||
+        row.classList?.contains?.('sticky') ||
+        !!row.querySelector?.(
+          '.topic-status .d-icon-thumbtack, .topic-statuses .d-icon-thumbtack, svg.d-icon-thumbtack, .topic-status[title*="置顶"], .topic-status[title*="pin" i]',
+        );
+      const posters = Array.from(row.querySelectorAll?.('.posters a, .topic-list-item-poster a, a[data-user-card]') || []);
+      const firstPoster = posters[0];
+      const author =
+        textOf(firstPoster) ||
+        String(firstPoster?.getAttribute?.('data-user-card') || firstPoster?.getAttribute?.('title') || '').trim();
+      const authorUrl = firstPoster?.href ? absUrl(firstPoster.href, pageUrl) : '';
+      const avatar = firstPoster?.querySelector?.('img') || row.querySelector?.('.posters img, img.avatar');
+      const avatarUrl = avatar?.getAttribute?.('src') || avatar?.src || '';
+      const replyEl =
+        row.querySelector?.(
+          'a.badge-posts .number, .posts-map .number, .num.posts .number, a.badge-posts, td.num.posts-map, .posts .number',
+        ) || null;
+      const replies = Math.max(
+        0,
+        Number(
+          parseDiscourseCount(textOf(replyEl), replyEl?.getAttribute?.('title') || '') ||
+            parseDiscourseCount(textOf(row.querySelector?.('.posts-map, .num.posts')), '') ||
+            0,
+        ),
+      );
+      const viewsEl = row.querySelector?.('.views .number, .num.views .number, td.num.views .number, td.num.views');
+      const views = parseDiscourseCount(
+        textOf(viewsEl),
+        viewsEl?.getAttribute?.('title') || viewsEl?.querySelector?.('[title]')?.getAttribute?.('title') || '',
+      );
+      const activityEl =
+        row.querySelector?.('.age .relative-date, .activity .relative-date, td.age .relative-date, td.activity .relative-date, td.age, td.activity') ||
+        null;
+      const timeUpdate =
+        textOf(activityEl) ||
+        String(activityEl?.getAttribute?.('title') || activityEl?.getAttribute?.('data-time') || '').trim();
+      const unread =
+        row.classList?.contains?.('unread') ||
+        row.classList?.contains?.('unread-posts') ||
+        !!row.querySelector?.('.badge-notification.unread-posts, .unread-posts');
+      threads.push({
+        kind: 'thread',
+        tid,
+        pid: '',
+        floor: null,
+        url,
+        title,
+        excerpt: '',
+        category,
+        categoryColor,
+        categoryIconId,
+        categoryIconHref,
+        categoryIconData,
+        node: category ? { title: category, name: catSlug || category, color: categoryColor || '' } : null,
+        tags,
+        tagIcons,
+        author,
+        authorName: author,
+        authorUrl,
+        avatarUrl: avatarUrl ? absUrl(avatarUrl, pageUrl) : '',
+        replies,
+        replyCount: replies,
+        views: views == null ? null : views,
+        timeUpdate,
+        isSticky,
+        isNew: unread,
+        unread,
+        listPage: 1,
+        element: row,
+      });
+    }
+    // SPA / first paint: merge preloaded topic_list so tags/category/counts survive thin DOM.
+    for (const pre of parseDiscoursePreloadTopics(doc, pageUrl)) {
+      if (!pre?.tid || seen.has(pre.tid)) {
+        if (!pre?.tid) continue;
+        const live = threads.find((t) => t.tid === pre.tid);
+        if (!live) continue;
+        if (!live.category && pre.category) {
+          live.category = pre.category;
+          live.node = pre.node;
+        }
+        if (!live.categoryColor && pre.categoryColor) {
+          live.categoryColor = pre.categoryColor;
+          if (live.node) live.node.color = pre.categoryColor;
+        }
+        if ((!Array.isArray(live.tags) || !live.tags.length) && pre.tags?.length) live.tags = pre.tags.slice();
+        else if (Array.isArray(live.tags) && live.tags.some((x) => typeof x !== 'string')) {
+          live.tags = discourseTagNames(live.tags);
+        }
+        if ((live.views == null || live.views === 0) && pre.views != null) live.views = pre.views;
+        if ((live.replies == null || live.replies === 0) && pre.replies != null) {
+          live.replies = pre.replies;
+          live.replyCount = pre.replies;
+        }
+        if (!live.excerpt && pre.excerpt) live.excerpt = pre.excerpt;
+        if (!live.isSticky && pre.isSticky) live.isSticky = true;
+        continue;
+      }
+      if (!pre.title) continue;
+      seen.add(pre.tid);
+      threads.push(pre);
+    }
+    return {
+      threads,
+      hasThreadRows: threads.length > 0,
+      page: 1,
+      lastPage: 1,
+      graveEnabled: false,
+      pagerUrls: {},
+    };
+  }
+
+  /** Visible Discourse posts currently mounted in the thread DOM (virtual scroll partial). */
+  function parseDiscoursePosts(doc, pageUrl) {
+    const tid = discourseTopicId(pageUrl);
+    const posts = [];
+    const title =
+      textOf(doc?.querySelector?.('.fancy-title, h1.fancy-title, .topic-title h1, #topic-title h1')) ||
+      textOf(doc?.querySelector?.('h1'));
+    const nodes = Array.from(
+      doc?.querySelectorAll?.(
+        'article[data-post-id], .topic-post article, .post-stream .topic-post, div[data-post-id].topic-post',
+      ) || [],
+    );
+    for (const node of nodes) {
+      const article = node.matches?.('article') ? node : node.querySelector?.('article') || node;
+      const pid = String(
+        article.getAttribute?.('data-post-id') ||
+          node.getAttribute?.('data-post-id') ||
+          article.id?.replace(/^post_/i, '') ||
+          '',
+      );
+      const floor = Number(
+        article.getAttribute?.('data-post-number') ||
+          node.getAttribute?.('data-post-number') ||
+          textOf(article.querySelector?.('.post-info .post-date + a, a.post-date, .post-number'))?.match(/(\d+)/)?.[1] ||
+          0,
+      );
+      if (!pid && !floor) continue;
+      const cooked = article.querySelector?.('.cooked') || node.querySelector?.('.cooked');
+      const fullText = cooked ? cleanPostText(cooked) : textOf(article);
+      if (!fullText) continue;
+      const userLink =
+        article.querySelector?.('a[data-user-card], .names a, .username a, a.username') ||
+        node.querySelector?.('a[data-user-card]');
+      const authorName =
+        String(userLink?.getAttribute?.('data-user-card') || '').trim() || textOf(userLink);
+      const authorUrl = userLink?.href ? absUrl(userLink.href, pageUrl) : '';
+      const avatar = article.querySelector?.('img.avatar, .post-avatar img') || node.querySelector?.('img.avatar');
+      const avatarUrl = avatar?.src ? absUrl(avatar.src, pageUrl) : '';
+      const likeBtn = article.querySelector?.('button.like, button[title*="like" i], .like-count');
+      const likes = Number(parseIntLoose(textOf(likeBtn)) || 0);
+      const isOp = floor === 1 || article.classList?.contains?.('boxed') && posts.length === 0;
+      posts.push({
+        kind: 'post',
+        tid,
+        pid: pid || String(floor || 'op'),
+        floor: floor || (posts.length === 0 ? 1 : posts.length + 1),
+        url: discourseTopicUrl(pageUrl, tid, '', floor || 0),
+        excerpt: fullText.slice(0, 8000),
+        author: authorName,
+        authorName,
+        authorUrl,
+        avatarUrl,
+        isOp: isOp || posts.length === 0,
+        likes,
+        quoteCount: 0,
+        threadTitle: title,
+        videoUrls: collectVideoUrls(cooked, fullText),
+        element: article,
+        listPage: 1,
+      });
+    }
+    if (posts.length && !posts.some((p) => p.isOp)) posts[0].isOp = true;
+    return {
+      posts,
+      threads: posts,
+      threadTitle: title,
+      hotComments: buildHotComments(posts, 3),
+      views: null,
+      page: 1,
+      lastPage: 1,
+      graveEnabled: false,
+      pagerUrls: {},
+    };
+  }
+
+  /**
+   * Map Discourse /t/{id}.json (first pack) to a preview pack.
+   * Pure data transform — no network. cooked → plain text only.
+   */
+  function parseDiscourseTopicJson(json, pageUrl = 'https://linux.do/') {
+    const topic = json && typeof json === 'object' ? json : {};
+    const tid = topic.id != null ? String(topic.id) : discourseTopicId(pageUrl);
+    const title = String(topic.title || topic.fancy_title || '');
+    const slug = String(topic.slug || '');
+    const tags = discourseTagNames(topic.tags);
+    const category = String(
+      topic.category_name ||
+        topic.categoryName ||
+        topic.details?.category?.name ||
+        '',
+    ).trim();
+    const categoryColorRaw = String(
+      topic.category_color || topic.details?.category?.color || '',
+    ).trim();
+    const categoryColor = categoryColorRaw
+      ? categoryColorRaw.startsWith('#') || categoryColorRaw.includes('(')
+        ? categoryColorRaw
+        : `#${categoryColorRaw.replace(/^#/, '')}`
+      : '';
+    const streamPosts = Array.isArray(topic.post_stream?.posts) ? topic.post_stream.posts : [];
+    const posts = streamPosts.map((p) => {
+      const floor = Number(p?.post_number) || 0;
+      const pid = p?.id != null ? String(p.id) : '';
+      const text = discourseHtmlText(p?.cooked || '');
+      const likes = discourseLikeCount(p);
+      return {
+        kind: 'post',
+        tid,
+        pid,
+        floor,
+        url: discourseTopicUrl(pageUrl, tid, slug, floor),
+        excerpt: text.slice(0, 8000),
+        author: String(p?.username || p?.display_username || ''),
+        authorName: String(p?.username || p?.display_username || ''),
+        authorUrl: p?.username ? absUrl(`/u/${encodeURIComponent(p.username)}`, pageUrl) : '',
+        avatarUrl: '',
+        isOp: floor === 1,
+        likes,
+        quoteCount: Number(p?.reply_count) || 0,
+        replyToFloor: p?.reply_to_post_number != null ? Number(p.reply_to_post_number) || 0 : 0,
+        threadTitle: title,
+      };
+    });
+    const op = posts.find((p) => p.isOp) || posts[0] || null;
+    const hotComments = posts
+      .filter((p) => !p.isOp && p.excerpt)
+      .sort((a, b) => b.likes - a.likes || a.floor - b.floor)
+      .slice(0, 3)
+      .map((p) => ({
+        text: String(p.excerpt || '').slice(0, 180),
+        likes: Number(p.likes) || 0,
+        floor: Number(p.floor) || 0,
+        pid: String(p.pid || ''),
+        author: String(p.author || ''),
+      }));
+    const replyCount =
+      topic.reply_count != null && Number.isFinite(Number(topic.reply_count))
+        ? Number(topic.reply_count)
+        : topic.posts_count != null && Number.isFinite(Number(topic.posts_count))
+          ? Math.max(0, Number(topic.posts_count) - 1)
+          : posts.filter((p) => !p.isOp).length;
+    return {
+      profile: DISCOURSE_PROFILE,
+      threadTitle: title,
+      excerpt: String(op?.excerpt || '').slice(0, 8000),
+      hotComments,
+      posts,
+      replies: posts.filter((p) => !p.isOp),
+      replyCount,
+      topicId: tid,
+      slug,
+      category,
+      categoryColor,
+      tags,
+      views: topic.views != null && Number.isFinite(Number(topic.views)) ? Number(topic.views) : null,
+      author: String(op?.author || topic.details?.created_by?.username || ''),
+      authorUrl: op?.authorUrl || '',
+      rateSummary: '',
+      videoUrls: [],
+    };
+  }
+
   function queryParam(href, key) {
     try {
       const u = new URL(href, 'https://example.invalid/');
@@ -685,6 +1200,211 @@
     return Number.isFinite(v) ? v : null;
   }
 
+  /** Discourse tag field may be a string or `{ name }` / `{ id, name }`. */
+  function discourseTagName(raw) {
+    if (raw == null) return '';
+    if (typeof raw === 'string' || typeof raw === 'number') {
+      const s = String(raw).trim();
+      return !s || s === '[object Object]' ? '' : s;
+    }
+    if (typeof raw === 'object') {
+      // Prefer display fields only — bare `id` is often numeric / noise.
+      const s = String(raw.name || raw.text || raw.title || raw.tag_name || raw.slug || '').trim();
+      return !s || s === '[object Object]' ? '' : s;
+    }
+    return '';
+  }
+
+  function discourseTagNames(list, limit = 12) {
+    const out = [];
+    for (const raw of Array.isArray(list) ? list : []) {
+      const name = discourseTagName(raw);
+      if (name && !out.includes(name)) out.push(name);
+      if (out.length >= Math.max(1, Number(limit) || 12)) break;
+    }
+    return out;
+  }
+
+  /** Prefer Discourse badge CSS var / inline background; else empty. */
+  function discourseCategoryColor(el, fallbackColor = '') {
+    const nodes = [
+      el,
+      el?.closest?.('.badge-category__wrapper, .badge-category, a.badge-category'),
+      el?.querySelector?.('.badge-category, .badge-category__wrapper'),
+    ].filter(Boolean);
+    for (const node of nodes) {
+      const styleAttr = String(node.getAttribute?.('style') || '');
+      const cssVar = styleAttr.match(/--category-badge-color\s*:\s*([^;]+)/i)?.[1]?.trim();
+      if (cssVar) return cssVar.startsWith('#') || cssVar.includes('(') ? cssVar : `#${cssVar.replace(/^#/, '')}`;
+      const bg = styleAttr.match(/background(?:-color)?\s*:\s*([^;]+)/i)?.[1]?.trim();
+      if (bg && !/transparent|none|inherit|initial/i.test(bg)) return bg;
+      try {
+        if (typeof getComputedStyle === 'function') {
+          const cs = getComputedStyle(node);
+          const fromVar = String(cs.getPropertyValue?.('--category-badge-color') || '').trim();
+          if (fromVar) return fromVar.startsWith('#') || fromVar.includes('(') ? fromVar : `#${fromVar.replace(/^#/, '')}`;
+        }
+      } catch {
+        /* computed style unavailable in some parsers */
+      }
+    }
+    const fb = String(fallbackColor || '').trim();
+    if (!fb) return '';
+    return fb.startsWith('#') || fb.includes('(') ? fb : `#${fb.replace(/^#/, '')}`;
+  }
+
+  /** Discourse list counts: `67`, `1.3k`, `12.5K`, title="1,345". */
+  function parseDiscourseCount(text, titleAttr) {
+    const titled = String(titleAttr || '').replace(/,/g, '');
+    const titledNum = titled.match(/(\d{2,})/);
+    if (titledNum) {
+      const v = Number(titledNum[1]);
+      if (Number.isFinite(v)) return v;
+    }
+    const s = String(text || '')
+      .trim()
+      .replace(/,/g, '')
+      .replace(/\s+/g, '');
+    if (!s || s === '-') return null;
+    const plain = parseIntLoose(s);
+    if (plain != null) return plain;
+    const m = s.match(/^([\d.]+)\s*([kKmMwW万亿])?$/);
+    if (!m) return null;
+    let n = Number(m[1]);
+    if (!Number.isFinite(n)) return null;
+    const unit = m[2] || '';
+    if (/k/i.test(unit)) n *= 1e3;
+    else if (/m/i.test(unit)) n *= 1e6;
+    else if (/万/.test(unit)) n *= 1e4;
+    else if (/亿/.test(unit)) n *= 1e8;
+    return Math.round(n);
+  }
+
+  /** Topic rows from Discourse `#data-preloaded` topic_list (SPA / first paint). */
+  function parseDiscoursePreloadTopics(doc, pageUrl) {
+    try {
+      const raw =
+        doc?.querySelector?.('#data-preloaded')?.getAttribute?.('data-preloaded') ||
+        doc?.documentElement?.getAttribute?.('data-preloaded') ||
+        '';
+      if (!raw) return [];
+      const bag = JSON.parse(raw);
+      const topicListRaw =
+        bag.topic_list ||
+        bag.topicList ||
+        (typeof bag === 'object'
+          ? Object.values(bag).find((v) => {
+              try {
+                const parsed = typeof v === 'string' ? JSON.parse(v) : v;
+                return parsed && Array.isArray(parsed.topics);
+              } catch {
+                return false;
+              }
+            })
+          : null);
+      const list =
+        typeof topicListRaw === 'string'
+          ? JSON.parse(topicListRaw)
+          : topicListRaw && typeof topicListRaw === 'object'
+            ? topicListRaw
+            : null;
+      const topics = Array.isArray(list?.topics) ? list.topics : [];
+      const catNameById = new Map();
+      const catColorById = new Map();
+      for (const key of Object.keys(bag || {})) {
+        if (!/categor/i.test(key)) continue;
+        try {
+          const block = typeof bag[key] === 'string' ? JSON.parse(bag[key]) : bag[key];
+          const cats = Array.isArray(block)
+            ? block
+            : Array.isArray(block?.category_list?.categories)
+              ? block.category_list.categories
+              : Array.isArray(block?.categories)
+                ? block.categories
+                : [];
+          for (const c of cats) {
+            if (c?.id != null && c?.name) catNameById.set(Number(c.id), String(c.name));
+            if (c?.id != null && c?.color) {
+              const color = String(c.color).trim();
+              catColorById.set(Number(c.id), color.startsWith('#') ? color : `#${color.replace(/^#/, '')}`);
+            }
+            for (const sub of c?.subcategory_list || c?.subcategories || []) {
+              if (sub?.id != null && sub?.name) catNameById.set(Number(sub.id), String(sub.name));
+              if (sub?.id != null && sub?.color) {
+                const color = String(sub.color).trim();
+                catColorById.set(Number(sub.id), color.startsWith('#') ? color : `#${color.replace(/^#/, '')}`);
+              }
+            }
+          }
+        } catch {
+          /* ignore bad preload blob */
+        }
+      }
+      return topics
+        .map((t) => {
+          const tid = t?.id != null ? String(t.id) : '';
+          if (!tid) return null;
+          const slug = String(t.slug || '');
+          const tags = discourseTagNames(t.tags);
+          const category =
+            String(t.category_name || t.categoryName || catNameById.get(Number(t.category_id)) || '').trim();
+          const categoryColor = String(
+            t.category_color || t.categoryColor || catColorById.get(Number(t.category_id)) || '',
+          ).trim();
+          const replies =
+            t.reply_count != null
+              ? Number(t.reply_count)
+              : t.posts_count != null
+                ? Math.max(0, Number(t.posts_count) - 1)
+                : null;
+          const views = t.views != null && Number.isFinite(Number(t.views)) ? Number(t.views) : null;
+          const posters = Array.isArray(t.posters) ? t.posters : [];
+          const opPoster =
+            posters.find((p) => /Original Poster|发帖人|楼主/i.test(String(p?.description || ''))) ||
+            posters[0] ||
+            null;
+          const author = String(
+            opPoster?.user?.username || opPoster?.username || t.creator?.username || '',
+          ).trim();
+          return {
+            kind: 'thread',
+            tid,
+            pid: '',
+            floor: null,
+            url: discourseTopicUrl(pageUrl, tid, slug),
+            title: String(t.title || t.fancy_title || '').trim(),
+            excerpt: String(t.excerpt || '')
+              .replace(/<[^>]+>/g, ' ')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 220),
+            category,
+            categoryColor,
+            node: category
+              ? { title: category, name: String(t.category_slug || category), color: categoryColor || '' }
+              : null,
+            tags,
+            author,
+            authorName: author,
+            authorUrl: author ? absUrl(`/u/${encodeURIComponent(author)}`, pageUrl) : '',
+            avatarUrl: '',
+            replies: Number.isFinite(replies) ? replies : null,
+            replyCount: Number.isFinite(replies) ? replies : null,
+            views,
+            timeUpdate: String(t.bumped_at || t.last_posted_at || t.created_at || ''),
+            isSticky: !!(t.pinned || t.pinned_globally),
+            isNew: !!t.unseen,
+            unread: !!t.unseen,
+            listPage: 1,
+            element: null,
+          };
+        })
+        .filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
+
   /**
    * Extract forum list page number from a Discuz href.
    * Supports ?page=N and rewrite forum-FID-PAGE.html.
@@ -702,8 +1422,11 @@
 
   /** Tid from viewthread / rewrite URL. */
   function tidFromUrl(url) {
-    // V2EX topics live at /t/{id}; Discuz uses ?tid= or thread-{id}-…
+    // V2EX / Discourse topics live at /t/{id}; Discuz uses ?tid= or thread-{id}-…
     if (isV2exThreadUrl(url)) return v2exTopicId(url);
+    if (isLinuxdoThreadUrl(url) || (isLinuxdoHost((() => { try { return new URL(String(url || '')).hostname; } catch { return ''; } })()) && discourseTopicId(url))) {
+      return discourseTopicId(url);
+    }
     const fromQ = queryParam(url, 'tid');
     if (fromQ) return String(fromQ);
     const m = String(url || '').match(/thread[-_](\d+)/i);
@@ -2800,6 +3523,9 @@
         return 'xhs-list';
       } catch { return 'xhs-list'; }
     }
+    if (isLinuxdoTagsUrl(url)) return 'linuxdo-tags';
+    if (isLinuxdoThreadUrl(url)) return 'linuxdo-thread';
+    if (isLinuxdoListUrl(url)) return 'linuxdo-list';
     if (isV2exThreadUrl(url)) return 'v2ex-thread';
     if (isV2exPlanesUrl(url)) return 'v2ex-planes';
     if (isV2exMemberUrl(url)) return 'v2ex-member';
@@ -2812,9 +3538,79 @@
   }
 
   // Explicit site boundary consumed by page/sidepanel code. The adapter keeps
-  // V2EX semantics out of the Discuz/HiPDA branches while sharing transport.
+  // V2EX / Discourse semantics out of the Discuz/HiPDA branches while sharing transport.
   function getForumAdapter(url) {
     const kind = detectAdapter(url);
+    if (String(kind || '').startsWith('linuxdo-')) {
+      return Object.freeze({
+        siteId: 'linuxdo',
+        engine: 'discourse',
+        kind,
+        profile: DISCOURSE_PROFILE,
+        capabilities: Sites?.siteById('linuxdo')?.capabilities || null,
+        topicIdFromUrl: (u) => discourseTopicId(u) || tidFromUrl(u),
+        isThread: kind === 'linuxdo-thread',
+        isList: kind === 'linuxdo-list',
+        isTags: kind === 'linuxdo-tags',
+        filters: kind === 'linuxdo-thread' ? ['all', 'op', 'hot', 'recent'] : ['all', 'hot', 'latest', 'saved'],
+        parse: (doc, pageUrl, opts) => parsePage(doc, pageUrl, opts),
+        // Discourse list is infinite-scroll; keep URL stable for MVP.
+        buildPageUrl: (pageUrl) => String(pageUrl || ''),
+        context: (pageUrl) => {
+          try {
+            const u = new URL(String(pageUrl || ''));
+            // Prefer the URL itself so one adapter instance can answer category/stream/topic.
+            if (discourseTopicId(u.href)) {
+              return {
+                kind: 'topic',
+                topicId: discourseTopicId(u.href),
+                targetFloor: discourseTargetFloor(u.href) || null,
+              };
+            }
+            const cat = u.pathname.match(/^\/c\/([^/]+)(?:\/(\d+))?/i);
+            if (cat) {
+              return {
+                kind: 'category',
+                categorySlug: decodeURIComponent(cat[1]),
+                categoryId: cat[2] || '',
+              };
+            }
+            if (/^\/tags\/?$/i.test(u.pathname)) return { kind: 'tags' };
+            if (/^\/tag\//i.test(u.pathname)) return { kind: 'tag' };
+            if (/^\/(top|hot|latest|categories)/i.test(u.pathname)) {
+              return { kind: 'stream', stream: u.pathname.split('/').filter(Boolean)[0] || 'latest' };
+            }
+            return { kind: 'stream', stream: 'latest' };
+          } catch {
+            return { kind: 'stream' };
+          }
+        },
+        threadTitle: (doc) =>
+          textOf(doc?.querySelector?.('.fancy-title, h1.fancy-title, #topic-title h1, .topic-title h1')) ||
+          textOf(doc?.querySelector?.('h1')),
+        siteExtras: () => ({
+          forumProfile: DISCOURSE_PROFILE,
+          v2exReference: null,
+          hipdaDataWall: null,
+          hipdaIdentity: null,
+        }),
+        listUrl: (pageUrl) => {
+          try {
+            return new URL(pageUrl).origin + '/latest';
+          } catch {
+            return 'https://linux.do/latest';
+          }
+        },
+        previewJsonUrl: (tid, pageUrl) => {
+          try {
+            const origin = new URL(String(pageUrl || 'https://linux.do/')).origin;
+            return `${origin}/t/${encodeURIComponent(String(tid || ''))}.json`;
+          } catch {
+            return `https://linux.do/t/${encodeURIComponent(String(tid || ''))}.json`;
+          }
+        },
+      });
+    }
     if (String(kind || '').startsWith('v2ex-')) {
       return Object.freeze({ siteId: 'v2ex', engine: 'v2ex', kind, profile: V2EX_PROFILE,
         capabilities: Sites?.siteById('v2ex')?.capabilities || null,
@@ -2884,7 +3680,10 @@
 
   function parsePage(doc, url, opts = {}) {
     const kind = detectAdapter(url);
+    if (kind === 'linuxdo-tags') return { kind, ...parseDiscourseTags(doc, url) };
     if (String(kind || '').startsWith('xhs-')) return parseXhsPage(doc, url, kind);
+    if (kind === 'linuxdo-list') return { kind, ...parseDiscourseList(doc, url) };
+    if (kind === 'linuxdo-thread') return { kind, ...parseDiscoursePosts(doc, url) };
     // Space profile overview has many unrelated tbody[id] blocks; parsing them
     // invents a fake thread list and blocks the sidepanel post hydrate.
     // Only the explicit topics tab has a real thread table.
@@ -2992,6 +3791,8 @@
     isHipdaSearchUrl,
     isHipdaThreadUrl,
     isV2exHost, isV2exListUrl, isV2exThreadUrl, isV2exPlanesUrl, isV2exMemberUrl,
+    isLinuxdoHost, isLinuxdoListUrl, isLinuxdoTagsUrl, isLinuxdoThreadUrl,
+    discourseTopicId, discourseTargetFloor, discourseLikeCount,
     detectAdapter,
     xhsVideoUrl,
     getForumAdapter,
@@ -3011,8 +3812,10 @@
     xhsAuthorFromUser, xhsFansFromInteractions, xhsFansFromProfileState,
     xhsHotCommentsFromNote, xhsTagList,
     xhsCdnCandidates: (...args) => root.LookonXhsCdn?.xhsCdnCandidates?.(...args) || [],
-    parseV2exList, parseV2exPosts, parseV2exNodes, parseV2exMember, parseV2exReference, parseV2exFavoriteNodes, parseHipdaDataWall, parseHipdaIdentity, parseHipdaSubject, isHipdaSpaceUrl, parsePostAuthorStats, parseAuthorStatsFromText,
-    V2EX_PROFILE, normalizeV2exPreview,
+    parseV2exList, parseV2exPosts, parseV2exNodes, parseV2exMember, parseV2exReference, parseV2exFavoriteNodes, parseDiscourseTags, parseHipdaDataWall, parseHipdaIdentity, parseHipdaSubject, isHipdaSpaceUrl, parsePostAuthorStats, parseAuthorStatsFromText,
+    parseDiscourseList, parseDiscoursePosts, parseDiscourseTopicJson,
+    parseDiscourseCount, parseDiscoursePreloadTopics, discourseTagName, discourseTagNames,
+    V2EX_PROFILE, DISCOURSE_PROFILE, normalizeV2exPreview,
     buildForumPageUrl,
     buildThreadPageUrl,
     tidFromUrl,

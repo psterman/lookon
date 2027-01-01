@@ -10,10 +10,12 @@ matches，不再各自写一份域名清单。
 |---|---|---|---|
 | `hipda` | `discuz` | hipda.com、4d4y.com | 同一论坛两个域名，共享阅读状态 |
 | `v2ex` | `v2ex` | v2ex.com | 节点 / 主题流 / 会员页 |
+| `xiaohongshu` | `xiaohongshu` | xiaohongshu.com | 笔记卡片流 |
+| `linuxdo` | `discourse` | linux.do | 列表 + JSON 预览；**默认关闭**（`defaultEnabled: false`） |
 
 `discuz` 是旧 snapshot 的 siteId 别名，读取时归一为 `hipda`；新代码只写
 `hipda`。engine 表示解析器家族，siteId 表示站点身份，两者不要混用——
-将来另一个 Discuz 站点会有自己的 siteId、共用 discuz engine。
+将来另一个 Discuz / Discourse 站点会有自己的 siteId、共用对应 engine。
 
 ## 状态与开关
 
@@ -21,7 +23,8 @@ matches，不再各自写一份域名清单。
   `host:tid` 是历史格式，加载时由 `Sites.canonicalTopicKey` 归一；
   裸 tid 归 HiPDA（它写于 V2EX 接入之前）。
 - 总开关 `lookon_forum_vdir_enabled` 控制全部论坛；
-  `lookon_forum_site_enabled_v1` 是按站覆盖，只能在总开关开启时单独停用某站。
+  `lookon_forum_site_enabled_v1` 是按站覆盖。缺省开启的站点可只写 `false` 停用；
+  `defaultEnabled: false` 的站点（如 LinuxDo）必须显式写 `true` 才会启用。
 - 内容脚本按启用站点动态注册，manifest 不写静态 `content_scripts`，
   这样关掉开关就是真的不注入。manifest 只保留 `host_permissions`，
   必须覆盖注册表里的全部 origins（有测试守着）。

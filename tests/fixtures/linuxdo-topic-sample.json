@@ -1,0 +1,61 @@
+{
+  "id": 1001,
+  "title": "Sample topic one",
+  "fancy_title": "Sample topic one",
+  "slug": "sample-topic-one",
+  "views": 345,
+  "posts_count": 4,
+  "reply_count": 3,
+  "tags": ["公告", { "name": "年度回顾" }],
+  "category_name": "运营反馈",
+  "category_color": "0088CC",
+  "post_stream": {
+    "posts": [
+      {
+        "id": 90001,
+        "post_number": 1,
+        "username": "alice",
+        "display_username": "Alice",
+        "cooked": "<p>Opening post body with <strong>markup</strong>.</p>",
+        "like_count": 2,
+        "reply_count": 1,
+        "reply_to_post_number": null,
+        "actions_summary": [{ "id": 2, "count": 2 }]
+      },
+      {
+        "id": 90002,
+        "post_number": 2,
+        "username": "bob",
+        "cooked": "<p>First reply with low likes.</p>",
+        "like_count": 1,
+        "reply_count": 0,
+        "reply_to_post_number": 1,
+        "actions_summary": [{ "id": 2, "count": 1 }]
+      },
+      {
+        "id": 90003,
+        "post_number": 3,
+        "username": "carol",
+        "cooked": "<p>Hot reply that should rank first in preview.</p>",
+        "like_count": 9,
+        "reply_count": 0,
+        "reply_to_post_number": 1,
+        "actions_summary": [{ "id": 2, "count": 9 }]
+      },
+      {
+        "id": 90004,
+        "post_number": 4,
+        "username": "dave",
+        "cooked": "<p>Another reply.</p>",
+        "like_count": 4,
+        "reply_count": 0,
+        "reply_to_post_number": 2,
+        "actions_summary": [{ "id": 2, "count": 4 }]
+      }
+    ],
+    "stream": [90001, 90002, 90003, 90004]
+  },
+  "details": {
+    "created_by": { "id": 11, "username": "alice" }
+  }
+}

@@ -338,6 +338,10 @@
               memberNumber: cached.memberNumber || '',
               author: cached.author || '',
               views: cached.views ?? null,
+              replies: cached.replies ?? null,
+              category: cached.category || '',
+              categoryColor: cached.categoryColor || '',
+              tags: Array.isArray(cached.tags) ? cached.tags : [],
               authorUrl: cached.authorUrl || '',
               avatarUrl: cached.avatarUrl || '',
               videoUrls: Array.isArray(cached.videoUrls) ? cached.videoUrls.slice(0, 4) : [],
@@ -400,6 +404,24 @@
           memberNumber: String(result?.memberNumber || ''),
           author: String(result?.author || ''),
           views: result?.views ?? null,
+          replies: result?.replies ?? null,
+          category: String(result?.category || ''),
+          categoryColor: String(result?.categoryColor || ''),
+          tags: (() => {
+            const out = [];
+            for (const x of Array.isArray(result?.tags) ? result.tags : []) {
+              let s = '';
+              if (typeof x === 'string' || typeof x === 'number') s = String(x).trim();
+              else if (x && typeof x === 'object') s = String(x.name || x.text || x.title || x.tag_name || x.slug || '').trim();
+              if (s && s !== '[object Object]' && !out.some((tag) => (typeof tag === 'string' ? tag : tag.name) === s)) {
+                out.push(x && typeof x === 'object'
+                  ? { name: s, iconId: String(x.iconId || ''), iconHref: String(x.iconHref || ''), iconColor: String(x.iconColor || ''), iconViewBox: String(x.iconViewBox || x.viewBox || ''), iconPaths: Array.isArray(x.iconPaths) ? x.iconPaths : Array.isArray(x.paths) ? x.paths : [] }
+                  : s);
+              }
+              if (out.length >= 12) break;
+            }
+            return out;
+          })(),
           authorUrl: String(result?.authorUrl || ''),
           avatarUrl: String(result?.avatarUrl || ''),
           videoUrls: Array.isArray(result?.videoUrls) ? result.videoUrls.slice(0, 4) : [],
@@ -427,6 +449,11 @@
             memberNumber: pack.memberNumber,
             author: pack.author,
             views: pack.views,
+            replies: pack.replies,
+            category: pack.category,
+            categoryColor: pack.categoryColor,
+            tags: pack.tags,
+            tagIcons: pack.tagIcons,
             authorUrl: pack.authorUrl,
             avatarUrl: pack.avatarUrl,
             videoUrls: pack.videoUrls,
@@ -533,6 +560,39 @@
       keep('memberNumber');
       if (!out.author) keep('author');
       keep('views');
+      if (next.replies != null && Number.isFinite(Number(next.replies))) out.replies = Number(next.replies);
+      keep('category');
+      keep('categoryColor');
+      if (Array.isArray(next.tags) && next.tags.length) {
+        const nameOf = (x) => {
+          if (x == null) return '';
+          if (typeof x === 'string' || typeof x === 'number') {
+            const s = String(x).trim();
+            return !s || s === '[object Object]' ? '' : s;
+          }
+          if (typeof x === 'object') {
+            const s = String(x.name || x.text || x.title || x.tag_name || x.slug || '').trim();
+            return !s || s === '[object Object]' ? '' : s;
+          }
+          return '';
+        };
+        const merged = [];
+        for (const x of [...(Array.isArray(prev.tags) ? prev.tags : []), ...next.tags]) {
+          const s = nameOf(x);
+          if (s && !merged.some((tag) => (typeof tag === 'string' ? tag : tag.name) === s)) {
+            merged.push(x && typeof x === 'object'
+              ? { name: s, iconId: String(x.iconId || ''), iconHref: String(x.iconHref || ''), iconColor: String(x.iconColor || ''), iconViewBox: String(x.iconViewBox || x.viewBox || ''), iconPaths: Array.isArray(x.iconPaths) ? x.iconPaths : Array.isArray(x.paths) ? x.paths : [] }
+              : s);
+          }
+          if (merged.length >= 12) break;
+        }
+        out.tags = merged;
+      }
+      if (out.category && !out.node) {
+        out.node = { title: out.category, name: out.category, color: out.categoryColor || '' };
+      } else if (out.node && out.categoryColor && !out.node.color) {
+        out.node = { ...out.node, color: out.categoryColor };
+      }
       keep('authorUrl');
       keep('avatarUrl');
       if (Array.isArray(next.videoUrls) && next.videoUrls.length) {

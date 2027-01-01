@@ -2045,6 +2045,37 @@
         padding: 2px 8px; border-radius: 6px; background: #f1f5f9; color: #475569; font-weight: 500;
         border: 0;
       }
+      /* LinuxDo / Discourse category + topic tags */
+      .forum-vdir-row .fv-tag.is-category {
+        gap: 6px;
+        padding: 2px 8px 2px 6px;
+        border-radius: 4px;
+        background: color-mix(in srgb, var(--fv-cat-color, #64748b) 14%, #fff);
+        color: #0f172a;
+        font-weight: 650;
+        max-width: 12em;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .forum-vdir-row .fv-tag.is-category::before {
+        content: "";
+        width: 8px; height: 8px; border-radius: 2px; flex: 0 0 auto;
+        background: var(--fv-cat-color, #64748b);
+      }
+      .forum-vdir-row .fv-tag.is-dtag {
+        border-radius: 10px;
+        padding: 1px 8px;
+        background: #eef2f7;
+        color: #334155;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+      .forum-vdir-row .fv-tag.is-sticky {
+        background: #fff1f2;
+        color: #be123c;
+        font-weight: 650;
+      }
       .forum-vdir-row .fv-later-btn {
         appearance: none; cursor: pointer; font: inherit;
         background: #f1f5f9; color: #475569; border: 0;
@@ -2305,6 +2336,18 @@
       }
       html[data-theme="dark"] .forum-vdir-row .fv-hot { color: var(--muted); }
       html[data-theme="dark"] .forum-vdir-row .fv-hot small { color: #fbbf24; }
+      html[data-theme="dark"] .forum-vdir-row .fv-tag.is-category {
+        background: color-mix(in srgb, var(--fv-cat-color, #94a3b8) 22%, #0f172a);
+        color: #e2e8f0;
+      }
+      html[data-theme="dark"] .forum-vdir-row .fv-tag.is-dtag {
+        background: #1e293b;
+        color: #cbd5e1;
+      }
+      html[data-theme="dark"] .forum-vdir-row .fv-tag.is-sticky {
+        background: rgba(244, 63, 94, 0.14);
+        color: #fb7185;
+      }
       html[data-theme="dark"] .forum-vdir-row .fv-tag {
         background: var(--surface-2); color: var(--muted);
       }
@@ -8076,7 +8119,7 @@
                 <span aria-hidden="true">←</span>
                 <span data-i18n="forumPrefsBack">返回 AI 目录</span>
               </button>
-              <p class="pref-hint" data-i18n="forumPrefsIntro" style="margin:8px 0 10px">每个论坛单独配置虚拟目录、信息层与视频。当前仅 HiPDA / 4d4y 可用，其它站点预留。</p>
+              <p class="pref-hint" data-i18n="forumPrefsIntro" style="margin:8px 0 10px">每个论坛单独配置虚拟目录、信息层与视频。HiPDA / V2EX / LinuxDo / 小红书已接入；LinuxDo 默认关闭，需手动启用。</p>
               <div class="forum-pref-sites" id="forumPrefSites" role="tablist" aria-label="论坛列表">
                 <button type="button" class="forum-pref-site is-on" data-forum-site="hipda" role="tab" aria-selected="true">
                   <span class="forum-pref-site-text">
@@ -8091,10 +8134,10 @@
                     <small>节点阅读已接入</small>
                   </span>
                 </button>
-                <button type="button" class="forum-pref-site" data-forum-site="linuxdo" role="tab" aria-selected="false" disabled>
+                <button type="button" class="forum-pref-site" data-forum-site="linuxdo" role="tab" aria-selected="false">
                   <span class="forum-pref-site-text">
                     <strong>LinuxDo</strong>
-                    <small data-i18n="forumSiteSoon">解析器待接入</small>
+                    <small>列表预览已接入 · 默认关</small>
                   </span>
                 </button>
                 <button type="button" class="forum-pref-site" data-forum-site="nga" role="tab" aria-selected="false" disabled>
@@ -8180,6 +8223,21 @@
                     <span class="pref-hint">受论坛总开关控制；关掉后只停用本站。</span>
                   </span>
                 </label>
+              </div>
+              <div class="forum-pref-panel" data-forum-panel="linuxdo" hidden>
+                <div class="pref-hint" style="margin:14px 0 6px;font-weight:700">LinuxDo 配置</div>
+                <p class="pref-hint">列表虚拟目录、悬停预览（同源主题 JSON）、打开原帖与本地收藏/忽略。默认关闭；不向原站上报已读，不做点赞/回帖等写操作。</p>
+                <label class="pref-toggle">
+                  <input type="checkbox" data-forum-site-enabled="linuxdo" />
+                  <span class="pref-toggle-body">
+                    <span class="pref-toggle-title">在 LinuxDo 启用</span>
+                    <span class="pref-hint">受论坛总开关控制；首次开启会请求 linux.do 授权。关掉后只停用本站。</span>
+                  </span>
+                </label>
+                <p class="pref-hint" id="forumLinuxdoStatus" hidden></p>
+                <button type="button" class="ghost" id="btnForumLinuxdoAuth" hidden style="margin:4px 0 10px;font-size:12px">
+                  授权 linux.do
+                </button>
               </div>
             </div>
             <div class="pref-page" data-pref-page="fab" hidden>

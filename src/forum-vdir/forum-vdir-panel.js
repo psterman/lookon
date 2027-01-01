@@ -514,6 +514,47 @@
         row.querySelector('.dot').style.opacity = String(mark.alpha);
         row.querySelector('.title').textContent = t.title || '';
         const sub = row.querySelector('.sub');
+        const tagName = (raw) => {
+          if (raw == null) return '';
+          if (typeof raw === 'string' || typeof raw === 'number') {
+            const s = String(raw).trim();
+            return !s || s === '[object Object]' ? '' : s;
+          }
+          if (typeof raw === 'object') {
+            const s = String(raw.name || raw.text || raw.title || raw.tag_name || raw.slug || '').trim();
+            return !s || s === '[object Object]' ? '' : s;
+          }
+          return '';
+        };
+        const catTitle = tagName(t.category || t.node?.title || '');
+        if (catTitle) {
+          const el = document.createElement('span');
+          el.className = 'tag is-category';
+          el.textContent = catTitle;
+          const color = String(t.categoryColor || t.node?.color || '').trim();
+          if (color) {
+            el.style.setProperty(
+              '--fv-cat-color',
+              color.startsWith('#') || color.includes('(') ? color : `#${color.replace(/^#/, '')}`,
+            );
+          }
+          sub.appendChild(el);
+        }
+        if (t.isSticky) {
+          const el = document.createElement('span');
+          el.className = 'tag is-sticky';
+          el.textContent = '置顶';
+          sub.appendChild(el);
+        }
+        const classifyIds = new Set(['digest', 'popular', 'neu', 'grave']);
+        for (const raw of Array.isArray(t.tags) ? t.tags : []) {
+          const name = tagName(raw);
+          if (!name || classifyIds.has(name) || name === catTitle) continue;
+          const el = document.createElement('span');
+          el.className = 'tag is-dtag';
+          el.textContent = name;
+          sub.appendChild(el);
+        }
         for (const id of cls.tags) {
           const el = document.createElement('span');
           el.className = 'tag is-' + id;

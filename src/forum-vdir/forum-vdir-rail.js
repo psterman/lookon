@@ -409,6 +409,77 @@
 .preview.is-page-jump .pv-hots,
 .preview.is-page-jump .pv-nav,
 .preview.is-page-jump .pv-expand { display: none !important; }
+.preview .pv-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 2px;
+  align-items: center;
+}
+.preview .pv-tags[hidden] { display: none !important; }
+.preview .pv-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.2;
+  max-width: 11em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview .pv-tag.is-category {
+  padding: 2px 7px 2px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--pv-cat-color, #64748b) 14%, #fff);
+  color: #0f172a;
+}
+.preview .pv-tag.is-category::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: 0 0 auto;
+  background: var(--pv-cat-color, #64748b);
+}
+.preview .pv-tag.is-category.has-icon::before { display: none; }
+.preview .pv-tag.is-dtag {
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: #eef2f7;
+  color: #334155;
+}
+.preview .pv-tag-icon {
+  width: 1em;
+  height: 1em;
+  flex: 0 0 auto;
+  fill: currentColor;
+}
+.preview .pv-category-icon {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  fill: currentColor;
+}
+.preview .pv-tag.is-sticky {
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: #fff1f2;
+  color: #be123c;
+}
+:host(.is-dark) .preview .pv-tag.is-category {
+  background: color-mix(in srgb, var(--pv-cat-color, #94a3b8) 22%, #18181b);
+  color: #e4e4e7;
+}
+:host(.is-dark) .preview .pv-tag.is-dtag {
+  background: #27272a;
+  color: #d4d4d8;
+}
+:host(.is-dark) .preview .pv-tag.is-sticky {
+  background: rgba(244, 63, 94, 0.14);
+  color: #fb7185;
+}
 .preview .meta {
   font-size: 11px;
   color: #6b7280;
@@ -1182,9 +1253,10 @@
     let helpTimer = 0;
     let helpDown = false;
     function onHelpKeyDown(e) {
+      const key = String(e?.key || '').toLowerCase();
+      if (!key) return;
       if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey ||
           e.composedPath().some((node) => node.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(node.tagName || ''))) return;
-      const key = e.key.toLowerCase();
       if (key === 'escape' && keyHelp.classList.contains('is-on')) {
         keyHelp.classList.remove('is-on');
         e.preventDefault();
@@ -1244,7 +1316,7 @@
       }, 550);
     }
     function onHelpKeyUp(e) {
-      if (e.key.toLowerCase() === 'd') { helpDown = false; clearTimeout(helpTimer); }
+      if (String(e?.key || '').toLowerCase() === 'd') { helpDown = false; clearTimeout(helpTimer); }
       if (e.key === 'Escape') keyHelp.classList.remove('is-on');
     }
     function onHelpPointer(e) { if (!keyHelp.contains(e.target)) keyHelp.classList.remove('is-on'); }
@@ -1278,6 +1350,7 @@
       </div>
       <div class="xhs-cover-stack" data-cover-stack hidden></div>
       <div class="title" data-title></div>
+      <div class="pv-tags" data-tags hidden></div>
       <div class="meta" data-meta></div>
       <div class="pv-actions">
         <button type="button" class="pv-expand" data-expand hidden>预览</button>
@@ -3391,6 +3464,53 @@
       videosEl.hidden = false;
     }
 
+    const nativeSpriteCache = new Map();
+    async function inlineNativeSprite(icon, href) {
+      try {
+        // The caller adds the chip to the card after starting icon resolution.
+        await Promise.resolve();
+        const url = new URL(href, location.href);
+        if (url.origin !== location.origin || !url.hash) return;
+        const id = decodeURIComponent(url.hash.slice(1));
+        let source = document.getElementById(id);
+        if (!source && (url.pathname !== location.pathname || url.search !== location.search)) {
+          const resource = url.href.split('#')[0];
+          if (!nativeSpriteCache.has(resource)) {
+            nativeSpriteCache.set(resource, fetch(resource, { credentials: 'include' })
+              .then((response) => { if (!response.ok) throw new Error('sprite'); return response.text(); })
+              .then((text) => new DOMParser().parseFromString(text, 'image/svg+xml'))
+              .catch(() => null));
+          }
+          source = (await nativeSpriteCache.get(resource))?.getElementById(id);
+        }
+        if (!source || !icon.isConnected) return;
+        const paths = Array.from(source.querySelectorAll('path'));
+        if (!paths.length) return;
+        icon.setAttribute('viewBox', source.getAttribute('viewBox') || '0 0 512 512');
+        icon.replaceChildren();
+        for (const item of paths) {
+          const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          path.setAttribute('d', item.getAttribute('d') || '');
+          const rule = item.getAttribute('fill-rule');
+          if (rule === 'evenodd' || rule === 'nonzero') path.setAttribute('fill-rule', rule);
+          icon.appendChild(path);
+        }
+      } catch { /* Keep the original reference when the sprite is unavailable. */ }
+    }
+
+    function nativeIconHref(raw, iconId) {
+      const fallback = /^[a-z0-9-]{1,80}$/i.test(String(iconId || '')) ? `#${iconId}` : '';
+      const href = String(raw || '').trim();
+      if (!href) return fallback;
+      if (/^#[\w-]+$/.test(href)) return href;
+      try {
+        const resolved = new URL(href, location.href);
+        return resolved.origin === location.origin ? resolved.href : fallback;
+      } catch {
+        return fallback;
+      }
+    }
+
     function fillHotList(t, postMode) {
       if (!hotListEl) return;
       hotListEl.replaceChildren();
@@ -3602,6 +3722,110 @@
         title.textContent = postMode
           ? t.excerpt || t.title || ''
           : t.title || '';
+      }
+      const tagsEl = preview.querySelector('[data-tags]');
+      if (tagsEl) {
+        tagsEl.replaceChildren();
+        if (!postMode) {
+          const tagName = (raw) => {
+            if (raw == null) return '';
+            if (typeof raw === 'string' || typeof raw === 'number') {
+              const s = String(raw).trim();
+              return !s || s === '[object Object]' ? '' : s;
+            }
+            if (typeof raw === 'object') {
+              const s = String(raw.name || raw.text || raw.title || raw.tag_name || raw.slug || '').trim();
+              return !s || s === '[object Object]' ? '' : s;
+            }
+            return '';
+          };
+          const catTitle = tagName(t.category || t.node?.title || '');
+          if (catTitle) {
+            const chip = document.createElement('span');
+            chip.className = 'pv-tag is-category';
+            const color = String(t.categoryColor || t.node?.color || '').trim();
+            if (color) {
+              chip.style.setProperty(
+                '--pv-cat-color',
+                color.startsWith('#') || color.includes('(') ? color : `#${color.replace(/^#/, '')}`,
+              );
+            }
+            const categoryIconId = String(t.categoryIconId || '').trim();
+            const categoryIconData = t.categoryIconData;
+            const categoryHref = nativeIconHref(t.categoryIconHref, categoryIconId);
+            if (categoryHref || (Array.isArray(categoryIconData?.paths) && categoryIconData.paths.length)) {
+              chip.classList.add('has-icon');
+              const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+              icon.classList.add('pv-category-icon');
+              icon.setAttribute('aria-hidden', 'true');
+              const iconData = categoryIconData;
+              if (iconData && Array.isArray(iconData.paths) && iconData.paths.length) {
+                icon.setAttribute('viewBox', String(iconData.viewBox || '0 0 24 24'));
+                for (const item of iconData.paths.slice(0, 8)) {
+                  if (!item || typeof item.d !== 'string' || !item.d) continue;
+                  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                  path.setAttribute('d', item.d);
+                  if (item.fillRule === 'evenodd' || item.fillRule === 'nonzero') path.setAttribute('fill-rule', item.fillRule);
+                  icon.appendChild(path);
+                }
+              } else {
+                const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+                use.setAttribute('href', categoryHref);
+                icon.appendChild(use);
+              }
+              if (color) icon.style.color = color.startsWith('#') || color.includes('(') ? color : `#${color.replace(/^#/, '')}`;
+              chip.appendChild(icon);
+              if (!iconData?.paths?.length && categoryHref) void inlineNativeSprite(icon, categoryHref);
+            }
+            const label = document.createElement('span');
+            label.textContent = catTitle;
+            chip.appendChild(label);
+            tagsEl.appendChild(chip);
+          }
+          if (t.isSticky) {
+            const chip = document.createElement('span');
+            chip.className = 'pv-tag is-sticky';
+            chip.textContent = '置顶';
+            tagsEl.appendChild(chip);
+          }
+          const classifyIds = new Set(['digest', 'popular', 'neu', 'grave']);
+          for (const raw of Array.isArray(t.tags) ? t.tags : []) {
+            const name = tagName(raw);
+            if (!name || classifyIds.has(name) || name === catTitle) continue;
+            const chip = document.createElement('span');
+            chip.className = 'pv-tag is-dtag';
+            const metadata = t.tagIcons?.[name] || raw;
+            const paths = metadata.paths || metadata.iconPaths || [];
+            const iconHref = nativeIconHref(metadata.iconHref, metadata.iconId);
+            if (iconHref || paths.length) {
+              const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+              icon.classList.add('pv-tag-icon');
+              icon.setAttribute('aria-hidden', 'true');
+              if (paths.length) {
+                icon.setAttribute('viewBox', String(metadata.viewBox || metadata.iconViewBox || '0 0 24 24'));
+                for (const item of paths.slice(0, 8)) {
+                  if (!item || typeof item.d !== 'string' || !item.d) continue;
+                  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                  path.setAttribute('d', item.d);
+                  if (item.fillRule === 'evenodd' || item.fillRule === 'nonzero') path.setAttribute('fill-rule', item.fillRule);
+                  icon.appendChild(path);
+                }
+              } else {
+                const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+                use.setAttribute('href', iconHref);
+                icon.appendChild(use);
+              }
+              if (metadata.iconColor) icon.style.color = metadata.iconColor;
+              chip.appendChild(icon);
+              if (!paths.length && iconHref) void inlineNativeSprite(icon, iconHref);
+            }
+            const label = document.createElement('span');
+            label.textContent = name;
+            chip.appendChild(label);
+            tagsEl.appendChild(chip);
+          }
+        }
+        tagsEl.hidden = !tagsEl.childElementCount;
       }
       if (metaEl) {
         const bits = [];

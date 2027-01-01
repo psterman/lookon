@@ -66,6 +66,23 @@
         nodes: false, memberPages: true, apiPreview: false, hotSource: 'personal', cards: true,
       }),
     }),
+    Object.freeze({
+      id: 'linuxdo',
+      label: 'LinuxDo',
+      engine: 'discourse',
+      // Opt-in: absent storage entry must not auto-enable for new forums.
+      defaultEnabled: false,
+      hostSuffixes: Object.freeze(['linux.do']),
+      origins: Object.freeze([
+        'https://linux.do/*',
+        'https://www.linux.do/*',
+        'https://*.linux.do/*',
+      ]),
+      capabilities: Object.freeze({
+        boards: true, search: false, socialActions: false, ratings: false,
+        nodes: false, memberPages: false, apiPreview: true, hotSource: 'likes',
+      }),
+    }),
   ]);
 
   const BY_ID = Object.freeze(Object.fromEntries(SITES.map((s) => [s.id, s])));
@@ -170,13 +187,22 @@
    * Global switch is the master; a per-site entry can only turn a site
    * off (or back on) while the master is on. `prefs` is the raw storage
    * slice: { [ENABLED_KEY]: boolean|undefined, [SITE_ENABLED_KEY]: object }.
+   * Sites with `defaultEnabled: false` stay off until the per-site map
+   * explicitly sets them true (LinuxDo and future opt-in forums).
    */
   function isSiteEnabled(prefs, siteId) {
     const id = normalizeSiteId(siteId);
     if (!id) return false;
     if (prefs && prefs[ENABLED_KEY] === false) return false;
+    const site = BY_ID[id];
     const perSite = prefs && prefs[SITE_ENABLED_KEY];
-    if (perSite && typeof perSite === 'object' && perSite[id] === false) return false;
+    const explicit =
+      perSite && typeof perSite === 'object' && Object.prototype.hasOwnProperty.call(perSite, id)
+        ? perSite[id]
+        : undefined;
+    if (explicit === false) return false;
+    if (explicit === true) return true;
+    if (site && site.defaultEnabled === false) return false;
     return true;
   }
 
