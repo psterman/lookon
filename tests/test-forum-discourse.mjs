@@ -49,6 +49,12 @@ assert.equal(Parse.detectAdapter('https://linux.do/u/alice'), 'linuxdo-member');
 assert.equal(Parse.detectAdapter('https://linux.do/u/alice/summary'), 'linuxdo-member');
 assert.equal(Parse.detectAdapter('https://linux.do/u/alice/activity/topics'), 'linuxdo-member');
 assert.equal(Parse.detectAdapter('https://linux.do/u/alice/badges'), 'linuxdo-member');
+assert.equal(Parse.detectAdapter('https://linux.do/u/alice/portfolio'), 'linuxdo-member');
+assert.equal(Parse.detectAdapter('https://linux.do/u/alice/following'), 'linuxdo-member');
+assert.deepEqual(Parse.linuxdoMemberTabs('alice').map((t) => [t.label, t.url]),
+  [['总结', 'https://linux.do/u/alice/summary'], ['活动', 'https://linux.do/u/alice/activity'],
+   ['徽章', 'https://linux.do/u/alice/badges'], ['作品集', 'https://linux.do/u/alice/portfolio'],
+   ['关注', 'https://linux.do/u/alice/following']]);
 assert.equal(Parse.detectAdapter('https://linux.do/u/alice/preferences'), null);
 assert.equal(Parse.detectAdapter('https://linux.do/u/alice/messages'), null);
 assert.equal(Parse.detectAdapter('https://linux.do/u/alice/notifications'), null);

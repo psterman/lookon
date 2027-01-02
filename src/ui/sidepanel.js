@@ -17909,24 +17909,16 @@ function paintLinuxdoMember(snap) {
     subject.profileViews != null ? `浏览量 ${subject.profileViews}` : '',
     subject.inviter ? `邀请人 ${subject.inviter}` : '',
   ].filter(Boolean).join(' · ');
-  const readHours = Number(subject.timeRead) > 0
-    ? (Number(subject.timeRead) >= 3600 ? `${Math.round(Number(subject.timeRead) / 360) / 10} 小时`.replace('.0 ', ' ')
-      : `${Math.max(1, Math.round(Number(subject.timeRead) / 60))} 分钟`) : '';
+  // Grouped metrics live in the data wall above; keep only the extras the
+  // wall grid does not carry, as one tidy secondary line.
   const statLine = document.createElement('div');
   statLine.style.cssText = 'color:#555;font-size:12px;margin-top:6px;line-height:1.7';
   statLine.textContent = [
-    subject.topicCount != null ? `创建话题 ${subject.topicCount}` : '',
-    subject.postCount != null ? `创建帖子 ${subject.postCount}` : '',
-    subject.likesReceived != null ? `获赞 ${subject.likesReceived}` : '',
     subject.likesGiven != null ? `送出赞 ${subject.likesGiven}` : '',
-    subject.badgeCount != null ? `徽章 ${subject.badgeCount}` : '',
-    subject.gamificationScore != null ? `点数 ${subject.gamificationScore}` : '',
-    subject.daysVisited != null ? `访问 ${subject.daysVisited} 天` : '',
-    readHours ? `阅读 ${readHours}` : '',
     subject.topicsEntered != null ? `浏览话题 ${subject.topicsEntered}` : '',
     subject.postsRead != null ? `已读帖子 ${subject.postsRead}` : '',
   ].filter(Boolean).join(' · ');
-  who.append(nameEl, metaEl, statLine);
+  who.append(nameEl, metaEl, ...(statLine.textContent ? [statLine] : []));
   head.appendChild(who);
   card.appendChild(head);
   if (subject.bio) {
@@ -19320,10 +19312,94 @@ function hipdaAvatarFromUid(uid, pageUrl) {
 
 // Unified data-wall renderer: both forums paint from the snapshot contract
 // (identity + wall.metrics + wall.action); legacy snapshots normalize first.
+// LinuxDo member wall: face row + native profile tabs （总结/活动/徽章/
+// 作品集/关注， current highlighted, same-tab navigate) + grouped metric
+// grid （身份/创作/互动/活跃）, three even columns instead of a loose flex wrap.
+function paintLinuxdoMemberWall(norm, snap) {
+  const subject = norm.subject || {};
+  const box = document.createElement('div');
+  box.className = 'hipda-data-wall linuxdo-member-wall';
+  box.dataset.wallMode = 'subject';
+  box.dataset.member = '1';
+  const head = document.createElement('div');
+  head.className = 'linuxdo-wall-head';
+  if (subject.avatarUrl) {
+    const img = document.createElement('img');
+    img.src = subject.avatarUrl; img.alt = subject.username || '';
+    img.className = 'hipda-data-avatar'; img.referrerPolicy = 'no-referrer';
+    head.appendChild(img);
+  }
+  const who = document.createElement('div');
+  who.className = 'linuxdo-wall-who';
+  const name = document.createElement('b');
+  name.textContent = subject.name ? `${subject.name} @${subject.username}` : `@${subject.username}`;
+  who.appendChild(name);
+  if (subject.trustLabel) {
+    const trust = document.createElement('span');
+    trust.className = 'linuxdo-wall-trust';
+    trust.textContent = subject.trustLabel;
+    who.appendChild(trust);
+  }
+  head.appendChild(who);
+  box.appendChild(head);
+  const tabs = Array.isArray(norm.wall?.tabs) && norm.wall.tabs.length ? norm.wall.tabs
+    : (globalThis.LookonForumVdirParse?.linuxdoMemberTabs?.(subject.username,
+        (() => { try { return new URL(snap.pageUrl).origin; } catch { return 'https://linux.do'; } })()) || [])
+        .map((t) => ({ ...t, active: t.id === (subject.subpage || 'summary') }));
+  if (tabs.length) {
+    const nav = document.createElement('nav');
+    nav.className = 'linuxdo-member-tabs';
+    nav.setAttribute('aria-label', '用户资料');
+    for (const tab of tabs) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = tab.label;
+      btn.dataset.tab = tab.id;
+      if (tab.active) { btn.classList.add('is-on'); btn.setAttribute('aria-current', 'page'); }
+      btn.addEventListener('click', () => { if (!tab.active) openForumVdirUserUrl(tab.url); });
+      nav.appendChild(btn);
+    }
+    box.appendChild(nav);
+  }
+  const infer = { 用户: '身份', 信任等级: '身份', 加入: '身份', 创建话题: '创作', 创建帖子: '创作',
+    获赞: '互动', 徽章: '互动', 点数: '互动', 访问天数: '活跃', 阅读: '活跃' };
+  const groups = new Map();
+  for (const m of norm.wall?.metrics || []) {
+    if (m.label === '用户' || m.label === '信任等级') continue; // in head row
+    const g = m.group || infer[m.label] || '活跃';
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(m);
+  }
+  for (const [label, rows] of groups) {
+    const sec = document.createElement('section');
+    sec.className = 'linuxdo-wall-group';
+    const h = document.createElement('h5');
+    h.textContent = label;
+    const grid = document.createElement('div');
+    grid.className = 'linuxdo-wall-grid';
+    for (const m of rows) {
+      const cell = document.createElement('span');
+      cell.className = 'linuxdo-wall-cell';
+      const small = document.createElement('small'); small.textContent = m.label;
+      const b = document.createElement('b'); b.textContent = m.value;
+      if (m.label === '加入' && subject.joinedDate) cell.title = `加入 ${subject.joinedDate}`;
+      cell.append(small, b);
+      grid.appendChild(cell);
+    }
+    sec.append(h, grid);
+    box.appendChild(sec);
+  }
+  ForumContextManager.wall.prepend(box);
+}
+
 function paintWallMetrics(snap, variant) {
   const norm = globalThis.LookonForumSnapshot?.normalize(snap) || snap;
   const metrics = norm.wall?.metrics || [];
   if (!metrics.length && !norm.wall?.action) return;
+  if (norm.siteId === 'linuxdo' && norm.subject?.username) {
+    paintLinuxdoMemberWall(norm, snap);
+    return;
+  }
   const subjectMode = norm.wall?.mode === 'subject';
   const onMemberPage = !!(
     snap.context?.kind === 'member'

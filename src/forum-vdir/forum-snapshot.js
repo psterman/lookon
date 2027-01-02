@@ -22,9 +22,10 @@
   'use strict';
 
   const str = (v) => (v == null || typeof v === 'object' ? '' : String(v).trim());
-  const metric = (label, value, href) => {
+  const metric = (label, value, href, group) => {
     const v = str(value);
-    return v && v !== '0' || value === 0 ? { label, value: v || '0', ...(href ? { href } : {}) } : null;
+    return v && v !== '0' || value === 0
+      ? { label, value: v || '0', ...(href ? { href } : {}), ...(group ? { group } : {}) } : null;
   };
   // V2EX member wall: join date shows the year only (2023-08-03 → 2023).
   const joinedYear = (raw) => {
@@ -267,7 +268,9 @@
           avatarUrl: str(member.avatarUrl),
           profileUrl: str(member.profileUrl) || `${origin}/u/${encodeURIComponent(str(member.username))}`,
           trustLevel: member.trustLevel ?? null,
-          trustLabel: str(member.trustLabel),
+          trustLabel: str(member.trustLabel)
+            || (member.trustLevel != null && member.trustLevel !== ''
+              ? `TL${member.trustLevel} · ${['新用户', '基本用户', '成员', '活跃用户', '领导者'][Math.min(4, Math.max(0, Number(member.trustLevel) || 0))]}` : ''),
           joinedDate: str(member.joinedDate),
           topicCount: member.topicCount ?? null,
           postCount: member.postCount ?? null,
@@ -286,7 +289,8 @@
           badges,
           tags,
           bio: str(member.bio),
-          subpage: str(member.subpage),
+          subpage: str(member.subpage) || str(snap.context?.subpage)
+            || (String(snap.pageUrl || '').match(/\/u\/[^/]+\/(summary|activity|badges|portfolio|following|followers)/i)?.[1] || 'summary').toLowerCase(),
         }
       : null;
     if (!subject || !onMemberPage) {
@@ -304,17 +308,23 @@
       // view is always the subject (own page included).
       mode: 'subject',
       metrics: [
-        metric('用户', subject.username),
-        metric('信任等级', subject.trustLabel || (subject.trustLevel != null ? `TL${subject.trustLevel}` : '')),
-        metric('加入', subject.joinedDate),
-        metric('创建话题', count(subject.topicCount)),
-        metric('创建帖子', count(subject.postCount)),
-        metric('获赞', count(subject.likesReceived)),
-        metric('徽章', count(subject.badgeCount)),
-        metric('点数', count(subject.gamificationScore)),
-        metric('访问天数', count(subject.daysVisited)),
-        metric('阅读', readTime(subject.timeRead)),
+        metric('用户', subject.username, '', '身份'),
+        metric('信任等级', subject.trustLabel, '', '身份'),
+        // Short joined date (2026-11-13 -> 26-11-13) keeps the grid even.
+        metric('加入', subject.joinedDate.replace(/^(\d{2})(\d{2})-/, '$2-'), '', '身份'),
+        metric('创建话题', count(subject.topicCount), '', '创作'),
+        metric('创建帖子', count(subject.postCount), '', '创作'),
+        metric('获赞', count(subject.likesReceived), '', '互动'),
+        metric('徽章', count(subject.badgeCount), '', '互动'),
+        metric('点数', count(subject.gamificationScore), '', '互动'),
+        metric('访问天数', count(subject.daysVisited), '', '活跃'),
+        metric('阅读', readTime(subject.timeRead), '', '活跃'),
       ].filter(Boolean),
+      tabs: ['summary|总结', 'activity|活动', 'badges|徽章', 'portfolio|作品集', 'following|关注']
+        .map((s) => { const [id, label] = s.split('|'); return {
+          id, label, url: `${origin}/u/${encodeURIComponent(subject.username)}/${id}`,
+          active: subject.subpage === id || (id === 'following' && subject.subpage === 'followers'),
+        }; }),
       action: { label: '他的活动', href: `${subject.profileUrl}/activity` },
     };
     const threads = Array.isArray(snap.threads) ? snap.threads : [];

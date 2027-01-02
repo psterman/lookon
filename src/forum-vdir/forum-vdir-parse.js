@@ -169,7 +169,7 @@
     try {
       const u = new URL(String(url || ''));
       if (!isLinuxdoHost(u.hostname)) return null;
-      const m = u.pathname.match(/^\/u\/([^/]+)(?:\/(summary|activity|badges)(?:\/([^/]+))?)?\/?$/i);
+      const m = u.pathname.match(/^\/u\/([^/]+)(?:\/(summary|activity|badges|portfolio|following|followers)(?:\/([^/]+))?)?\/?$/i);
       if (!m) return null;
       const username = decodeURIComponent(m[1]);
       if (!username || /^(preferences|messages|notifications|invites?|password-reset)$/i.test(username)) return null;
@@ -178,6 +178,20 @@
     } catch { return null; }
   }
   function isLinuxdoMemberUrl(url) { return !!linuxdoMemberFromUrl(url); }
+  /** Native profile tabs （总结/活动/徽章/作品集/关注） for the sidebar. */
+  const LINUXDO_MEMBER_TABS = Object.freeze([
+    { id: 'summary', label: '总结' },
+    { id: 'activity', label: '活动' },
+    { id: 'badges', label: '徽章' },
+    { id: 'portfolio', label: '作品集' },
+    { id: 'following', label: '关注' },
+  ]);
+  function linuxdoMemberTabs(username, origin = 'https://linux.do') {
+    const name = encodeURIComponent(String(username || '').trim());
+    if (!name) return [];
+    const base = String(origin || 'https://linux.do').replace(/\/$/, '');
+    return LINUXDO_MEMBER_TABS.map((t) => ({ ...t, url: `${base}/u/${name}/${t.id}` }));
+  }
 
   /** Reproduce the native LinuxDo tag directory as grouped, navigable data. */
   function parseDiscourseTags(doc, pageUrl) {
@@ -3895,8 +3909,11 @@
     if (trustAttr != null && trustAttr !== '' && Number.isFinite(Number(trustAttr))) trustLevel = Number(trustAttr);
     const rootText = String(root?.textContent || '').replace(/\s+/g, ' ');
     if (trustLevel == null) {
+      const trustRe = /(?:信任级别|信任等级|Trust Level)\s*[:：]?\s*(?:TL\s*[0-4]|新用户|基本用户|成员|活跃用户|领导者|[0-4])/i;
       const trustText = textOf(q('.trust-level, .user-trust-level')) ||
-        (rootText.match(/(?:信任级别|信任等级|Trust Level)\s*[:：]?\s*(?:TL\s*[0-4]|新用户|基本用户|成员|活跃用户|领导者|[0-4])/i)?.[0] || '');
+        (rootText.match(trustRe)?.[0] || '') ||
+        // Header line （信任级别 成员） can sit outside the profile root.
+        (String(doc?.body?.textContent || doc?.textContent || '').replace(/\s+/g, ' ').match(trustRe)?.[0] || '');
       const named = trustText.match(/新用户|基本用户|成员|活跃用户|领导者/);
       const m = String(trustText).match(/TL\s*([0-4])\b/i) || String(trustText).match(/(?:信任级别|信任等级|Trust Level)\s*[:：]?\s*([0-4])\b/i);
       if (named) trustLevel = DISCOURSE_TRUST_LABELS.indexOf(named[0]);
@@ -4161,7 +4178,7 @@
     isHipdaSearchUrl,
     isHipdaThreadUrl,
     isV2exHost, isV2exListUrl, isV2exThreadUrl, isV2exPlanesUrl, isV2exMemberUrl,
-    isLinuxdoHost, isLinuxdoListUrl, isLinuxdoTagsUrl, isLinuxdoThreadUrl, isLinuxdoMemberUrl, linuxdoMemberFromUrl,
+    isLinuxdoHost, isLinuxdoListUrl, isLinuxdoTagsUrl, isLinuxdoThreadUrl, isLinuxdoMemberUrl, linuxdoMemberFromUrl, linuxdoMemberTabs, LINUXDO_MEMBER_TABS,
     discourseTopicId, discourseTargetFloor, discourseLikeCount,
     detectAdapter,
     xhsVideoUrl,

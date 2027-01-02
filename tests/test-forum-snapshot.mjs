@@ -58,7 +58,7 @@ const ldMember = normalize({ siteId: 'linuxdo', pageUrl: 'https://linux.do/u/ali
 assert.equal(ldMember.subject.username, 'alice');
 assert.equal(ldMember.wall.mode, 'subject');
 assert.deepEqual(ldMember.wall.metrics.map((m) => [m.label, m.value]),
-  [['用户', 'alice'], ['信任等级', 'TL3 · 活跃用户'], ['加入', '2024-03-15'],
+  [['用户', 'alice'], ['信任等级', 'TL3 · 活跃用户'], ['加入', '24-03-15'],
    ['创建话题', '42'], ['创建帖子', '1234'], ['获赞', '3456'], ['徽章', '18'],
    ['点数', '484'], ['访问天数', '48'], ['阅读', '15 小时']]);
 assert.deepEqual(ldMember.subject.badges.map((b) => b.title), ['好话题', '已归一徽章', '嵌套徽章'],
@@ -69,6 +69,19 @@ const ldGroups = ldMember.cards[0].groups;
 assert.deepEqual(ldGroups.find((g) => g.label === '他的标签').rows.map((r) => r.title), ['#人工智能 ×3', '#分享']);
 assert.equal(ldGroups.find((g) => g.label === '他的标签').rows[0].url, 'https://linux.do/tag/%E4%BA%BA%E5%B7%A5%E6%99%BA%E8%83%BD');
 assert.equal(ldMember.wall.action.href, 'https://linux.do/u/alice/activity');
+assert.deepEqual(ldMember.wall.metrics.map((m) => m.group),
+  ['身份', '身份', '身份', '创作', '创作', '互动', '互动', '互动', '活跃', '活跃'],
+  'wall metrics grouped 身份/创作/互动/活跃');
+assert.deepEqual(ldMember.wall.tabs.map((t) => [t.id, t.label, t.active]),
+  [['summary', '总结', true], ['activity', '活动', false], ['badges', '徽章', false],
+   ['portfolio', '作品集', false], ['following', '关注', false]], 'five profile tabs, current highlighted');
+assert.equal(ldMember.wall.tabs[3].url, 'https://linux.do/u/alice/portfolio');
+const ldBadges = normalize({ siteId: 'linuxdo', pageUrl: 'https://linux.do/u/alice/badges',
+  context: { kind: 'member', username: 'alice', subpage: 'badges' },
+  member: { username: 'alice', trustLevel: 2, joinedDate: '2026-11-13' }, threads: [] });
+assert.equal(ldBadges.wall.tabs.find((t) => t.active).id, 'badges');
+assert.equal(ldBadges.subject.trustLabel, 'TL2 · 成员', 'trust label derived from level when label missing');
+assert.equal(ldBadges.wall.metrics.find((m) => m.label === '加入').value, '26-11-13', 'joined date short format');
 assert.deepEqual(ldMember.cards.map((c) => c.slot), ['identity', 'stream']);
 assert.equal(ldMember.cards[1].title, '他的热门帖子');
 // Summary hydrate re-derives the wall from the updated member (not stale contract).

@@ -2202,6 +2202,21 @@
       .hipda-data-wall b { color:#15536b; font-size:13px; }
       .hipda-data-wall small { color:#71837e; font-size:10px; line-height:1.25; }
       .hipda-data-wall .is-stealth b { display:inline-flex; align-items:center; justify-content:center; gap:3px; color:#5b6b74; }
+      .linuxdo-member-wall { display:block; }
+      .linuxdo-wall-head { display:flex; align-items:center; gap:10px; }
+      .linuxdo-wall-who { display:flex; align-items:center; gap:8px; min-width:0; flex-wrap:wrap; }
+      .linuxdo-wall-who b { color:#111; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+      .linuxdo-wall-trust { background:#ecfdf5; color:#065f46; border:1px solid #a7f3d0; border-radius:999px; padding:1px 8px; font-size:11px; font-weight:600; white-space:nowrap; }
+      .linuxdo-member-tabs { display:flex; gap:2px; margin-top:10px; border-bottom:1px solid #e5e7eb; }
+      .linuxdo-member-tabs button { flex:1; border:0; background:none; padding:7px 2px; font-size:12px; color:#64748b; cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px; white-space:nowrap; }
+      .linuxdo-member-tabs button:hover { color:#059669; }
+      .linuxdo-member-tabs button.is-on { color:#059669; font-weight:700; border-bottom-color:#059669; cursor:default; }
+      .linuxdo-wall-group { margin-top:10px; }
+      .linuxdo-wall-group h5 { margin:0 0 5px; font-size:10px; font-weight:600; color:#94a3b8; letter-spacing:.08em; }
+      .linuxdo-wall-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+      .linuxdo-wall-cell { display:grid; grid-template-rows:auto auto; align-content:center; text-align:center; background:#f8fafc; border:1px solid #eef2f7; border-radius:10px; padding:7px 4px; min-width:0; }
+      .linuxdo-wall-cell small { color:#71837e; font-size:10px; line-height:1.25; }
+      .linuxdo-wall-cell b { color:#15536b; font-size:14px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
       .hipda-stealth-ico { flex:none; opacity:.85; }
       .v2ex-header-metrics b { font-size:14px; color:#168451; }
       .v2ex-header-metrics small { color:#71837e; font-size:10px; }
@@ -2402,6 +2417,11 @@
       }
       html[data-theme="dark"] .hipda-data-wall b,
       html[data-theme="dark"] .hipda-data-name { color: var(--accent); }
+      html[data-theme="dark"] .linuxdo-member-tabs { border-bottom-color: var(--line); }
+      html[data-theme="dark"] .linuxdo-member-tabs button { color: var(--muted); }
+      html[data-theme="dark"] .linuxdo-member-tabs button.is-on { color: var(--accent); border-bottom-color: var(--accent); }
+      html[data-theme="dark"] .linuxdo-wall-cell { background: var(--soft-btn-bg); border-color: var(--line); }
+      html[data-theme="dark"] .linuxdo-wall-trust { background: var(--soft-btn-bg); border-color: var(--soft-btn-border); color: var(--soft-btn-fg); }
       html[data-theme="dark"] .forum-vdir-row.is-member-record {
         border-color: var(--line); background: var(--card);
       }
