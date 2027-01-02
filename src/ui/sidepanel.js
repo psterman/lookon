@@ -17816,7 +17816,7 @@ function paintLinuxdoTagDirectory(snap, opts = {}) {
         for (const t of items.slice(0, 5)) {
           const row = document.createElement('div');
           row.dataset.tid = String(t.tid || '');
-          row.style.cssText = 'display:flex;gap:10px;padding:8px 0;border-top:1px solid #f6f6f6;cursor:pointer'
+          row.style.cssText = 'display:flex;gap:9px;padding:6px 0;border-top:1px solid #f6f6f6;cursor:pointer'
             + (readTids.has(String(t.tid)) ? ';opacity:.45' : '');
           row.innerHTML = `<div style="width:48px;text-align:center;color:#ea580c;font-weight:700;font-size:13px">🔥${Number(t.replies) || 0}<small style="display:block;color:#aaa;font-weight:400;font-size:10px">回复</small></div>`
             + '<div style="flex:1;font-size:14px;line-height:1.45;color:#111;font-weight:600"></div>';
@@ -17886,12 +17886,12 @@ function paintLinuxdoMember(snap) {
   panel.dataset.linuxdoMember = 'true';
   panel.style.cssText = 'padding:4px 2px';
   const card = document.createElement('section');
-  card.style.cssText = 'background:#fff;border-radius:16px;padding:14px;margin:10px 0;box-shadow:0 2px 10px rgba(0,0,0,.06);border-top:4px solid #059669';
+  card.style.cssText = 'background:#fff;border-radius:16px;padding:10px 12px;margin:8px 0;box-shadow:0 2px 10px rgba(0,0,0,.06);border-top:4px solid #059669';
   const head = document.createElement('div');
-  head.style.cssText = 'display:flex;align-items:center;gap:12px';
+  head.style.cssText = 'display:flex;align-items:center;gap:9px';
   if (subject.avatarUrl) {
     const img = document.createElement('img');
-    img.src = subject.avatarUrl; img.alt = username; img.width = 48; img.height = 48;
+    img.src = subject.avatarUrl; img.alt = username; img.width = 36; img.height = 36;
     img.referrerPolicy = 'no-referrer';
     img.style.cssText = 'border-radius:50%;object-fit:cover';
     head.appendChild(img);
@@ -17923,21 +17923,41 @@ function paintLinuxdoMember(snap) {
   card.appendChild(head);
   if (subject.bio) {
     const bio = document.createElement('p');
-    bio.style.cssText = 'color:#555;font-size:13px;line-height:1.6;margin:10px 0 0';
+    bio.style.cssText = 'color:#555;font-size:12px;line-height:1.5;margin:7px 0 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden';
+    bio.title = subject.bio;
     bio.textContent = subject.bio;
     card.appendChild(bio);
   }
-  const chipRow = (items, prefix, onClick) => {
+  const chipRow = (items, prefix, onClick, kind) => {
+    // One compact row by default (6 chips); +N expands the rest in place.
+    const LIMIT = 6;
+    const key = `${username.toLowerCase()}:${kind}`;
     const row = document.createElement('div');
-    row.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:10px';
-    for (const item of items) {
-      const chip = document.createElement('span');
-      chip.style.cssText = 'background:#ecfdf5;color:#059669;border:1px solid #a7f3d0;border-radius:999px;padding:2px 10px;font-size:11px'
-        + (onClick ? ';cursor:pointer' : '');
-      chip.textContent = `${prefix}${item.label}`;
-      if (onClick) chip.addEventListener('click', () => onClick(item));
-      row.appendChild(chip);
-    }
+    row.style.cssText = 'display:flex;flex-wrap:wrap;gap:5px;margin-top:7px';
+    const render = () => {
+      row.replaceChildren();
+      const open = linuxdoChipExpanded.has(key);
+      for (const item of open ? items : items.slice(0, LIMIT)) {
+        const chip = document.createElement('span');
+        chip.style.cssText = 'background:#ecfdf5;color:#059669;border:1px solid #a7f3d0;border-radius:999px;padding:1px 8px;font-size:11px'
+          + (onClick ? ';cursor:pointer' : '');
+        chip.textContent = `${prefix}${item.label}`;
+        if (onClick) chip.addEventListener('click', () => onClick(item));
+        row.appendChild(chip);
+      }
+      if (items.length > LIMIT) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.style.cssText = 'background:none;border:0;color:#059669;font-size:11px;cursor:pointer;padding:1px 2px';
+        more.textContent = open ? '收起 ▴' : `+${items.length - LIMIT} ▾`;
+        more.addEventListener('click', () => {
+          if (open) linuxdoChipExpanded.delete(key); else linuxdoChipExpanded.add(key);
+          render();
+        });
+        row.appendChild(more);
+      }
+    };
+    render();
     return row;
   };
   const memberTags = (Array.isArray(subject.tags) ? subject.tags : [])
@@ -17950,7 +17970,7 @@ function paintLinuxdoMember(snap) {
     const origin = (() => { try { return new URL(snap.pageUrl).origin; } catch { return 'https://linux.do'; } })();
     card.appendChild(chipRow(memberTags, '#', (t) => {
       chrome.tabs.create({ url: `${origin}/tag/${encodeURIComponent(t.name)}`, active: true }).catch(() => {});
-    }));
+    }, 'tags'));
   }
   const badges = (Array.isArray(subject.badges) ? subject.badges : [])
     .map((b) => {
@@ -17958,11 +17978,11 @@ function paintLinuxdoMember(snap) {
         : String(b?.name || b?.display_name || b?.title || b?.badge?.name || b?.badge?.display_name || '');
       return name && name !== '[object Object]' ? { label: name } : null;
     }).filter(Boolean).slice(0, 24);
-  if (badges.length) card.appendChild(chipRow(badges, '🏅 '));
+  if (badges.length) card.appendChild(chipRow(badges, '🏅 ', null, 'badges'));
   panel.appendChild(card);
 
   const hot = document.createElement('section');
-  hot.style.cssText = 'background:#fff;border-radius:16px;padding:12px 14px;margin:10px 0;box-shadow:0 2px 10px rgba(0,0,0,.06);border-top:4px solid #ea580c';
+  hot.style.cssText = 'background:#fff;border-radius:16px;padding:10px 12px;margin:8px 0;box-shadow:0 2px 10px rgba(0,0,0,.06);border-top:4px solid #ea580c';
   const hotHead = document.createElement('div');
   hotHead.innerHTML = '<div style="font-weight:700">他的热门帖子</div><div style="color:#888;font-size:12px;margin:2px 0 4px">按回复 · 浏览排序</div>';
   hot.appendChild(hotHead);
@@ -17970,7 +17990,7 @@ function paintLinuxdoMember(snap) {
     .slice()
     .sort((a, b) => (Number(b.replies ?? b.replyCount) || 0) - (Number(a.replies ?? a.replyCount) || 0)
       || (Number(b.views) || 0) - (Number(a.views) || 0))
-    .slice(0, 8);
+    .slice(0, 5);
   if (!rows.length) {
     const m = document.createElement('div');
     m.style.cssText = 'color:#999;font-size:12px;padding:8px 0';
@@ -19315,6 +19335,8 @@ function hipdaAvatarFromUid(uid, pageUrl) {
 // LinuxDo member wall: face row + native profile tabs （总结/活动/徽章/
 // 作品集/关注， current highlighted, same-tab navigate) + grouped metric
 // grid （身份/创作/互动/活跃）, three even columns instead of a loose flex wrap.
+const linuxdoWallExpanded = new Set();
+const linuxdoChipExpanded = new Set();
 function paintLinuxdoMemberWall(norm, snap) {
   const subject = norm.subject || {};
   const box = document.createElement('div');
@@ -19361,33 +19383,45 @@ function paintLinuxdoMemberWall(norm, snap) {
     }
     box.appendChild(nav);
   }
-  const infer = { 用户: '身份', 信任等级: '身份', 加入: '身份', 创建话题: '创作', 创建帖子: '创作',
-    获赞: '互动', 徽章: '互动', 点数: '互动', 访问天数: '活跃', 阅读: '活跃' };
-  const groups = new Map();
-  for (const m of norm.wall?.metrics || []) {
-    if (m.label === '用户' || m.label === '信任等级') continue; // in head row
-    const g = m.group || infer[m.label] || '活跃';
-    if (!groups.has(g)) groups.set(g, []);
-    groups.get(g).push(m);
-  }
-  for (const [label, rows] of groups) {
-    const sec = document.createElement('section');
-    sec.className = 'linuxdo-wall-group';
-    const h = document.createElement('h5');
-    h.textContent = label;
-    const grid = document.createElement('div');
-    grid.className = 'linuxdo-wall-grid';
-    for (const m of rows) {
-      const cell = document.createElement('span');
-      cell.className = 'linuxdo-wall-cell';
-      const small = document.createElement('small'); small.textContent = m.label;
-      const b = document.createElement('b'); b.textContent = m.value;
-      if (m.label === '加入' && subject.joinedDate) cell.title = `加入 ${subject.joinedDate}`;
-      cell.append(small, b);
-      grid.appendChild(cell);
-    }
-    sec.append(h, grid);
-    box.appendChild(sec);
+  // Compact: core 6 metrics in two tight rows; the rest behind 展开更多
+  // (group order preserved, nothing dropped). Expanded state survives
+  // snapshot repaints via linuxdoWallExpanded.
+  const coreOrder = ['创建话题', '创建帖子', '获赞', '徽章', '点数', '访问天数'];
+  const all = (norm.wall?.metrics || [])
+    .filter((m) => m.label !== '用户' && m.label !== '信任等级');
+  const core = coreOrder.map((l) => all.find((m) => m.label === l)).filter(Boolean);
+  for (const m of all) if (core.length < 6 && !core.includes(m)) core.push(m);
+  const rest = all.filter((m) => !core.includes(m));
+  const cellOf = (m) => {
+    const cell = document.createElement('span');
+    cell.className = 'linuxdo-wall-cell';
+    const small = document.createElement('small'); small.textContent = m.label;
+    const b = document.createElement('b'); b.textContent = m.value;
+    if (m.label === '加入' && subject.joinedDate) cell.title = `加入 ${subject.joinedDate}`;
+    cell.append(small, b);
+    return cell;
+  };
+  const grid = document.createElement('div');
+  grid.className = 'linuxdo-wall-grid';
+  for (const m of core) grid.appendChild(cellOf(m));
+  box.appendChild(grid);
+  if (rest.length) {
+    const key = String(subject.username || '').toLowerCase();
+    const more = document.createElement('div');
+    more.className = 'linuxdo-wall-grid linuxdo-wall-more';
+    for (const m of rest) more.appendChild(cellOf(m));
+    more.hidden = !linuxdoWallExpanded.has(key);
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'linuxdo-wall-toggle';
+    const sync = () => { toggle.textContent = more.hidden ? `展开更多指标（${rest.length}）▾` : '收起 ▴'; };
+    sync();
+    toggle.addEventListener('click', () => {
+      more.hidden = !more.hidden;
+      if (more.hidden) linuxdoWallExpanded.delete(key); else linuxdoWallExpanded.add(key);
+      sync();
+    });
+    box.append(more, toggle);
   }
   ForumContextManager.wall.prepend(box);
 }
