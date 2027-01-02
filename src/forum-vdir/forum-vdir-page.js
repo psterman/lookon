@@ -1491,6 +1491,7 @@
           tagIcons: t.tagIcons && typeof t.tagIcons === 'object' ? t.tagIcons : null,
           avatarUrl: t.avatarUrl || '',
           replies: t.replies ?? t.replyCount,
+          repliesKnown: t.repliesKnown !== false,
           views: t.views,
           timeCreate: t.timeCreate || '',
           timeUpdate: t.timeUpdate || '',

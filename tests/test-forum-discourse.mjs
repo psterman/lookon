@@ -315,4 +315,46 @@ assert.equal(userJson.member.avatarUrl, 'https://linux.do/user_avatar/linux.do/c
 assert.equal(userJson.member.bio, 'hi there');
 assert.deepEqual(Parse.parseDiscourseUserSummary({}, 'https://linux.do/u/x').topics, []);
 
+// Search page (/search?q=): routing, DOM parse, dedupe, keyword operators
+assert.equal(Parse.detectAdapter('https://linux.do/search?q=AI'), 'linuxdo-search');
+assert.equal(Parse.detectAdapter('https://linux.do/search'), 'linuxdo-search');
+assert.equal(Parse.isLinuxdoSearchUrl('https://linux.do/search?q=x'), true);
+assert.equal(Parse.isLinuxdoSearchUrl('https://evil-linux.do/search?q=x'), false);
+assert.equal(Parse.isLinuxdoListUrl('https://linux.do/search?q=x'), false);
+assert.deepEqual(Parse.linuxdoSearchKeywords('AI 网关 order:latest in:title @alice #人工智能 "本地 部署"'),
+  ['本地 部署', 'AI', '网关', '人工智能']);
+const searchAdapter = Parse.getForumAdapter('https://linux.do/search?q=AI%20%E7%BD%91%E5%85%B3');
+assert.equal(searchAdapter.isSearch, true);
+assert.equal(searchAdapter.isThread, false);
+assert.deepEqual(searchAdapter.context('https://linux.do/search?q=AI%20%E7%BD%91%E5%85%B3'),
+  { kind: 'search', query: 'AI 网关', keywords: ['AI', '网关'] });
+const searchHtml = readFileSync(join(dir, 'fixtures/linuxdo-search-sample.html'), 'utf8');
+const { document: searchDoc } = parseHTML(searchHtml);
+const search = Parse.parsePage(searchDoc, 'https://linux.do/search?q=AI%20%E7%BD%91%E5%85%B3');
+assert.equal(search.kind, 'linuxdo-search');
+assert.equal(search.searchQuery, 'AI 网关');
+assert.deepEqual(search.searchKeywords, ['AI', '网关']);
+assert.equal(search.threads.length, 2, 'same-topic floor hits dedupe to one thread');
+const s1 = search.threads[0];
+assert.equal(s1.tid, '2001');
+assert.equal(s1.title, '自建 AI 网关踩坑记录');
+assert.equal(s1.author, 'alice');
+assert.equal(s1.category, '开发调优');
+assert.deepEqual(s1.tags, ['人工智能']);
+assert.equal(s1.replies, 86);
+assert.equal(s1.views, 3200);
+assert.equal(s1.likes, 12);
+assert.equal(s1.floor, 3);
+assert.match(s1.excerpt, /统一转发多家模型/);
+assert.ok(s1.element, 'row element kept for rail ticks');
+const s2 = search.threads[1];
+assert.equal(s2.tid, '2002');
+assert.equal(s2.author, 'carol');
+assert.equal(s2.category, 'AI');
+assert.equal(s2.repliesKnown, false, 'counts absent in DOM are not invented');
+assert.equal(s2.views, null);
+const emptySearch = Parse.parseDiscourseSearch(parseHTML('<html><body></body></html>').document, 'https://linux.do/search?q=x');
+assert.deepEqual(emptySearch.threads, []);
+assert.equal(emptySearch.hasThreadRows, false);
+
 console.log('test-forum-discourse: ok');

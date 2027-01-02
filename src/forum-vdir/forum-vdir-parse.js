@@ -193,6 +193,33 @@
     return LINUXDO_MEMBER_TABS.map((t) => ({ ...t, url: `${base}/u/${name}/${t.id}` }));
   }
 
+  /** Full-page search: /search?q=… (Discourse fps). DOM-only, no extra fetch. */
+  function isLinuxdoSearchUrl(url) {
+    try {
+      const u = new URL(String(url || ''));
+      return isLinuxdoHost(u.hostname) && /^\/search\/?$/i.test(u.pathname);
+    } catch { return false; }
+  }
+  function linuxdoSearchQuery(url) {
+    try { return String(new URL(String(url || '')).searchParams.get('q') || '').trim(); } catch { return ''; }
+  }
+  /** Highlight terms from q: drop Discourse operators (order:, in:, @user…). */
+  function linuxdoSearchKeywords(query) {
+    const raw = String(query || '');
+    const terms = [];
+    for (const m of raw.matchAll(/"([^"]+)"|'([^']+)'/g)) {
+      const t = String(m[1] || m[2] || '').trim();
+      if (t) terms.push(t);
+    }
+    const rest = raw.replace(/"[^"]*"|'[^']*'/g, ' ');
+    for (const tok of rest.split(/\s+/)) {
+      const t = tok.replace(/^#+/, '').trim();
+      if (!t || t.includes(':') || t.startsWith('@') || /^(and|or|not)$/i.test(t)) continue;
+      terms.push(t);
+    }
+    return [...new Set(terms)].slice(0, 8);
+  }
+
   /** Reproduce the native LinuxDo tag directory as grouped, navigable data. */
   function parseDiscourseTags(doc, pageUrl) {
     const groups = [];
@@ -991,6 +1018,120 @@
     return {
       threads,
       hasThreadRows: threads.length > 0,
+      page: 1,
+      lastPage: 1,
+      graveEnabled: false,
+      pagerUrls: {},
+    };
+  }
+
+  /**
+   * Search results from Discourse full-page search DOM (.fps-result).
+   * One thread per topic (first/best-ranked hit wins; later floors of the
+   * same topic are dropped so rail ticks stay 1:1 with topics).
+   * Replies/views only when the row actually shows them — never invented.
+   */
+  function parseDiscourseSearch(doc, pageUrl) {
+    const query = linuxdoSearchQuery(pageUrl);
+    const keywords = linuxdoSearchKeywords(query);
+    const threads = [];
+    const seen = new Set();
+    let rows = Array.from(doc?.querySelectorAll?.(
+      '.search-results .fps-result, .fps-result, .search-result, .fps-topic',
+    ) || []);
+    if (!rows.length) {
+      rows = Array.from(doc?.querySelectorAll?.('.search-results a.search-link[href*="/t/"], a.search-link[href*="/t/"]') || [])
+        .map((a) => a.closest?.('.fps-result, .search-result, li, .topic') || a.parentElement || a);
+    }
+    const countFrom = (row, selectors, labelRe) => {
+      for (const sel of selectors) {
+        const el = row.querySelector?.(sel);
+        if (!el) continue;
+        const n = parseDiscourseCount(textOf(el), el.getAttribute?.('title') || '');
+        if (n != null) return n;
+      }
+      const meta = textOf(row.querySelector?.('.search-meta, .fps-meta, .result-meta'));
+      const m = meta.match(labelRe);
+      return m ? parseDiscourseCount(m[1], '') : null;
+    };
+    for (const row of rows) {
+      if (!row?.querySelector) continue;
+      const titleLink = row.querySelector(
+        'a.search-link[href*="/t/"], .topic-title a[href*="/t/"], a.topic-title[href*="/t/"], a.title[href*="/t/"], a[href*="/t/"]',
+      );
+      const href = titleLink?.getAttribute?.('href') || titleLink?.href || '';
+      const tid = discourseTopicId(href);
+      if (!tid || seen.has(tid)) continue;
+      const title = textOf(row.querySelector('.topic-title')) || textOf(titleLink);
+      if (!title) continue;
+      seen.add(tid);
+      const floor = discourseTargetFloor(href);
+      const authorEl = row.querySelector('[data-user-card], .author a[href*="/u/"], a[href*="/u/"]');
+      const authorHref = authorEl?.getAttribute?.('href') || authorEl?.href || '';
+      const author = String(authorEl?.getAttribute?.('data-user-card') || '').trim()
+        || textOf(authorEl)
+        || decodeURIComponent(authorHref.match(/\/u\/([^/?#]+)/)?.[1] || '');
+      const avatar = row.querySelector('.author img, img.avatar');
+      const avatarUrl = avatar?.getAttribute?.('src') || avatar?.src || '';
+      const catEl = row.querySelector(
+        '.search-category .badge-category__name, .badge-category__name, .badge-category .category-name, span.category-name, a.badge-category',
+      );
+      const category = textOf(catEl);
+      const categoryColor = discourseCategoryColor(catEl);
+      const catHref = (catEl?.closest?.('a[href*="/c/"]')
+        || row.querySelector('a.badge-category__wrapper[href*="/c/"], a.badge-category[href*="/c/"]'))
+        ?.getAttribute?.('href') || '';
+      const catSlug = String(catHref.match(/\/c\/([^/?#]+)/)?.[1] || '').trim();
+      const tags = [];
+      for (const el of Array.from(row.querySelectorAll('.discourse-tags .discourse-tag, a.discourse-tag, a[href*="/tag/"]') || [])) {
+        const name = discourseTagName(el.getAttribute?.('data-tag-name')) || discourseTagName(textOf(el));
+        if (name && name !== category && !tags.includes(name)) tags.push(name);
+        if (tags.length >= 12) break;
+      }
+      const blurbEl = row.querySelector('.blurb');
+      let excerpt = textOf(blurbEl);
+      const date = textOf(row.querySelector('.blurb .date, .date, time'));
+      if (date && excerpt.startsWith(date)) excerpt = excerpt.slice(date.length).replace(/^\s*[-–—]\s*/, '').trim();
+      const replies = countFrom(row,
+        ['a.badge-posts .number', '.posts-map .number', '.num.posts .number', '.replies .number', '[data-replies]'],
+        /(?:回复|replies?)\s*[:：]?\s*([\d,.]+[kKmM]?)/i);
+      const views = countFrom(row,
+        ['.views .number', '.num.views .number', 'td.num.views', '[data-views]'],
+        /(?:浏览|views?)\s*[:：]?\s*([\d,.]+[kKmM]?)/i);
+      const likes = countFrom(row, ['.like-count', '.likes .number', '[data-likes]'],
+        /(?:点赞|获赞|likes?)\s*[:：]?\s*([\d,.]+[kKmM]?)/i);
+      threads.push({
+        kind: 'thread',
+        tid,
+        pid: '',
+        floor: floor || null,
+        url: absUrl(href, pageUrl) || discourseTopicUrl(pageUrl, tid, '', floor),
+        title,
+        excerpt: excerpt.slice(0, 500),
+        category,
+        categoryColor,
+        node: category ? { title: category, name: catSlug || category, color: categoryColor || '' } : null,
+        tags,
+        author,
+        authorName: author,
+        authorUrl: authorHref ? absUrl(authorHref, pageUrl) : (author ? absUrl(`/u/${encodeURIComponent(author)}`, pageUrl) : ''),
+        avatarUrl: avatarUrl ? absUrl(avatarUrl, pageUrl) : '',
+        replies: replies == null ? 0 : replies,
+        replyCount: replies == null ? 0 : replies,
+        repliesKnown: replies != null,
+        views: views == null ? null : views,
+        likes: likes == null ? 0 : likes,
+        timeUpdate: date,
+        isSticky: !!row.querySelector?.('.topic-status .d-icon-thumbtack, svg.d-icon-thumbtack'),
+        listPage: 1,
+        element: row,
+      });
+    }
+    return {
+      threads,
+      hasThreadRows: threads.length > 0,
+      searchQuery: query,
+      searchKeywords: keywords,
       page: 1,
       lastPage: 1,
       graveEnabled: false,
@@ -3561,6 +3702,7 @@
         return 'xhs-list';
       } catch { return 'xhs-list'; }
     }
+    if (isLinuxdoSearchUrl(url)) return 'linuxdo-search';
     if (isLinuxdoTagsUrl(url)) return 'linuxdo-tags';
     if (isLinuxdoMemberUrl(url)) return 'linuxdo-member';
     if (isLinuxdoThreadUrl(url)) return 'linuxdo-thread';
@@ -3589,8 +3731,9 @@
         capabilities: Sites?.siteById('linuxdo')?.capabilities || null,
         topicIdFromUrl: (u) => discourseTopicId(u) || tidFromUrl(u),
         isThread: kind === 'linuxdo-thread',
-        isList: kind === 'linuxdo-list',
+        isList: kind === 'linuxdo-list' || kind === 'linuxdo-search',
         isTags: kind === 'linuxdo-tags',
+        isSearch: kind === 'linuxdo-search',
         isMember: kind === 'linuxdo-member',
         filters: kind === 'linuxdo-thread' ? ['all', 'op', 'hot', 'recent'] : ['all', 'hot', 'latest', 'saved'],
         parse: (doc, pageUrl, opts) => parsePage(doc, pageUrl, opts),
@@ -3617,6 +3760,10 @@
             }
             const member = linuxdoMemberFromUrl(u.href);
             if (member) return { kind: 'member', username: member.username, subpage: member.subpage };
+            if (/^\/search\/?$/i.test(u.pathname)) {
+              const q = linuxdoSearchQuery(u.href);
+              return { kind: 'search', query: q, keywords: linuxdoSearchKeywords(q) };
+            }
             if (/^\/tags\/?$/i.test(u.pathname)) return { kind: 'tags' };
             if (/^\/tag\//i.test(u.pathname)) return { kind: 'tag' };
             if (/^\/(top|hot|latest|categories)/i.test(u.pathname)) {
@@ -3725,6 +3872,7 @@
     if (kind === 'linuxdo-tags') return { kind, ...parseDiscourseTags(doc, url) };
     if (String(kind || '').startsWith('xhs-')) return parseXhsPage(doc, url, kind);
     if (kind === 'linuxdo-member') return { kind, ...parseDiscourseMember(doc, url) };
+    if (kind === 'linuxdo-search') return { kind, ...parseDiscourseSearch(doc, url) };
     if (kind === 'linuxdo-list') return { kind, ...parseDiscourseList(doc, url) };
     if (kind === 'linuxdo-thread') return { kind, ...parseDiscoursePosts(doc, url) };
     // Space profile overview has many unrelated tbody[id] blocks; parsing them
@@ -4178,7 +4326,7 @@
     isHipdaSearchUrl,
     isHipdaThreadUrl,
     isV2exHost, isV2exListUrl, isV2exThreadUrl, isV2exPlanesUrl, isV2exMemberUrl,
-    isLinuxdoHost, isLinuxdoListUrl, isLinuxdoTagsUrl, isLinuxdoThreadUrl, isLinuxdoMemberUrl, linuxdoMemberFromUrl, linuxdoMemberTabs, LINUXDO_MEMBER_TABS,
+    isLinuxdoHost, isLinuxdoListUrl, isLinuxdoTagsUrl, isLinuxdoThreadUrl, isLinuxdoMemberUrl, isLinuxdoSearchUrl, linuxdoSearchQuery, linuxdoSearchKeywords, linuxdoMemberFromUrl, linuxdoMemberTabs, LINUXDO_MEMBER_TABS,
     discourseTopicId, discourseTargetFloor, discourseLikeCount,
     detectAdapter,
     xhsVideoUrl,
@@ -4200,7 +4348,7 @@
     xhsHotCommentsFromNote, xhsTagList,
     xhsCdnCandidates: (...args) => root.LookonXhsCdn?.xhsCdnCandidates?.(...args) || [],
     parseV2exList, parseV2exPosts, parseV2exNodes, parseV2exMember, parseV2exReference, parseV2exFavoriteNodes, parseDiscourseTags, parseHipdaDataWall, parseHipdaIdentity, parseHipdaSubject, isHipdaSpaceUrl, parsePostAuthorStats, parseAuthorStatsFromText,
-    parseDiscourseList, parseDiscoursePosts, parseDiscourseTopicJson,
+    parseDiscourseList, parseDiscourseSearch, parseDiscoursePosts, parseDiscourseTopicJson,
     parseDiscourseCount, parseDiscoursePreloadTopics, discourseTagName, discourseTagNames,
     discourseTagProbeRank, parseDiscourseTagTopics, createTagProbeGate,
     parseDiscourseMember, parseDiscourseUserSummary, discourseAvatarUrl, discourseBadgeName, discourseMemberTags,

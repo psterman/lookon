@@ -16935,7 +16935,7 @@ function setForumVdirChromeHidden(on) {
 }
 
 function syncForumVdirShell() {
-  const _n = normSnap(forumVdirSnap); const has = !!(forumVdirSnap?.threads?.length || (forumVdirSnap?.siteId === 'linuxdo' && forumVdirSnap?.context?.kind === 'tags') || _n?.identity || _n?.wall?.metrics?.length || _n?.nav?.groups?.length);
+  const _n = normSnap(forumVdirSnap); const has = !!(forumVdirSnap?.threads?.length || (forumVdirSnap?.siteId === 'linuxdo' && (forumVdirSnap?.context?.kind === 'tags' || forumVdirSnap?.context?.kind === 'search')) || _n?.identity || _n?.wall?.metrics?.length || _n?.nav?.groups?.length);
   document.body.classList.toggle('is-forum-vdir-list',
     has && !forumVdirDocked && readingScheme(forumVdirSnap) === 'node-stream' && forumVdirSnap.mode !== 'thread');
   if (!has) forumVdirDocked = false;
@@ -17257,7 +17257,7 @@ async function runForumVdirAsk(thread) {
 function consumeForumVdirSnapshot(snap, opts = {}) {
   const focus = !!opts.focus;
   const normalized = normSnap(snap);
-  const isTagDirectory = normalized?.siteId === 'linuxdo' && (normalized?.context?.kind === 'tags' || normalized?.context?.kind === 'member');
+  const isTagDirectory = normalized?.siteId === 'linuxdo' && (normalized?.context?.kind === 'tags' || normalized?.context?.kind === 'member' || normalized?.context?.kind === 'search');
   const next = Array.isArray(snap?.threads) && (
     isTagDirectory || snap.threads.length || normalized?.identity ||
     normalized?.wall?.metrics?.length || normalized?.nav?.groups?.length
@@ -17758,6 +17758,82 @@ function linuxdoTagTopics(snap, tag) {
   return job;
 }
 
+/** LinuxDo search results: DOM-parsed threads, keyword highlight, read-grey.
+ * No extra requests — rows come from the page snapshot only. */
+function paintLinuxdoSearch(snap) {
+  const query = String(snap.context?.query || '');
+  const keywords = (Array.isArray(snap.context?.keywords) ? snap.context.keywords : [])
+    .map((k) => String(k || '').trim()).filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  const rows = Array.isArray(snap.threads) ? snap.threads : [];
+  const panel = document.createElement('div');
+  panel.dataset.linuxdoSearch = 'true';
+  panel.style.cssText = 'padding:4px 2px';
+  const head = document.createElement('div');
+  const title = document.createElement('div');
+  title.style.cssText = 'font-weight:700';
+  title.textContent = query ? `搜索「${query}」` : 'LinuxDo 搜索';
+  const sub = document.createElement('div');
+  sub.style.cssText = 'color:#888;font-size:12px;margin:2px 0 8px';
+  sub.textContent = rows.length
+    ? `${rows.length} 条结果 · 已读灰显 · 点击打开帖子`
+    : '正在等待原站加载搜索结果…';
+  head.append(title, sub);
+  panel.appendChild(head);
+  const highlight = (el, text) => {
+    const raw = String(text || '');
+    if (!keywords.length || !raw) { el.textContent = raw; return; }
+    const re = new RegExp(`(${keywords.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
+    let last = 0;
+    for (const m of raw.matchAll(re)) {
+      if (m.index > last) el.appendChild(document.createTextNode(raw.slice(last, m.index)));
+      const mark = document.createElement('mark');
+      mark.style.cssText = 'background:#fef08a;color:inherit;border-radius:2px;padding:0 1px';
+      mark.textContent = m[0];
+      el.appendChild(mark);
+      last = m.index + m[0].length;
+    }
+    if (last < raw.length) el.appendChild(document.createTextNode(raw.slice(last)));
+    if (!el.childNodes.length) el.textContent = raw;
+  };
+  for (const t of rows) {
+    const read = t.read === 'read' || t.read === true;
+    const row = document.createElement('div');
+    row.dataset.tid = String(t.tid || '');
+    row.style.cssText = 'padding:9px 10px;margin:8px 0;background:#fff;border-radius:12px;box-shadow:0 1px 6px rgba(0,0,0,.05);cursor:pointer'
+      + (read ? ';opacity:.45' : '');
+    const titleEl = document.createElement('div');
+    titleEl.style.cssText = 'font-size:14px;line-height:1.45;color:#111;font-weight:600';
+    highlight(titleEl, t.title || '(无标题)');
+    row.appendChild(titleEl);
+    if (t.excerpt) {
+      const ex = document.createElement('div');
+      ex.style.cssText = 'color:#666;font-size:12px;line-height:1.5;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden';
+      highlight(ex, t.excerpt);
+      row.appendChild(ex);
+    }
+    const meta = document.createElement('div');
+    meta.style.cssText = 'color:#999;font-size:11px;margin-top:5px;display:flex;gap:8px;flex-wrap:wrap';
+    const bits = [];
+    if (t.author || t.authorName) bits.push(`@${t.author || t.authorName}`);
+    if (t.category) bits.push(t.category);
+    for (const tag of (Array.isArray(t.tags) ? t.tags : [])) {
+      const name = typeof tag === 'string' ? tag : String(tag?.name || '');
+      if (name) bits.push(`#${name}`);
+    }
+    if (t.repliesKnown !== false && t.replies != null) bits.push(`回复 ${Number(t.replies) || 0}`);
+    if (t.views != null) bits.push(`浏览 ${Number(t.views) || 0}`);
+    if (Number(t.likes) > 0) bits.push(`赞 ${Number(t.likes)}`);
+    if (t.timeUpdate) bits.push(String(t.timeUpdate));
+    if (read) bits.push('已读');
+    meta.textContent = bits.join(' · ');
+    row.appendChild(meta);
+    row.addEventListener('click', () => { if (t.url) openForumVdirUserUrl(t.url); });
+    panel.appendChild(row);
+  }
+  forumVdirList.replaceChildren(panel);
+}
+
 function paintLinuxdoTagDirectory(snap, opts = {}) {
   const groups = Array.isArray(snap.tags) ? snap.tags : [];
   const seen = new Set(); const tags = [];
@@ -18226,6 +18302,13 @@ function paintForumVdirPane(snap, opts = {}) {
     paintForumVdirFilters(false, allRows);
     syncForumVdirJumpUi(false);
     paintLinuxdoTagDirectory(forumVdirSnap);
+    if (focus) focusForumVdirPane();
+    return;
+  }
+  if (forumVdirSnap.siteId === 'linuxdo' && forumVdirSnap.context?.kind === 'search') {
+    paintForumVdirFilters(false, allRows);
+    syncForumVdirJumpUi(false);
+    paintLinuxdoSearch(forumVdirSnap);
     if (focus) focusForumVdirPane();
     return;
   }
