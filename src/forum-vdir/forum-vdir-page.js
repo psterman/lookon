@@ -987,6 +987,64 @@
     const base = Parse.buildThreadPageUrl(location.href, page, { pagerUrls });
     location.assign(`${String(base).split('#')[0]}#pid${targetPid}`);
   }
+
+  // LinuxDo tag probe: hover a tag chip -> Top5 hot titles (local first,
+  // same-origin /tag/<slug>.json only when local data is short; gated+cached).
+  const tagProbeGate = Parse.createTagProbeGate ? Parse.createTagProbeGate({}) : null;
+  let tagProbeEl = null; let tagProbeTimer = null; let tagProbeSlug = '';
+  function hideTagProbe() { tagProbeSlug = ''; if (tagProbeEl) tagProbeEl.style.display = 'none'; }
+  function renderTagProbe(anchor, name, items, loading) {
+    if (!tagProbeEl) {
+      tagProbeEl = document.createElement('div');
+      tagProbeEl.style.cssText = 'position:fixed;z-index:2147483646;width:320px;background:#fff;color:#0f172a;border:1px solid #a7f3d0;border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:10px 12px;font:13px/1.5 -apple-system,sans-serif;display:none';
+      tagProbeEl.addEventListener('mouseleave', hideTagProbe);
+      document.body.appendChild(tagProbeEl);
+    }
+    const esc = (x) => String(x || '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    tagProbeEl.innerHTML = `<div style="color:#059669;font-weight:700;margin-bottom:6px"># ${esc(name)} 热门</div>` +
+      (items.length ? items.map((t) => `<a href="${esc(t.url)}" style="display:block;padding:5px 0;color:inherit;text-decoration:none;border-top:1px solid #ecfdf5"><span style="color:${hasRead(t.tid) ? '#94a3b8' : '#0f172a'}">${hasRead(t.tid) ? '已读 · ' : ''}${esc(t.title)}</span><br><span style="color:#64748b;font-size:11px">回复 ${t.replies} · 浏览 ${t.views}</span></a>`).join('')
+        : `<div style="color:#64748b">${loading ? '加载中…' : '暂无数据'}</div>`);
+    const r = anchor.getBoundingClientRect();
+    tagProbeEl.style.left = `${Math.min(r.left, innerWidth - 336)}px`;
+    tagProbeEl.style.top = `${Math.min(r.bottom + 6, innerHeight - 300)}px`;
+    tagProbeEl.style.display = 'block';
+  }
+  async function showTagProbe(anchor, slug, name) {
+    tagProbeSlug = slug;
+    let items = Parse.discourseTagProbeRank(threads, name, 5);
+    if (items.length < 5) {
+      const cached = tagProbeGate?.get(slug);
+      const pool = cached || Parse.discourseTagProbeRank(threads, slug, 5);
+      const merged = new Map([...items, ...pool].map((t) => [t.tid, t]));
+      items = [...merged.values()].sort((a, b) => b.replies - a.replies || b.views - a.views).slice(0, 5);
+    }
+    renderTagProbe(anchor, name, items, items.length < 5);
+    if (items.length >= 5 || !tagProbeGate?.canFetch(slug)) return;
+    tagProbeGate.begin(slug);
+    try {
+      const res = await fetch(`/tag/${encodeURIComponent(slug)}.json`, { credentials: 'same-origin' });
+      if (!res.ok) return;
+      const fetched = Parse.parseDiscourseTagTopics(await res.json(), location.href);
+      const ranked = Parse.discourseTagProbeRank(fetched.map((t) => ({ ...t, kind: 'thread' })), name, 5);
+      const finalItems = ranked.length ? ranked : fetched.slice(0, 5);
+      tagProbeGate.put(slug, finalItems);
+      if (tagProbeSlug === slug) renderTagProbe(anchor, name, finalItems, false);
+    } catch { /* probe is best-effort */ } finally { tagProbeGate.end(slug); }
+  }
+  if (siteId === 'linuxdo') {
+    document.addEventListener('mouseover', (e) => {
+      const a = e.target?.closest?.('a[href*="/tag/"]');
+      if (!a || tagProbeEl?.contains(e.target)) return;
+      const slug = decodeURIComponent((a.getAttribute('href') || '').match(/\/tag\/([^/?#]+)/)?.[1] || '');
+      if (!slug || slug === tagProbeSlug) return;
+      clearTimeout(tagProbeTimer);
+      tagProbeTimer = setTimeout(() => showTagProbe(a, slug, Parse.discourseTagName(a.getAttribute('data-tag-name')) || a.textContent.trim() || slug), 250);
+    }, true);
+    document.addEventListener('mouseout', (e) => {
+      if (e.target?.closest?.('a[href*="/tag/"]') && !tagProbeEl?.contains(e.relatedTarget)) { clearTimeout(tagProbeTimer); setTimeout(() => { if (!tagProbeEl?.matches(':hover')) hideTagProbe(); }, 300); }
+    }, true);
+  }
+
   document.addEventListener('click', onThreadReferenceClick, true);
 
   function parsedThreadPage() { return listPage; }
@@ -1200,7 +1258,7 @@
     // adapter mounted for an otherwise valid V2EX page even when the first
     // DOM pass is temporarily empty; tearing down here prevents any snapshot
     // or later mutation observer from reaching the sidepanel.
-    return threads.length > 0 || !!caps.nodes || parsed.kind === 'linuxdo-tags';
+    return threads.length > 0 || !!caps.nodes || !!caps.cards || parsed.kind === 'linuxdo-tags' || pageAdapter?.engine === 'discourse'; // Discourse SPA: first DOM pass may be empty; stay mounted so watchList MO reparses when Ember renders
   }
 
   /**
@@ -2740,7 +2798,7 @@
             t.collects = num(collectsLabel);
             t.collectsLabel = collectsLabel;
           }
-          if (d.desc) t.excerpt = String(d.desc).slice(0, 480);
+          if (d.desc) t.excerpt = String(d.desc);
           if (d.title && !String(t.title || '').trim()) t.title = String(d.title).slice(0, 120);
           if (d.nickname) {
             t.author = String(d.nickname);

@@ -377,6 +377,7 @@ export function bootForumVdirBackground() {
       // Hot comments need a second signed call — NEVER auto-fetch on metrics enrich.
       // Dual callers (rail + sidepanel) + comment/page was kicking web_session on click #2.
       const wantComments = !!(payload.wantComments || msg.wantComments);
+      const needBody = !!(payload.needBody || msg.needBody);
       const allowNetwork = payload.allowNetwork !== false && msg.allowNetwork !== false;
       (async () => {
         try {
@@ -420,8 +421,8 @@ export function bootForumVdirBackground() {
           const [injected] = await chrome.scripting.executeScript({
             target: { tabId },
             world: 'MAIN',
-            args: [tid, token, xsecSource, wantComments, allowNetwork],
-            func: async (noteId, xsecToken, source, fetchComments, allowNet) => {
+            args: [tid, token, xsecSource, wantComments, allowNetwork, needBody],
+            func: async (noteId, xsecToken, source, fetchComments, allowNet, needBody) => {
               const api = window.__lookonXhsApi;
               if (!api) return { ok: false, error: 'signer_missing' };
               // Prior soft-open / wind-control often leaves the tab on /404 — feed cannot recover here.
@@ -562,7 +563,7 @@ export function bootForumVdirBackground() {
                         token: tok,
                         xsecSource: String(xsecSource || '') || 'pc_feed',
                         title: String(note?.title || note?.displayTitle || ''),
-                        desc: String(note?.desc || note?.description || '').slice(0, 480),
+                        desc: String(note?.desc || note?.description || ''),
                         likedCount: interact.likedCount ?? interact.liked_count ?? '',
                         commentCount: interact.commentCount ?? interact.comment_count ?? '',
                         collectedCount:
@@ -613,9 +614,10 @@ export function bootForumVdirBackground() {
                 const harvested =
                   (api.getHarvestedNote && api.getHarvestedNote(noteId)) || null;
                 const live = readLive(false);
+                const bodyReady = (n) => !needBody || String(n?.desc || n?.description || '').trim().length > 0;
                 const candidate =
-                  (metricsReady(harvested) && harvested) ||
-                  (metricsReady(live) && live) ||
+                  (metricsReady(harvested) && bodyReady(harvested) && harvested) ||
+                  (metricsReady(live) && bodyReady(live) && live) ||
                   null;
                 if (candidate) {
                   const fromCover = tokenFromCover();
@@ -888,7 +890,7 @@ export function bootForumVdirBackground() {
           })
           .catch(() => {});
       };
-      if (!urls.length) {
+      if (!urls.length && !(Array.isArray(payload.textFiles) && payload.textFiles.length)) {
         sendResponse({ ok: false, error: 'no_candidates' });
         return true;
       }
@@ -907,6 +909,7 @@ export function bootForumVdirBackground() {
             urls,
             rounds: 2,
             zip: String(filename).toLowerCase().endsWith('.zip'),
+            textFiles: Array.isArray(payload.textFiles) ? payload.textFiles : [],
           });
           if (!r?.ok || !r.objectUrl) {
             emitDlProgress({ phase: 'error', pct: 100 });
@@ -1198,7 +1201,8 @@ export function bootForumVdirBackground() {
     if (msg.type === 'forum-vdir:mark-read' || msg.type === 'forum-vdir:toggle-later') {
       (async () => {
         try {
-          const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+          // Sidepanel focus makes the active tab unreliable — resolve the forum source.
+          const tab = await resolveForumSourceTab(payload?.sourceId ?? msg.sourceId);
           if (!tab?.id) {
             sendResponse({ ok: false, error: 'no_tab' });
             return;

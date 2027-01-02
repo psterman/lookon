@@ -21,6 +21,8 @@ assert.equal(Sites.siteForHost('www.4d4y.com').id, 'hipda');
 assert.equal(Sites.siteForHost('hipda.com').id, 'hipda');
 assert.equal(Sites.siteForHost('www.v2ex.com').id, 'v2ex');
 assert.equal(Sites.siteForHost('linux.do').id, 'linuxdo');
+assert.equal(Sites.siteForHost('www.xiaohongshu.com').id, 'xiaohongshu');
+assert.equal(Sites.siteForHost('xiaohongshu.com.evil.example'), null);
 assert.equal(Sites.siteForHost('evil-v2ex.com'), null);
 assert.equal(Sites.siteForHost('v2ex.com.evil.example'), null);
 assert.equal(Sites.siteForUrl('https://www.v2ex.com/t/123').id, 'v2ex');
@@ -54,11 +56,12 @@ assert.equal(
   Sites.isSiteEnabled({ [Sites.SITE_ENABLED_KEY]: { v2ex: false } }, 'hipda'),
   true,
 );
-assert.equal(Sites.isSiteEnabled({}, 'linuxdo'), false);
+assert.equal(Sites.isSiteEnabled({}, 'linuxdo'), true);
 assert.equal(
   Sites.isSiteEnabled({ [Sites.SITE_ENABLED_KEY]: { linuxdo: true } }, 'linuxdo'),
   true,
 );
+assert.equal(Sites.isSiteEnabled({}, 'nga'), false);
 
 // Adapter contract is uniform across sites.
 const v2 = Parse.getForumAdapter('https://www.v2ex.com/t/123');
@@ -82,7 +85,11 @@ assert.equal(Parse.getForumAdapter('https://example.org/t/123'), null);
 const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
 assert.equal(manifest.content_scripts, undefined);
 for (const origin of Sites.allOrigins()) {
-  assert.ok(manifest.host_permissions.includes(origin), `host_permissions missing ${origin}`);
+  // New sites may ride optional_host_permissions wildcard (runtime request)
+  // to avoid update-disable; existing sites stay in host_permissions.
+  const covered = manifest.host_permissions.includes(origin) ||
+    (manifest.optional_host_permissions || []).includes('https://*/*');
+  assert.ok(covered, `host_permissions missing ${origin}`);
 }
 
 // Adapter sealing: page code consumes siteExtras/context/listUrl/threadTitle

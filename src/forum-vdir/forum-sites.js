@@ -70,8 +70,9 @@
       id: 'linuxdo',
       label: 'LinuxDo',
       engine: 'discourse',
-      // Opt-in: absent storage entry must not auto-enable for new forums.
-      defaultEnabled: false,
+      // Host is in required host_permissions for this build; default on
+      // (explicit per-site false still disables). Was opt-in defaultEnabled:false
+      // which left linux.do with no injection and an empty sidepanel.
       hostSuffixes: Object.freeze(['linux.do']),
       origins: Object.freeze([
         'https://linux.do/*',

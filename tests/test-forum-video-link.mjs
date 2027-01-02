@@ -134,6 +134,7 @@ const rail = readFileSync(join(root, 'src/forum-vdir/forum-vdir-rail.js'), 'utf8
 assert.match(rail, /isFirstFloorPost/, 'rail post-mode hots only on first floor');
 assert.match(rail, /fillPreviewVideos|pv-videos/, 'rail preview mounts video play cards');
 assert.match(rail, /forum-video:focus-page-player|forum-video:play-floating/, 'rail play uses page/floating player');
+assert.match(rail, /isFirstFloorPost\(t\)/, 'rail hover hots only for first tick (or pinned)');
 
 const page = readFileSync(join(root, 'src/forum-vdir/forum-vdir-page.js'), 'utf8');
 assert.match(page, /site_disabled/, 'check-in gated when site off');

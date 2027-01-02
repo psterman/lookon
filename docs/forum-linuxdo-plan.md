@@ -69,3 +69,5 @@ locate({ topicId, pid, floor })        // 滚动或站内永久链接
 - [Ultimate](https://github.com/jzcangshu/linuxdo-ultimate) 参考楼主过滤和会话恢复。[LinuxDo Scripts](https://github.com/anghunk/linuxdo-scripts) 参考多站点配置，项目已停止主动维护。
 - [Discourse 分段读取说明](https://meta.discourse.org/t/fetch-all-posts-from-a-topic-using-the-api/260886) 用于核对数据语义。Linux.do 实际字段、权限和副作用以实站样本为准。
 - 如引入代码，在变更中记录仓库、提交、文件、修改内容及许可，保留适用的版权和许可声明，核对依赖与 NOTICE。无需引入整套油猴运行环境。未确认许可的项目仅参考交互。
+
+> 2027-01-01 实机验：linux.do host 临时改回必选 host_permissions；发商店前必须改回 optional 并补授权入口，否则更新禁用。标签卡片侧边栏已落地（手风琴、每卡最热5帖、展开低频拉 /tag/<slug>.json）。

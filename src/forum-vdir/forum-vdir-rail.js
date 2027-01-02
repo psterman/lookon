@@ -1361,6 +1361,10 @@
       <div class="xhs-acts" data-xhs-acts hidden style="display:none;gap:8px;margin-top:12px;flex-wrap:wrap">
         <button type="button" data-xhs-act="collect" style="flex:1;min-width:120px;border:none;background:#ff2442;color:#fff;border-radius:999px;padding:11px 0;font-size:13px;font-weight:700;cursor:pointer">一键脱水收藏</button>
         <button type="button" data-xhs-act="download" style="flex:1;min-width:120px;border:1px solid #dcfce7;background:#f0fdf4;color:#166534;border-radius:999px;padding:11px 0;font-size:13px;font-weight:700;cursor:pointer">无水印下载</button>
+        <button type="button" data-xhs-act="copy" style="flex:0 0 auto;border:1px solid #e2e8f0;background:#fff;color:#334155;border-radius:999px;padding:11px 14px;font-size:13px;font-weight:600;cursor:pointer">复制文案</button>
+        <button type="button" data-xhs-act="cover" style="flex:0 0 auto;border:1px solid #e2e8f0;background:#fff;color:#334155;border-radius:999px;padding:11px 14px;font-size:13px;font-weight:600;cursor:pointer">查看封面</button>
+        <button type="button" data-xhs-act="exportmd" style="flex:0 0 auto;border:1px solid #e2e8f0;background:#fff;color:#334155;border-radius:999px;padding:11px 14px;font-size:13px;font-weight:600;cursor:pointer">导出 MD</button>
+        <button type="button" data-xhs-act="block" style="flex:0 0 auto;border:1px solid #e2e8f0;background:#fff;color:#334155;border-radius:999px;padding:11px 14px;font-size:13px;font-weight:600;cursor:pointer">屏蔽作者</button>
         <button type="button" data-xhs-close style="flex:0 0 auto;border:1px solid #e2e8f0;background:#fff;color:#64748b;border-radius:999px;padding:11px 14px;font-size:13px;font-weight:600;cursor:pointer">关闭</button>
       </div>
       <div data-xhs-dl-progress hidden style="display:none;margin-top:8px;height:6px;border-radius:999px;background:#e2e8f0;overflow:hidden">
@@ -2483,6 +2487,35 @@
     const XHS_DOWNLOAD_LABEL = '无水印下载';
     /** @type {Set<string>} */
     const xhsDownloadedTids = new Set();
+    const xhsBlockedAuthors = new Set();
+    try { chrome.storage.local.get(['lookonXhsDownloaded','lookonXhsBlockedAuthors'],(d)=>{ (d?.lookonXhsDownloaded||[]).forEach(x=>xhsDownloadedTids.add(String(x))); (d?.lookonXhsBlockedAuthors||[]).forEach(x=>xhsBlockedAuthors.add(String(x))); hideBlockedXhsCards(); setInterval(hideBlockedXhsCards,2000); }); } catch {}
+    async function fetchXhsBodyText(t){
+      const local=getXhsBodyText(t);
+      if(local && local.length>20) return local;
+      try{
+        const feed=await chrome.runtime.sendMessage({type:'forum-vdir:xhs-feed',tid:t.tid,token:t.xsecToken||'',xsecSource:t.xsecSource||'pc_feed',wantComments:false,needBody:true});
+        const desc=String(feed?.note?.desc||feed?.note?.description||'').trim();
+        if(desc){ t.excerpt=desc; return desc; }
+        if(feed?.error) lookonXhsToast('正文获取失败：'+feed.error);
+      }catch(e){ lookonXhsToast('正文获取失败：'+(e?.message||e)); }
+      // Fallback: fetch note page HTML (logged-in, same origin) and parse desc.
+      try{
+        const url=t.url||('https://www.xiaohongshu.com/explore/'+t.tid);
+        const html=await (await fetch(url,{credentials:'include'})).text();
+        const m=html.match(/"desc"\s*:\s*"((?:[^"\\]|\\.){20,})"/);
+        if(m){ const desc=JSON.parse('"'+m[1]+'"').trim(); if(desc){ t.excerpt=desc; return desc; } }
+      }catch{}
+      return local;
+    }
+    function getXhsBodyText(t){
+      const ex=String(t?.excerpt||'').trim();
+      if(ex && ex!==String(t?.title||'').trim() && ex.length>10) return ex;
+      const urlTid=(location.pathname.match(/\/(?:explore|discovery\/item)\/([0-9a-f]{24})/i)||[])[1]||''; const sels=urlTid&&String(t?.tid||'')===urlTid?['#detail-desc','.note-content .desc','#noteContainer .desc']:[];
+      for(const sel of sels){ const el=document.querySelector(sel); const txt=(el?.innerText||el?.textContent||'').trim(); if(txt && txt.length>10) return txt; }
+      return ex;
+    }
+    function hideBlockedXhsCards(){ if(!xhsBlockedAuthors.size) return; document.querySelectorAll('section.note-item,.note-item,section[data-index]').forEach(c=>{ const txt=c.textContent||''; for(const n of xhsBlockedAuthors){ if(n && txt.includes(n)){ c.style.display='none'; break; } } }); }
+    function persistXhsState(){ try{ chrome.storage.local.set({lookonXhsDownloaded:[...xhsDownloadedTids].slice(-2000),lookonXhsBlockedAuthors:[...xhsBlockedAuthors]}); }catch{} }
     /** After risk_461, skip background resolve for a short cool-down. */
     let xhsRiskUntil = 0;
 
@@ -2611,7 +2644,7 @@
         }
       }
       if (tid) {
-        xhsDownloadedTids.add(tid);
+        xhsDownloadedTids.add(tid); persistXhsState();
         document.querySelectorAll(`.lookon-xhs-cover-dl[data-tid="${CSS.escape(tid)}"]`).forEach((el) => {
           el.classList.add('is-done');
           el.classList.remove('is-busy', 'is-err');
@@ -2889,78 +2922,7 @@
     }
 
     async function enrichV2exAuthor(t) {
-      const name = String(t?.author || t?.authorName || '').trim();
-      if (!name) return false;
-      applyV2exAuthorCache(t);
-      const hit = v2exAuthorCache.get(name);
-      const fresh = hit && Date.now() - Number(hit.at || 0) < 30 * 60 * 1000;
-      const complete = !!(hit && hit.activityRank && hit.joinedDate && hit.memberNumber);
-      if (fresh && complete) return applyV2exAuthorCache(t);
-
-      if (v2exAuthorInflight.has(name)) {
-        await v2exAuthorInflight.get(name);
-        return applyV2exAuthorCache(t);
-      }
-
-      const job = (async () => {
-        let activityRank = hit?.activityRank || '';
-        let joinedDate = hit?.joinedDate || '';
-        let memberNumber = hit?.memberNumber || '';
-        let authorUrl = hit?.authorUrl || '';
-        let topicCount = hit?.topicCount || '';
-        let topicUrl = hit?.topicUrl || '';
-        let onlineStatus = hit?.onlineStatus || '';
-        try {
-          const apiMember = await fetch(`/api/members/show.json?username=${encodeURIComponent(name)}`, {
-            credentials: 'omit',
-            headers: { Accept: 'application/json' },
-          }).then((r) => (r.ok ? r.json() : null));
-          if (apiMember?.id != null) memberNumber = String(apiMember.id);
-          const created = Number(apiMember?.created) || 0;
-          if (created > 0) {
-            const d = new Date(created * 1000);
-            joinedDate = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
-          }
-          if (apiMember?.avatar_normal && !t.avatarUrl) t.avatarUrl = apiMember.avatar_normal;
-        } catch { /* ignore */ }
-        try {
-          const html = await fetch(`/member/${encodeURIComponent(name)}`, { credentials: 'include' }).then((r) => (r.ok ? r.text() : ''));
-          if (html) {
-            const doc = new DOMParser().parseFromString(html, 'text/html');
-            const parsed = globalThis.LookonForumVdirParse?.parseV2exMember?.(doc, `${location.origin}/member/${encodeURIComponent(name)}`);
-            const member = parsed?.member;
-            topicCount = member?.topicCount || topicCount;
-            topicUrl = member?.topicUrl || topicUrl;
-            onlineStatus = member?.onlineStatus || onlineStatus;
-            const headerText = doc.querySelector?.('#Main h1')?.closest?.('.box')?.textContent || html;
-            activityRank = member?.activityRank
-              || (String(headerText).match(/(?:今日)?活跃度排名\s*([\d,]+)/i) || [])[1]?.replace(/,/g, '')
-              || activityRank;
-            joinedDate = member?.joinedDate
-              || (String(headerText).match(/(?:joined on|加入于)\s*(\d{4}-\d{2}-\d{2})/i) || [])[1]
-              || joinedDate;
-            memberNumber = member?.memberNumber
-              || (String(headerText).match(/(?:member\s*#\s*|第\s*)([\d,]+)/i) || [])[1]?.replace(/,/g, '')
-              || memberNumber;
-            if (member?.profileUrl) authorUrl = String(member.profileUrl);
-          }
-        } catch { /* ignore */ }
-        if (!authorUrl) authorUrl = `${location.origin}/member/${encodeURIComponent(name)}`;
-        v2exAuthorCache.set(name, {
-          at: Date.now(),
-          activityRank,
-          joinedDate,
-          memberNumber,
-          authorUrl,
-          topicCount, topicUrl, onlineStatus,
-        });
-      })();
-      v2exAuthorInflight.set(name, job);
-      try {
-        await job;
-      } finally {
-        v2exAuthorInflight.delete(name);
-      }
+      // Cache-only: per-author /api/members + /member fetches caused IP bans.
       return applyV2exAuthorCache(t);
     }
 
@@ -2984,7 +2946,16 @@
         if (n === 0 && t?.xhsMetricsHydrated) return '0';
         return n > 0 ? String(n) : '';
       };
-      const likes = countText(['likesLabel', 'likes'], t.likes);
+      let likes = countText(['likesLabel', 'likes'], t.likes);
+      if (!likes && t.tid) {
+        try {
+          const a = document.querySelector(`a[href*="/explore/${t.tid}"],a[href*="/discovery/item/${t.tid}"]`);
+          const card = a?.closest('section.note-item,.note-item');
+          const likeEl = card?.querySelector('.like-wrapper .count,.like .count,[class*="like"] .count');
+          const txt = (likeEl?.textContent || '').trim();
+          if (/\d/.test(txt)) likes = txt;
+        } catch {}
+      }
       const comments = countText(
         ['commentsLabel', 'commentCount', 'replies'],
         Number(t.replies) ||
@@ -3902,7 +3873,7 @@
               const name = String(media.title || 'xiaohongshu').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) + '-' + tid + '.mp4';
               await lookonXhsDownloadMedia(candidates, name);
               done.add(tid);
-              xhsDownloadedTids.add(tid);
+              xhsDownloadedTids.add(tid); persistXhsState();
               failedAt.delete(tid);
               lookonXhsToast('下载完成');
             } catch { failedAt.set(tid, Date.now()); }
@@ -3925,6 +3896,11 @@
             downloadBtn.hidden = !noteOpen;
             downloadBtn.style.display = noteOpen ? '' : 'none';
           }
+          // Copy/export need body: only after opening the note (safer, no /feed burst).
+          xhsActs.querySelectorAll('[data-xhs-act="copy"],[data-xhs-act="exportmd"]').forEach((b) => {
+            b.hidden = !noteOpen;
+            b.style.display = noteOpen ? '' : 'none';
+          });
         } else {
           xhsActs.hidden = true;
           xhsActs.style.display = 'none';
@@ -3944,7 +3920,20 @@
             e.stopPropagation();
             const act = btn.dataset.xhsAct;
             const boundTid = String(t.tid || '');
-            if (act === 'download') {
+            if (act === 'copy') {
+              btn.textContent='取正文中…'; const text = [t.title, await fetchXhsBodyText(t), t.url].filter(Boolean).join('\n\n');
+              try { await navigator.clipboard.writeText(text); btn.textContent='✓ 已复制'; } catch { btn.textContent='复制失败'; }
+              setTimeout(()=>{btn.textContent='复制文案';},3000);
+            } else if (act === 'cover') {
+              const u = t.coverUrl || (Array.isArray(t.imageUrls)&&t.imageUrls[0]) || '';
+              if (u) window.open(u,'_blank','noopener'); else btn.textContent='无封面';
+            } else if (act === 'exportmd') {
+              btn.textContent='取正文中…'; const md = '# '+(t.title||'')+'\n\n'+(await fetchXhsBodyText(t))+'\n\n- 作者: '+(t.authorName||t.author||'')+'\n- 链接: '+(t.url||'')+'\n';
+              const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([md],{type:'text/markdown'})); a.download=(t.title||'xiaohongshu').slice(0,40)+'.md'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); btn.textContent='✓ 已导出'; setTimeout(()=>{btn.textContent='导出 MD';},3000);
+            } else if (act === 'block') {
+              const name = String(t.authorName||t.author||'').trim();
+              if (name) { xhsBlockedAuthors.add(name); persistXhsState(); hideBlockedXhsCards(); btn.textContent='✓ 已屏蔽'; lookonXhsToast?.('已屏蔽作者 '+name); }
+            } else if (act === 'download') {
               if (!xhsNoteOpened()) return;
               const errorEl = preview.querySelector('[data-xhs-download-error]');
               if (errorEl) errorEl.textContent = '';
@@ -3992,6 +3981,16 @@
                   else setXhsDlProgress(null);
                 }, 4000);
               }
+            } else if (act === 'collect') {
+              btn.textContent = '打包中…';
+              const body = getXhsBodyText(t);
+              const hots = (t.hotComments || []).map((c,i)=>`${i+1}. ${c.author||''}：${c.text||c}（赞 ${c.likes||0}）`).join('\n');
+              const md = '# '+(t.title||'')+'\n\n'+body+'\n\n## 热评\n\n'+(hots||'（无）')+'\n\n- 作者: '+(t.authorName||t.author||'')+'\n- 链接: '+(t.url||'')+'\n';
+              const urls = [...new Set([...(t.imageUrls||[]), t.coverUrl, t.videoUrl].filter(Boolean))];
+              const res = await chrome.runtime.sendMessage({ type:'forum-vdir:xhs-download', tid:t.tid, urls, filename:(t.title||'xiaohongshu').slice(0,40)+'.zip', textFiles:[{name:'note.md',text:md}] }).catch(e=>({ok:false,error:String(e?.message||e)}));
+              btn.textContent = res?.ok ? '✓ 已打包' : '打包失败';
+              if (!res?.ok) lookonXhsToast('打包失败：'+(res?.error||'unknown'));
+              setTimeout(()=>{btn.textContent=XHS_COLLECT_LABEL;},4000);
             } else {
               chrome.runtime
                 .sendMessage({ type: 'forum-vdir:xhs-act', act, tid: t.tid, title: t.title, url: t.url })

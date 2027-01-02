@@ -2353,7 +2353,7 @@
       const n = xhsUnwrap(nRaw);
       if (!n || typeof n !== 'object' || Array.isArray(n)) return false;
       const nid = n.noteId || n.note_id || n.id;
-      if (noteId && nid && String(nid) !== String(noteId)) return false;
+      if (noteId && String(nid || '') !== String(noteId)) return false;
       // Feed/detail bags may use snake_case, or ship interact before media hydrates.
       return Boolean(
         n.video ||
@@ -3162,9 +3162,10 @@
       user,
       note,
     );
-    const dom = xhsInteractFromNoteDom(
-      doc || (typeof document !== 'undefined' ? document : null),
-    );
+    const urlTid = String((doc?.location?.pathname || '')).match(/\/(?:explore|discovery\/item)\/([0-9a-f]{24})/i)?.[1] || '';
+    const dom = urlTid && tid && urlTid === tid
+      ? xhsInteractFromNoteDom(doc || (typeof document !== 'undefined' ? document : null))
+      : {};
     if (!metrics.likesLabel && dom.likesLabel) {
       metrics = { ...metrics, likesLabel: dom.likesLabel, likes: dom.likes };
     }
@@ -3240,6 +3241,11 @@
       ) {
         thread.imageUrls = media.imageUrls;
         if (!thread.coverUrl) thread.coverUrl = media.imageUrls[0];
+        changed = true;
+      }
+      const noteDesc = String(note.desc || note.description || '').trim();
+      if (noteDesc && noteDesc.length > String(thread.excerpt || '').length) {
+        thread.excerpt = noteDesc;
         changed = true;
       }
       if (media.title && !String(thread.title || '').trim()) {
@@ -3413,9 +3419,9 @@
       const fromState = parseXhsListFromState(doc, pageUrl);
       const byTid = new Map(fromState.map((t) => [t.tid, t]));
       // Preserve DOM order (= visible XHS feed order). Do not re-rank by likes.
-      doc.querySelectorAll('a[href*="/explore/"], a[href*="/discovery/item/"]').forEach((a) => {
+      doc.querySelectorAll('a[href*="/explore/"], a[href*="/discovery/item/"], a[href*="/search_result/"]').forEach((a) => {
         const href = a.getAttribute('href') || '';
-        const m = href.match(/\/(?:explore|discovery\/item)\/([0-9a-f]+)/i);
+        const m = href.match(/\/(?:explore|discovery\/item|search_result)\/([0-9a-f]+)/i);
         if (!m) return;
         // Never fall back to bare `div` — that climbs into page chrome and can
         // pick up a global 404 toast as every card's title.
@@ -3783,6 +3789,53 @@
     }
   }
 
+
+  /** Tag probe: rank already-parsed threads carrying `tag` (name or slug). */
+  function discourseTagProbeRank(threads, tag, limit = 5) {
+    const want = String(tag || '').trim().toLowerCase();
+    if (!want) return [];
+    const seen = new Set(); const out = [];
+    for (const t of Array.isArray(threads) ? threads : []) {
+      if (!t || t.kind === 'post' || !t.tid || seen.has(String(t.tid))) continue;
+      const tags = discourseTagNames(t.tags).map((x) => x.toLowerCase());
+      if (!tags.includes(want)) continue;
+      seen.add(String(t.tid));
+      out.push({ tid: String(t.tid), title: String(t.title || ''), url: String(t.url || ''),
+        replies: Number(t.replies ?? t.replyCount) || 0, views: Number(t.views) || 0,
+        participants: Number(t.participants ?? t.participantCount) || 0, tags: discourseTagNames(t.tags) });
+    }
+    out.sort((a, b) => b.replies - a.replies || b.views - a.views);
+    return out.slice(0, Math.max(1, Number(limit) || 5));
+  }
+  /** Topics from same-origin /tag/<slug>.json (topic_list.topics). */
+  function parseDiscourseTagTopics(json, pageUrl = 'https://linux.do/', limit = 5) {
+    const topics = json?.topic_list?.topics;
+    if (!Array.isArray(topics)) return [];
+    return topics.filter((t) => t?.id != null).map((t) => ({
+      tid: String(t.id), title: String(t.title || t.fancy_title || '').trim(),
+      url: discourseTopicUrl(pageUrl, String(t.id), String(t.slug || '')),
+      replies: Number(t.reply_count ?? (t.posts_count != null ? t.posts_count - 1 : 0)) || 0,
+      views: Number(t.views) || 0,
+      // 发言人数: participant_count when present, else participants/posters list length.
+      participants: Number(t.participant_count)
+        || (Array.isArray(t.participants) ? t.participants.length : 0)
+        || (Array.isArray(t.posters) ? t.posters.length : 0),
+      tags: discourseTagNames(t.tags),
+    })).sort((a, b) => b.replies - a.replies || b.views - a.views)
+      .slice(0, Math.max(1, Number(limit) || 5));
+  }
+  /** Low-frequency gate + TTL cache decision for tag probe fetches. */
+  function createTagProbeGate({ ttlMs = 300000, minGapMs = 1500, now = () => Date.now() } = {}) {
+    const cache = new Map(); let lastFetchAt = 0; const inflight = new Set();
+    return {
+      get(slug) { const e = cache.get(slug); return e && now() - e.at < ttlMs ? e.items : null; },
+      put(slug, items) { cache.set(slug, { at: now(), items }); },
+      canFetch(slug) { return !inflight.has(slug) && !this.get(slug) && now() - lastFetchAt >= minGapMs; },
+      begin(slug) { inflight.add(slug); lastFetchAt = now(); },
+      end(slug) { inflight.delete(slug); },
+    };
+  }
+
   root.LookonForumVdirParse = {
     HIPDA_HOST_ORIGINS,
     HIPDA_HOST_RE,
@@ -3815,6 +3868,7 @@
     parseV2exList, parseV2exPosts, parseV2exNodes, parseV2exMember, parseV2exReference, parseV2exFavoriteNodes, parseDiscourseTags, parseHipdaDataWall, parseHipdaIdentity, parseHipdaSubject, isHipdaSpaceUrl, parsePostAuthorStats, parseAuthorStatsFromText,
     parseDiscourseList, parseDiscoursePosts, parseDiscourseTopicJson,
     parseDiscourseCount, parseDiscoursePreloadTopics, discourseTagName, discourseTagNames,
+    discourseTagProbeRank, parseDiscourseTagTopics, createTagProbeGate,
     V2EX_PROFILE, DISCOURSE_PROFILE, normalizeV2exPreview,
     buildForumPageUrl,
     buildThreadPageUrl,

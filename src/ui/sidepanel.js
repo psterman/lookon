@@ -17405,22 +17405,14 @@ function forumVdirV2exMemberUrl(t) {
   return `${forumVdirV2exOrigin()}/member/${encodeURIComponent(name)}`;
 }
 
-/** Open V2EX follow/block — prefer cached member id, else fall back to profile. */
+/** V2EX follow/block: open the member page and let the user click there.
+ * Never navigate to /follow/<id> or /block/<id> action URLs (ban risk). */
 function openForumVdirV2exSocial(t, kind) {
-  const origin = forumVdirV2exOrigin();
-  const id = String(t?.memberNumber || t?.authorId || '').replace(/\D/g, '');
   const name = String(t?.author || t?.authorName || '').trim();
-  if (id) {
-    openForumVdirUserUrl(`${origin}/${kind === 'block' ? 'block' : 'follow'}/${encodeURIComponent(id)}`);
-    return;
-  }
   const profile = forumVdirV2exMemberUrl(t);
-  if (profile) {
-    toast(kind === 'block' ? `已打开「${name || '用户'}」资料，请点页面上的 Block` : `已打开「${name || '用户'}」资料，请点页面上的关注`);
-    openForumVdirUserUrl(profile);
-    return;
-  }
-  toast('缺少用户名，无法操作');
+  if (!profile) { toast('缺少用户名，无法操作'); return; }
+  toast(kind === 'block' ? `已打开「${name || '用户'}」主页，请点页面上的 Block` : `已打开「${name || '用户'}」主页，请点页面上的关注`);
+  chrome.tabs.create({ url: profile, active: true }).catch(() => openForumVdirUserUrl(profile));
 }
 
 /** In-flight V2EX author enrich promises — prevents stampede / flicker. */
@@ -17453,75 +17445,8 @@ function applyV2exAuthorCache(t) {
 
 /** Enrich a V2EX author with join year / member id / activity rank (cached). */
 async function enrichForumVdirV2exAuthor(t) {
-  const name = String(t?.author || t?.authorName || '').trim();
-  if (!name) return false;
-  applyV2exAuthorCache(t);
-  const cached = v2exMemberCache.get(name);
-  const fresh = cached?.at && Date.now() - cached.at < 30 * 60 * 1000;
-  const complete = !!(cached && (cached.activityRank || cached.member?.id) && (cached.joinedDate || cached.member?.created));
-  if (fresh && complete) return applyV2exAuthorCache(t);
-
-  if (v2exAuthorEnrichInflight.has(name)) {
-    await v2exAuthorEnrichInflight.get(name);
-    return applyV2exAuthorCache(t);
-  }
-
-  const origin = forumVdirV2exOrigin();
-  const job = (async () => {
-    let activityRank = cached?.activityRank || '';
-    let joinedDate = cached?.joinedDate || '';
-    let memberNumber = cached?.memberNumber || '';
-    let topicCount = cached?.topicCount || '';
-    let topicUrl = cached?.topicUrl || '';
-    let onlineStatus = cached?.onlineStatus || '';
-    let member = cached?.member || null;
-    try {
-      member = await fetch(`${origin}/api/members/show.json?username=${encodeURIComponent(name)}`, {
-        credentials: 'omit', headers: { Accept: 'application/json' },
-      }).then((r) => (r.ok ? r.json() : null));
-      if (member?.id != null) memberNumber = String(member.id);
-      const created = Number(member?.created) || 0;
-      if (created > 0) {
-        const d = new Date(created * 1000);
-        joinedDate = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
-      }
-    } catch { /* ignore */ }
-    try {
-      const html = await fetch(`${origin}/member/${encodeURIComponent(name)}`, { credentials: 'include' }).then((r) => (r.ok ? r.text() : ''));
-      if (html) {
-        const doc = new DOMParser().parseFromString(html, 'text/html');
-        const parsed = globalThis.LookonForumVdirParse?.parseV2exMember?.(doc, `${origin}/member/${encodeURIComponent(name)}`);
-        const profile = parsed?.member;
-        topicCount = profile?.topicCount || topicCount;
-        topicUrl = profile?.topicUrl || topicUrl;
-        onlineStatus = profile?.onlineStatus || onlineStatus;
-        const headerText = doc.querySelector?.('#Main h1')?.closest?.('.box')?.textContent || html;
-        activityRank = profile?.activityRank
-          || (String(headerText).match(/(?:今日)?活跃度排名\s*([\d,]+)/i) || [])[1]?.replace(/,/g, '')
-          || activityRank;
-        joinedDate = profile?.joinedDate
-          || (String(headerText).match(/(?:joined on|加入于)\s*(\d{4}-\d{2}-\d{2})/i) || [])[1]
-          || joinedDate;
-        memberNumber = profile?.memberNumber
-          || (String(headerText).match(/(?:member\s*#\s*|第\s*)([\d,]+)/i) || [])[1]?.replace(/,/g, '')
-          || memberNumber;
-      }
-    } catch { /* ignore */ }
-    v2exMemberCache.set(name, {
-      at: Date.now(),
-      member: member || cached?.member || null,
-      activityRank,
-      joinedDate,
-      memberNumber,
-      topicCount, topicUrl, onlineStatus,
-    });
-  })();
-  v2exAuthorEnrichInflight.set(name, job);
-  try {
-    await job;
-  } finally {
-    v2exAuthorEnrichInflight.delete(name);
-  }
+  // Cache-only: per-row /api/members + /member fetches caused V2EX IP bans.
+  // Author facts come from the page snapshot / member page the user opens.
   return applyV2exAuthorCache(t);
 }
 
@@ -17752,10 +17677,13 @@ function paintV2exNodeDirectory(snap, opts = {}) {
     page += 1;
     if (page * 15 >= pool.length) sentinel.textContent = '已到底 · 点换一批刷新热点';
   };
-  Promise.all([
+  // 5-min cache: repainting the guide must not refetch (V2EX IP-ban risk).
+  const guideCache = window.__lookonGuideCache;
+  const guideFresh = guideCache && guideCache.origin === origin && Date.now() - guideCache.at < 5 * 60 * 1000;
+  (guideFresh ? Promise.resolve(guideCache.data) : Promise.all([
     fetch(`${origin}/api/topics/hot.json`, { credentials: 'omit' }).then((r) => r.json()),
     fetch(`${origin}/api/topics/latest.json`, { credentials: 'omit' }).then((r) => r.json()),
-  ])
+  ]).then((data) => { window.__lookonGuideCache = { origin, at: Date.now(), data }; return data; }))
     .then(([hot, latest]) => {
       const seen = new Set();
       const seenUrls = window.__lookonGuideSeen || new Set();
@@ -17782,50 +17710,129 @@ function paintV2exNodeDirectory(snap, opts = {}) {
     });
 }
 
+/** LinuxDo tag cards: accordion, top-5 hot topics per tag, fetched lazily on expand. */
+let linuxdoTagGate = null;
+let linuxdoTagQueue = Promise.resolve();
+const linuxdoTagOpen = new Set();
+function linuxdoTagTopics(snap, tag) {
+  const Parse = globalThis.LookonForumVdirParse;
+  if (!linuxdoTagGate && Parse?.createTagProbeGate) {
+    linuxdoTagGate = Parse.createTagProbeGate({ ttlMs: 5 * 60 * 1000, minGapMs: 1500 });
+  }
+  const slug = String(tag.slug || '');
+  const cached = linuxdoTagGate?.get(slug);
+  if (cached) return Promise.resolve(cached);
+  // Local already-parsed threads first — no request if they fill the card.
+  const local = Parse?.discourseTagProbeRank?.(snap.threads || [], tag.name, 5) || [];
+  if (local.length >= 5) { linuxdoTagGate?.put(slug, local); return Promise.resolve(local); }
+  const origin = (() => { try { return new URL(snap.pageUrl).origin; } catch { return 'https://linux.do'; } })();
+  const job = linuxdoTagQueue.then(async () => {
+    const hit = linuxdoTagGate?.get(slug);
+    if (hit) return hit;
+    // Low frequency: wait out the shared min-gap instead of bursting per card.
+    for (let i = 0; i < 20 && linuxdoTagGate && !linuxdoTagGate.canFetch(slug); i += 1) {
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    linuxdoTagGate?.begin(slug);
+    try {
+      const r = await fetch(`${origin}/tag/${encodeURIComponent(slug)}.json`, {
+        credentials: 'include', headers: { Accept: 'application/json' },
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const items = Parse.parseDiscourseTagTopics(await r.json(), `${origin}/`, 5);
+      const merged = items.length ? items : local;
+      linuxdoTagGate?.put(slug, merged);
+      return merged;
+    } finally { linuxdoTagGate?.end(slug); }
+  });
+  linuxdoTagQueue = job.catch(() => {});
+  return job;
+}
+
 function paintLinuxdoTagDirectory(snap, opts = {}) {
   const groups = Array.isArray(snap.tags) ? snap.tags : [];
+  const seen = new Set(); const tags = [];
+  for (const g of groups) for (const t of (Array.isArray(g.tags) ? g.tags : [])) {
+    const slug = String(t?.slug || (() => { try { return decodeURIComponent(new URL(t?.url || '').pathname.match(/\/tag\/([^/]+)/)?.[1] || ''); } catch { return ''; } })());
+    if (!t?.name || !slug || seen.has(slug)) continue;
+    seen.add(slug); tags.push({ ...t, slug });
+  }
+  tags.sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0));
+  const colors = ['#7c3aed', '#059669', '#ea580c', '#0891b2', '#db2777', '#2563eb', '#65a30d'];
   const panel = document.createElement('div');
   panel.dataset.linuxdoTags = 'true';
-  panel.className = 'forum-data-wall';
-  const card = document.createElement('section');
-  card.className = 'forum-wall-card';
-  const title = document.createElement('div');
-  title.className = 'v2ex-section-title';
-  title.textContent = 'LinuxDo 标签目录';
-  card.appendChild(title);
-  if (!groups.some((group) => group.tags?.length)) {
-    const message = document.createElement('p');
-    message.textContent = '正在等待原站加载标签目录…';
-    card.appendChild(message);
+  panel.style.cssText = 'padding:4px 2px';
+  const head = document.createElement('div');
+  head.innerHTML = '<div style="font-weight:700">LinuxDo 标签卡片</div><div style="color:#888;font-size:12px;margin:2px 0 8px">每卡最热 5 帖 · 热度排序 · 展开才拉取</div>';
+  panel.appendChild(head);
+  if (!tags.length) {
+    const m = document.createElement('p'); m.textContent = '正在等待原站加载标签目录…'; panel.appendChild(m);
   }
-  for (const group of groups) {
-    const section = document.createElement('div');
-    section.className = 'forum-wall-group';
-    const heading = document.createElement('div');
-    heading.className = 'forum-wall-group-title';
-    heading.style.cssText = 'margin:16px 0 8px;color:#64748b;font-size:12px;font-weight:700';
-    heading.textContent = group.title || '全部标签';
-    section.appendChild(heading);
-    const list = document.createElement('div');
-    list.className = 'forum-wall-tags';
-    list.style.cssText = 'display:flex;flex-wrap:wrap;gap:7px';
-    for (const tag of Array.isArray(group.tags) ? group.tags : []) {
-      if (!tag?.name || !tag?.url) continue;
-      const link = document.createElement('a');
-      link.href = tag.url;
-      link.target = '_blank';
-      link.rel = 'noopener';
-      link.className = 'forum-wall-tag';
-      link.style.cssText = 'display:inline-flex;padding:6px 9px;border:1px solid #e2e8f0;border-radius:999px;background:#f8fafc;color:#475569;text-decoration:none;font-size:12px';
-      link.textContent = `${tag.name}${tag.count != null ? ` · ${tag.count}` : ''}`;
-      list.appendChild(link);
-    }
-    section.appendChild(list);
-    card.appendChild(section);
-  }
-  panel.appendChild(card);
+  const readTids = new Set((snap.threads || []).filter((t) => t.read === 'read' || t.read === true).map((t) => String(t.tid)));
+  try {
+    chrome.storage?.local?.get(['lookon_forum_vdir_read', 'lookon_forum_vdir_thread_state_v1'], (d) => {
+      for (const k of (Array.isArray(d?.lookon_forum_vdir_read) ? d.lookon_forum_vdir_read : [])) {
+        if (String(k).startsWith('linuxdo:')) readTids.add(String(k).slice(8));
+      }
+      for (const [k, v] of Object.entries(d?.lookon_forum_vdir_thread_state_v1 || {})) {
+        if (k.startsWith('linuxdo:') && (v?.read === 'read' || v?.read === true)) readTids.add(k.slice(8));
+      }
+      panel.querySelectorAll('[data-tid]').forEach((el) => {
+        if (readTids.has(el.dataset.tid)) el.style.opacity = '.45';
+      });
+    });
+  } catch { /* read greying is best-effort */ }
+  tags.slice(0, 30).forEach((tag, idx) => {
+    const color = colors[idx % colors.length];
+    const card = document.createElement('section');
+    card.style.cssText = `background:#fff;border-radius:16px;padding:12px 14px;margin:10px 0;box-shadow:0 2px 10px rgba(0,0,0,.06);border-top:4px solid ${color}`;
+    const chead = document.createElement('button');
+    chead.type = 'button';
+    chead.style.cssText = 'display:flex;align-items:center;gap:8px;width:100%;background:none;border:0;cursor:pointer;padding:0;text-align:left';
+    chead.innerHTML = `<span style="border-radius:999px;padding:2px 10px;font-size:11px;color:#fff;background:${color}"></span>`
+      + `<span style="color:#999;font-size:11px">${tag.count != null ? `×${tag.count}` : ''}</span>`
+      + '<span style="margin-left:auto;color:#059669">›</span>';
+    chead.firstChild.textContent = tag.name;
+    const body = document.createElement('div');
+    const open = idx === 0 || linuxdoTagOpen.has(tag.slug);
+    body.hidden = !open;
+    let loaded = false;
+    const load = () => {
+      if (loaded) return; loaded = true;
+      body.innerHTML = '<div style="color:#999;font-size:12px;padding:8px 0">加载最热主题…</div>';
+      linuxdoTagTopics(snap, tag).then((items) => {
+        if (!body.isConnected) return;
+        body.replaceChildren();
+        if (!items.length) { body.innerHTML = '<div style="color:#999;font-size:12px;padding:8px 0">暂无主题</div>'; return; }
+        for (const t of items.slice(0, 5)) {
+          const row = document.createElement('div');
+          row.dataset.tid = String(t.tid || '');
+          row.style.cssText = 'display:flex;gap:10px;padding:8px 0;border-top:1px solid #f6f6f6;cursor:pointer'
+            + (readTids.has(String(t.tid)) ? ';opacity:.45' : '');
+          row.innerHTML = `<div style="width:48px;text-align:center;color:#ea580c;font-weight:700;font-size:13px">🔥${Number(t.replies) || 0}<small style="display:block;color:#aaa;font-weight:400;font-size:10px">回复</small></div>`
+            + '<div style="flex:1;font-size:14px;line-height:1.45;color:#111;font-weight:600"></div>';
+          const main = row.lastChild;
+          main.textContent = t.title || '(无标题)';
+          const meta = document.createElement('div');
+          meta.style.cssText = 'color:#999;font-size:11px;font-weight:400';
+          meta.textContent = `浏览 ${Number(t.views) || 0}${t.participants ? ` · ${t.participants} 人发言` : ''}`;
+          main.appendChild(meta);
+          row.addEventListener('click', () => { if (t.url) chrome.tabs.create({ url: t.url, active: true }).catch(() => {}); });
+          body.appendChild(row);
+        }
+      }).catch(() => { loaded = false; body.innerHTML = '<div style="color:#c00;font-size:12px;padding:8px 0">拉取失败，收起再展开重试</div>'; });
+    };
+    chead.addEventListener('click', () => {
+      body.hidden = !body.hidden;
+      if (body.hidden) linuxdoTagOpen.delete(tag.slug); else { linuxdoTagOpen.add(tag.slug); load(); }
+    });
+    card.append(chead, body);
+    panel.appendChild(card);
+    if (open) load();
+  });
   forumVdirList.replaceChildren(panel);
 }
+
 
 function paintForumVdirPane(snap, opts = {}) {
   if (!forumVdirPane || !forumVdirList) return;
@@ -17927,31 +17934,7 @@ function paintForumVdirPane(snap, opts = {}) {
       const epoch = ForumContextManager.epoch;
       const source = forumVdirSnap.pageUrl || 'https://www.v2ex.com/';
       const origin = (() => { try { return new URL(source).origin; } catch { return 'https://www.v2ex.com'; } })();
-      // Enrich wall avatar/number from the public member API when the page is thin.
-      if (username && !v2exMemberCache.has(username)) {
-        fetch(`${origin}/api/members/show.json?username=${encodeURIComponent(username)}`, {
-          credentials: 'omit', headers: { Accept: 'application/json' },
-        }).then((r) => (r.ok ? r.json() : null)).then((member) => {
-          if (!member || epoch !== ForumContextManager.epoch) return;
-          v2exMemberCache.set(username, { at: Date.now(), member });
-          if (!forumVdirSnap?.member || forumVdirSnap.pageUrl !== source) return;
-          const created = Number(member.created);
-          const apiJoined = created > 0
-            ? `${new Date(created * 1000).getUTCFullYear()}-${String(new Date(created * 1000).getUTCMonth() + 1).padStart(2, '0')}-${String(new Date(created * 1000).getUTCDate()).padStart(2, '0')}`
-            : '';
-          forumVdirSnap = {
-            ...forumVdirSnap,
-            member: {
-              ...forumVdirSnap.member,
-              avatarUrl: forumVdirSnap.member.avatarUrl || member.avatar_normal || member.avatar_large || '',
-              memberNumber: forumVdirSnap.member.memberNumber || String(member.id || ''),
-              joinedDate: forumVdirSnap.member.joinedDate || apiJoined,
-              activityRank: forumVdirSnap.member.activityRank || '',
-            },
-          };
-          paintForumVdirPane(forumVdirSnap);
-        }).catch(() => {});
-      }
+      // No API enrich here: user is already on the member page (ban risk).
       // HTML member page only — never /api/topics/show.json?username= (CF ban path).
       const memberTopicsUrl = `${origin}/member/${encodeURIComponent(username)}`;
       if (!forumVdirSnap.threads.length && !v2exMemberTopicsCache.has(username)) {
@@ -18938,14 +18921,27 @@ function paintForumVdirPane(snap, opts = {}) {
       });
     });
     bindAct('later', () => {
-      send('forum-vdir:toggle-later', { tid: t.tid }).then((r) => {
-        if (r?.ok) { t.later = !!r.later; paintForumVdirPane(forumVdirSnap); }
-      }).catch(() => {});
+      const before = !!t.later;
+      t.later = !before;
+      paintForumVdirPane(forumVdirSnap);
+      send('forum-vdir:toggle-later', { tid: t.tid, sourceId: forumVdirActiveSourceId }).then((r) => {
+        if (r?.ok) { t.later = !!r.later; toast(t.later ? '已加入稍后阅读' : '已移出稍后阅读'); }
+        else { t.later = before; toast('稍后阅读失败：请确认论坛页已打开'); }
+        paintForumVdirPane(forumVdirSnap);
+      }).catch(() => { t.later = before; toast('稍后阅读失败：请确认论坛页已打开'); paintForumVdirPane(forumVdirSnap); });
     });
     bindAct('ask', () => {
       runForumVdirAsk(t).catch((err) => note(String((err && err.message) || err), 'err'));
     });
-    bindAct('profile', () => openForumVdirUserUrl(forumVdirUserActionUrl(t, 'profile') || forumVdirV2exMemberUrl(t)));
+    bindAct('profile', () => {
+      if (isV2exSite) {
+        const url = forumVdirV2exMemberUrl(t);
+        if (!url) { toast('缺少用户名，无法打开资料'); return; }
+        chrome.tabs.create({ url, active: true }).catch(() => openForumVdirUserUrl(url));
+        return;
+      }
+      openForumVdirUserUrl(forumVdirUserActionUrl(t, 'profile'));
+    });
     bindAct('follow', () => openForumVdirV2exSocial(t, 'follow'));
     bindAct('block', () => openForumVdirV2exSocial(t, 'block'));
     bindAct('author-search', () => {

@@ -21,11 +21,11 @@ const { parseHTML } = await import(pathToFileURL(linkedomPath).href);
 const site = Sites.siteById('linuxdo');
 assert.ok(site);
 assert.equal(site.engine, 'discourse');
-assert.equal(site.defaultEnabled, false);
+assert.notEqual(site.defaultEnabled, false);
 assert.equal(Sites.siteForHost('linux.do').id, 'linuxdo');
 assert.equal(Sites.siteForHost('www.linux.do').id, 'linuxdo');
 assert.equal(Sites.siteForHost('evil-linux.do'), null);
-assert.equal(Sites.isSiteEnabled({}, 'linuxdo'), false);
+assert.equal(Sites.isSiteEnabled({}, 'linuxdo'), true);
 assert.equal(
   Sites.isSiteEnabled({ [Sites.SITE_ENABLED_KEY]: { linuxdo: true } }, 'linuxdo'),
   true,
@@ -178,4 +178,46 @@ assert.equal(thread.posts[0].pid, '90001');
 assert.equal(thread.posts[0].floor, 1);
 assert.match(thread.posts[0].excerpt, /Opening post body/);
 
+
+// Tag probe ranking / JSON / gate
+const probeThreads = [
+  { kind:'thread', tid:'1', title:'A', url:'https://linux.do/t/a/1', replies:10, views:100, tags:['人工智能'] },
+  { kind:'thread', tid:'2', title:'B', url:'https://linux.do/t/b/2', replies:10, views:900, tags:[{name:'人工智能'}] },
+  { kind:'thread', tid:'3', title:'C', url:'https://linux.do/t/c/3', replies:50, views:10, tags:['Docker'] },
+  { kind:'post', tid:'4', title:'D', replies:99, views:99, tags:['人工智能'] },
+  { kind:'thread', tid:'1', title:'A dup', replies:99, views:99, tags:['人工智能'] },
+];
+assert.deepEqual(Parse.discourseTagProbeRank(probeThreads,'人工智能').map(t=>t.tid), ['2','1']);
+assert.deepEqual(Parse.discourseTagProbeRank(probeThreads,'不存在'), []);
+const tagJson = { topic_list:{ topics:[{id:7,slug:'x',title:'X',reply_count:3,views:40,tags:['人工智能']}] } };
+assert.equal(Parse.parseDiscourseTagTopics(tagJson,'https://linux.do/')[0].url,'https://linux.do/t/x/7');
+assert.deepEqual(Parse.parseDiscourseTagTopics({},'https://linux.do/'), []);
+let clock = 10000;
+const gate = Parse.createTagProbeGate({ ttlMs:1000, minGapMs:500, now:()=>clock });
+assert.equal(gate.canFetch('ai'), true);
+gate.begin('ai'); assert.equal(gate.canFetch('ai'), false); gate.end('ai');
+assert.equal(gate.canFetch('docker'), false); // min gap
+clock += 600; gate.put('ai',[{tid:'1'}]);
+assert.equal(gate.get('ai')[0].tid,'1'); assert.equal(gate.canFetch('ai'), false); // cached
+clock += 1001; assert.equal(gate.get('ai'), null); // TTL expired
+
+const tagJson2 = { topic_list:{ topics:[
+  {id:1,slug:'a',title:'A',reply_count:5,views:10,participant_count:3},
+  {id:2,slug:'b',title:'B',reply_count:9,views:10,posters:[{},{},{}]},
+  {id:3,slug:'c',title:'C',reply_count:9,views:99,participants:[{},{}]},
+] } };
+const ranked = Parse.parseDiscourseTagTopics(tagJson2,'https://linux.do/',2);
+assert.deepEqual(ranked.map(t=>t.tid), ['3','2']); // replies desc, views tiebreak, limit
+assert.equal(ranked[0].participants, 2);
+assert.equal(ranked[1].participants, 3);
+// V2EX ban guards: no per-row member API, no direct follow/block action URLs
+const sidepanel = readFileSync(join(root,'src/ui/sidepanel.js'),'utf8');
+const rail = readFileSync(join(root,'src/forum-vdir/forum-vdir-rail.js'),'utf8');
+assert.ok(!sidepanel.includes('/api/members/show.json'), 'sidepanel per-row member API');
+assert.ok(!rail.includes('/api/members/show.json'), 'rail per-author member API');
+assert.ok(!sidepanel.includes("kind === 'block' ? 'block' : 'follow'"), 'direct follow/block URL');
+// LinuxDo host temporarily required for device test (revert to optional pre-store)
+const manifest = JSON.parse(readFileSync(join(root,'manifest.json'),'utf8'));
+assert.ok(manifest.host_permissions.includes('https://linux.do/*'));
+assert.ok(!manifest.optional_host_permissions.includes('https://linux.do/*'));
 console.log('test-forum-discourse: ok');

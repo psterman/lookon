@@ -69,7 +69,6 @@
     "contextMenus",
     "notifications",
     "declarativeNetRequestWithHostAccess",
-    "downloads",
     "offscreen"
   ],
   "host_permissions": [
@@ -127,9 +126,6 @@
     "https://*.4d4y.com/*",
     "https://*.v2ex.com/*",
     "https://v2ex.com/*",
-    "https://linux.do/*",
-    "https://www.linux.do/*",
-    "https://*.linux.do/*",
     "https://v.douyin.com/*",
     "https://*.douyin.com/*",
     "https://www.iesdouyin.com/*",
@@ -149,7 +145,10 @@
     "https://*.youtube.com/*",
     "https://youtu.be/*",
     "https://*.youtube-nocookie.com/*",
-    "https://xiaohongshu.com/*"
+    "https://xiaohongshu.com/*",
+    "https://linux.do/*",
+    "https://www.linux.do/*",
+    "https://*.linux.do/*"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -175,5 +174,8 @@
         "https://*/*"
       ]
     }
+  ],
+  "optional_permissions": [
+    "downloads"
   ]
 }

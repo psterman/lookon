@@ -20,7 +20,7 @@ assert.equal(Sites.siteForHost('linux.do.evil.example'), null);
 assert.equal(Parse.getForumAdapter('https://example.org/t/slug/9'), null);
 
 // Opt-in site stays off until explicitly enabled.
-assert.equal(Sites.isSiteEnabled({}, 'linuxdo'), false);
+assert.equal(Sites.isSiteEnabled({}, 'linuxdo'), true);
 assert.equal(Sites.isSiteEnabled({}, 'v2ex'), true);
 assert.equal(Sites.isSiteEnabled({}, 'hipda'), true);
 

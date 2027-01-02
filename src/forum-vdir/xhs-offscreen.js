@@ -95,14 +95,14 @@
     return new Blob([...chunks, ...central, end], { type: 'application/zip' });
   }
 
-  async function fetchZip({ urls, rounds = 2, timeout = 45000, referer = '', allowHttp = false }) {
+  async function fetchZip({ urls, textFiles = [], rounds = 2, timeout = 45000, referer = '', allowHttp = false }) {
     const list = [...new Set((urls || []).filter((u) => /^https?:\/\//i.test(u || '')))].slice(0, 50);
-    const files = [];
+    const files = (textFiles||[]).map(f=>({name:String(f.name||'note.md'),data:new TextEncoder().encode(String(f.text||'')).buffer}));
     for (let i = 0; i < list.length; i++) {
       const r = await fetchMedia({ urls: [list[i]], rounds, timeout, referer, allowHttp });
       if (!r?.ok) return r;
       const res = await fetch(r.objectUrl); const data = await res.arrayBuffer(); URL.revokeObjectURL(r.objectUrl);
-      files.push({ name: `image-${String(i + 1).padStart(2, '0')}.${(r.type || '').includes('png') ? 'png' : 'jpg'}`, data });
+      files.push({ name: (r.type||'').includes('video') ? `video-${String(i+1).padStart(2,'0')}.mp4` : `image-${String(i + 1).padStart(2, '0')}.${(r.type || '').includes('png') ? 'png' : 'jpg'}`, data });
     }
     return { ok: true, objectUrl: URL.createObjectURL(zipStore(files)), type: 'application/zip', size: files.length };
   }
