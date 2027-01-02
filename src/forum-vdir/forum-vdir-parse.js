@@ -3901,7 +3901,31 @@
       if (badges.length >= 24) break;
     }
     const list = parseDiscourseList(doc, pageUrl);
-    const threads = (list.threads || []).map((t) => ({
+    let rawThreads = list.threads || [];
+    // Summary (/u/<name>/summary) top topics are plain link lists, not
+    // .topic-list-item rows — without this fallback threads=[] and the
+    // floating rail has no ticks (looks unmounted) on profile pages.
+    if (!rawThreads.length) {
+      const seenTid = new Set();
+      const links = Array.from(doc?.querySelectorAll?.(
+        '.top-section a[href*="/t/"], .summary-topic-list a[href*="/t/"], .top-topics a[href*="/t/"], .user-summary a[href*="/t/"], .user-content a[href*="/t/"]',
+      ) || []);
+      for (const a of links) {
+        const href = a.getAttribute?.('href') || '';
+        const tid = discourseTopicId(href);
+        const title = textOf(a);
+        if (!tid || seenTid.has(tid) || title.length < 3 || /^\d+$/.test(title)) continue;
+        seenTid.add(tid);
+        const row = a.closest?.('li, tr, .topic-list-item') || a;
+        rawThreads.push({
+          tid, title, url: absUrl(href, pageUrl) || discourseTopicUrl(pageUrl, tid),
+          excerpt: '', category: '', tags: [], replies: 0, replyCount: 0,
+          views: null, listPage: 1, element: row,
+        });
+        if (rawThreads.length >= 30) break;
+      }
+    }
+    const threads = rawThreads.map((t) => ({
       ...t,
       author: t.author || username,
       authorName: t.authorName || username,

@@ -248,6 +248,10 @@ assert.equal(memberPage.threads[0].author, 'alice');
 assert.equal(memberPage.threads[0].replies, 88);
 const memberParsed = Parse.parsePage(memberDoc, 'https://linux.do/u/alice/activity');
 assert.equal(memberParsed.kind, 'linuxdo-member');
+const summaryOnly = Parse.parseDiscourseMember(parseHTML('<div class="user-main"><div class="top-section"><ul><li><a href="/t/a/3001">Summary 热门帖一</a></li><li><a href="/t/b/3002">Summary 热门帖二</a></li></ul></div></div>').document, 'https://linux.do/u/word123/summary');
+assert.equal(summaryOnly.threads.length, 2, 'summary top-topic links become rail threads');
+assert.equal(summaryOnly.member.username, 'word123');
+assert.equal(summaryOnly.threads[0].author, 'word123');
 const memberAdapter = Parse.getForumAdapter('https://linux.do/u/alice');
 assert.equal(memberAdapter.isMember, true);
 assert.deepEqual(memberAdapter.context('https://linux.do/u/alice/activity'),
