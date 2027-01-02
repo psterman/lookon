@@ -3823,10 +3823,48 @@
 
   const DISCOURSE_TRUST_LABELS = ['新用户', '基本用户', '成员', '活跃用户', '领导者'];
   function discourseTrustLabel(level) {
+    if (level == null || level === '' || !Number.isFinite(Number(level))) return '';
     const n = Number(level);
-    if (!Number.isFinite(n) || n < 0) return '';
+    if (n < 0) return '';
     const name = DISCOURSE_TRUST_LABELS[Math.min(4, Math.floor(n))] || '';
     return name ? `TL${Math.floor(n)} · ${name}` : `TL${Math.floor(n)}`;
+  }
+  // Badge rows arrive as strings, {name}, {title} (snapshot-normalized) or
+  // {badge:{name}} (user_badges) — never stringify the object itself.
+  function discourseBadgeName(raw) {
+    if (raw == null) return '';
+    if (typeof raw === 'string' || typeof raw === 'number') {
+      const t = String(raw).trim();
+      return t && t !== '[object Object]' ? t.slice(0, 40) : '';
+    }
+    if (typeof raw === 'object') {
+      return discourseBadgeName(raw.name || raw.display_name || raw.title
+        || raw.badge?.name || raw.badge?.display_name || raw.badge?.title || '');
+    }
+    return '';
+  }
+  function discourseBadgeList(rows) {
+    const out = [];
+    for (const b of Array.isArray(rows) ? rows : []) {
+      const name = discourseBadgeName(b);
+      if (name && !out.some((x) => x.name === name)) out.push({ name });
+      if (out.length >= 24) break;
+    }
+    return out;
+  }
+  // Aggregate a user's frequent tags from their topics (summary topics carry
+  // tags as strings or {name} objects), most-used first.
+  function discourseMemberTags(topics, limit = 12) {
+    const counts = new Map();
+    for (const t of Array.isArray(topics) ? topics : []) {
+      for (const name of discourseTagNames(t?.tags, 12)) {
+        counts.set(name, (counts.get(name) || 0) + 1);
+      }
+    }
+    return [...counts.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+      .slice(0, Math.max(1, Number(limit) || 12));
   }
 
   /**
@@ -3855,20 +3893,31 @@
     let trustLevel = null;
     const trustAttr = q('[data-trust-level]')?.getAttribute?.('data-trust-level');
     if (trustAttr != null && trustAttr !== '' && Number.isFinite(Number(trustAttr))) trustLevel = Number(trustAttr);
+    const rootText = String(root?.textContent || '').replace(/\s+/g, ' ');
     if (trustLevel == null) {
       const trustText = textOf(q('.trust-level, .user-trust-level')) ||
-        (String(root?.textContent || '').match(/(?:信任等级|Trust Level)\s*(?:TL)?\s*([0-4])/i)?.[0] || '');
-      const m = String(trustText).match(/(?:TL\s*)?([0-4])\b/i);
-      if (m && /信任|trust|TL/i.test(trustText)) trustLevel = Number(m[1]);
+        (rootText.match(/(?:信任级别|信任等级|Trust Level)\s*[:：]?\s*(?:TL\s*[0-4]|新用户|基本用户|成员|活跃用户|领导者|[0-4])/i)?.[0] || '');
+      const named = trustText.match(/新用户|基本用户|成员|活跃用户|领导者/);
+      const m = String(trustText).match(/TL\s*([0-4])\b/i) || String(trustText).match(/(?:信任级别|信任等级|Trust Level)\s*[:：]?\s*([0-4])\b/i);
+      if (named) trustLevel = DISCOURSE_TRUST_LABELS.indexOf(named[0]);
+      else if (m) trustLevel = Number(m[1]);
     }
+    // Profile header line: 最后活动 / 浏览量 / 邀请人 / 点数 (gamification).
+    const headerField = (re) => (rootText.match(re)?.[1] || '').trim();
+    const lastActivity = headerField(/最后活动\s*[:：]?\s*([^\s]+(?:\s*(?:分钟|小时|天|月|年)前?)?)/);
+    const lastPostAt = headerField(/最后(?:一个)?帖子\s*[:：]?\s*([^\s]+(?:\s*(?:分钟|小时|天|月|年)前?)?)/);
+    const profileViewsRaw = headerField(/(?:个人)?浏览量\s*[:：]?\s*([\d,.]+[kKmMwW万亿]?)/);
+    const profileViews = profileViewsRaw ? parseDiscourseCount(profileViewsRaw) : null;
+    const inviter = headerField(/邀请人\s*[:：]?\s*([A-Za-z0-9_.-]+)/);
+    const pointsRaw = headerField(/(?:点数|积分)\s*[:：]?\s*([\d,.]+[kKmMwW万亿]?)/);
     // Joined: <time datetime> near 加入/joined, else a bare date in profile chrome.
     let joinedDate = '';
     const timeEl = q('.user-profile time[datetime], .created-at time[datetime], time[datetime]');
     const dt = String(timeEl?.getAttribute?.('datetime') || '');
     if (/^\d{4}-\d{2}-\d{2}/.test(dt)) joinedDate = dt.slice(0, 10);
     if (!joinedDate) {
-      const m = String(root?.textContent || '').match(/(?:加入(?:于|时间)?|Joined)\s*[:：]?\s*(\d{4}[-/年]\d{1,2}[-/月]\d{1,2})/i);
-      if (m) joinedDate = m[1].replace(/[年月]/g, '-').replace(/日$/, '');
+      const m = rootText.match(/(?:加入日期|加入于|加入时间|加入|Joined)\s*[:：]?\s*(\d{4})\s*[-/年]\s*(\d{1,2})\s*[-/月]\s*(\d{1,2})/i);
+      if (m) joinedDate = `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
     }
     // Stat cells: .stats-section li / .user-stat with .value + .label (either order).
     const stats = {};
@@ -3876,15 +3925,30 @@
     for (const el of statEls) {
       const label = textOf(el.querySelector?.('.label, .stat-label, small')) ||
         textOf(el).replace(/[\d,.kKmMwW万亿\s]/g, '');
-      const value = parseDiscourseCount(
-        textOf(el.querySelector?.('.value, .stat-value, strong, b')) || textOf(el),
-        el.getAttribute?.('title') || '',
-      );
+      const valueText = textOf(el.querySelector?.('.value, .stat-value, strong, b')) || textOf(el);
+      // "15 小时" (reading time) carries a unit — fall back to its number.
+      const value = parseDiscourseCount(valueText, el.getAttribute?.('title') || '')
+        ?? parseDiscourseCount((valueText.match(/[\d,.]+[kKmMwW万亿]?/) || [''])[0]);
       if (!label || value == null) continue;
-      if (/主题|话题|topics?/i.test(label) && stats.topicCount == null) stats.topicCount = value;
-      else if (/帖子|回复|posts?|replies/i.test(label) && stats.postCount == null) stats.postCount = value;
-      else if (/获赞|点赞|likes?\s*received/i.test(label) && stats.likesReceived == null) stats.likesReceived = value;
-      else if (/徽章|badges?/i.test(label) && stats.badgeCount == null) stats.badgeCount = value;
+      // Order matters: 浏览的话题/已读帖子 are reading stats, NOT created
+      // counts — they must be claimed before the generic 主题/帖子 rules.
+      const set = (key) => { if (stats[key] == null) stats[key] = value; };
+      if (/浏览的话题|话题浏览|topics?\s*entered/i.test(label)) set('topicsEntered');
+      else if (/已读帖子|帖子已读|posts?\s*read/i.test(label)) set('postsRead');
+      else if (/创建的话题|创建的主题|^(主题|话题|topics?)$/i.test(label.trim())) set('topicCount');
+      else if (/创建的帖子|^(帖子|posts?)$/i.test(label.trim())) set('postCount');
+      else if (/已收到|获赞|likes?\s*received/i.test(label)) set('likesReceived');
+      else if (/已送出|送出.*赞|likes?\s*given/i.test(label)) set('likesGiven');
+      else if (/访问天数|days?\s*visited/i.test(label)) set('daysVisited');
+      else if (/阅读时间|time\s*read/i.test(label)) {
+        if (stats.timeRead == null) {
+          const raw = textOf(el);
+          const unit = /天|days?/i.test(raw) ? 86400 : /分钟|minutes?|mins?/i.test(raw) && !/小时|hours?/i.test(raw) ? 60 : 3600;
+          stats.timeRead = value * unit; // seconds, like summary time_read
+        }
+      }
+      else if (/点数|积分|gamification/i.test(label)) set('gamificationScore');
+      else if (/徽章|badges?/i.test(label)) set('badgeCount');
     }
     // Badges: display names only (icons are sprite refs, not portable).
     const badges = [];
@@ -3896,7 +3960,7 @@
         textOf(el.querySelector?.('.badge-display-name, .badge-name, .name')) ||
         String(el.getAttribute?.('title') || '').trim() ||
         textOf(el);
-      const clean = String(badgeName || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+      const clean = discourseBadgeName(String(badgeName || '').replace(/\s+/g, ' ').trim());
       if (clean && !badges.some((b) => b.name === clean)) badges.push({ name: clean });
       if (badges.length >= 24) break;
     }
@@ -3943,8 +4007,19 @@
         topicCount: stats.topicCount ?? null,
         postCount: stats.postCount ?? null,
         likesReceived: stats.likesReceived ?? null,
+        likesGiven: stats.likesGiven ?? null,
+        daysVisited: stats.daysVisited ?? null,
+        timeRead: stats.timeRead ?? null,
+        topicsEntered: stats.topicsEntered ?? null,
+        postsRead: stats.postsRead ?? null,
+        gamificationScore: stats.gamificationScore ?? (pointsRaw ? parseDiscourseCount(pointsRaw) : null),
+        profileViews,
+        lastActivity,
+        lastPostAt,
+        inviter,
         badgeCount: stats.badgeCount ?? (badges.length || null),
         badges,
+        tags: discourseMemberTags(threads),
         bio,
         subpage: fromUrl.subpage,
       },
@@ -3970,14 +4045,9 @@
     const summary = json?.user_summary && typeof json.user_summary === 'object' ? json.user_summary : {};
     const username = String(user.username || summary.username || linuxdoMemberFromUrl(pageUrl)?.username || '');
     const num = (v) => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
-    const badgeRows = Array.isArray(json?.badges) ? json.badges
-      : Array.isArray(summary.badges) ? summary.badges : [];
-    const badges = [];
-    for (const b of badgeRows) {
-      const badgeName = String(b?.name || b?.display_name || b?.badge?.name || '').trim().slice(0, 40);
-      if (badgeName && !badges.some((x) => x.name === badgeName)) badges.push({ name: badgeName });
-      if (badges.length >= 24) break;
-    }
+    const badgeRows = [json?.badges, json?.user_badges, summary.badges, user.badges]
+      .find((rows) => Array.isArray(rows) && rows.length) || [];
+    const badges = discourseBadgeList(badgeRows);
     const created = String(user.created_at || summary.created_at || '');
     const member = {
       username,
@@ -3987,11 +4057,24 @@
       trustLevel: num(user.trust_level ?? summary.trust_level),
       trustLabel: discourseTrustLabel(user.trust_level ?? summary.trust_level),
       joinedDate: /^\d{4}-\d{2}-\d{2}/.test(created) ? created.slice(0, 10) : '',
+      // user_summary口径: topic/post_count = created; topics_entered /
+      // posts_read_count = reading stats — never swap them.
       topicCount: num(summary.topic_count ?? user.topic_count),
       postCount: num(summary.post_count ?? user.post_count),
       likesReceived: num(summary.likes_received ?? user.likes_received),
-      badgeCount: num(user.badge_count) ?? (badges.length || null),
+      likesGiven: num(summary.likes_given ?? user.likes_given),
+      daysVisited: num(summary.days_visited ?? user.days_visited),
+      timeRead: num(summary.time_read ?? user.time_read),
+      topicsEntered: num(summary.topics_entered),
+      postsRead: num(summary.posts_read_count),
+      gamificationScore: num(summary.gamification_score ?? user.gamification_score),
+      profileViews: num(user.profile_view_count ?? summary.profile_view_count),
+      lastActivity: String(user.last_seen_at || '').slice(0, 10),
+      lastPostAt: String(user.last_posted_at || '').slice(0, 10),
+      inviter: String(user.invited_by?.username || user.invited_by || ''),
+      badgeCount: num(user.badge_count ?? summary.badge_count) ?? (badges.length || null),
       badges,
+      tags: discourseMemberTags(Array.isArray(json?.topics) ? json.topics : []),
       bio: discourseHtmlText(user.bio_cooked || user.bio_raw || '').slice(0, 300),
       subpage: 'summary',
     };
@@ -4103,7 +4186,7 @@
     parseDiscourseList, parseDiscoursePosts, parseDiscourseTopicJson,
     parseDiscourseCount, parseDiscoursePreloadTopics, discourseTagName, discourseTagNames,
     discourseTagProbeRank, parseDiscourseTagTopics, createTagProbeGate,
-    parseDiscourseMember, parseDiscourseUserSummary, discourseAvatarUrl,
+    parseDiscourseMember, parseDiscourseUserSummary, discourseAvatarUrl, discourseBadgeName, discourseMemberTags,
     V2EX_PROFILE, DISCOURSE_PROFILE, normalizeV2exPreview,
     buildForumPageUrl,
     buildThreadPageUrl,

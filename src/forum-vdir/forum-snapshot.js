@@ -21,7 +21,7 @@
 (function (root) {
   'use strict';
 
-  const str = (v) => (v == null ? '' : String(v).trim());
+  const str = (v) => (v == null || typeof v === 'object' ? '' : String(v).trim());
   const metric = (label, value, href) => {
     const v = str(value);
     return v && v !== '0' || value === 0 ? { label, value: v || '0', ...(href ? { href } : {}) } : null;
@@ -248,8 +248,18 @@
     const member = snap.member || {};
     const origin = (() => { try { return new URL(snap.pageUrl || '').origin; } catch { return 'https://linux.do'; } })();
     const onMemberPage = snap.context?.kind === 'member' || /\/u\/[^/]+/.test(String(snap.pageUrl || ''));
+    // Badges may be {name} (parse), {title} (already-normalized) or
+    // {badge:{name}} — take the display field, never the object.
+    const badgeTitle = (b) => (typeof b === 'string' ? str(b)
+      : str(b?.name || b?.display_name || b?.title || b?.badge?.name || b?.badge?.display_name || b?.badge?.title));
     const badges = (Array.isArray(member.badges) ? member.badges : [])
-      .map((b) => ({ title: str(b?.name || b), url: '' })).filter((b) => b.title).slice(0, 24);
+      .map((b) => ({ title: badgeTitle(b), url: '' })).filter((b) => b.title && b.title !== '[object Object]').slice(0, 24);
+    const tags = (Array.isArray(member.tags) ? member.tags : [])
+      .map((t) => {
+        const name = typeof t === 'string' ? str(t) : str(t?.name || t?.title);
+        const n = Number(t?.count) || 0;
+        return name ? { title: `#${name}${n > 1 ? ` ×${n}` : ''}`, url: `${origin}/tag/${encodeURIComponent(name)}` } : null;
+      }).filter(Boolean).slice(0, 12);
     const subject = member.username
       ? {
           username: str(member.username),
@@ -262,8 +272,19 @@
           topicCount: member.topicCount ?? null,
           postCount: member.postCount ?? null,
           likesReceived: member.likesReceived ?? null,
+          likesGiven: member.likesGiven ?? null,
+          daysVisited: member.daysVisited ?? null,
+          timeRead: member.timeRead ?? null,
+          topicsEntered: member.topicsEntered ?? null,
+          postsRead: member.postsRead ?? null,
+          gamificationScore: member.gamificationScore ?? null,
+          profileViews: member.profileViews ?? null,
+          lastActivity: str(member.lastActivity),
+          lastPostAt: str(member.lastPostAt),
+          inviter: str(member.inviter),
           badgeCount: member.badgeCount ?? null,
           badges,
+          tags,
           bio: str(member.bio),
           subpage: str(member.subpage),
         }
@@ -272,6 +293,12 @@
       return { identity: null, subject: null, wall: { metrics: [], action: null }, nav: { groups: [] }, cards: [] };
     }
     const count = (v) => (v != null && v !== '' && Number.isFinite(Number(v)) ? String(Number(v)) : '');
+    const readTime = (sec) => {
+      const n = Number(sec);
+      if (!Number.isFinite(n) || n <= 0) return '';
+      if (n >= 3600) return `${Math.round(n / 360) / 10} 小时`.replace('.0 ', ' ');
+      return `${Math.max(1, Math.round(n / 60))} 分钟`;
+    };
     const wall = {
       // Logged-in identity is unknown on Discourse pages; the profile in
       // view is always the subject (own page included).
@@ -280,10 +307,13 @@
         metric('用户', subject.username),
         metric('信任等级', subject.trustLabel || (subject.trustLevel != null ? `TL${subject.trustLevel}` : '')),
         metric('加入', subject.joinedDate),
-        metric('主题', count(subject.topicCount)),
-        metric('帖子', count(subject.postCount)),
+        metric('创建话题', count(subject.topicCount)),
+        metric('创建帖子', count(subject.postCount)),
         metric('获赞', count(subject.likesReceived)),
         metric('徽章', count(subject.badgeCount)),
+        metric('点数', count(subject.gamificationScore)),
+        metric('访问天数', count(subject.daysVisited)),
+        metric('阅读', readTime(subject.timeRead)),
       ].filter(Boolean),
       action: { label: '他的活动', href: `${subject.profileUrl}/activity` },
     };
@@ -297,10 +327,16 @@
         { slot: 'identity', title: '资料用户', groups: [
           { label: subject.name || subject.username, layout: 'metrics', rows: [
             ['用户', subject.username], ['信任等级', subject.trustLabel], ['加入', subject.joinedDate],
-            ['主题', count(subject.topicCount)], ['帖子', count(subject.postCount)],
-            ['获赞', count(subject.likesReceived)], ['徽章', count(subject.badgeCount)],
+            ['最后活动', subject.lastActivity], ['最后帖子', subject.lastPostAt],
+            ['浏览量', count(subject.profileViews)], ['邀请人', subject.inviter],
+            ['创建话题', count(subject.topicCount)], ['创建帖子', count(subject.postCount)],
+            ['获赞', count(subject.likesReceived)], ['送出赞', count(subject.likesGiven)],
+            ['徽章', count(subject.badgeCount)], ['点数', count(subject.gamificationScore)],
+            ['访问天数', count(subject.daysVisited)], ['阅读时间', readTime(subject.timeRead)],
+            ['浏览话题', count(subject.topicsEntered)], ['已读帖子', count(subject.postsRead)],
           ].filter((r) => str(r[1])) },
           ...(subject.bio ? [{ label: '简介', rows: [subject.bio] }] : []),
+          ...(tags.length ? [{ label: '他的标签', layout: 'tags', rows: tags }] : []),
           ...(badges.length ? [{ label: '徽章', layout: 'tags', rows: badges }] : []),
         ] },
         { slot: 'stream', title: '他的热门帖子', groups: [

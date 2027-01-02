@@ -17905,11 +17905,28 @@ function paintLinuxdoMember(snap) {
   metaEl.textContent = [
     subject.trustLabel,
     subject.joinedDate ? `加入 ${subject.joinedDate}` : '',
-    subject.topicCount != null ? `主题 ${subject.topicCount}` : '',
-    subject.postCount != null ? `帖子 ${subject.postCount}` : '',
-    subject.likesReceived != null ? `获赞 ${subject.likesReceived}` : '',
+    subject.lastActivity ? `最后活动 ${subject.lastActivity}` : '',
+    subject.profileViews != null ? `浏览量 ${subject.profileViews}` : '',
+    subject.inviter ? `邀请人 ${subject.inviter}` : '',
   ].filter(Boolean).join(' · ');
-  who.append(nameEl, metaEl);
+  const readHours = Number(subject.timeRead) > 0
+    ? (Number(subject.timeRead) >= 3600 ? `${Math.round(Number(subject.timeRead) / 360) / 10} 小时`.replace('.0 ', ' ')
+      : `${Math.max(1, Math.round(Number(subject.timeRead) / 60))} 分钟`) : '';
+  const statLine = document.createElement('div');
+  statLine.style.cssText = 'color:#555;font-size:12px;margin-top:6px;line-height:1.7';
+  statLine.textContent = [
+    subject.topicCount != null ? `创建话题 ${subject.topicCount}` : '',
+    subject.postCount != null ? `创建帖子 ${subject.postCount}` : '',
+    subject.likesReceived != null ? `获赞 ${subject.likesReceived}` : '',
+    subject.likesGiven != null ? `送出赞 ${subject.likesGiven}` : '',
+    subject.badgeCount != null ? `徽章 ${subject.badgeCount}` : '',
+    subject.gamificationScore != null ? `点数 ${subject.gamificationScore}` : '',
+    subject.daysVisited != null ? `访问 ${subject.daysVisited} 天` : '',
+    readHours ? `阅读 ${readHours}` : '',
+    subject.topicsEntered != null ? `浏览话题 ${subject.topicsEntered}` : '',
+    subject.postsRead != null ? `已读帖子 ${subject.postsRead}` : '',
+  ].filter(Boolean).join(' · ');
+  who.append(nameEl, metaEl, statLine);
   head.appendChild(who);
   card.appendChild(head);
   if (subject.bio) {
@@ -17918,18 +17935,38 @@ function paintLinuxdoMember(snap) {
     bio.textContent = subject.bio;
     card.appendChild(bio);
   }
-  const badges = Array.isArray(subject.badges) ? subject.badges : [];
-  if (badges.length) {
+  const chipRow = (items, prefix, onClick) => {
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:10px';
-    for (const b of badges.slice(0, 24)) {
+    for (const item of items) {
       const chip = document.createElement('span');
-      chip.style.cssText = 'background:#ecfdf5;color:#059669;border:1px solid #a7f3d0;border-radius:999px;padding:2px 10px;font-size:11px';
-      chip.textContent = `🏅 ${b.name || b}`;
+      chip.style.cssText = 'background:#ecfdf5;color:#059669;border:1px solid #a7f3d0;border-radius:999px;padding:2px 10px;font-size:11px'
+        + (onClick ? ';cursor:pointer' : '');
+      chip.textContent = `${prefix}${item.label}`;
+      if (onClick) chip.addEventListener('click', () => onClick(item));
       row.appendChild(chip);
     }
-    card.appendChild(row);
+    return row;
+  };
+  const memberTags = (Array.isArray(subject.tags) ? subject.tags : [])
+    .map((t) => {
+      const name = typeof t === 'string' ? t : String(t?.name || t?.title || '').replace(/^#/, '').replace(/\s*×\d+$/, '');
+      const n = Number(t?.count) || 0;
+      return name && name !== '[object Object]' ? { name, label: `${name}${n > 1 ? ` ×${n}` : ''}` } : null;
+    }).filter(Boolean).slice(0, 12);
+  if (memberTags.length) {
+    const origin = (() => { try { return new URL(snap.pageUrl).origin; } catch { return 'https://linux.do'; } })();
+    card.appendChild(chipRow(memberTags, '#', (t) => {
+      chrome.tabs.create({ url: `${origin}/tag/${encodeURIComponent(t.name)}`, active: true }).catch(() => {});
+    }));
   }
+  const badges = (Array.isArray(subject.badges) ? subject.badges : [])
+    .map((b) => {
+      const name = typeof b === 'string' ? b
+        : String(b?.name || b?.display_name || b?.title || b?.badge?.name || b?.badge?.display_name || '');
+      return name && name !== '[object Object]' ? { label: name } : null;
+    }).filter(Boolean).slice(0, 24);
+  if (badges.length) card.appendChild(chipRow(badges, '🏅 '));
   panel.appendChild(card);
 
   const hot = document.createElement('section');
@@ -17965,7 +18002,7 @@ function paintLinuxdoMember(snap) {
       t.views ? `浏览 ${Number(t.views)}` : '',
       t.participants ? `${t.participants} 人发言` : '',
       t.likes ? `获赞 ${Number(t.likes)}` : '',
-      ...(Array.isArray(t.tags) ? t.tags.slice(0, 3).map((x) => `#${x?.name || x}`) : []),
+      ...(Array.isArray(t.tags) ? t.tags.slice(0, 3).map((x) => `#${typeof x === 'string' ? x : (x?.name || x?.title || '')}`).filter((x) => x.length > 1) : []),
     ].filter(Boolean).join(' · ');
     main.appendChild(meta);
     row.addEventListener('click', () => { if (t.url) chrome.tabs.create({ url: t.url, active: true }).catch(() => {}); });
@@ -17976,7 +18013,8 @@ function paintLinuxdoMember(snap) {
 
   // Enrich once per profile view: counts/badges/top topics from summary.json.
   // DOM-complete pages (counts + >=5 local rows) skip the request entirely.
-  const complete = subject.topicCount != null && subject.postCount != null && rows.length >= 5;
+  const complete = subject.topicCount != null && subject.postCount != null && subject.daysVisited != null
+    && memberTags.length > 0 && rows.length >= 5;
   const triedKey = username.toLowerCase();
   if (!username || complete) return;
   if (Date.now() - (linuxdoMemberTried.get(triedKey) || 0) < 5 * 60 * 1000) return;

@@ -50,19 +50,30 @@ const ldMember = normalize({ siteId: 'linuxdo', pageUrl: 'https://linux.do/u/ali
   member: { username: 'alice', name: 'Alice', avatarUrl: 'https://linux.do/a.png',
     profileUrl: 'https://linux.do/u/alice', trustLevel: 3, trustLabel: 'TL3 · 活跃用户',
     joinedDate: '2024-03-15', topicCount: 42, postCount: 1234, likesReceived: 3456,
-    badgeCount: 18, badges: [{ name: '好话题' }], bio: '开源爱好者' },
+    badgeCount: 18, badges: [{ name: '好话题' }, { title: '已归一徽章' }, { badge: { name: '嵌套徽章' } }, {}],
+    tags: [{ name: '人工智能', count: 3 }, '分享'], daysVisited: 48, timeRead: 54000,
+    gamificationScore: 484, profileViews: 142, inviter: 'system', lastActivity: '刚刚',
+    topicsEntered: 794, postsRead: 7600, bio: '开源爱好者' },
   threads: [{ tid: '2001', title: '热门帖', url: 'https://linux.do/t/x/2001' }] });
 assert.equal(ldMember.subject.username, 'alice');
 assert.equal(ldMember.wall.mode, 'subject');
 assert.deepEqual(ldMember.wall.metrics.map((m) => [m.label, m.value]),
   [['用户', 'alice'], ['信任等级', 'TL3 · 活跃用户'], ['加入', '2024-03-15'],
-   ['主题', '42'], ['帖子', '1234'], ['获赞', '3456'], ['徽章', '18']]);
+   ['创建话题', '42'], ['创建帖子', '1234'], ['获赞', '3456'], ['徽章', '18'],
+   ['点数', '484'], ['访问天数', '48'], ['阅读', '15 小时']]);
+assert.deepEqual(ldMember.subject.badges.map((b) => b.title), ['好话题', '已归一徽章', '嵌套徽章'],
+  'badge objects never render [object Object]');
+// Re-normalizing an already-normalized snapshot keeps badge names.
+assert.deepEqual(normalize(ldMember).subject.badges.map((b) => b.title), ['好话题', '已归一徽章', '嵌套徽章']);
+const ldGroups = ldMember.cards[0].groups;
+assert.deepEqual(ldGroups.find((g) => g.label === '他的标签').rows.map((r) => r.title), ['#人工智能 ×3', '#分享']);
+assert.equal(ldGroups.find((g) => g.label === '他的标签').rows[0].url, 'https://linux.do/tag/%E4%BA%BA%E5%B7%A5%E6%99%BA%E8%83%BD');
 assert.equal(ldMember.wall.action.href, 'https://linux.do/u/alice/activity');
 assert.deepEqual(ldMember.cards.map((c) => c.slot), ['identity', 'stream']);
 assert.equal(ldMember.cards[1].title, '他的热门帖子');
 // Summary hydrate re-derives the wall from the updated member (not stale contract).
 const ldHydrated = normalize({ ...ldMember, member: { ...ldMember.member, topicCount: 43 } });
-assert.equal(ldHydrated.wall.metrics.find((m) => m.label === '主题').value, '43');
+assert.equal(ldHydrated.wall.metrics.find((m) => m.label === '创建话题').value, '43');
 // LinuxDo non-member pages keep the empty contract.
 const ldList = normalize({ siteId: 'linuxdo', pageUrl: 'https://linux.do/latest',
   context: { kind: 'stream', stream: 'latest' }, threads: [] });
