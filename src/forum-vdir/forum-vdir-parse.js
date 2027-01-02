@@ -160,6 +160,24 @@
       return isLinuxdoHost(u.hostname) && /^\/tags\/?$/i.test(u.pathname);
     } catch { return false; }
   }
+  /**
+   * Discourse profile pages: /u/<username>[/summary|/activity[/...]|/badges].
+   * Private subpages (preferences/messages/notifications/…) stay unadapted —
+   * no rail, no snapshot, nothing read from them.
+   */
+  function linuxdoMemberFromUrl(url) {
+    try {
+      const u = new URL(String(url || ''));
+      if (!isLinuxdoHost(u.hostname)) return null;
+      const m = u.pathname.match(/^\/u\/([^/]+)(?:\/(summary|activity|badges)(?:\/([^/]+))?)?\/?$/i);
+      if (!m) return null;
+      const username = decodeURIComponent(m[1]);
+      if (!username || /^(preferences|messages|notifications|invites?|password-reset)$/i.test(username)) return null;
+      const subpage = (m[2] || 'summary').toLowerCase();
+      return { username, subpage, activityTab: (m[3] || '').toLowerCase() };
+    } catch { return null; }
+  }
+  function isLinuxdoMemberUrl(url) { return !!linuxdoMemberFromUrl(url); }
 
   /** Reproduce the native LinuxDo tag directory as grouped, navigable data. */
   function parseDiscourseTags(doc, pageUrl) {
@@ -3530,6 +3548,7 @@
       } catch { return 'xhs-list'; }
     }
     if (isLinuxdoTagsUrl(url)) return 'linuxdo-tags';
+    if (isLinuxdoMemberUrl(url)) return 'linuxdo-member';
     if (isLinuxdoThreadUrl(url)) return 'linuxdo-thread';
     if (isLinuxdoListUrl(url)) return 'linuxdo-list';
     if (isV2exThreadUrl(url)) return 'v2ex-thread';
@@ -3558,6 +3577,7 @@
         isThread: kind === 'linuxdo-thread',
         isList: kind === 'linuxdo-list',
         isTags: kind === 'linuxdo-tags',
+        isMember: kind === 'linuxdo-member',
         filters: kind === 'linuxdo-thread' ? ['all', 'op', 'hot', 'recent'] : ['all', 'hot', 'latest', 'saved'],
         parse: (doc, pageUrl, opts) => parsePage(doc, pageUrl, opts),
         // Discourse list is infinite-scroll; keep URL stable for MVP.
@@ -3581,6 +3601,8 @@
                 categoryId: cat[2] || '',
               };
             }
+            const member = linuxdoMemberFromUrl(u.href);
+            if (member) return { kind: 'member', username: member.username, subpage: member.subpage };
             if (/^\/tags\/?$/i.test(u.pathname)) return { kind: 'tags' };
             if (/^\/tag\//i.test(u.pathname)) return { kind: 'tag' };
             if (/^\/(top|hot|latest|categories)/i.test(u.pathname)) {
@@ -3688,6 +3710,7 @@
     const kind = detectAdapter(url);
     if (kind === 'linuxdo-tags') return { kind, ...parseDiscourseTags(doc, url) };
     if (String(kind || '').startsWith('xhs-')) return parseXhsPage(doc, url, kind);
+    if (kind === 'linuxdo-member') return { kind, ...parseDiscourseMember(doc, url) };
     if (kind === 'linuxdo-list') return { kind, ...parseDiscourseList(doc, url) };
     if (kind === 'linuxdo-thread') return { kind, ...parseDiscoursePosts(doc, url) };
     // Space profile overview has many unrelated tbody[id] blocks; parsing them
@@ -3790,6 +3813,193 @@
   }
 
 
+  /** Discourse avatar_template ("/user_avatar/linux.do/alice/{size}/1_2.png") → URL. */
+  function discourseAvatarUrl(template, pageUrl = 'https://linux.do/', size = 120) {
+    const raw = String(template || '').trim();
+    if (!raw) return '';
+    const sized = raw.replace('{size}', String(size));
+    return absUrl(sized, pageUrl) || sized;
+  }
+
+  const DISCOURSE_TRUST_LABELS = ['新用户', '基本用户', '成员', '活跃用户', '领导者'];
+  function discourseTrustLabel(level) {
+    const n = Number(level);
+    if (!Number.isFinite(n) || n < 0) return '';
+    const name = DISCOURSE_TRUST_LABELS[Math.min(4, Math.floor(n))] || '';
+    return name ? `TL${Math.floor(n)} · ${name}` : `TL${Math.floor(n)}`;
+  }
+
+  /**
+   * Profile DOM (/u/<username>[/summary|/activity|/badges]).
+   * Username always comes from the URL so an empty SPA first paint still
+   * yields a subject wall; Ember-rendered fields fill in on reparse.
+   * Hot topics reuse the topic-list row parser (summary/activity rows).
+   */
+  function parseDiscourseMember(doc, pageUrl) {
+    const fromUrl = linuxdoMemberFromUrl(pageUrl) || { username: '', subpage: 'summary' };
+    const origin = (() => { try { return new URL(String(pageUrl || '')).origin; } catch { return 'https://linux.do'; } })();
+    const root =
+      doc?.querySelector?.('.user-profile, .user-main, .about, #user-card, .user-content') || doc;
+    const q = (sel) => root?.querySelector?.(sel) || doc?.querySelector?.(sel) || null;
+    const username =
+      textOf(q('.user-profile-names .username, .username .username, h1 .username, .user-profile .username')) ||
+      String(q('[data-user-card]')?.getAttribute?.('data-user-card') || '').trim() ||
+      fromUrl.username;
+    const name = textOf(q('.user-profile-names .full-name, .full-name, .user-profile .name'));
+    const avatarEl = q('.user-profile-avatar img, .profile-avatar img, img.avatar, .user-profile img.avatar');
+    const avatarUrl = avatarEl
+      ? absUrl(avatarEl.getAttribute?.('src') || avatarEl.src || '', pageUrl)
+      : '';
+    const bio = textOf(q('.user-profile .bio, .bio, .user-bio')).slice(0, 300);
+    // Trust level: explicit data attr, then「信任等级 TL3」/「Trust Level 3」text.
+    let trustLevel = null;
+    const trustAttr = q('[data-trust-level]')?.getAttribute?.('data-trust-level');
+    if (trustAttr != null && trustAttr !== '' && Number.isFinite(Number(trustAttr))) trustLevel = Number(trustAttr);
+    if (trustLevel == null) {
+      const trustText = textOf(q('.trust-level, .user-trust-level')) ||
+        (String(root?.textContent || '').match(/(?:信任等级|Trust Level)\s*(?:TL)?\s*([0-4])/i)?.[0] || '');
+      const m = String(trustText).match(/(?:TL\s*)?([0-4])\b/i);
+      if (m && /信任|trust|TL/i.test(trustText)) trustLevel = Number(m[1]);
+    }
+    // Joined: <time datetime> near 加入/joined, else a bare date in profile chrome.
+    let joinedDate = '';
+    const timeEl = q('.user-profile time[datetime], .created-at time[datetime], time[datetime]');
+    const dt = String(timeEl?.getAttribute?.('datetime') || '');
+    if (/^\d{4}-\d{2}-\d{2}/.test(dt)) joinedDate = dt.slice(0, 10);
+    if (!joinedDate) {
+      const m = String(root?.textContent || '').match(/(?:加入(?:于|时间)?|Joined)\s*[:：]?\s*(\d{4}[-/年]\d{1,2}[-/月]\d{1,2})/i);
+      if (m) joinedDate = m[1].replace(/[年月]/g, '-').replace(/日$/, '');
+    }
+    // Stat cells: .stats-section li / .user-stat with .value + .label (either order).
+    const stats = {};
+    const statEls = Array.from(root?.querySelectorAll?.('.stats-section li, .user-stat, .stats li, .user-profile .stat') || []);
+    for (const el of statEls) {
+      const label = textOf(el.querySelector?.('.label, .stat-label, small')) ||
+        textOf(el).replace(/[\d,.kKmMwW万亿\s]/g, '');
+      const value = parseDiscourseCount(
+        textOf(el.querySelector?.('.value, .stat-value, strong, b')) || textOf(el),
+        el.getAttribute?.('title') || '',
+      );
+      if (!label || value == null) continue;
+      if (/主题|话题|topics?/i.test(label) && stats.topicCount == null) stats.topicCount = value;
+      else if (/帖子|回复|posts?|replies/i.test(label) && stats.postCount == null) stats.postCount = value;
+      else if (/获赞|点赞|likes?\s*received/i.test(label) && stats.likesReceived == null) stats.likesReceived = value;
+      else if (/徽章|badges?/i.test(label) && stats.badgeCount == null) stats.badgeCount = value;
+    }
+    // Badges: display names only (icons are sprite refs, not portable).
+    const badges = [];
+    const badgeEls = Array.from(
+      root?.querySelectorAll?.('.user-badge, .badge-card, .badges .badge, a[href*="/badges/"]') || [],
+    );
+    for (const el of badgeEls) {
+      const badgeName =
+        textOf(el.querySelector?.('.badge-display-name, .badge-name, .name')) ||
+        String(el.getAttribute?.('title') || '').trim() ||
+        textOf(el);
+      const clean = String(badgeName || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+      if (clean && !badges.some((b) => b.name === clean)) badges.push({ name: clean });
+      if (badges.length >= 24) break;
+    }
+    const list = parseDiscourseList(doc, pageUrl);
+    const threads = (list.threads || []).map((t) => ({
+      ...t,
+      author: t.author || username,
+      authorName: t.authorName || username,
+      authorUrl: t.authorUrl || `${origin}/u/${encodeURIComponent(username)}`,
+    }));
+    return {
+      member: {
+        username,
+        name: name && name !== username ? name : '',
+        avatarUrl,
+        profileUrl: username ? `${origin}/u/${encodeURIComponent(username)}` : '',
+        trustLevel,
+        trustLabel: discourseTrustLabel(trustLevel),
+        joinedDate,
+        topicCount: stats.topicCount ?? null,
+        postCount: stats.postCount ?? null,
+        likesReceived: stats.likesReceived ?? null,
+        badgeCount: stats.badgeCount ?? (badges.length || null),
+        badges,
+        bio,
+        subpage: fromUrl.subpage,
+      },
+      threads,
+      hasThreadRows: threads.length > 0,
+      page: 1,
+      lastPage: 1,
+      graveEnabled: false,
+      pagerUrls: {},
+    };
+  }
+
+  /**
+   * Same-origin profile JSON. Accepts both shapes:
+   *  - /u/<name>/summary.json → { user_summary, topics, badges }
+   *  - /u/<name>.json         → { user }
+   * Returns { member, topics } — topics are the user's hot/top topics,
+   * reply→view ranked like tag cards. Pure: caller owns fetch + caching.
+   */
+  function parseDiscourseUserSummary(json, pageUrl = 'https://linux.do/', limit = 8) {
+    const origin = (() => { try { return new URL(String(pageUrl || '')).origin; } catch { return 'https://linux.do'; } })();
+    const user = json?.user && typeof json.user === 'object' ? json.user : {};
+    const summary = json?.user_summary && typeof json.user_summary === 'object' ? json.user_summary : {};
+    const username = String(user.username || summary.username || linuxdoMemberFromUrl(pageUrl)?.username || '');
+    const num = (v) => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+    const badgeRows = Array.isArray(json?.badges) ? json.badges
+      : Array.isArray(summary.badges) ? summary.badges : [];
+    const badges = [];
+    for (const b of badgeRows) {
+      const badgeName = String(b?.name || b?.display_name || b?.badge?.name || '').trim().slice(0, 40);
+      if (badgeName && !badges.some((x) => x.name === badgeName)) badges.push({ name: badgeName });
+      if (badges.length >= 24) break;
+    }
+    const created = String(user.created_at || summary.created_at || '');
+    const member = {
+      username,
+      name: String(user.name || '').trim(),
+      avatarUrl: discourseAvatarUrl(user.avatar_template, pageUrl),
+      profileUrl: username ? `${origin}/u/${encodeURIComponent(username)}` : '',
+      trustLevel: num(user.trust_level ?? summary.trust_level),
+      trustLabel: discourseTrustLabel(user.trust_level ?? summary.trust_level),
+      joinedDate: /^\d{4}-\d{2}-\d{2}/.test(created) ? created.slice(0, 10) : '',
+      topicCount: num(summary.topic_count ?? user.topic_count),
+      postCount: num(summary.post_count ?? user.post_count),
+      likesReceived: num(summary.likes_received ?? user.likes_received),
+      badgeCount: num(user.badge_count) ?? (badges.length || null),
+      badges,
+      bio: discourseHtmlText(user.bio_cooked || user.bio_raw || '').slice(0, 300),
+      subpage: 'summary',
+    };
+    const rawTopics = Array.isArray(json?.topics) ? json.topics : [];
+    const topics = rawTopics
+      .filter((t) => t?.id != null && String(t.title || t.fancy_title || '').trim())
+      .map((t) => ({
+        kind: 'thread',
+        tid: String(t.id),
+        pid: '',
+        floor: null,
+        title: String(t.title || t.fancy_title || '').trim(),
+        url: discourseTopicUrl(pageUrl, String(t.id), String(t.slug || '')),
+        author: username,
+        authorName: username,
+        authorUrl: member.profileUrl,
+        avatarUrl: member.avatarUrl,
+        replies: Number(t.reply_count ?? (t.posts_count != null ? t.posts_count - 1 : 0)) || 0,
+        replyCount: Number(t.reply_count ?? (t.posts_count != null ? t.posts_count - 1 : 0)) || 0,
+        views: Number(t.views) || 0,
+        likes: Number(t.like_count) || 0,
+        participants: Number(t.participant_count)
+          || (Array.isArray(t.participants) ? t.participants.length : 0)
+          || (Array.isArray(t.posters) ? t.posters.length : 0),
+        tags: discourseTagNames(t.tags),
+        listPage: 1,
+      }))
+      .sort((a, b) => b.replies - a.replies || b.views - a.views || b.likes - a.likes)
+      .slice(0, Math.max(1, Number(limit) || 8));
+    return { member, topics };
+  }
+
   /** Tag probe: rank already-parsed threads carrying `tag` (name or slug). */
   function discourseTagProbeRank(threads, tag, limit = 5) {
     const want = String(tag || '').trim().toLowerCase();
@@ -3844,7 +4054,7 @@
     isHipdaSearchUrl,
     isHipdaThreadUrl,
     isV2exHost, isV2exListUrl, isV2exThreadUrl, isV2exPlanesUrl, isV2exMemberUrl,
-    isLinuxdoHost, isLinuxdoListUrl, isLinuxdoTagsUrl, isLinuxdoThreadUrl,
+    isLinuxdoHost, isLinuxdoListUrl, isLinuxdoTagsUrl, isLinuxdoThreadUrl, isLinuxdoMemberUrl, linuxdoMemberFromUrl,
     discourseTopicId, discourseTargetFloor, discourseLikeCount,
     detectAdapter,
     xhsVideoUrl,
@@ -3869,6 +4079,7 @@
     parseDiscourseList, parseDiscoursePosts, parseDiscourseTopicJson,
     parseDiscourseCount, parseDiscoursePreloadTopics, discourseTagName, discourseTagNames,
     discourseTagProbeRank, parseDiscourseTagTopics, createTagProbeGate,
+    parseDiscourseMember, parseDiscourseUserSummary, discourseAvatarUrl,
     V2EX_PROFILE, DISCOURSE_PROFILE, normalizeV2exPreview,
     buildForumPageUrl,
     buildThreadPageUrl,

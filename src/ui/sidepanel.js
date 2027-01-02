@@ -15777,6 +15777,15 @@ function forumVdirAuthorId(t) {
  * @param {'profile'|'friend'|'pm'} kind
  */
 function forumVdirUserActionUrl(t, kind) {
+  if (forumVdirSnap?.siteId === 'linuxdo') {
+    if (kind !== 'profile') return '';
+    const direct = String(t?.authorUrl || '').trim();
+    if (direct) return direct;
+    const name = String(t?.author || t?.authorName || '').trim();
+    if (!name) return '';
+    const origin = (() => { try { return new URL(forumVdirSnap.pageUrl).origin; } catch { return 'https://linux.do'; } })();
+    return `${origin}/u/${encodeURIComponent(name)}`;
+  }
   const base = forumVdirForumBase();
   const uid = forumVdirAuthorId(t);
   const name = String(t?.author || '').trim();
@@ -17248,7 +17257,7 @@ async function runForumVdirAsk(thread) {
 function consumeForumVdirSnapshot(snap, opts = {}) {
   const focus = !!opts.focus;
   const normalized = normSnap(snap);
-  const isTagDirectory = normalized?.siteId === 'linuxdo' && normalized?.context?.kind === 'tags';
+  const isTagDirectory = normalized?.siteId === 'linuxdo' && (normalized?.context?.kind === 'tags' || normalized?.context?.kind === 'member');
   const next = Array.isArray(snap?.threads) && (
     isTagDirectory || snap.threads.length || normalized?.identity ||
     normalized?.wall?.metrics?.length || normalized?.nav?.groups?.length
@@ -17833,6 +17842,167 @@ function paintLinuxdoTagDirectory(snap, opts = {}) {
   forumVdirList.replaceChildren(panel);
 }
 
+/** LinuxDo member page: subject wall (contract) + badges/bio + hot topics.
+ * Local DOM rows first; one low-frequency /u/<name>/summary.json fetch
+ * (5-min gate cache, serialized) fills counts/badges/top topics. */
+let linuxdoMemberGate = null;
+let linuxdoMemberQueue = Promise.resolve();
+const linuxdoMemberTried = new Map(); // username -> at (5-min, aligns gate TTL)
+function linuxdoMemberSummary(snap, username) {
+  const Parse = globalThis.LookonForumVdirParse;
+  if (!linuxdoMemberGate && Parse?.createTagProbeGate) {
+    linuxdoMemberGate = Parse.createTagProbeGate({ ttlMs: 5 * 60 * 1000, minGapMs: 1500 });
+  }
+  const key = `user:${String(username || '').toLowerCase()}`;
+  const cached = linuxdoMemberGate?.get(key);
+  if (cached) return Promise.resolve(cached);
+  const origin = (() => { try { return new URL(snap.pageUrl).origin; } catch { return 'https://linux.do'; } })();
+  const job = linuxdoMemberQueue.then(async () => {
+    const hit = linuxdoMemberGate?.get(key);
+    if (hit) return hit;
+    for (let i = 0; i < 20 && linuxdoMemberGate && !linuxdoMemberGate.canFetch(key); i += 1) {
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    linuxdoMemberGate?.begin(key);
+    try {
+      const r = await fetch(`${origin}/u/${encodeURIComponent(username)}/summary.json`, {
+        credentials: 'include', headers: { Accept: 'application/json' },
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const parsed = Parse.parseDiscourseUserSummary(await r.json(), `${origin}/u/${encodeURIComponent(username)}`, 8);
+      linuxdoMemberGate?.put(key, parsed);
+      return parsed;
+    } finally { linuxdoMemberGate?.end(key); }
+  });
+  linuxdoMemberQueue = job.catch(() => {});
+  return job;
+}
+
+function paintLinuxdoMember(snap) {
+  const norm = normSnap(snap);
+  const subject = norm?.subject || snap.member || {};
+  const username = String(subject.username || snap.context?.username || '');
+  const panel = document.createElement('div');
+  panel.dataset.linuxdoMember = 'true';
+  panel.style.cssText = 'padding:4px 2px';
+  const card = document.createElement('section');
+  card.style.cssText = 'background:#fff;border-radius:16px;padding:14px;margin:10px 0;box-shadow:0 2px 10px rgba(0,0,0,.06);border-top:4px solid #059669';
+  const head = document.createElement('div');
+  head.style.cssText = 'display:flex;align-items:center;gap:12px';
+  if (subject.avatarUrl) {
+    const img = document.createElement('img');
+    img.src = subject.avatarUrl; img.alt = username; img.width = 48; img.height = 48;
+    img.referrerPolicy = 'no-referrer';
+    img.style.cssText = 'border-radius:50%;object-fit:cover';
+    head.appendChild(img);
+  }
+  const who = document.createElement('div');
+  const nameEl = document.createElement('div');
+  nameEl.style.cssText = 'font-weight:700;font-size:15px;color:#111';
+  nameEl.textContent = subject.name ? `${subject.name} @${username}` : `@${username}`;
+  const metaEl = document.createElement('div');
+  metaEl.style.cssText = 'color:#888;font-size:12px;margin-top:2px';
+  metaEl.textContent = [
+    subject.trustLabel,
+    subject.joinedDate ? `加入 ${subject.joinedDate}` : '',
+    subject.topicCount != null ? `主题 ${subject.topicCount}` : '',
+    subject.postCount != null ? `帖子 ${subject.postCount}` : '',
+    subject.likesReceived != null ? `获赞 ${subject.likesReceived}` : '',
+  ].filter(Boolean).join(' · ');
+  who.append(nameEl, metaEl);
+  head.appendChild(who);
+  card.appendChild(head);
+  if (subject.bio) {
+    const bio = document.createElement('p');
+    bio.style.cssText = 'color:#555;font-size:13px;line-height:1.6;margin:10px 0 0';
+    bio.textContent = subject.bio;
+    card.appendChild(bio);
+  }
+  const badges = Array.isArray(subject.badges) ? subject.badges : [];
+  if (badges.length) {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:10px';
+    for (const b of badges.slice(0, 24)) {
+      const chip = document.createElement('span');
+      chip.style.cssText = 'background:#ecfdf5;color:#059669;border:1px solid #a7f3d0;border-radius:999px;padding:2px 10px;font-size:11px';
+      chip.textContent = `🏅 ${b.name || b}`;
+      row.appendChild(chip);
+    }
+    card.appendChild(row);
+  }
+  panel.appendChild(card);
+
+  const hot = document.createElement('section');
+  hot.style.cssText = 'background:#fff;border-radius:16px;padding:12px 14px;margin:10px 0;box-shadow:0 2px 10px rgba(0,0,0,.06);border-top:4px solid #ea580c';
+  const hotHead = document.createElement('div');
+  hotHead.innerHTML = '<div style="font-weight:700">他的热门帖子</div><div style="color:#888;font-size:12px;margin:2px 0 4px">按回复 · 浏览排序</div>';
+  hot.appendChild(hotHead);
+  const rows = dedupeForumThreads(snap.threads || [])
+    .slice()
+    .sort((a, b) => (Number(b.replies ?? b.replyCount) || 0) - (Number(a.replies ?? a.replyCount) || 0)
+      || (Number(b.views) || 0) - (Number(a.views) || 0))
+    .slice(0, 8);
+  if (!rows.length) {
+    const m = document.createElement('div');
+    m.style.cssText = 'color:#999;font-size:12px;padding:8px 0';
+    m.textContent = Date.now() - (linuxdoMemberTried.get(username.toLowerCase()) || 0) < 5 * 60 * 1000
+      ? '暂无热门帖子（可在原站活动页查看）'
+      : '加载热门帖子…';
+    hot.appendChild(m);
+  }
+  for (const t of rows) {
+    const row = document.createElement('div');
+    row.dataset.tid = String(t.tid || '');
+    row.style.cssText = 'display:flex;gap:10px;padding:8px 0;border-top:1px solid #f6f6f6;cursor:pointer'
+      + (t.read === 'read' ? ';opacity:.45' : '');
+    row.innerHTML = `<div style="width:48px;text-align:center;color:#ea580c;font-weight:700;font-size:13px">🔥${Number(t.replies ?? t.replyCount) || 0}<small style="display:block;color:#aaa;font-weight:400;font-size:10px">回复</small></div>`
+      + '<div style="flex:1;font-size:14px;line-height:1.45;color:#111;font-weight:600"></div>';
+    const main = row.lastChild;
+    main.textContent = t.title || '(无标题)';
+    const meta = document.createElement('div');
+    meta.style.cssText = 'color:#999;font-size:11px;font-weight:400';
+    meta.textContent = [
+      t.views ? `浏览 ${Number(t.views)}` : '',
+      t.participants ? `${t.participants} 人发言` : '',
+      t.likes ? `获赞 ${Number(t.likes)}` : '',
+      ...(Array.isArray(t.tags) ? t.tags.slice(0, 3).map((x) => `#${x?.name || x}`) : []),
+    ].filter(Boolean).join(' · ');
+    main.appendChild(meta);
+    row.addEventListener('click', () => { if (t.url) chrome.tabs.create({ url: t.url, active: true }).catch(() => {}); });
+    hot.appendChild(row);
+  }
+  panel.appendChild(hot);
+  forumVdirList.replaceChildren(panel);
+
+  // Enrich once per profile view: counts/badges/top topics from summary.json.
+  // DOM-complete pages (counts + >=5 local rows) skip the request entirely.
+  const complete = subject.topicCount != null && subject.postCount != null && rows.length >= 5;
+  const triedKey = username.toLowerCase();
+  if (!username || complete) return;
+  if (Date.now() - (linuxdoMemberTried.get(triedKey) || 0) < 5 * 60 * 1000) return;
+  linuxdoMemberTried.set(triedKey, Date.now());
+  const epoch = ForumContextManager.epoch;
+  const source = snap.pageUrl;
+  linuxdoMemberSummary(snap, username).then((parsed) => {
+    if (!parsed?.member?.username) return;
+    if (epoch !== ForumContextManager.epoch || forumVdirSnap?.pageUrl !== source) return;
+    const mergedMember = { ...(forumVdirSnap.member || {}) };
+    for (const [k, v] of Object.entries(parsed.member)) {
+      if (v != null && v !== '' && !(Array.isArray(v) && !v.length)) mergedMember[k] = v;
+    }
+    const localRows = forumVdirSnap.threads || [];
+    const seen = new Set(localRows.map((t) => String(t.tid)));
+    const threads = [...localRows, ...(parsed.topics || []).filter((t) => !seen.has(String(t.tid)))];
+    forumVdirSnap = { ...forumVdirSnap, member: mergedMember, threads };
+    ForumContextManager.render(forumVdirSnap);
+    paintForumVdirPane(forumVdirSnap, { focus: true });
+  }).catch(() => {
+    // Keep DOM data; allow a later revisit to retry (gate cache stays empty).
+    linuxdoMemberTried.delete(triedKey);
+    if (forumVdirSnap?.pageUrl === source) paintForumVdirPane(forumVdirSnap);
+  });
+}
+
 
 function paintForumVdirPane(snap, opts = {}) {
   if (!forumVdirPane || !forumVdirList) return;
@@ -18006,6 +18176,13 @@ function paintForumVdirPane(snap, opts = {}) {
     paintForumVdirFilters(false, allRows);
     syncForumVdirJumpUi(false);
     paintLinuxdoTagDirectory(forumVdirSnap);
+    if (focus) focusForumVdirPane();
+    return;
+  }
+  if (forumVdirSnap.siteId === 'linuxdo' && forumVdirSnap.context?.kind === 'member') {
+    paintForumVdirFilters(false, allRows);
+    syncForumVdirJumpUi(false);
+    paintLinuxdoMember(forumVdirSnap);
     if (focus) focusForumVdirPane();
     return;
   }

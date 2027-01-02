@@ -242,6 +242,74 @@
     };
   }
 
+  // LinuxDo (Discourse): only member pages carry a subject wall today;
+  // list/thread/tags keep the empty contract (tag cards paint separately).
+  function linuxdoContract(snap) {
+    const member = snap.member || {};
+    const origin = (() => { try { return new URL(snap.pageUrl || '').origin; } catch { return 'https://linux.do'; } })();
+    const onMemberPage = snap.context?.kind === 'member' || /\/u\/[^/]+/.test(String(snap.pageUrl || ''));
+    const badges = (Array.isArray(member.badges) ? member.badges : [])
+      .map((b) => ({ title: str(b?.name || b), url: '' })).filter((b) => b.title).slice(0, 24);
+    const subject = member.username
+      ? {
+          username: str(member.username),
+          name: str(member.name),
+          avatarUrl: str(member.avatarUrl),
+          profileUrl: str(member.profileUrl) || `${origin}/u/${encodeURIComponent(str(member.username))}`,
+          trustLevel: member.trustLevel ?? null,
+          trustLabel: str(member.trustLabel),
+          joinedDate: str(member.joinedDate),
+          topicCount: member.topicCount ?? null,
+          postCount: member.postCount ?? null,
+          likesReceived: member.likesReceived ?? null,
+          badgeCount: member.badgeCount ?? null,
+          badges,
+          bio: str(member.bio),
+          subpage: str(member.subpage),
+        }
+      : null;
+    if (!subject || !onMemberPage) {
+      return { identity: null, subject: null, wall: { metrics: [], action: null }, nav: { groups: [] }, cards: [] };
+    }
+    const count = (v) => (v != null && v !== '' && Number.isFinite(Number(v)) ? String(Number(v)) : '');
+    const wall = {
+      // Logged-in identity is unknown on Discourse pages; the profile in
+      // view is always the subject (own page included).
+      mode: 'subject',
+      metrics: [
+        metric('用户', subject.username),
+        metric('信任等级', subject.trustLabel || (subject.trustLevel != null ? `TL${subject.trustLevel}` : '')),
+        metric('加入', subject.joinedDate),
+        metric('主题', count(subject.topicCount)),
+        metric('帖子', count(subject.postCount)),
+        metric('获赞', count(subject.likesReceived)),
+        metric('徽章', count(subject.badgeCount)),
+      ].filter(Boolean),
+      action: { label: '他的活动', href: `${subject.profileUrl}/activity` },
+    };
+    const threads = Array.isArray(snap.threads) ? snap.threads : [];
+    return {
+      identity: null,
+      subject,
+      wall,
+      nav: { groups: [] },
+      cards: [
+        { slot: 'identity', title: '资料用户', groups: [
+          { label: subject.name || subject.username, layout: 'metrics', rows: [
+            ['用户', subject.username], ['信任等级', subject.trustLabel], ['加入', subject.joinedDate],
+            ['主题', count(subject.topicCount)], ['帖子', count(subject.postCount)],
+            ['获赞', count(subject.likesReceived)], ['徽章', count(subject.badgeCount)],
+          ].filter((r) => str(r[1])) },
+          ...(subject.bio ? [{ label: '简介', rows: [subject.bio] }] : []),
+          ...(badges.length ? [{ label: '徽章', layout: 'tags', rows: badges }] : []),
+        ] },
+        { slot: 'stream', title: '他的热门帖子', groups: [
+          { label: '热门主题', layout: 'topics', rows: threads.slice(0, 8).map((t) => ({ title: str(t.title), url: str(t.url) })).filter((r) => r.title) },
+        ] },
+      ],
+    };
+  }
+
   function normalize(snap) {
     if (!snap || typeof snap !== 'object') return snap;
     const Sites = root.LookonForumSites;
@@ -251,12 +319,15 @@
     // otherwise the second pass derives an empty wall from missing legacy.
     const alreadyContract = !snap.v2exReference && !snap.hipdaDataWall && !snap.hipdaIdentity && !snap.hipdaSubject
       && (snap.wall || snap.identity || snap.cards);
-    const contract = alreadyContract
+    const contract = siteId === 'linuxdo' && snap.member?.username
+      ? linuxdoContract(snap)
+      : alreadyContract
       ? { identity: snap.identity || null, subject: snap.subject || null,
           wall: snap.wall || { mode: 'self', metrics: [], action: null },
           nav: snap.nav || { groups: [] }, cards: snap.cards || [] }
       : siteId === 'hipda' ? hipdaContract(snap)
       : siteId === 'v2ex' ? v2exContract(snap)
+      : siteId === 'linuxdo' ? linuxdoContract(snap)
       : { identity: null, subject: null, wall: { metrics: [], action: null }, nav: { groups: [] }, cards: [] };
     const me = str(contract.identity?.username).toLowerCase();
     const threads = Array.isArray(snap.threads) ? snap.threads : [];

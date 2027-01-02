@@ -45,7 +45,13 @@ assert.equal(Parse.detectAdapter('https://linux.do/c/ai/42'), 'linuxdo-list');
 assert.equal(Parse.detectAdapter('https://linux.do/t/sample-topic-one/1001'), 'linuxdo-thread');
 assert.equal(Parse.detectAdapter('https://linux.do/t/sample-topic-one/1001/5'), 'linuxdo-thread');
 assert.equal(Parse.detectAdapter('https://linux.do/t/1001'), 'linuxdo-thread');
-assert.equal(Parse.detectAdapter('https://linux.do/u/alice'), null);
+assert.equal(Parse.detectAdapter('https://linux.do/u/alice'), 'linuxdo-member');
+assert.equal(Parse.detectAdapter('https://linux.do/u/alice/summary'), 'linuxdo-member');
+assert.equal(Parse.detectAdapter('https://linux.do/u/alice/activity/topics'), 'linuxdo-member');
+assert.equal(Parse.detectAdapter('https://linux.do/u/alice/badges'), 'linuxdo-member');
+assert.equal(Parse.detectAdapter('https://linux.do/u/alice/preferences'), null);
+assert.equal(Parse.detectAdapter('https://linux.do/u/alice/messages'), null);
+assert.equal(Parse.detectAdapter('https://linux.do/u/alice/notifications'), null);
 assert.equal(Parse.detectAdapter('https://linux.do/chat'), null);
 assert.equal(Parse.detectAdapter('https://linux.do/login'), null);
 assert.equal(Parse.discourseTopicId('https://linux.do/t/slug/1001/5'), '1001');
@@ -220,4 +226,63 @@ assert.ok(!sidepanel.includes("kind === 'block' ? 'block' : 'follow'"), 'direct 
 const manifest = JSON.parse(readFileSync(join(root,'manifest.json'),'utf8'));
 assert.ok(manifest.host_permissions.includes('https://linux.do/*'));
 assert.ok(!manifest.optional_host_permissions.includes('https://linux.do/*'));
+// Member page DOM → subject + hot rows
+const memberHtml = readFileSync(join(dir, 'fixtures/linuxdo-member-sample.html'), 'utf8');
+const { document: memberDoc } = parseHTML(memberHtml);
+const memberPage = Parse.parseDiscourseMember(memberDoc, 'https://linux.do/u/alice');
+assert.equal(memberPage.member.username, 'alice');
+assert.equal(memberPage.member.name, 'Alice Liddell');
+assert.match(memberPage.member.avatarUrl, /alice\/240/);
+assert.equal(memberPage.member.profileUrl, 'https://linux.do/u/alice');
+assert.equal(memberPage.member.trustLevel, 3);
+assert.match(memberPage.member.trustLabel, /TL3/);
+assert.equal(memberPage.member.joinedDate, '2024-03-15');
+assert.equal(memberPage.member.topicCount, 42);
+assert.equal(memberPage.member.postCount, 1200);
+assert.equal(memberPage.member.likesReceived, 3456);
+assert.equal(memberPage.member.badgeCount, 18);
+assert.deepEqual(memberPage.member.badges.map((b) => b.name), ['好话题', '好回复']);
+assert.match(memberPage.member.bio, /开源爱好者/);
+assert.equal(memberPage.threads.length, 2);
+assert.equal(memberPage.threads[0].author, 'alice');
+assert.equal(memberPage.threads[0].replies, 88);
+const memberParsed = Parse.parsePage(memberDoc, 'https://linux.do/u/alice/activity');
+assert.equal(memberParsed.kind, 'linuxdo-member');
+const memberAdapter = Parse.getForumAdapter('https://linux.do/u/alice');
+assert.equal(memberAdapter.isMember, true);
+assert.deepEqual(memberAdapter.context('https://linux.do/u/alice/activity'),
+  { kind: 'member', username: 'alice', subpage: 'activity' });
+assert.equal(site.capabilities.memberPages, true);
+// Empty SPA first paint: username from URL still yields a subject.
+const { document: emptyDoc } = parseHTML('<!DOCTYPE html><html><body></body></html>');
+const emptyMember = Parse.parseDiscourseMember(emptyDoc, 'https://linux.do/u/bob_9');
+assert.equal(emptyMember.member.username, 'bob_9');
+assert.equal(emptyMember.member.profileUrl, 'https://linux.do/u/bob_9');
+assert.equal(emptyMember.threads.length, 0);
+
+// summary.json → counts/badges/hot topics (reply desc, views tiebreak)
+const summaryJson = JSON.parse(readFileSync(join(dir, 'fixtures/linuxdo-user-summary-sample.json'), 'utf8'));
+const summary = Parse.parseDiscourseUserSummary(summaryJson, 'https://linux.do/u/alice', 2);
+assert.equal(summary.member.username, 'alice');
+assert.equal(summary.member.topicCount, 42);
+assert.equal(summary.member.postCount, 1234);
+assert.equal(summary.member.likesReceived, 3456);
+assert.deepEqual(summary.member.badges.map((b) => b.name), ['好话题', '好回复']);
+assert.deepEqual(summary.topics.map((t) => t.tid), ['2003', '2001']);
+assert.equal(summary.topics[1].participants, 40);
+assert.equal(summary.topics[0].participants, 3);
+assert.equal(summary.topics[1].url, 'https://linux.do/t/alice-hot/2001');
+// user.json shape
+const userJson = Parse.parseDiscourseUserSummary(
+  { user: { username: 'carol', name: 'Carol', trust_level: 2, created_at: '2023-01-02T00:00:00.000Z',
+    badge_count: 7, avatar_template: '/user_avatar/linux.do/carol/{size}/3_2.png', bio_raw: 'hi <b>there</b>' } },
+  'https://linux.do/u/carol',
+);
+assert.equal(userJson.member.trustLevel, 2);
+assert.equal(userJson.member.joinedDate, '2023-01-02');
+assert.equal(userJson.member.badgeCount, 7);
+assert.equal(userJson.member.avatarUrl, 'https://linux.do/user_avatar/linux.do/carol/120/3_2.png');
+assert.equal(userJson.member.bio, 'hi there');
+assert.deepEqual(Parse.parseDiscourseUserSummary({}, 'https://linux.do/u/x').topics, []);
+
 console.log('test-forum-discourse: ok');

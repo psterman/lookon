@@ -44,6 +44,30 @@ assert.equal(v2ex.wall.action.label, '已签到');
 assert.deepEqual(v2ex.nav.groups.map((g) => g.label), ['我的收藏', '热门节点']);
 assert.equal(v2ex.capabilities.nodes, true);
 
+// LinuxDo member page: subject wall + badges + hot topics card.
+const ldMember = normalize({ siteId: 'linuxdo', pageUrl: 'https://linux.do/u/alice',
+  context: { kind: 'member', username: 'alice', subpage: 'summary' },
+  member: { username: 'alice', name: 'Alice', avatarUrl: 'https://linux.do/a.png',
+    profileUrl: 'https://linux.do/u/alice', trustLevel: 3, trustLabel: 'TL3 · 活跃用户',
+    joinedDate: '2024-03-15', topicCount: 42, postCount: 1234, likesReceived: 3456,
+    badgeCount: 18, badges: [{ name: '好话题' }], bio: '开源爱好者' },
+  threads: [{ tid: '2001', title: '热门帖', url: 'https://linux.do/t/x/2001' }] });
+assert.equal(ldMember.subject.username, 'alice');
+assert.equal(ldMember.wall.mode, 'subject');
+assert.deepEqual(ldMember.wall.metrics.map((m) => [m.label, m.value]),
+  [['用户', 'alice'], ['信任等级', 'TL3 · 活跃用户'], ['加入', '2024-03-15'],
+   ['主题', '42'], ['帖子', '1234'], ['获赞', '3456'], ['徽章', '18']]);
+assert.equal(ldMember.wall.action.href, 'https://linux.do/u/alice/activity');
+assert.deepEqual(ldMember.cards.map((c) => c.slot), ['identity', 'stream']);
+assert.equal(ldMember.cards[1].title, '他的热门帖子');
+// Summary hydrate re-derives the wall from the updated member (not stale contract).
+const ldHydrated = normalize({ ...ldMember, member: { ...ldMember.member, topicCount: 43 } });
+assert.equal(ldHydrated.wall.metrics.find((m) => m.label === '主题').value, '43');
+// LinuxDo non-member pages keep the empty contract.
+const ldList = normalize({ siteId: 'linuxdo', pageUrl: 'https://linux.do/latest',
+  context: { kind: 'stream', stream: 'latest' }, threads: [] });
+assert.deepEqual(ldList.wall.metrics, []);
+
 // Unknown site: empty contract, never a guessed forum
 const unknown = normalize({ siteId: 'linuxdo', threads: [] });
 assert.equal(unknown.identity, null);

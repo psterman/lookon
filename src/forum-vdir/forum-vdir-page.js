@@ -47,6 +47,7 @@
   let v2exFavoriteNodes = null;
   let v2exFavoriteTimer = null;
   let v2exMember = null;
+  let linuxdoMember = null;
   let graveEnabled = true;
   let thresholds = Core.normalizeThresholds(null);
   /** @type {Set<string>} */
@@ -1215,6 +1216,8 @@
       }
     }
     v2exMember = Parse.isV2exMemberUrl?.(location.href) ? (parsed.member || null) : null;
+    // Member subject survives SPA subpage switches; cleared off profile pages.
+    linuxdoMember = Parse.isLinuxdoMemberUrl?.(location.href) ? (parsed.member || null) : null;
     graveEnabled = mode === 'list' ? parsed.graveEnabled !== false : false;
     listPage = parsed.page || 1;
     listLastPage = Math.max(parsed.lastPage || listPage, listLastPage || 1);
@@ -1415,7 +1418,7 @@
       hipdaSubject: extras.hipdaSubject || null,
       nodes: v2exNodes.slice(0, 300),
       tags: Array.isArray(linuxdoTags) ? linuxdoTags : [],
-      member: v2exMember,
+      member: v2exMember || linuxdoMember,
       rev: snapshotRev,
       at: Date.now(),
       pageUrl: location.href,
@@ -2860,7 +2863,8 @@
         if (document.visibilityState === 'visible') hydrateHipdaProfile().catch(() => {});
       }, 60000);
     }
-    else {
+    else if (caps.nodes) {
+      // V2EX only — LinuxDo also has apiPreview but no /my/nodes to hydrate.
       hydrateV2exFavoriteNodes().catch(() => {});
       if (!v2exFavoriteTimer) v2exFavoriteTimer = setInterval(() => {
         if (document.visibilityState === 'visible') hydrateV2exFavoriteNodes().catch(() => {});

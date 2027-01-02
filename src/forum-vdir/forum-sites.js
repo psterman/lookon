@@ -81,7 +81,7 @@
       ]),
       capabilities: Object.freeze({
         boards: true, search: false, socialActions: false, ratings: false,
-        nodes: false, memberPages: false, apiPreview: true, hotSource: 'likes',
+        nodes: false, memberPages: true, apiPreview: true, hotSource: 'likes',
       }),
     }),
   ]);
